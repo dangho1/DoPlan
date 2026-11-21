@@ -35,6 +35,8 @@ import {
 } from "../../components/ui";
 import { CHILD_COLOR_SWATCHES } from "../../constants/ChildColors";
 import { CoParentInvites } from "../../components/CoParentInvites";
+import { TodaySummary } from "../../components/TodaySummary";
+import { useFamilySearch } from "@/hooks/queries/useTodayFamily";
 import { ageLabel, isValidBirthDate } from "../../lib/dateUtils";
 
 interface ChildCardProps {
@@ -166,6 +168,17 @@ export default function HomeScreen() {
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteError, setInviteError] = useState<string | null>(null);
   const [inviteSent, setInviteSent] = useState<string | null>(null);
+
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchTerm, setSearchTerm] = useState("");
+  const { data: searchResults } = useFamilySearch(
+    children.map((child) => ({
+      id: child.id,
+      name: child.name,
+      color: child.color ?? null,
+    })),
+    searchTerm,
+  );
   const inviteGuardian = useInviteChildGuardian(inviteChild?.id);
 
   const childWithoutCoParent = children.find(
@@ -287,7 +300,17 @@ export default function HomeScreen() {
             {displayName ? `${greeting}, ${displayName}` : greeting}
           </AppText>
         </View>
-        <IconButton icon="add" label="Add a child" onPress={openAddChild} filled />
+        <View style={{ flexDirection: "row", gap: spacing.sm }}>
+          <IconButton
+            icon="search"
+            label="Search the family"
+            onPress={() => {
+              setSearchTerm("");
+              setSearchOpen(true);
+            }}
+          />
+          <IconButton icon="add" label="Add a child" onPress={openAddChild} filled />
+        </View>
       </View>
 
       <ScrollView
@@ -308,6 +331,16 @@ export default function HomeScreen() {
           />
         }
       >
+        {!isLoading ? (
+          <TodaySummary
+            children={children.map((child) => ({
+              id: child.id,
+              name: child.name,
+              color: child.color ?? null,
+            }))}
+          />
+        ) : null}
+
         <CoParentInvites />
 
         {!isLoading && childWithoutCoParent ? (
@@ -398,6 +431,92 @@ export default function HomeScreen() {
           </>
         )}
       </ScrollView>
+
+      <Sheet
+        visible={searchOpen}
+        onClose={() => setSearchOpen(false)}
+        title="Search"
+        subtitle="Children, events and contacts across your family."
+      >
+        <Field
+          label=""
+          value={searchTerm}
+          onChangeText={setSearchTerm}
+          placeholder="Name, event or contact"
+          icon="search-outline"
+          autoCapitalize="none"
+          autoFocus
+          containerStyle={{ marginBottom: spacing.md }}
+        />
+
+        {searchResults?.children.map((child) => (
+          <Pressable
+            key={`child-${child.id}`}
+            accessibilityRole="button"
+            onPress={() => {
+              setSearchOpen(false);
+              router.push({ pathname: "/child/menu", params: { childId: child.id, childName: child.name } });
+            }}
+            style={{ flexDirection: "row", alignItems: "center", gap: spacing.md, paddingVertical: spacing.md }}
+          >
+            <Avatar name={child.name} size={36} />
+            <AppText variant="callout" style={{ flex: 1 }}>
+              {child.name}
+            </AppText>
+            <Ionicons name="person-outline" size={16} color={colors.inkTertiary} />
+          </Pressable>
+        ))}
+
+        {searchResults?.events.map((event) => (
+          <Pressable
+            key={`event-${event.id}`}
+            accessibilityRole="button"
+            onPress={() => {
+              setSearchOpen(false);
+              router.push({ pathname: "/child/calendar", params: { childId: event.childId, childName: event.childName } });
+            }}
+            style={{ flexDirection: "row", alignItems: "center", gap: spacing.md, paddingVertical: spacing.md }}
+          >
+            <Ionicons name="calendar-outline" size={20} color={colors.primary} />
+            <View style={{ flex: 1 }}>
+              <AppText variant="callout">{event.name}</AppText>
+              <AppText variant="caption" tone="secondary">
+                {event.childName}
+              </AppText>
+            </View>
+          </Pressable>
+        ))}
+
+        {searchResults?.contacts.map((contact) => (
+          <Pressable
+            key={`contact-${contact.id}`}
+            accessibilityRole="button"
+            onPress={() => {
+              setSearchOpen(false);
+              router.push({ pathname: "/child/contacts", params: { childId: contact.childId, childName: contact.childName } });
+            }}
+            style={{ flexDirection: "row", alignItems: "center", gap: spacing.md, paddingVertical: spacing.md }}
+          >
+            <Ionicons name="people-outline" size={20} color={colors.primary} />
+            <View style={{ flex: 1 }}>
+              <AppText variant="callout">{contact.name}</AppText>
+              <AppText variant="caption" tone="secondary">
+                {[contact.role, contact.childName].filter(Boolean).join(" · ")}
+              </AppText>
+            </View>
+          </Pressable>
+        ))}
+
+        {searchTerm.trim().length >= 2 &&
+        searchResults &&
+        searchResults.children.length === 0 &&
+        searchResults.events.length === 0 &&
+        searchResults.contacts.length === 0 ? (
+          <AppText variant="footnote" tone="secondary">
+            No matches.
+          </AppText>
+        ) : null}
+      </Sheet>
 
       <Sheet
         visible={sheetVisible}
