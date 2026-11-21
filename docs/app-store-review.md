@@ -1,5 +1,9 @@
 # App Store review account
 
+> **Blocked (2026-11-21):** the Apple Developer membership has expired and there
+> is no payment method on file. The account and seed below are ready, but
+> App Store Connect, TestFlight and any EAS iOS build require renewal first.
+
 App Review needs a working sign-in and a family that already has data. An empty
 app looks broken and slows the review down.
 

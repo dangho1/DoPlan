@@ -24,8 +24,16 @@ Audit: [AUDIT.md](./AUDIT.md). Screens: [docs/screens](./docs/screens).
 - Supabase dashboard access for applying migrations and deploying edge functions.
 - A service-role key (or dashboard access) for the RLS/policy tests.
 - EAS/App Store Connect access for the review account, screenshots and builds.
-- Android emulator/SDK for DOP-103.
-- A decision on the production domain for universal links (DOP-89/118).
+  **Blocked since 2026-11-21: the Apple Developer membership has expired and
+  there is no card on file.** Renew it before any iOS build, TestFlight upload,
+  universal-link test or App Store submission.
+- Android emulator/SDK for DOP-103 (the local command-line tools are too old),
+  and a first Android build to produce the signing fingerprint for
+  `www.doplan.se/.well-known/assetlinks.json`.
+- Production domain: decided — **www.doplan.se** (DOP-89/118). AASA is live;
+  assetlinks is pending the Android build.
+- GitHub Actions secrets `EXPO_PUBLIC_SUPABASE_URL` and
+  `EXPO_PUBLIC_SUPABASE_ANON_KEY` (the local gh token cannot write secrets).
 
 ## Order
 
