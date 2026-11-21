@@ -32,7 +32,7 @@ Audit: [AUDIT.md](./AUDIT.md). Screens: [docs/screens](./docs/screens).
 | # | Ticket | Title | Status |
 |---|---|---|---|
 | 1 | DOP-124 | Move Supabase credentials to environment variables | In Review |
-| 2 | DOP-90 | Add a root error boundary and crash reporting | Todo |
+| 2 | DOP-90 | Add a root error boundary and crash reporting | In Review |
 | 3 | DOP-93 | CI: type-check, lint and smoke tests before EAS builds | Todo |
 | 4 | DOP-99 | Data: fix invalid child birth dates and validate on save | Todo |
 | 5 | DOP-89 | Auth: allow-list password-reset redirects and add a universal link | Todo |

@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Type-check, lint, test and bundle
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    # The app refuses to start without these; CI never talks to Supabase, so
+    # any well-formed placeholders are enough to type-check and bundle.
+    env:
+      EXPO_PUBLIC_SUPABASE_URL: https://example.supabase.co
+      EXPO_PUBLIC_SUPABASE_ANON_KEY: ci-placeholder-anon-key
+      CI: "1"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type-check
+        run: npm run type-check
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Unit tests
+        run: npm test
+
+      # Bundling is the cheapest end-to-end smoke test: it fails on missing
+      # modules, broken imports and invalid app config, which type-checking
+      # alone cannot catch.
+      - name: Bundle (smoke)
+        run: npm run smoke
+
+      - name: Upload bundle on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-export
+          path: .smoke-export
+          retention-days: 3

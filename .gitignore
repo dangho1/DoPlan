@@ -21,6 +21,9 @@ expo-env.d.ts
 # Metro
 .metro-health-check*
 
+# CI smoke bundle
+.smoke-export/
+
 # debug
 npm-debug.*
 yarn-debug.*
