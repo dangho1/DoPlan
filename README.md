@@ -81,6 +81,10 @@ matters only where a file references another, e.g. invites depend on
 | 16 | `account_cleanup.sql` | Account deletion also removes stored files |
 | 17 | `demo_account.sql` | Seeds the App Store review family |
 
+**Applied to production:** the 16 files above were executed against the live
+project on 2026-11-21 (RLS verified, data counts unchanged before/after). Any
+future change to them needs the same one-time run; every file is idempotent.
+
 Older feature files (`guardian_view_and_policies.sql`, `custody_*`, `expenses_*`,
 `friendships_schema.sql`, `chat_schema.sql`, `recurring_activities_schema.sql`,
 `contacts_schema.sql`, `delete_child.sql`, `delete_my_account.sql`,
