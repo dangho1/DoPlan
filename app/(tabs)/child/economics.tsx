@@ -4,17 +4,25 @@ import { useChild } from "@/hooks/queries/useChildren";
 import {
   useChildParents,
   useDeleteExpense,
+  useDeleteRecurringExpense,
+  useExpenseSettlements,
   useExpenses,
+  useMaterialiseRecurringExpenses,
+  useRecordSettlement,
+  useRecurringExpenses,
   useSaveExpense,
+  useSaveRecurringExpense,
   useToggleExpensePaid,
   useUpdateChildCurrency,
 } from "@/hooks/queries/useExpenses";
 import type { Expense } from "@/lib/types";
+import { supabase } from "@/lib/supabase";
 import { Ionicons } from "@expo/vector-icons";
 import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import React, { useMemo, useState } from "react";
-import { Alert, Pressable, ScrollView, View } from "react-native";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { Alert, Linking, Pressable, ScrollView, View } from "react-native";
+import * as ImagePicker from "expo-image-picker";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   AppText,
@@ -35,6 +43,21 @@ interface EconomicsProps {
   childId?: string;
   onBack?: () => void;
 }
+
+const EXPENSE_CATEGORIES = [
+  { value: "school", label: "School" },
+  { value: "activities", label: "Activities" },
+  { value: "health", label: "Health" },
+  { value: "clothes", label: "Clothes" },
+  { value: "food", label: "Food" },
+  { value: "travel", label: "Travel" },
+  { value: "gifts", label: "Gifts" },
+  { value: "other", label: "Other" },
+] as const;
+
+const categoryLabel = (value: string | null | undefined) =>
+  EXPENSE_CATEGORIES.find((category) => category.value === value)?.label ??
+  "Other";
 
 const CURRENCY_OPTIONS = ["SEK", "USD", "EUR", "GBP", "NOK", "DKK"] as const;
 type CurrencyCode = (typeof CURRENCY_OPTIONS)[number];
@@ -102,6 +125,12 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
   const { data: parents = [] } = useChildParents(resolvedChildId);
   const { data: child } = useChild(resolvedChildId);
   const saveExpense = useSaveExpense(resolvedChildId);
+  const { data: recurringExpenses = [] } = useRecurringExpenses(resolvedChildId);
+  const saveRecurringExpense = useSaveRecurringExpense(resolvedChildId);
+  const deleteRecurringExpense = useDeleteRecurringExpense(resolvedChildId);
+  const materialiseRecurring = useMaterialiseRecurringExpenses(resolvedChildId);
+  const { data: settlementsHistory = [] } = useExpenseSettlements(resolvedChildId);
+  const recordSettlement = useRecordSettlement(resolvedChildId);
   const deleteExpense = useDeleteExpense(resolvedChildId);
   const toggleExpensePaid = useToggleExpensePaid(resolvedChildId);
   const updateChildCurrency = useUpdateChildCurrency(resolvedChildId);
@@ -117,6 +146,14 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
   const [date, setDate] = useState(() => new Date().toISOString().split("T")[0]);
   const [payer, setPayer] = useState("");
   const [payerUserId, setPayerUserId] = useState<string | null>(null);
+  const [category, setCategory] = useState<string>("other");
+  const [receiptUrl, setReceiptUrl] = useState<string | null>(null);
+  const [uploadingReceipt, setUploadingReceipt] = useState(false);
+  const [recurringOpen, setRecurringOpen] = useState(false);
+  const [recDescription, setRecDescription] = useState("");
+  const [recAmount, setRecAmount] = useState("");
+  const [recDay, setRecDay] = useState("1");
+  const [recCategory, setRecCategory] = useState<string>("other");
   const [formError, setFormError] = useState<string | null>(null);
 
   const parentNames = parents.map((parent) => getParentDisplayName(parent));
@@ -224,6 +261,8 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
     setDate(new Date().toISOString().split("T")[0]);
     setPayer(parentNames[0] ?? "");
     setPayerUserId(parents[0]?.user_id ?? null);
+    setCategory("other");
+    setReceiptUrl(null);
     setFormError(null);
     setSheetOpen(true);
   };
@@ -234,6 +273,8 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
     setAmount(expense.amount.toString());
     setDate(expense.date);
     setPayer(expense.payer);
+    setCategory(expense.category ?? "other");
+    setReceiptUrl(expense.receipt_url);
     setPayerUserId(
       expense.payer_user_id ??
         parents.find(
@@ -275,6 +316,8 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
           date,
           payer: payer.trim(),
           payer_user_id: payerUserId,
+          category,
+          receipt_url: receiptUrl,
         },
         userId,
         editingId: editing?.id,
@@ -304,6 +347,136 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
     ]);
   };
 
+  // Create this month's row for any due recurring template (idempotent).
+  const materialisedRef = useRef(false);
+  useEffect(() => {
+    if (materialisedRef.current || recurringExpenses.length === 0) return;
+    materialisedRef.current = true;
+    materialiseRecurring.mutate(recurringExpenses);
+  }, [recurringExpenses, materialiseRecurring]);
+
+  const pickReceipt = async () => {
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ["images"],
+      quality: 0.6,
+    });
+
+    if (result.canceled || !result.assets[0] || !resolvedChildId) return;
+
+    setUploadingReceipt(true);
+    try {
+      const asset = result.assets[0];
+      const response = await fetch(asset.uri);
+      const bytes = await response.arrayBuffer();
+      const path = `${resolvedChildId}/${Date.now()}.jpg`;
+
+      const { error } = await supabase.storage
+        .from("receipts")
+        .upload(path, bytes, { contentType: "image/jpeg", upsert: false });
+
+      if (error) throw error;
+      setReceiptUrl(path);
+    } catch {
+      Alert.alert("Couldn't attach the photo", "Please try again.");
+    } finally {
+      setUploadingReceipt(false);
+    }
+  };
+
+  const openReceipt = async (path: string) => {
+    try {
+      const { data, error } = await supabase.storage
+        .from("receipts")
+        .createSignedUrl(path, 120);
+
+      if (error || !data?.signedUrl) throw error;
+      await Linking.openURL(data.signedUrl);
+    } catch {
+      Alert.alert("Couldn't open the receipt", "Please try again.");
+    }
+  };
+
+  const confirmSettlement = (settlement: Settlement) => {
+    const from = balances.balances.find((balance) => balance.name === settlement.from);
+    const to = balances.balances.find((balance) => balance.name === settlement.to);
+    if (!from || !to || !userId) return;
+
+    Alert.alert(
+      "Record a payment?",
+      `${settlement.from} paid ${settlement.to} ${formatCurrency(settlement.amount)}. This is added to the settle-up history.`,
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Record",
+          onPress: () =>
+            recordSettlement.mutate(
+              {
+                fromUserId: from.userId,
+                toUserId: to.userId,
+                amount: settlement.amount,
+                userId,
+              },
+              {
+                onError: () =>
+                  Alert.alert("Couldn't record the payment", "Please try again."),
+              },
+            ),
+        },
+      ],
+    );
+  };
+
+  const saveRecurring = () => {
+    if (!recDescription.trim()) {
+      Alert.alert("Name needed", "What is this recurring cost for?");
+      return;
+    }
+    const amount = Number.parseFloat(recAmount.replace(",", "."));
+    if (!Number.isFinite(amount) || amount <= 0) {
+      Alert.alert("Check the amount", "Enter an amount greater than zero.");
+      return;
+    }
+    const day = Number.parseInt(recDay, 10);
+    if (!Number.isFinite(day) || day < 1 || day > 28) {
+      Alert.alert("Check the day", "Choose a day between 1 and 28.");
+      return;
+    }
+    if (!userId) return;
+
+    saveRecurringExpense.mutate(
+      {
+        template: {
+          description: recDescription.trim(),
+          amount,
+          category: recCategory,
+          payer: payer || parentNames[0] || "Guardian",
+          payer_user_id: payerUserId ?? parents[0]?.user_id ?? null,
+          day_of_month: day,
+          start_date: new Date().toISOString().split("T")[0],
+        },
+        userId,
+      },
+      {
+        onSuccess: () => {
+          setRecDescription("");
+          setRecAmount("");
+          setRecDay("1");
+          setRecCategory("other");
+        },
+        onError: () =>
+          Alert.alert("Couldn't save", "Please try again."),
+      },
+    );
+  };
+
+  const settlementName = (id: string) => {
+    const balance = balances.balances.find((entry) => entry.userId === id);
+    if (balance) return balance.name;
+
+    const parent = parents.find((entry) => entry.user_id === id);
+    return parent ? getParentDisplayName(parent) : "Guardian";
+  };
+
   const handleCurrency = (code: CurrencyCode) => {
     if (code === currency) return;
     updateChildCurrency.mutate(code, {
@@ -318,7 +491,16 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
         subtitle={resolvedChildName || undefined}
         showBack
         onBack={handleBack}
-        right={<IconButton icon="add" label="Add expense" onPress={openAdd} filled />}
+        right={
+          <View style={{ flexDirection: "row", gap: spacing.sm }}>
+            <IconButton
+              icon="repeat"
+              label="Recurring expenses"
+              onPress={() => setRecurringOpen(true)}
+            />
+            <IconButton icon="add" label="Add expense" onPress={openAdd} filled />
+          </View>
+        }
       />
 
       {isLoading ? (
@@ -442,6 +624,12 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
                         <AppText variant="callout" weight="600" tone="danger">
                           {formatCurrency(settlement.amount)}
                         </AppText>
+                        <Button
+                          label="Settle"
+                          size="sm"
+                          variant="secondary"
+                          onPress={() => confirmSettlement(settlement)}
+                        />
                       </View>
                     ))
                   )}
@@ -449,6 +637,39 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
               </>
             )}
           </Card>
+
+          {settlementsHistory.length > 0 ? (
+            <Card style={{ marginBottom: spacing.lg }}>
+              <AppText variant="subhead">Settled up</AppText>
+              {settlementsHistory.slice(0, 5).map((settlement) => (
+                <View
+                  key={settlement.id}
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: spacing.sm,
+                    paddingVertical: 8,
+                    borderBottomWidth: 1,
+                    borderBottomColor: colors.line,
+                  }}
+                >
+                  <View style={{ flex: 1 }}>
+                    <AppText variant="callout">
+                      {settlementName(settlement.from_user_id)} paid{" "}
+                      {settlementName(settlement.to_user_id)}
+                    </AppText>
+                    <AppText variant="caption" tone="secondary">
+                      {new Date(`${settlement.date}T00:00:00`).toLocaleDateString()}
+                    </AppText>
+                  </View>
+                  <AppText variant="callout" weight="600">
+                    {formatCurrency(settlement.amount)}
+                  </AppText>
+                </View>
+              ))}
+            </Card>
+          ) : null}
 
           <View style={{ marginBottom: spacing.md }}>
             <Segmented
@@ -532,9 +753,24 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
                         month: "short",
                         day: "numeric",
                       })}{" "}
-                      · {expense.payer}
+                      · {expense.payer} · {categoryLabel(expense.category)}
                     </AppText>
                   </View>
+
+                  {expense.receipt_url ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="View receipt"
+                      onPress={() => openReceipt(expense.receipt_url!)}
+                      hitSlop={8}
+                    >
+                      <Ionicons
+                        name="document-attach-outline"
+                        size={18}
+                        color={colors.inkSecondary}
+                      />
+                    </Pressable>
+                  ) : null}
 
                   <AppText variant="callout" weight="600">
                     {formatCurrency(expense.amount)}
@@ -594,6 +830,35 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
         <DateField label="Date" value={date} onChange={setDate} maximumDate={new Date()} />
 
         <AppText variant="label" tone="secondary" style={{ marginBottom: 6 }}>
+          Category
+        </AppText>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
+          {EXPENSE_CATEGORIES.map((option) => {
+            const selected = category === option.value;
+            return (
+              <Pressable
+                key={option.value}
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
+                onPress={() => setCategory(option.value)}
+                style={{
+                  paddingHorizontal: spacing.md,
+                  paddingVertical: 8,
+                  borderRadius: radius.pill,
+                  borderWidth: 1,
+                  borderColor: selected ? colors.primary : colors.line,
+                  backgroundColor: selected ? colors.primarySoft : colors.surface,
+                }}
+              >
+                <AppText variant="caption" tone={selected ? "primary" : "secondary"}>
+                  {option.label}
+                </AppText>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        <AppText variant="label" tone="secondary" style={{ marginBottom: 6 }}>
           Who paid?
         </AppText>
         {parentNames.length > 0 ? (
@@ -643,11 +908,155 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
           />
         )}
 
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: spacing.sm,
+            marginTop: spacing.lg,
+          }}
+        >
+          <Button
+            label={receiptUrl ? "Replace receipt" : "Attach receipt"}
+            variant="secondary"
+            size="sm"
+            icon="camera-outline"
+            loading={uploadingReceipt}
+            onPress={pickReceipt}
+          />
+          {receiptUrl ? (
+            <>
+              <Button
+                label="View"
+                variant="ghost"
+                size="sm"
+                onPress={() => openReceipt(receiptUrl)}
+              />
+              <Button
+                label="Remove"
+                variant="ghost"
+                size="sm"
+                onPress={() => setReceiptUrl(null)}
+              />
+            </>
+          ) : null}
+        </View>
+
         {formError ? (
           <AppText variant="footnote" tone="danger" style={{ marginTop: spacing.md }}>
             {formError}
           </AppText>
         ) : null}
+      </Sheet>
+
+      <Sheet
+        visible={recurringOpen}
+        onClose={() => setRecurringOpen(false)}
+        title="Recurring expenses"
+        subtitle="Added to the list once a month. Each month stays editable."
+      >
+        {recurringExpenses.length === 0 ? (
+          <AppText variant="footnote" tone="secondary" style={{ marginBottom: spacing.lg }}>
+            Nothing recurring yet.
+          </AppText>
+        ) : (
+          recurringExpenses.map((template) => (
+            <View
+              key={template.id}
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: spacing.md,
+                paddingVertical: spacing.md,
+                borderBottomWidth: 1,
+                borderBottomColor: colors.line,
+              }}
+            >
+              <View style={{ flex: 1 }}>
+                <AppText variant="callout">{template.description}</AppText>
+                <AppText variant="caption" tone="secondary">
+                  {categoryLabel(template.category)} · day {template.day_of_month} ·{" "}
+                  {formatCurrency(template.amount)}
+                </AppText>
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Delete ${template.description}`}
+                onPress={() =>
+                  deleteRecurringExpense.mutate(template.id, {
+                    onError: () =>
+                      Alert.alert("Couldn't delete", "Please try again."),
+                  })
+                }
+                hitSlop={8}
+              >
+                <Ionicons name="trash-outline" size={18} color={colors.danger} />
+              </Pressable>
+            </View>
+          ))
+        )}
+
+        <AppText variant="label" tone="secondary" style={{ marginTop: spacing.lg, marginBottom: 6 }}>
+          Add a recurring cost
+        </AppText>
+        <Field
+          label="What for?"
+          value={recDescription}
+          onChangeText={setRecDescription}
+          placeholder="e.g. Piano lessons"
+        />
+        <View style={{ flexDirection: "row", gap: spacing.md }}>
+          <View style={{ flex: 1 }}>
+            <Field
+              label="Amount"
+              value={recAmount}
+              onChangeText={setRecAmount}
+              keyboardType="decimal-pad"
+              placeholder="0.00"
+            />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Field
+              label="Day of month"
+              value={recDay}
+              onChangeText={setRecDay}
+              keyboardType="number-pad"
+              placeholder="1"
+            />
+          </View>
+        </View>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
+          {EXPENSE_CATEGORIES.map((option) => {
+            const selected = recCategory === option.value;
+            return (
+              <Pressable
+                key={option.value}
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
+                onPress={() => setRecCategory(option.value)}
+                style={{
+                  paddingHorizontal: spacing.md,
+                  paddingVertical: 8,
+                  borderRadius: radius.pill,
+                  borderWidth: 1,
+                  borderColor: selected ? colors.primary : colors.line,
+                  backgroundColor: selected ? colors.primarySoft : colors.surface,
+                }}
+              >
+                <AppText variant="caption" tone={selected ? "primary" : "secondary"}>
+                  {option.label}
+                </AppText>
+              </Pressable>
+            );
+          })}
+        </View>
+        <Button
+          label="Add recurring cost"
+          variant="secondary"
+          loading={saveRecurringExpense.isPending}
+          onPress={saveRecurring}
+          style={{ marginTop: spacing.lg }}
+        />
       </Sheet>
     </View>
   );

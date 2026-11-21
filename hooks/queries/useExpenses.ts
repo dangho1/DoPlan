@@ -1,5 +1,6 @@
 import { supabase } from '@/lib/supabase'
 import type { Expense, ExpenseInsert, UserProfile } from '@/lib/types'
+import type { Tables } from '@/database.types'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 export function useExpenses(childId: string | undefined) {
@@ -127,6 +128,160 @@ export function useUpdateChildCurrency(childId: string | undefined) {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['child', childId] })
       queryClient.invalidateQueries({ queryKey: ['children'] })
+    },
+  })
+}
+
+export type RecurringExpense = Tables<'recurring_expenses'>
+export type ExpenseSettlement = Tables<'expense_settlements'>
+
+export function useRecurringExpenses(childId: string | undefined) {
+  return useQuery({
+    queryKey: ['recurringExpenses', childId],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('recurring_expenses')
+        .select('*')
+        .eq('child_id', childId!)
+        .eq('is_active', true)
+        .order('day_of_month')
+
+      if (error) throw error
+      return (data ?? []) as RecurringExpense[]
+    },
+    enabled: !!childId,
+    staleTime: 2 * 60 * 1000,
+  })
+}
+
+export function useSaveRecurringExpense(childId: string | undefined) {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: async ({
+      template,
+      userId,
+    }: {
+      template: Omit<
+        RecurringExpense,
+        'id' | 'created_at' | 'child_id' | 'user_id' | 'is_active'
+      >
+      userId: string
+    }) => {
+      const { error } = await supabase.from('recurring_expenses').insert([
+        { ...template, child_id: childId!, user_id: userId, is_active: true },
+      ])
+
+      if (error) throw error
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['recurringExpenses', childId] })
+      queryClient.invalidateQueries({ queryKey: ['expenses', childId] })
+    },
+  })
+}
+
+export function useDeleteRecurringExpense(childId: string | undefined) {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: async (templateId: string) => {
+      const { error } = await supabase
+        .from('recurring_expenses')
+        .delete()
+        .eq('id', templateId)
+
+      if (error) throw error
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['recurringExpenses', childId] })
+    },
+  })
+}
+
+/**
+ * Create this month's expense row for every active template that is due.
+ * Safe to call on every load: the unique index on
+ * (recurring_expense_id, recurring_period) makes a repeat a no-op.
+ */
+export function useMaterialiseRecurringExpenses(childId: string | undefined) {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: async (templates: RecurringExpense[]) => {
+      const now = new Date()
+      const period = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`
+
+      for (const template of templates) {
+        if (new Date(`${template.start_date}T00:00:00`) > now) continue
+        if (template.day_of_month > now.getDate()) continue
+
+        const { error } = await supabase.from('expenses').insert({
+          child_id: childId!,
+          user_id: template.user_id,
+          description: template.description,
+          amount: template.amount,
+          category: template.category,
+          date: `${period.slice(0, 8)}${String(template.day_of_month).padStart(2, '0')}`,
+          payer: template.payer,
+          payer_user_id: template.payer_user_id,
+          recurring_expense_id: template.id,
+          recurring_period: period,
+          paid: false,
+        })
+
+        // 23505 = duplicate (already created this period).
+        if (error && error.code !== '23505') throw error
+      }
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['expenses', childId] })
+    },
+  })
+}
+
+export function useExpenseSettlements(childId: string | undefined) {
+  return useQuery({
+    queryKey: ['expenseSettlements', childId],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('expense_settlements')
+        .select('*')
+        .eq('child_id', childId!)
+        .order('date', { ascending: false })
+        .limit(20)
+
+      if (error) throw error
+      return (data ?? []) as ExpenseSettlement[]
+    },
+    enabled: !!childId,
+    staleTime: 2 * 60 * 1000,
+  })
+}
+
+export function useRecordSettlement(childId: string | undefined) {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: async (settlement: {
+      fromUserId: string
+      toUserId: string
+      amount: number
+      userId: string
+    }) => {
+      const { error } = await supabase.from('expense_settlements').insert({
+        child_id: childId!,
+        created_by: settlement.userId,
+        from_user_id: settlement.fromUserId,
+        to_user_id: settlement.toUserId,
+        amount: settlement.amount,
+        date: new Date().toISOString().split('T')[0],
+      })
+
+      if (error) throw error
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['expenseSettlements', childId] })
     },
   })
 }

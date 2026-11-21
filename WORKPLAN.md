@@ -46,7 +46,7 @@ Audit: [AUDIT.md](./AUDIT.md). Screens: [docs/screens](./docs/screens).
 | 13 | DOP-100 | Calendar: month swipe, tap-any-hour creation and drag-to-move | In Review |
 | 14 | DOP-98 | Recurring events: edit single vs series, alerts, persist reminders | In Review |
 | 15 | DOP-101 | Expenses: add payer_user_id and calculate balances by user | In Review |
-| 16 | DOP-97 | Expenses: categories, receipts, recurring expenses and settle-up history | Todo |
+| 16 | DOP-97 | Expenses: categories, receipts, recurring expenses and settle-up history | In Review |
 | 17 | DOP-111 | Activities: migrate weekday data, add exceptions and conflict warnings | Todo |
 | 18 | DOP-109 | Onboarding after signup: add first child and invite a co-parent | Todo |
 | 19 | DOP-113 | Offline cache and explicit error/retry states | Todo |

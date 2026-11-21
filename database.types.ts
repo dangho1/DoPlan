@@ -488,9 +488,91 @@ export type Database = {
         }
         Relationships: []
       }
+      expense_settlements: {
+        Row: {
+          amount: number
+          child_id: string
+          created_at: string
+          created_by: string
+          date: string
+          from_user_id: string
+          id: string
+          note: string | null
+          to_user_id: string
+        }
+        Insert: {
+          amount: number
+          child_id: string
+          created_at?: string
+          created_by: string
+          date?: string
+          from_user_id: string
+          id?: string
+          note?: string | null
+          to_user_id: string
+        }
+        Update: {
+          amount?: number
+          child_id?: string
+          created_at?: string
+          created_by?: string
+          date?: string
+          from_user_id?: string
+          id?: string
+          note?: string | null
+          to_user_id?: string
+        }
+        Relationships: []
+      }
+      recurring_expenses: {
+        Row: {
+          amount: number
+          category: string
+          child_id: string
+          created_at: string
+          day_of_month: number
+          description: string
+          id: string
+          is_active: boolean
+          payer: string
+          payer_user_id: string | null
+          start_date: string
+          user_id: string
+        }
+        Insert: {
+          amount: number
+          category?: string
+          child_id: string
+          created_at?: string
+          day_of_month?: number
+          description: string
+          id?: string
+          is_active?: boolean
+          payer: string
+          payer_user_id?: string | null
+          start_date?: string
+          user_id: string
+        }
+        Update: {
+          amount?: number
+          category?: string
+          child_id?: string
+          created_at?: string
+          day_of_month?: number
+          description?: string
+          id?: string
+          is_active?: boolean
+          payer?: string
+          payer_user_id?: string | null
+          start_date?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       expenses: {
         Row: {
           amount: number
+          category: string
           child_id: string
           created_at: string | null
           date: string
@@ -499,11 +581,15 @@ export type Database = {
           paid: boolean | null
           payer: string
           payer_user_id: string | null
+          receipt_url: string | null
+          recurring_expense_id: string | null
+          recurring_period: string | null
           updated_at: string | null
           user_id: string
         }
         Insert: {
           amount: number
+          category?: string
           child_id: string
           created_at?: string | null
           date: string
@@ -512,11 +598,15 @@ export type Database = {
           paid?: boolean | null
           payer: string
           payer_user_id?: string | null
+          receipt_url?: string | null
+          recurring_expense_id?: string | null
+          recurring_period?: string | null
           updated_at?: string | null
           user_id: string
         }
         Update: {
           amount?: number
+          category?: string
           child_id?: string
           created_at?: string | null
           date?: string
@@ -525,6 +615,9 @@ export type Database = {
           paid?: boolean | null
           payer?: string
           payer_user_id?: string | null
+          receipt_url?: string | null
+          recurring_expense_id?: string | null
+          recurring_period?: string | null
           updated_at?: string | null
           user_id?: string
         }
