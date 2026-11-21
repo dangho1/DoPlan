@@ -13,7 +13,6 @@ import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
 import { useRouter } from "expo-router";
 import React, { useState } from "react";
 import {
-  ActivityIndicator,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -31,6 +30,7 @@ import {
   IconButton,
   Screen,
   Sheet,
+  SkeletonRow,
 } from "../../components/ui";
 import { CHILD_COLOR_SWATCHES } from "../../constants/ChildColors";
 import { CoParentInvites } from "../../components/CoParentInvites";
@@ -342,8 +342,9 @@ export default function HomeScreen() {
         ) : null}
 
         {isLoading ? (
-          <View style={{ paddingVertical: 80, alignItems: "center" }}>
-            <ActivityIndicator color={colors.primary} />
+          <View>
+            <SkeletonRow />
+            <SkeletonRow />
           </View>
         ) : childrenFailed && children.length === 0 ? (
           <ErrorState

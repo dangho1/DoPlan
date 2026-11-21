@@ -18,6 +18,7 @@ import { useTypingIndicator } from "@/hooks/useTypingIndicator";
 import { AttachmentMessage } from "@/components/chat/AttachmentMessage";
 import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
+import { ensurePhotoPermission } from "@/lib/photoPermission";
 import { supabase } from "@/lib/supabase";
 import type { Message } from "@/lib/types";
 import { Ionicons } from "@expo/vector-icons";
@@ -223,6 +224,8 @@ export default function ChatConversationScreen() {
   };
 
   const pickPhoto = async () => {
+    if (!(await ensurePhotoPermission())) return;
+
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ["images"],
       quality: 0.7,

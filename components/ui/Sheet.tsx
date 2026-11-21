@@ -133,12 +133,15 @@ export function Sheet({
             {scroll ? (
               <KeyboardAwareScrollView
                 keyboardShouldPersistTaps="handled"
+                keyboardDismissMode="interactive"
                 showsVerticalScrollIndicator={false}
                 bottomOffset={24}
                 contentContainerStyle={[
                   {
                     paddingHorizontal: spacing.xl,
-                    paddingBottom: spacing.lg,
+                    // Leave room for the sticky footer when the keyboard is up;
+                    // the last field used to sit underneath it.
+                    paddingBottom: spacing.xxxl,
                   },
                   contentStyle,
                 ]}

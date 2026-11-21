@@ -38,6 +38,7 @@ import {
   ScreenHeader,
   Segmented,
   Sheet,
+  SkeletonRow,
 } from "../../../components/ui";
 
 type Mode = "chats" | "requests" | "friends";
@@ -275,10 +276,10 @@ export default function FriendshipsScreen() {
         ) : null}
 
         {loading ? (
-          <View style={{ paddingVertical: 60, alignItems: "center" }}>
-            <AppText variant="callout" tone="secondary">
-              Loading…
-            </AppText>
+          <View>
+            <SkeletonRow />
+            <SkeletonRow />
+            <SkeletonRow />
           </View>
         ) : mode === "chats" && conversationsFailed ? (
           <ErrorState

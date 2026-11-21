@@ -26,6 +26,7 @@ import {
   describeImageUploadError,
   prepareImageUpload,
 } from "../../lib/imageUpload";
+import { ensurePhotoPermission } from "../../lib/photoPermission";
 import type { UserProfile } from "../../lib/types";
 
 function InfoRow({
@@ -72,11 +73,7 @@ export default function ProfileScreen() {
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
 
   const handlePickProfileImage = async () => {
-    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (status !== "granted") {
-      Alert.alert("Photo access needed", "Allow photo access to change your picture.");
-      return;
-    }
+    if (!(await ensurePhotoPermission())) return;
 
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ImagePicker.MediaTypeOptions.Images,

@@ -12,4 +12,5 @@ export { Screen, ScreenScroll } from "./Screen";
 export { Section } from "./Section";
 export { Chip, Segmented } from "./Segmented";
 export { Sheet } from "./Sheet";
+export { Skeleton, SkeletonRow } from "./Skeleton";
 export { TimeField, formatTimeLabel, normalizeTime } from "./TimeField";

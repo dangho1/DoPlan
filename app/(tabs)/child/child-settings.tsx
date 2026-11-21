@@ -33,6 +33,7 @@ import {
   describeImageUploadError,
   prepareImageUpload,
 } from "@/lib/imageUpload";
+import { ensurePhotoPermission } from "@/lib/photoPermission";
 
 interface Parent {
   user_id: string;
@@ -167,11 +168,7 @@ export default function ChildSettings({
   };
 
   const handlePickChildAvatar = async () => {
-    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (status !== "granted") {
-      Alert.alert("Photo access needed", "Allow photo access to change the picture.");
-      return;
-    }
+    if (!(await ensurePhotoPermission())) return;
 
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ImagePicker.MediaTypeOptions.Images,

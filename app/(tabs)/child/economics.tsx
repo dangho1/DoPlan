@@ -23,6 +23,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Linking, Pressable, ScrollView, View } from "react-native";
 import * as ImagePicker from "expo-image-picker";
+import { ensurePhotoPermission } from "@/lib/photoPermission";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   AppText,
@@ -37,6 +38,7 @@ import {
   Section,
   Segmented,
   Sheet,
+  SkeletonRow,
 } from "../../../components/ui";
 
 interface EconomicsProps {
@@ -362,6 +364,8 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
   }, [recurringExpenses, materialiseRecurring]);
 
   const pickReceipt = async () => {
+    if (!(await ensurePhotoPermission())) return;
+
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ["images"],
       quality: 0.6,
