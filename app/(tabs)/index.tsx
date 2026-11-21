@@ -1,5 +1,9 @@
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useAddChild, useChildren } from "@/hooks/queries/useChildren";
+import {
+  useGuardianCounts,
+  useInviteChildGuardian,
+} from "@/hooks/queries/useChildInvites";
 import { useUpcomingEvents } from "@/hooks/queries/useUpcomingEvents";
 import { useUserProfile } from "@/hooks/queries/useUserProfile";
 import { useTheme } from "@/hooks/useTheme";
@@ -19,6 +23,7 @@ import {
   AppText,
   Avatar,
   Button,
+  Card,
   DateField,
   EmptyState,
   Field,
@@ -138,11 +143,25 @@ export default function HomeScreen() {
 
   const { data: children = [], isLoading, refetch, isRefetching } = useChildren(userId);
   const addChild = useAddChild(userId);
+  const { data: guardianCounts = {} } = useGuardianCounts(
+    children.map((child) => child.id),
+  );
 
   const [sheetVisible, setSheetVisible] = useState(false);
   const [name, setName] = useState("");
   const [birthDate, setBirthDate] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
+
+  // Onboarding: after the first child exists, offer the co-parent invite once.
+  const [inviteChild, setInviteChild] = useState<Child | null>(null);
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [inviteError, setInviteError] = useState<string | null>(null);
+  const [inviteSent, setInviteSent] = useState<string | null>(null);
+  const inviteGuardian = useInviteChildGuardian(inviteChild?.id);
+
+  const childWithoutCoParent = children.find(
+    (child) => (guardianCounts[child.id] ?? 1) <= 1,
+  );
 
   const displayName = profile?.first_name || profile?.display_name || "";
   const greeting = (() => {
@@ -173,10 +192,16 @@ export default function HomeScreen() {
     addChild.mutate(
       { name: name.trim(), dateOfBirth: birthDate },
       {
-        onSuccess: () => {
+        onSuccess: (child) => {
           setSheetVisible(false);
           setName("");
           setBirthDate("");
+          if (child) {
+            setInviteChild(child as Child);
+            setInviteEmail("");
+            setInviteError(null);
+            setInviteSent(null);
+          }
         },
         onError: (error) => {
           if (error instanceof Error && error.message === "duplicate-child-name") {
@@ -192,6 +217,42 @@ export default function HomeScreen() {
         },
       },
     );
+  };
+
+  const openInvite = (child: Child) => {
+    setInviteChild(child);
+    setInviteEmail("");
+    setInviteError(null);
+    setInviteSent(null);
+  };
+
+  const handleInvite = async () => {
+    if (!inviteEmail.trim()) {
+      setInviteError("Enter the email they signed up with.");
+      return;
+    }
+
+    setInviteError(null);
+    try {
+      const { status, displayName } = await inviteGuardian.mutateAsync(
+        inviteEmail.trim(),
+      );
+
+      if (status === "invited") {
+        setInviteSent(
+          `${displayName ?? "They"} will see the invite next time they open DoPlan.`,
+        );
+        setInviteEmail("");
+      } else if (status === "already_guardian") {
+        setInviteError("They already have access.");
+      } else if (status === "not_found") {
+        setInviteError("No DoPlan account uses that email.");
+      } else {
+        setInviteError("Couldn't send the invite. Please try again.");
+      }
+    } catch {
+      setInviteError("Couldn't send the invite. Please try again.");
+    }
   };
 
   return (
@@ -236,6 +297,42 @@ export default function HomeScreen() {
         }
       >
         <CoParentInvites />
+
+        {!isLoading && childWithoutCoParent ? (
+          <Card style={{ marginBottom: spacing.xl }}>
+            <View
+              style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}
+            >
+              <View
+                style={{
+                  width: 44,
+                  height: 44,
+                  borderRadius: 22,
+                  backgroundColor: colors.primarySoft,
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <Ionicons name="people-outline" size={22} color={colors.primary} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <AppText variant="callout" weight="600">
+                  Share {childWithoutCoParent.name} with a co-parent
+                </AppText>
+                <AppText variant="caption" tone="secondary">
+                  They see the calendar, expenses and custody plan — after they
+                  accept.
+                </AppText>
+              </View>
+            </View>
+            <Button
+              label="Send invite"
+              variant="secondary"
+              onPress={() => openInvite(childWithoutCoParent)}
+              style={{ marginTop: spacing.md }}
+            />
+          </Card>
+        ) : null}
 
         {isLoading ? (
           <View style={{ paddingVertical: 80, alignItems: "center" }}>
@@ -328,6 +425,54 @@ export default function HomeScreen() {
             {formError}
           </AppText>
         ) : null}
+      </Sheet>
+
+      <Sheet
+        visible={!!inviteChild}
+        onClose={() => setInviteChild(null)}
+        title="Add a co-parent"
+        subtitle={
+          inviteChild
+            ? `Invite someone to share ${inviteChild.name}'s calendar.`
+            : undefined
+        }
+        footer={
+          <Button
+            label="Send invite"
+            loading={inviteGuardian.isPending}
+            onPress={handleInvite}
+          />
+        }
+      >
+        <Field
+          label="Their email"
+          value={inviteEmail}
+          onChangeText={(value) => {
+            setInviteEmail(value);
+            setInviteError(null);
+          }}
+          error={inviteError}
+          keyboardType="email-address"
+          autoCapitalize="none"
+          autoCorrect={false}
+          placeholder="parent@example.com"
+          icon="mail-outline"
+        />
+        <AppText variant="footnote" tone="secondary">
+          They must already have a DoPlan account. Access starts only when they
+          accept.
+        </AppText>
+        {inviteSent ? (
+          <AppText variant="footnote" tone="primary" style={{ marginTop: spacing.md }}>
+            {inviteSent}
+          </AppText>
+        ) : null}
+        <Button
+          label="Not now"
+          variant="ghost"
+          onPress={() => setInviteChild(null)}
+          style={{ marginTop: spacing.lg }}
+        />
       </Sheet>
     </Screen>
   );

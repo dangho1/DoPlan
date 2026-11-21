@@ -128,3 +128,28 @@ export function useRevokeChildInvite(childId: string | undefined) {
     },
   });
 }
+
+/** Number of guardians per child, used by the Home onboarding nudge. */
+export function useGuardianCounts(childIds: string[]) {
+  const key = [...childIds].sort().join(",");
+
+  return useQuery({
+    queryKey: ["guardianCounts", key],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("user_children")
+        .select("child_id")
+        .in("child_id", childIds);
+
+      if (error) throw error;
+
+      const counts: Record<string, number> = {};
+      for (const row of data ?? []) {
+        counts[row.child_id] = (counts[row.child_id] ?? 0) + 1;
+      }
+      return counts;
+    },
+    enabled: childIds.length > 0,
+    staleTime: 60 * 1000,
+  });
+}
