@@ -101,6 +101,8 @@ export function DayTimeline({
             {allDayEvents.map((event) => (
               <TouchableOpacity
                 key={event.id}
+                accessibilityRole="button"
+                accessibilityLabel={`All day: ${event.activity_name}`}
                 style={[
                   styles.allDayChip,
                   {
@@ -307,6 +309,8 @@ function TimelineEventBlock({
   if (!draggable) {
     return (
       <TouchableOpacity
+        accessibilityRole="button"
+        accessibilityLabel={`${event.activity_name}, ${startLabel} to ${endLabel}`}
         style={blockStyle}
         hitSlop={EVENT_BLOCK_HIT_SLOP}
         onPress={onPress}

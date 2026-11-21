@@ -2125,8 +2125,8 @@ export default function Calendar({
             style={[
               styles.dayCustodyNote,
               {
-                backgroundColor: isDarkMode ? "#2A2418" : "#FFF7E6",
-                borderColor: isDarkMode ? "#8A6D2F" : "#F5C35B",
+                backgroundColor: theme.warningSoft,
+                borderColor: theme.warning,
               },
             ]}
           >
@@ -2608,6 +2608,7 @@ export default function Calendar({
         <View style={styles.monthControls}>
           <TouchableOpacity
             onPress={() => navigateMonth("prev")}
+            hitSlop={8}
             style={styles.navButton}
             accessibilityRole="button"
             accessibilityLabel="Previous month"
@@ -2619,6 +2620,7 @@ export default function Calendar({
           </AppText>
           <TouchableOpacity
             onPress={() => navigateMonth("next")}
+            hitSlop={8}
             style={styles.navButton}
             accessibilityRole="button"
             accessibilityLabel="Next month"
@@ -2652,6 +2654,7 @@ export default function Calendar({
           <View style={styles.monthControls}>
             <TouchableOpacity
               onPress={() => navigateWeek("prev")}
+              hitSlop={8}
               style={styles.navButton}
               accessibilityRole="button"
               accessibilityLabel="Previous week"
@@ -2676,6 +2679,7 @@ export default function Calendar({
             </AppText>
             <TouchableOpacity
               onPress={() => navigateWeek("next")}
+              hitSlop={8}
               style={styles.navButton}
               accessibilityRole="button"
               accessibilityLabel="Next week"
@@ -2737,6 +2741,13 @@ export default function Calendar({
                     return (
                       <TouchableOpacity
                         key={`${weekIndex}-${dayIndex}`}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${dayObj.date.toLocaleDateString(
+                          undefined,
+                          { weekday: "long", month: "long", day: "numeric" },
+                        )}, ${dayEvents.length} ${
+                          dayEvents.length === 1 ? "event" : "events"
+                        }`}
                         style={[
                           styles.dayCell,
                           {
@@ -3129,7 +3140,7 @@ export default function Calendar({
                 width: 22,
                 height: 22,
                 borderRadius: 11,
-                backgroundColor: "#FFFFFF",
+                backgroundColor: theme.cardBackground,
               }}
             />
           </View>
@@ -3538,6 +3549,9 @@ export default function Calendar({
                             return (
                               <TouchableOpacity
                                 key={day}
+                                accessibilityRole="button"
+                                accessibilityState={{ selected: isSelected }}
+                                accessibilityLabel={`${day} with ${parent.name}`}
                                 style={[
                                   styles.dayButton,
                                   {
