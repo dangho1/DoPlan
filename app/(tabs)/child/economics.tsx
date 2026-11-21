@@ -1,6 +1,5 @@
-import { Colors } from "@/constants/Colors";
-import { useColorScheme } from "@/hooks/useColorScheme";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { useTheme } from "@/hooks/useTheme";
 import { useChild } from "@/hooks/queries/useChildren";
 import {
   useChildParents,
@@ -12,22 +11,24 @@ import {
 } from "@/hooks/queries/useExpenses";
 import type { Expense } from "@/lib/types";
 import { Ionicons } from "@expo/vector-icons";
+import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
+import { Alert, Pressable, ScrollView, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
-  Alert,
-  FlatList,
-  InputAccessoryView,
-  Keyboard,
-  Modal,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
-} from "react-native";
+  AppText,
+  Button,
+  Card,
+  DateField,
+  EmptyState,
+  Field,
+  IconButton,
+  ScreenHeader,
+  Section,
+  Segmented,
+  Sheet,
+} from "../../../components/ui";
 
 interface EconomicsProps {
   childName?: string;
@@ -35,9 +36,6 @@ interface EconomicsProps {
   onBack?: () => void;
 }
 
-// DOP-42: short, Swedish-team-friendly currency list. SEK is first/default
-// since this is a Swedish team; the DB default (see supabase/children_currency.sql)
-// matches. A small local lookup keeps this dependency-free (no i18n library).
 const CURRENCY_OPTIONS = ["SEK", "USD", "EUR", "GBP", "NOK", "DKK"] as const;
 type CurrencyCode = (typeof CURRENCY_OPTIONS)[number];
 const DEFAULT_CURRENCY: CurrencyCode = "SEK";
@@ -54,40 +52,33 @@ const CURRENCY_FORMAT: Record<CurrencyCode, { symbol: string; position: "prefix"
 const isCurrencyCode = (value: string | null | undefined): value is CurrencyCode =>
   !!value && (CURRENCY_OPTIONS as readonly string[]).includes(value);
 
-// DOP-44: even-split balance calculator.
-// balance.amount > 0 means that parent is owed money (paid more than their
-// fair share); < 0 means they owe money.
 type ParentBalance = { name: string; amount: number };
 type Settlement = { from: string; to: string; amount: number };
 
 const computeSettlements = (balances: ParentBalance[]): Settlement[] => {
   const EPSILON = 0.01;
   const creditors = balances
-    .filter((b) => b.amount > EPSILON)
-    .map((b) => ({ name: b.name, amount: b.amount }))
+    .filter((balance) => balance.amount > EPSILON)
+    .map((balance) => ({ ...balance }))
     .sort((a, b) => b.amount - a.amount);
   const debtors = balances
-    .filter((b) => b.amount < -EPSILON)
-    .map((b) => ({ name: b.name, amount: -b.amount }))
+    .filter((balance) => balance.amount < -EPSILON)
+    .map((balance) => ({ name: balance.name, amount: -balance.amount }))
     .sort((a, b) => b.amount - a.amount);
 
   const settlements: Settlement[] = [];
-  let i = 0;
-  let j = 0;
-  while (i < debtors.length && j < creditors.length) {
-    const debtor = debtors[i];
-    const creditor = creditors[j];
+  let debtorIndex = 0;
+  let creditorIndex = 0;
+
+  while (debtorIndex < debtors.length && creditorIndex < creditors.length) {
+    const debtor = debtors[debtorIndex];
+    const creditor = creditors[creditorIndex];
     const amount = Math.min(debtor.amount, creditor.amount);
-
-    if (amount > EPSILON) {
-      settlements.push({ from: debtor.name, to: creditor.name, amount });
-    }
-
+    if (amount > EPSILON) settlements.push({ from: debtor.name, to: creditor.name, amount });
     debtor.amount -= amount;
     creditor.amount -= amount;
-
-    if (debtor.amount <= EPSILON) i += 1;
-    if (creditor.amount <= EPSILON) j += 1;
+    if (debtor.amount <= EPSILON) debtorIndex += 1;
+    if (creditor.amount <= EPSILON) creditorIndex += 1;
   }
 
   return settlements;
@@ -95,20 +86,18 @@ const computeSettlements = (balances: ParentBalance[]): Settlement[] => {
 
 export default function Economics({ childName, childId, onBack }: EconomicsProps) {
   const router = useRouter();
+  const { colors, spacing, radius } = useTheme();
+  const insets = useSafeAreaInsets();
+  const tabBarHeight = useBottomTabBarHeight();
+
   const params = useLocalSearchParams<{ childName?: string; childId?: string }>();
   const resolvedChildName =
     childName ?? (typeof params.childName === "string" ? params.childName : "");
-  const resolvedChildId =
-    childId ?? (typeof params.childId === "string" ? params.childId : "");
+  const resolvedChildId = childId ?? (typeof params.childId === "string" ? params.childId : "");
   const handleBack = onBack ?? (() => router.back());
-  const colorScheme = useColorScheme();
-  const expenseDescriptionAccessoryId = "economicsExpenseDescriptionInputAccessory";
-  const expenseAmountAccessoryId = "economicsExpenseAmountInputAccessory";
-  const expenseDateAccessoryId = "economicsExpenseDateInputAccessory";
 
   const { data: currentUser } = useCurrentUser();
   const userId = currentUser?.id;
-
   const { data: expenses = [], isLoading } = useExpenses(resolvedChildId);
   const { data: parents = [] } = useChildParents(resolvedChildId);
   const { data: child } = useChild(resolvedChildId);
@@ -117,1309 +106,518 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
   const toggleExpensePaid = useToggleExpensePaid(resolvedChildId);
   const updateChildCurrency = useUpdateChildCurrency(resolvedChildId);
 
-  const currency: CurrencyCode = isCurrencyCode(child?.currency)
-    ? child.currency
-    : DEFAULT_CURRENCY;
+  const currency: CurrencyCode = isCurrencyCode(child?.currency) ? child.currency : DEFAULT_CURRENCY;
 
-  const [modalVisible, setModalVisible] = useState(false);
-  const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
-  const [showPayerDropdown, setShowPayerDropdown] = useState(false);
-  const [timeFilter, setTimeFilter] = useState<"week" | "month" | "year" | "total">(
-    "total",
-  );
-  const [paidFilter, setPaidFilter] = useState<"all" | "paid" | "unpaid">("all");
-
+  const [timeFilter, setTimeFilter] = useState<"week" | "month" | "year" | "total">("month");
+  const [paidFilter, setPaidFilter] = useState<"all" | "unpaid" | "paid">("all");
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [editing, setEditing] = useState<Expense | null>(null);
   const [description, setDescription] = useState("");
   const [amount, setAmount] = useState("");
   const [date, setDate] = useState(() => new Date().toISOString().split("T")[0]);
   const [payer, setPayer] = useState("");
+  const [formError, setFormError] = useState<string | null>(null);
 
-  const resetForm = () => {
-    setDescription("");
-    setAmount("");
-    setDate(new Date().toISOString().split("T")[0]);
-    setPayer("");
-    setEditingExpense(null);
-  };
+  const parentNames = parents.map((parent) => getParentDisplayName(parent));
 
-  const openAddModal = () => {
-    resetForm();
-    setModalVisible(true);
-  };
-
-  const openEditModal = (expense: Expense) => {
-    setDescription(expense.description);
-    setAmount(expense.amount.toString());
-    setDate(expense.date);
-    setPayer(expense.payer);
-    setEditingExpense(expense);
-    setModalVisible(true);
-  };
-
-  const handleSave = () => {
-    if (!description.trim() || !amount.trim() || !date.trim() || !payer.trim()) {
-      Alert.alert("Error", "Please fill in all fields");
-      return;
-    }
-
-    const numericAmount = parseFloat(amount);
-    if (isNaN(numericAmount) || numericAmount <= 0) {
-      Alert.alert("Error", "Please enter a valid amount");
-      return;
-    }
-    if (!userId) {
-      Alert.alert("Error", "Failed to get user information");
-      return;
-    }
-
-    saveExpense.mutate({
-      expense: {
-        description: description.trim(),
-        amount: numericAmount,
-        date,
-        payer: payer.trim(),
-      },
-      userId,
-      editingId: editingExpense?.id,
-    }, {
-      onSuccess: () => {
-        setModalVisible(false);
-        resetForm();
-      },
-      onError: () => Alert.alert("Error", "Failed to save expense"),
-    });
-  };
-
-  const handleDelete = (expenseId: string) => {
-    Alert.alert("Delete Expense", "Are you sure you want to delete this expense?", [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Delete",
-        style: "destructive",
-        onPress: () => {
-          deleteExpense.mutate(expenseId, {
-            onSuccess: () => {
-              setModalVisible(false);
-              resetForm();
-            },
-            onError: () => Alert.alert("Error", "Failed to delete expense"),
-          });
-        },
-      },
-    ]);
-  };
-
-  const handleTogglePaid = (expense: Expense) => {
-    toggleExpensePaid.mutate(
-      { expenseId: expense.id, paid: !expense.paid },
-      { onError: () => Alert.alert("Error", "Failed to update paid status") },
+  function getParentDisplayName(parent: (typeof parents)[number]) {
+    return (
+      parent.display_name || `${parent.first_name} ${parent.last_name}`.trim() || parent.email
     );
-  };
-
-  const handleSelectCurrency = (code: CurrencyCode) => {
-    if (code === currency) return;
-    updateChildCurrency.mutate(code, {
-      onError: () => Alert.alert("Error", "Failed to update currency"),
-    });
-  };
-
-  const getParentDisplayName = (parent: (typeof parents)[0]) => {
-    if (parent.display_name) return parent.display_name;
-    return `${parent.first_name} ${parent.last_name}`.trim() || parent.email;
-  };
+  }
 
   const toLocalDate = (dateString: string) => new Date(`${dateString}T00:00:00`);
 
-  const getFilteredExpenses = (filter: "week" | "month" | "year" | "total") => {
+  const filteredByPeriod = useMemo(() => {
     const now = new Date();
     const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
 
-    if (filter === "week") {
+    if (timeFilter === "week") {
       const dayOfWeek = startOfToday.getDay();
       const mondayOffset = dayOfWeek === 0 ? 6 : dayOfWeek - 1;
       const startOfWeek = new Date(startOfToday);
       startOfWeek.setDate(startOfWeek.getDate() - mondayOffset);
-      return expenses.filter((e) => toLocalDate(e.date) >= startOfWeek);
+      return expenses.filter((expense) => toLocalDate(expense.date) >= startOfWeek);
     }
-    if (filter === "month") {
+    if (timeFilter === "month") {
       const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-      return expenses.filter((e) => toLocalDate(e.date) >= startOfMonth);
+      return expenses.filter((expense) => toLocalDate(expense.date) >= startOfMonth);
     }
-    if (filter === "year") {
+    if (timeFilter === "year") {
       const startOfYear = new Date(now.getFullYear(), 0, 1);
-      return expenses.filter((e) => toLocalDate(e.date) >= startOfYear);
+      return expenses.filter((expense) => toLocalDate(expense.date) >= startOfYear);
     }
     return expenses;
-  };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [expenses, timeFilter]);
 
-  const getTotalExpenses = () =>
-    getFilteredExpenses(timeFilter).reduce((t, e) => t + e.amount, 0);
-
-  const getTotalsByPayer = () => {
-    const totals: Record<
-      string,
-      { week: number; month: number; year: number; total: number }
-    > = {};
-
-    const accumulate = (entries: Expense[], key: "week" | "month" | "year" | "total") => {
-      entries.forEach((e) => {
-        const p = e.payer?.trim() || "Unknown";
-        if (!totals[p]) totals[p] = { week: 0, month: 0, year: 0, total: 0 };
-        totals[p][key] += e.amount;
-      });
-    };
-
-    accumulate(getFilteredExpenses("week"), "week");
-    accumulate(getFilteredExpenses("month"), "month");
-    accumulate(getFilteredExpenses("year"), "year");
-    accumulate(getFilteredExpenses("total"), "total");
-
-    return Object.entries(totals)
-      .map(([payerName, totalsByPeriod]) => ({ payerName, totalsByPeriod }))
-      .sort((a, b) => b.totalsByPeriod.total - a.totalsByPeriod.total);
-  };
-
-  const getFilterLabel = () => {
-    if (timeFilter === "week") return "This Week";
-    if (timeFilter === "month") return "This Month";
-    if (timeFilter === "year") return "This Year";
-    return "Total";
-  };
-
-  // DOP-44: assumes expenses are split evenly among all parents linked to the
-  // child (not just the distinct set of payers seen in expenses so far).
-  // Only expenses whose `payer` matches a currently-linked parent's display
-  // name are counted, so the resulting balances always net out to zero.
-  const getParentBalances = (): { balances: ParentBalance[]; fairShare: number } => {
-    if (parents.length < 2) return { balances: [], fairShare: 0 };
-
-    const parentNames = parents.map((p) => getParentDisplayName(p));
-    const paidByParent = new Map<string, number>(parentNames.map((name) => [name, 0]));
-
-    let totalMatched = 0;
-    expenses.forEach((e) => {
-      const normalizedPayer = e.payer?.trim().toLowerCase();
-      const matchedName = parentNames.find(
-        (name) => name.trim().toLowerCase() === normalizedPayer,
-      );
-      if (matchedName) {
-        paidByParent.set(matchedName, (paidByParent.get(matchedName) ?? 0) + e.amount);
-        totalMatched += e.amount;
-      }
-    });
-
-    const fairShare = totalMatched / parentNames.length;
-    const balances = parentNames.map((name) => ({
-      name,
-      amount: (paidByParent.get(name) ?? 0) - fairShare,
-    }));
-
-    return { balances, fairShare };
-  };
-
-  const getPaidFilteredExpenses = () => {
-    if (paidFilter === "paid") return expenses.filter((e) => !!e.paid);
-    if (paidFilter === "unpaid") return expenses.filter((e) => !e.paid);
-    return expenses;
-  };
+  const visibleExpenses = useMemo(() => {
+    const list =
+      paidFilter === "paid"
+        ? expenses.filter((expense) => !!expense.paid)
+        : paidFilter === "unpaid"
+          ? expenses.filter((expense) => !expense.paid)
+          : expenses;
+    return [...list].sort((a, b) => (a.date < b.date ? 1 : -1));
+  }, [expenses, paidFilter]);
 
   const formatCurrency = (value: number) => {
     const { symbol, position } = CURRENCY_FORMAT[currency];
-    return position === "prefix" ? `${symbol}${value.toFixed(2)}` : `${value.toFixed(2)} ${symbol}`;
+    const formatted = value.toLocaleString(undefined, {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
+    return position === "prefix" ? `${symbol}${formatted}` : `${formatted} ${symbol}`;
   };
-  const formatDate = (dateString: string) => new Date(dateString).toLocaleDateString();
 
-  const renderExpenseItem = ({ item }: { item: Expense }) => {
-    const isPaid = !!item.paid;
+  const periodTotal = filteredByPeriod.reduce((total, expense) => total + expense.amount, 0);
+  const unpaidTotal = expenses
+    .filter((expense) => !expense.paid)
+    .reduce((total, expense) => total + expense.amount, 0);
 
-    return (
-      <View
-        style={[
-          styles.expenseItem,
-          {
-            backgroundColor: Colors[colorScheme ?? "light"].cardBackground,
-            opacity: isPaid ? 0.7 : 1,
-          },
-        ]}
-      >
-        <View style={styles.expenseContent}>
-          <View style={styles.expenseHeader}>
-            <Text
-              style={[
-                styles.expenseDescription,
-                { color: Colors[colorScheme ?? "light"].text },
-                isPaid && styles.expenseDescriptionPaid,
-              ]}
-            >
-              {item.description}
-            </Text>
-            <Text
-              style={[
-                styles.expenseAmount,
-                { color: Colors[colorScheme ?? "light"].tint },
-              ]}
-            >
-              {formatCurrency(item.amount)}
-            </Text>
-          </View>
-          <View style={styles.expenseDetails}>
-            <Text
-              style={[
-                styles.expenseDate,
-                { color: Colors[colorScheme ?? "light"].textSecondary },
-              ]}
-            >
-              {formatDate(item.date)}
-            </Text>
-            <Text
-              style={[
-                styles.expensePayer,
-                { color: Colors[colorScheme ?? "light"].textSecondary },
-              ]}
-            >
-              Paid by: {item.payer}
-            </Text>
-          </View>
-          {isPaid && (
-            <View style={styles.paidBadge}>
-              <Ionicons name="checkmark-circle" size={14} color={Colors[colorScheme ?? "light"].tint} />
-              <Text style={[styles.paidBadgeText, { color: Colors[colorScheme ?? "light"].tint }]}>
-                Paid
-              </Text>
-            </View>
-          )}
-        </View>
-        <View style={styles.expenseActions}>
-          <TouchableOpacity
-            onPress={() => openEditModal(item)}
-            style={[
-              styles.actionButton,
-              { backgroundColor: Colors[colorScheme ?? "light"].tint },
-            ]}
-          >
-            <Text
-              style={[
-                styles.actionButtonText,
-                { color: Colors[colorScheme ?? "light"].buttonText },
-              ]}
-            >
-              Edit
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            onPress={() => handleTogglePaid(item)}
-            style={[
-              styles.actionButton,
-              isPaid
-                ? { backgroundColor: Colors[colorScheme ?? "light"].tint }
-                : {
-                    backgroundColor: Colors[colorScheme ?? "light"].inputBackground,
-                    borderWidth: 1,
-                    borderColor: Colors[colorScheme ?? "light"].border,
-                  },
-            ]}
-          >
-            <Text
-              style={[
-                styles.actionButtonText,
-                {
-                  color: isPaid
-                    ? Colors[colorScheme ?? "light"].buttonText
-                    : Colors[colorScheme ?? "light"].text,
-                },
-              ]}
-            >
-              {isPaid ? "Paid ✓" : "Mark paid"}
-            </Text>
-          </TouchableOpacity>
-        </View>
-      </View>
+  const balances = useMemo(() => {
+    if (parents.length < 2) return { balances: [] as ParentBalance[], fairShare: 0 };
+
+    const names = parents.map((parent) => getParentDisplayName(parent));
+    const paidByParent = new Map<string, number>(names.map((name) => [name, 0]));
+    let totalMatched = 0;
+
+    expenses.forEach((expense) => {
+      const normalized = expense.payer?.trim().toLowerCase();
+      const matched = names.find((name) => name.trim().toLowerCase() === normalized);
+      if (matched) {
+        paidByParent.set(matched, (paidByParent.get(matched) ?? 0) + expense.amount);
+        totalMatched += expense.amount;
+      }
+    });
+
+    const fairShare = totalMatched / names.length;
+    return {
+      fairShare,
+      balances: names.map((name) => ({
+        name,
+        amount: (paidByParent.get(name) ?? 0) - fairShare,
+      })),
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [expenses, parents]);
+
+  const settlements = computeSettlements(balances.balances);
+
+  const openAdd = () => {
+    setEditing(null);
+    setDescription("");
+    setAmount("");
+    setDate(new Date().toISOString().split("T")[0]);
+    setPayer(parentNames[0] ?? "");
+    setFormError(null);
+    setSheetOpen(true);
+  };
+
+  const openEdit = (expense: Expense) => {
+    setEditing(expense);
+    setDescription(expense.description);
+    setAmount(expense.amount.toString());
+    setDate(expense.date);
+    setPayer(expense.payer);
+    setFormError(null);
+    setSheetOpen(true);
+  };
+
+  const handleSave = () => {
+    if (!description.trim()) {
+      setFormError("What was this expense for?");
+      return;
+    }
+    const numericAmount = Number.parseFloat(amount.replace(",", "."));
+    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+      setFormError("Enter an amount greater than zero.");
+      return;
+    }
+    if (!date) {
+      setFormError("Choose a date.");
+      return;
+    }
+    if (!payer.trim()) {
+      setFormError("Choose who paid.");
+      return;
+    }
+    if (!userId) return;
+
+    saveExpense.mutate(
+      {
+        expense: {
+          description: description.trim(),
+          amount: numericAmount,
+          date,
+          payer: payer.trim(),
+        },
+        userId,
+        editingId: editing?.id,
+      },
+      {
+        onSuccess: () => {
+          setSheetOpen(false);
+        },
+        onError: () => setFormError("Couldn't save this expense. Try again."),
+      },
     );
   };
 
-  if (isLoading) {
-    return (
-      <View
-        style={[
-          styles.container,
-          { backgroundColor: Colors[colorScheme ?? "light"].background },
-        ]}
-      >
-        <View style={styles.loadingContainer}>
-          <Text
-            style={[styles.loadingText, { color: Colors[colorScheme ?? "light"].text }]}
-          >
-            Loading expenses...
-          </Text>
-        </View>
-      </View>
-    );
-  }
+  const confirmDelete = () => {
+    if (!editing) return;
+    Alert.alert("Delete expense?", "This removes it for everyone sharing this child.", [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Delete",
+        style: "destructive",
+        onPress: () =>
+          deleteExpense.mutate(editing.id, {
+            onSuccess: () => setSheetOpen(false),
+            onError: () => Alert.alert("Couldn't delete", "Please try again."),
+          }),
+      },
+    ]);
+  };
+
+  const handleCurrency = (code: CurrencyCode) => {
+    if (code === currency) return;
+    updateChildCurrency.mutate(code, {
+      onError: () => Alert.alert("Couldn't update currency", "Please try again."),
+    });
+  };
 
   return (
-    <View
-      style={[
-        styles.container,
-        { backgroundColor: Colors[colorScheme ?? "light"].background },
-      ]}
-    >
-      <View style={styles.header}>
-        <TouchableOpacity onPress={handleBack} style={styles.backButton}>
-          <Ionicons
-            name="arrow-back"
-            size={24}
-            color={Colors[colorScheme ?? "light"].text}
-          />
-        </TouchableOpacity>
-        <Text
-          style={[styles.headerTitle, { color: Colors[colorScheme ?? "light"].text }]}
-        >
-          Expenses - {resolvedChildName}
-        </Text>
-      </View>
+    <View style={{ flex: 1, backgroundColor: colors.canvas, paddingTop: insets.top }}>
+      <ScreenHeader
+        title="Expenses"
+        subtitle={resolvedChildName || undefined}
+        showBack
+        onBack={handleBack}
+        right={<IconButton icon="add" label="Add expense" onPress={openAdd} filled />}
+      />
 
-      <View style={styles.content}>
-        <View
-          style={[
-            styles.summaryCard,
-            { backgroundColor: Colors[colorScheme ?? "light"].cardBackground },
-          ]}
-        >
-          <Text
-            style={[styles.summaryTitle, { color: Colors[colorScheme ?? "light"].text }]}
-          >
-            Currency
-          </Text>
-          <View style={styles.currencyContainer}>
-            {CURRENCY_OPTIONS.map((code) => (
-              <TouchableOpacity
-                key={code}
-                style={[
-                  styles.currencyButton,
-                  {
-                    backgroundColor:
-                      currency === code
-                        ? Colors[colorScheme ?? "light"].tint
-                        : Colors[colorScheme ?? "light"].inputBackground,
-                    borderColor: Colors[colorScheme ?? "light"].border,
-                  },
-                ]}
-                onPress={() => handleSelectCurrency(code)}
-              >
-                <Text
-                  style={[
-                    styles.currencyButtonText,
-                    {
-                      color:
-                        currency === code
-                          ? Colors[colorScheme ?? "light"].buttonText
-                          : Colors[colorScheme ?? "light"].text,
-                    },
-                  ]}
-                >
-                  {code}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </View>
+      {isLoading ? (
+        <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
+          <AppText variant="callout" tone="secondary">
+            Loading expenses…
+          </AppText>
         </View>
-
-        <View
-          style={[
-            styles.summaryCard,
-            { backgroundColor: Colors[colorScheme ?? "light"].cardBackground },
-          ]}
-        >
-          <Text
-            style={[styles.summaryTitle, { color: Colors[colorScheme ?? "light"].text }]}
-          >
-            Total Expenses - {getFilterLabel()}
-          </Text>
-
-          <View style={styles.filterContainer}>
-            {(["week", "month", "year", "total"] as const).map((f) => (
-              <TouchableOpacity
-                key={f}
-                style={[
-                  styles.filterButton,
-                  {
-                    backgroundColor:
-                      timeFilter === f
-                        ? Colors[colorScheme ?? "light"].tint
-                        : Colors[colorScheme ?? "light"].inputBackground,
-                    borderColor: Colors[colorScheme ?? "light"].border,
-                  },
-                ]}
-                onPress={() => setTimeFilter(f)}
-              >
-                <Text
-                  style={[
-                    styles.filterButtonText,
-                    {
-                      color:
-                        timeFilter === f
-                          ? Colors[colorScheme ?? "light"].buttonText
-                          : Colors[colorScheme ?? "light"].text,
-                    },
-                  ]}
-                >
-                  {f.charAt(0).toUpperCase() + f.slice(1)}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-
-          <Text
-            style={[
-              styles.summaryAmount,
-              { color: Colors[colorScheme ?? "light"].tint },
-            ]}
-          >
-            {formatCurrency(getTotalExpenses())}
-          </Text>
-          <Text
-            style={[
-              styles.summaryCount,
-              { color: Colors[colorScheme ?? "light"].textSecondary },
-            ]}
-          >
-            {getFilteredExpenses(timeFilter).length}{" "}
-            {getFilteredExpenses(timeFilter).length === 1 ? "expense" : "expenses"}
-          </Text>
-        </View>
-
-        <View
-          style={[
-            styles.summaryCard,
-            { backgroundColor: Colors[colorScheme ?? "light"].cardBackground },
-          ]}
-        >
-          <Text
-            style={[styles.summaryTitle, { color: Colors[colorScheme ?? "light"].text }]}
-          >
-            Per Person Totals
-          </Text>
-          <View
-            style={[
-              styles.payerTotalsHeader,
-              { borderBottomColor: Colors[colorScheme ?? "light"].border },
-            ]}
-          >
-            {["Person", "W", "M", "Y", "T"].map((label) => (
-              <Text
-                key={label}
-                style={[
-                  label === "Person" ? styles.payerNameHeader : styles.payerPeriodHeader,
-                  { color: Colors[colorScheme ?? "light"].textSecondary },
-                ]}
-              >
-                {label}
-              </Text>
-            ))}
-          </View>
-
-          {getTotalsByPayer().length === 0 ? (
-            <Text
-              style={[
-                styles.noPayerTotalsText,
-                { color: Colors[colorScheme ?? "light"].textLight },
-              ]}
-            >
-              No expenses yet
-            </Text>
-          ) : (
-            getTotalsByPayer().map(({ payerName, totalsByPeriod }) => (
-              <View
-                key={payerName}
-                style={[
-                  styles.payerTotalsRow,
-                  { borderBottomColor: Colors[colorScheme ?? "light"].border },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.payerNameCell,
-                    { color: Colors[colorScheme ?? "light"].text },
-                  ]}
-                  numberOfLines={1}
-                >
-                  {payerName}
-                </Text>
-                {(["week", "month", "year", "total"] as const).map((period) => (
-                  <Text
-                    key={period}
-                    style={[
-                      styles.payerPeriodCell,
-                      {
-                        color: Colors[colorScheme ?? "light"].text,
-                        fontWeight: period === "total" ? "700" : "400",
-                      },
-                    ]}
-                  >
-                    {formatCurrency(totalsByPeriod[period])}
-                  </Text>
-                ))}
-              </View>
-            ))
-          )}
-          <Text
-            style={[
-              styles.payerTotalsLegend,
-              { color: Colors[colorScheme ?? "light"].textLight },
-            ]}
-          >
-            W = week, M = month, Y = year, T = total
-          </Text>
-        </View>
-
-        <View
-          style={[
-            styles.summaryCard,
-            { backgroundColor: Colors[colorScheme ?? "light"].cardBackground },
-          ]}
-        >
-          <Text
-            style={[styles.summaryTitle, { color: Colors[colorScheme ?? "light"].text }]}
-          >
-            Balance
-          </Text>
-
-          {(() => {
-            if (parents.length < 2) {
-              return (
-                <Text
-                  style={[
-                    styles.balanceHelperText,
-                    { color: Colors[colorScheme ?? "light"].textLight },
-                  ]}
-                >
-                  Add another co-parent to this child to calculate the balance.
-                </Text>
-              );
-            }
-
-            const { balances, fairShare } = getParentBalances();
-            const settlements = computeSettlements(balances);
-
-            if (fairShare === 0) {
-              return (
-                <Text
-                  style={[
-                    styles.balanceHelperText,
-                    { color: Colors[colorScheme ?? "light"].textLight },
-                  ]}
-                >
-                  No expenses yet
-                </Text>
-              );
-            }
-
-            return (
-              <>
-                <Text
-                  style={[
-                    styles.balanceFairShare,
-                    { color: Colors[colorScheme ?? "light"].textSecondary },
-                  ]}
-                >
-                  Fair share per parent: {formatCurrency(fairShare)}
-                </Text>
-
-                {settlements.length === 0 ? (
-                  <Text
-                    style={[
-                      styles.balanceSettledText,
-                      { color: Colors[colorScheme ?? "light"].tint },
-                    ]}
-                  >
-                    All settled up! 🎉
-                  </Text>
-                ) : (
-                  settlements.map((s) => (
-                    <View
-                      key={`${s.from}-${s.to}`}
-                      style={[
-                        styles.balanceRow,
-                        { borderBottomColor: Colors[colorScheme ?? "light"].border },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.balanceRowText,
-                          { color: Colors[colorScheme ?? "light"].text },
-                        ]}
-                      >
-                        <Text style={styles.balanceRowName}>{s.from}</Text> owes{" "}
-                        <Text style={styles.balanceRowName}>{s.to}</Text>
-                      </Text>
-                      <Text
-                        style={[
-                          styles.balanceRowAmount,
-                          { color: Colors[colorScheme ?? "light"].accent },
-                        ]}
-                      >
-                        {formatCurrency(s.amount)}
-                      </Text>
-                    </View>
-                  ))
-                )}
-              </>
-            );
-          })()}
-        </View>
-
-        <TouchableOpacity
-          onPress={openAddModal}
-          style={[
-            styles.addButton,
-            { backgroundColor: Colors[colorScheme ?? "light"].tint },
-          ]}
-        >
-          <Text
-            style={[
-              styles.addButtonText,
-              { color: Colors[colorScheme ?? "light"].buttonText },
-            ]}
-          >
-            Add New Expense
-          </Text>
-        </TouchableOpacity>
-
-        <View style={styles.paidFilterContainer}>
-          {(["all", "paid", "unpaid"] as const).map((f) => (
-            <TouchableOpacity
-              key={f}
-              style={[
-                styles.paidFilterButton,
-                {
-                  backgroundColor:
-                    paidFilter === f
-                      ? Colors[colorScheme ?? "light"].tint
-                      : Colors[colorScheme ?? "light"].inputBackground,
-                  borderColor: Colors[colorScheme ?? "light"].border,
-                },
-              ]}
-              onPress={() => setPaidFilter(f)}
-            >
-              <Text
-                style={[
-                  styles.paidFilterButtonText,
-                  {
-                    color:
-                      paidFilter === f
-                        ? Colors[colorScheme ?? "light"].buttonText
-                        : Colors[colorScheme ?? "light"].text,
-                  },
-                ]}
-              >
-                {f.charAt(0).toUpperCase() + f.slice(1)}
-              </Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-
-        <FlatList
-          data={getPaidFilteredExpenses()}
-          renderItem={renderExpenseItem}
-          keyExtractor={(item) => item.id}
-          style={styles.expensesList}
+      ) : (
+        <ScrollView
+          style={{ flex: 1 }}
+          contentContainerStyle={{
+            paddingHorizontal: spacing.xl,
+            paddingBottom: tabBarHeight + 24,
+          }}
           showsVerticalScrollIndicator={false}
-          ListEmptyComponent={
-            <View style={styles.emptyContainer}>
-              <Text style={styles.emptyIcon}>💰</Text>
-              <Text
-                style={[
-                  styles.emptyText,
-                  { color: Colors[colorScheme ?? "light"].textSecondary },
-                ]}
+        >
+          <Card style={{ marginBottom: spacing.lg }}>
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "flex-start",
+                justifyContent: "space-between",
+              }}
+            >
+              <View>
+                <AppText variant="footnote" tone="secondary">
+                  Spent this {timeFilter === "total" ? "period" : timeFilter}
+                </AppText>
+                <AppText variant="title" style={{ marginTop: 2 }}>
+                  {formatCurrency(periodTotal)}
+                </AppText>
+                <AppText variant="caption" tone="secondary">
+                  {filteredByPeriod.length}{" "}
+                  {filteredByPeriod.length === 1 ? "expense" : "expenses"}
+                </AppText>
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Change currency"
+                onPress={() => {
+                  const index = CURRENCY_OPTIONS.indexOf(currency);
+                  const next = CURRENCY_OPTIONS[(index + 1) % CURRENCY_OPTIONS.length];
+                  handleCurrency(next);
+                }}
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 4,
+                  paddingHorizontal: 10,
+                  paddingVertical: 6,
+                  borderRadius: radius.pill,
+                  backgroundColor: colors.surfaceSunken,
+                }}
               >
-                {expenses.length === 0
-                  ? "No expenses yet"
-                  : `No ${paidFilter} expenses`}
-              </Text>
-              <Text
-                style={[
-                  styles.emptySubtext,
-                  { color: Colors[colorScheme ?? "light"].textLight },
-                ]}
-              >
-                {expenses.length === 0
-                  ? 'Tap "Add New Expense" to get started'
-                  : "Try a different filter above"}
-              </Text>
+                <AppText variant="caption">{currency}</AppText>
+                <Ionicons name="swap-horizontal" size={14} color={colors.inkSecondary} />
+              </Pressable>
             </View>
-          }
-        />
-      </View>
 
-      <Modal
-        visible={modalVisible}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setModalVisible(false)}
-      >
-        <View style={styles.modalOverlay}>
-          <View
-            style={[
-              styles.modalContent,
-              { backgroundColor: Colors[colorScheme ?? "light"].cardBackground },
-            ]}
-          >
-            <ScrollView showsVerticalScrollIndicator={false}>
-              <Text
-                style={[
-                  styles.modalTitle,
-                  { color: Colors[colorScheme ?? "light"].text },
+            <View style={{ marginTop: spacing.lg }}>
+              <Segmented
+                options={[
+                  { value: "week", label: "Week" },
+                  { value: "month", label: "Month" },
+                  { value: "year", label: "Year" },
+                  { value: "total", label: "All" },
                 ]}
-              >
-                {editingExpense ? "Edit Expense" : "Add New Expense"}
-              </Text>
+                value={timeFilter}
+                onChange={setTimeFilter}
+                compact
+              />
+            </View>
+          </Card>
 
-              <View style={styles.inputContainer}>
-                <Text
-                  style={[
-                    styles.inputLabel,
-                    { color: Colors[colorScheme ?? "light"].text },
-                  ]}
-                >
-                  Description
-                </Text>
-                <TextInput
-                  style={[
-                    styles.textInput,
-                    {
-                      backgroundColor: Colors[colorScheme ?? "light"].inputBackground,
-                      color: Colors[colorScheme ?? "light"].text,
-                      borderColor: Colors[colorScheme ?? "light"].border,
-                    },
-                  ]}
-                  value={description}
-                  onChangeText={setDescription}
-                  placeholder="What was this expense for?"
-                  placeholderTextColor={Colors[colorScheme ?? "light"].textLight}
-                  inputAccessoryViewID={
-                    Platform.OS === "ios" ? expenseDescriptionAccessoryId : undefined
-                  }
-                  returnKeyType="done"
-                  onSubmitEditing={Keyboard.dismiss}
-                />
-              </View>
-
-              <View style={styles.inputContainer}>
-                <Text
-                  style={[
-                    styles.inputLabel,
-                    { color: Colors[colorScheme ?? "light"].text },
-                  ]}
-                >
-                  Amount
-                </Text>
-                <TextInput
-                  style={[
-                    styles.textInput,
-                    {
-                      backgroundColor: Colors[colorScheme ?? "light"].inputBackground,
-                      color: Colors[colorScheme ?? "light"].text,
-                      borderColor: Colors[colorScheme ?? "light"].border,
-                    },
-                  ]}
-                  value={amount}
-                  onChangeText={setAmount}
-                  placeholder="0.00"
-                  placeholderTextColor={Colors[colorScheme ?? "light"].textLight}
-                  keyboardType="numeric"
-                  inputAccessoryViewID={
-                    Platform.OS === "ios" ? expenseAmountAccessoryId : undefined
-                  }
-                  returnKeyType="done"
-                  onSubmitEditing={Keyboard.dismiss}
-                />
-              </View>
-
-              <View style={styles.inputContainer}>
-                <Text
-                  style={[
-                    styles.inputLabel,
-                    { color: Colors[colorScheme ?? "light"].text },
-                  ]}
-                >
-                  Date
-                </Text>
-                <TextInput
-                  style={[
-                    styles.textInput,
-                    {
-                      backgroundColor: Colors[colorScheme ?? "light"].inputBackground,
-                      color: Colors[colorScheme ?? "light"].text,
-                      borderColor: Colors[colorScheme ?? "light"].border,
-                    },
-                  ]}
-                  value={date}
-                  onChangeText={setDate}
-                  placeholder="YYYY-MM-DD"
-                  placeholderTextColor={Colors[colorScheme ?? "light"].textLight}
-                  inputAccessoryViewID={
-                    Platform.OS === "ios" ? expenseDateAccessoryId : undefined
-                  }
-                  keyboardType={
-                    Platform.OS === "ios" ? "numbers-and-punctuation" : "default"
-                  }
-                  returnKeyType="done"
-                  onSubmitEditing={Keyboard.dismiss}
-                />
-              </View>
-
-              <View style={styles.inputContainer}>
-                <Text
-                  style={[
-                    styles.inputLabel,
-                    { color: Colors[colorScheme ?? "light"].text },
-                  ]}
-                >
-                  Who Paid?
-                </Text>
-                <TouchableOpacity
-                  style={[
-                    styles.dropdownButton,
-                    {
-                      backgroundColor: Colors[colorScheme ?? "light"].inputBackground,
-                      borderColor: Colors[colorScheme ?? "light"].border,
-                    },
-                  ]}
-                  onPress={() => setShowPayerDropdown(!showPayerDropdown)}
-                >
-                  <Text
-                    style={[
-                      styles.dropdownButtonText,
-                      {
-                        color: payer
-                          ? Colors[colorScheme ?? "light"].text
-                          : Colors[colorScheme ?? "light"].textLight,
-                      },
-                    ]}
-                  >
-                    {payer || "Select who paid"}
-                  </Text>
-                  <Text
-                    style={[
-                      styles.dropdownArrow,
-                      { color: Colors[colorScheme ?? "light"].text },
-                    ]}
-                  >
-                    {showPayerDropdown ? "▲" : "▼"}
-                  </Text>
-                </TouchableOpacity>
-
-                {showPayerDropdown && (
-                  <View
-                    style={[
-                      styles.dropdownList,
-                      {
-                        backgroundColor: Colors[colorScheme ?? "light"].cardBackground,
-                        borderColor: Colors[colorScheme ?? "light"].border,
-                      },
-                    ]}
-                  >
-                    {parents.length > 0 ? (
-                      parents.map((parent) => (
-                        <TouchableOpacity
-                          key={parent.user_id}
-                          style={[
-                            styles.dropdownItem,
-                            {
-                              backgroundColor:
-                                payer === getParentDisplayName(parent)
-                                  ? `${Colors[colorScheme ?? "light"].tint}20`
-                                  : "transparent",
-                            },
-                          ]}
-                          onPress={() => {
-                            setPayer(getParentDisplayName(parent));
-                            setShowPayerDropdown(false);
-                          }}
-                        >
-                          <Text
-                            style={[
-                              styles.dropdownItemText,
-                              { color: Colors[colorScheme ?? "light"].text },
-                            ]}
-                          >
-                            {getParentDisplayName(parent)}
-                          </Text>
-                        </TouchableOpacity>
-                      ))
-                    ) : (
-                      <View style={styles.dropdownItem}>
-                        <Text
-                          style={[
-                            styles.dropdownItemText,
-                            { color: Colors[colorScheme ?? "light"].textSecondary },
-                          ]}
-                        >
-                          No parents found
-                        </Text>
-                      </View>
-                    )}
-                  </View>
-                )}
-              </View>
-
-              <View style={styles.modalActions}>
-                <TouchableOpacity
-                  onPress={() => setModalVisible(false)}
-                  style={[
-                    styles.modalButton,
-                    styles.cancelButton,
-                    {
-                      backgroundColor: Colors[colorScheme ?? "light"].inputBackground,
-                      borderColor: Colors[colorScheme ?? "light"].border,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.modalButtonText,
-                      { color: Colors[colorScheme ?? "light"].text },
-                    ]}
-                  >
-                    Cancel
-                  </Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  onPress={handleSave}
-                  disabled={saveExpense.isPending}
-                  style={[
-                    styles.modalButton,
-                    styles.saveButton,
-                    { backgroundColor: Colors[colorScheme ?? "light"].tint },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.modalButtonText,
-                      { color: Colors[colorScheme ?? "light"].buttonText },
-                    ]}
-                  >
-                    {saveExpense.isPending
-                      ? "Saving..."
-                      : editingExpense
-                        ? "Update"
-                        : "Save"}
-                  </Text>
-                </TouchableOpacity>
-              </View>
-
-              {editingExpense && (
-                <TouchableOpacity
-                  onPress={() => handleDelete(editingExpense.id)}
-                  disabled={deleteExpense.isPending}
-                  style={styles.deleteExpenseButton}
-                >
-                  <Text
-                    style={[
-                      styles.deleteExpenseButtonText,
-                      { color: Colors[colorScheme ?? "light"].accent },
-                    ]}
-                  >
-                    {deleteExpense.isPending ? "Deleting..." : "Delete Expense"}
-                  </Text>
-                </TouchableOpacity>
-              )}
-            </ScrollView>
-            {Platform.OS === "ios" && (
+          <Card style={{ marginBottom: spacing.lg }}>
+            <AppText variant="subhead">Balance</AppText>
+            {parents.length < 2 ? (
+              <AppText variant="footnote" tone="secondary" style={{ marginTop: 4 }}>
+                Add another parent to this child to split costs.
+              </AppText>
+            ) : balances.fairShare === 0 ? (
+              <AppText variant="footnote" tone="secondary" style={{ marginTop: 4 }}>
+                No expenses yet.
+              </AppText>
+            ) : (
               <>
-                {[
-                  expenseDescriptionAccessoryId,
-                  expenseAmountAccessoryId,
-                  expenseDateAccessoryId,
-                ].map((id) => (
-                  <InputAccessoryView key={id} nativeID={id}>
-                    <View
-                      style={[
-                        styles.keyboardAccessory,
-                        {
-                          backgroundColor:
-                            Colors[colorScheme ?? "light"].cardBackground,
-                          borderTopColor: Colors[colorScheme ?? "light"].border,
-                        },
-                      ]}
-                    >
-                      <TouchableOpacity
-                        style={styles.keyboardAccessoryDoneButton}
-                        onPress={Keyboard.dismiss}
-                      >
-                        <Text
-                          style={[
-                            styles.keyboardAccessoryDoneText,
-                            { color: Colors[colorScheme ?? "light"].tint },
-                          ]}
-                        >
-                          Done
-                        </Text>
-                      </TouchableOpacity>
+                <AppText variant="footnote" tone="secondary" style={{ marginTop: 4 }}>
+                  Fair share {formatCurrency(balances.fairShare)} each ·{" "}
+                  {formatCurrency(unpaidTotal)} unpaid
+                </AppText>
+
+                <View style={{ gap: spacing.sm, marginTop: spacing.md }}>
+                  {settlements.length === 0 ? (
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                      <Ionicons name="checkmark-circle" size={18} color={colors.success} />
+                      <AppText variant="callout" tone="primary">
+                        All settled up
+                      </AppText>
                     </View>
-                  </InputAccessoryView>
-                ))}
+                  ) : (
+                    settlements.map((settlement) => (
+                      <View
+                        key={`${settlement.from}-${settlement.to}`}
+                        style={{
+                          flexDirection: "row",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: spacing.sm,
+                          paddingVertical: 8,
+                          borderBottomWidth: 1,
+                          borderBottomColor: colors.line,
+                        }}
+                      >
+                        <AppText variant="callout" style={{ flex: 1 }}>
+                          <AppText variant="callout" weight="600">
+                            {settlement.from}
+                          </AppText>{" "}
+                          owes {settlement.to}
+                        </AppText>
+                        <AppText variant="callout" weight="600" tone="danger">
+                          {formatCurrency(settlement.amount)}
+                        </AppText>
+                      </View>
+                    ))
+                  )}
+                </View>
               </>
             )}
+          </Card>
+
+          <View style={{ marginBottom: spacing.md }}>
+            <Segmented
+              options={[
+                { value: "all", label: "All" },
+                { value: "unpaid", label: "Unpaid" },
+                { value: "paid", label: "Paid" },
+              ]}
+              value={paidFilter}
+              onChange={setPaidFilter}
+              compact
+            />
           </View>
-        </View>
-      </Modal>
+
+          {visibleExpenses.length === 0 ? (
+            <EmptyState
+              icon="wallet-outline"
+              title={expenses.length === 0 ? "No expenses yet" : "Nothing here"}
+              message={
+                expenses.length === 0
+                  ? "Track shared costs and DoPlan works out who owes whom."
+                  : "Try another filter."
+              }
+              actionLabel={expenses.length === 0 ? "Add an expense" : undefined}
+              onAction={expenses.length === 0 ? openAdd : undefined}
+            />
+          ) : (
+            visibleExpenses.map((expense) => {
+              const paid = !!expense.paid;
+              return (
+                <Pressable
+                  key={expense.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${expense.description}, ${formatCurrency(expense.amount)}`}
+                  onPress={() => openEdit(expense)}
+                  style={({ pressed }) => ({
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: spacing.md,
+                    backgroundColor: colors.surface,
+                    borderRadius: radius.lg,
+                    borderWidth: 1,
+                    borderColor: colors.line,
+                    padding: spacing.lg,
+                    marginBottom: spacing.sm,
+                    opacity: pressed ? 0.9 : 1,
+                  })}
+                >
+                  <Pressable
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: paid }}
+                    accessibilityLabel={paid ? "Mark as unpaid" : "Mark as paid"}
+                    onPress={() =>
+                      toggleExpensePaid.mutate({ expenseId: expense.id, paid: !paid })
+                    }
+                    hitSlop={8}
+                    style={{
+                      width: 26,
+                      height: 26,
+                      borderRadius: 13,
+                      borderWidth: 2,
+                      borderColor: paid ? colors.success : colors.lineStrong,
+                      backgroundColor: paid ? colors.success : "transparent",
+                      alignItems: "center",
+                      justifyContent: "center",
+                    }}
+                  >
+                    {paid ? <Ionicons name="checkmark" size={15} color="#FFFFFF" /> : null}
+                  </Pressable>
+
+                  <View style={{ flex: 1 }}>
+                    <AppText
+                      variant="callout"
+                      numberOfLines={1}
+                      style={paid ? { textDecorationLine: "line-through" } : undefined}
+                    >
+                      {expense.description}
+                    </AppText>
+                    <AppText variant="caption" tone="secondary" style={{ marginTop: 2 }}>
+                      {new Date(`${expense.date}T00:00:00`).toLocaleDateString(undefined, {
+                        month: "short",
+                        day: "numeric",
+                      })}{" "}
+                      · {expense.payer}
+                    </AppText>
+                  </View>
+
+                  <AppText variant="callout" weight="600">
+                    {formatCurrency(expense.amount)}
+                  </AppText>
+                </Pressable>
+              );
+            })
+          )}
+        </ScrollView>
+      )}
+
+      <Sheet
+        visible={sheetOpen}
+        onClose={() => setSheetOpen(false)}
+        title={editing ? "Edit expense" : "New expense"}
+        subtitle={resolvedChildName || undefined}
+        footer={
+          editing ? (
+            <View style={{ flexDirection: "row", gap: spacing.md }}>
+              <Button label="Delete" variant="ghost" onPress={confirmDelete} style={{ flex: 1 }} />
+              <Button
+                label="Save"
+                loading={saveExpense.isPending}
+                onPress={handleSave}
+                style={{ flex: 2 }}
+              />
+            </View>
+          ) : (
+            <Button label="Add expense" loading={saveExpense.isPending} onPress={handleSave} />
+          )
+        }
+      >
+        <Field
+          label="Description"
+          value={description}
+          onChangeText={(value) => {
+            setDescription(value);
+            setFormError(null);
+          }}
+          placeholder="What was it for?"
+          autoCapitalize="sentences"
+          autoFocus={!editing}
+        />
+
+        <Field
+          label={`Amount (${currency})`}
+          value={amount}
+          onChangeText={(value) => {
+            setAmount(value);
+            setFormError(null);
+          }}
+          placeholder="0.00"
+          keyboardType="decimal-pad"
+          icon="cash-outline"
+        />
+
+        <DateField label="Date" value={date} onChange={setDate} maximumDate={new Date()} />
+
+        <AppText variant="label" tone="secondary" style={{ marginBottom: 6 }}>
+          Who paid?
+        </AppText>
+        {parentNames.length > 0 ? (
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
+            {parentNames.map((name) => {
+              const selected = payer === name;
+              return (
+                <Pressable
+                  key={name}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected }}
+                  onPress={() => {
+                    setPayer(name);
+                    setFormError(null);
+                  }}
+                  style={{
+                    paddingHorizontal: spacing.md,
+                    paddingVertical: 9,
+                    borderRadius: radius.pill,
+                    borderWidth: 1,
+                    borderColor: selected ? colors.primary : colors.line,
+                    backgroundColor: selected ? colors.primarySoft : colors.surface,
+                  }}
+                >
+                  <AppText variant="callout" tone={selected ? "primary" : "secondary"}>
+                    {name}
+                  </AppText>
+                </Pressable>
+              );
+            })}
+          </View>
+        ) : (
+          <Field
+            label=""
+            value={payer}
+            onChangeText={setPayer}
+            placeholder="Name of the person who paid"
+            autoCapitalize="words"
+            containerStyle={{ marginBottom: 0 }}
+          />
+        )}
+
+        {formError ? (
+          <AppText variant="footnote" tone="danger" style={{ marginTop: spacing.md }}>
+            {formError}
+          </AppText>
+        ) : null}
+      </Sheet>
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  container: { flex: 1 },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingTop: 60,
-    paddingHorizontal: 20,
-    paddingBottom: 20,
-    gap: 15,
-  },
-  backButton: { padding: 5 },
-  headerTitle: { fontSize: 24, fontWeight: "bold", flex: 1 },
-  content: { flex: 1, paddingHorizontal: 20 },
-  loadingContainer: { flex: 1, justifyContent: "center", alignItems: "center" },
-  loadingText: { fontSize: 18, textAlign: "center" },
-  summaryCard: {
-    padding: 20,
-    borderRadius: 12,
-    marginBottom: 20,
-    alignItems: "center",
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 3.84,
-    elevation: 5,
-  },
-  summaryTitle: { fontSize: 16, fontWeight: "600", marginBottom: 8 },
-  summaryAmount: { fontSize: 32, fontWeight: "bold", marginBottom: 4 },
-  summaryCount: { fontSize: 14 },
-  payerTotalsHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    borderBottomWidth: 1,
-    paddingBottom: 8,
-    marginTop: 4,
-  },
-  payerTotalsRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    borderBottomWidth: 1,
-    paddingVertical: 10,
-  },
-  payerNameHeader: { flex: 1.6, fontSize: 12, fontWeight: "700" },
-  payerPeriodHeader: {
-    flex: 1,
-    fontSize: 12,
-    fontWeight: "700",
-    textAlign: "right",
-  },
-  payerNameCell: { flex: 1.6, fontSize: 14, fontWeight: "600", paddingRight: 8 },
-  payerPeriodCell: { flex: 1, fontSize: 12, textAlign: "right" },
-  noPayerTotalsText: { marginTop: 12, fontSize: 14, textAlign: "center" },
-  payerTotalsLegend: { marginTop: 10, fontSize: 11, textAlign: "right" },
-  filterContainer: {
-    flexDirection: "row",
-    gap: 8,
-    marginVertical: 16,
-    justifyContent: "space-between",
-    width: "100%",
-    alignSelf: "stretch",
-  },
-  filterButton: {
-    flex: 1,
-    minWidth: 0,
-    paddingHorizontal: 8,
-    paddingVertical: 8,
-    borderRadius: 8,
-    borderWidth: 1,
-    alignItems: "center",
-  },
-  filterButtonText: { fontSize: 14, fontWeight: "600" },
-  currencyContainer: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-    justifyContent: "center",
-    marginTop: 4,
-    width: "100%",
-    alignSelf: "stretch",
-  },
-  currencyButton: {
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 8,
-    borderWidth: 1,
-    minWidth: 56,
-    alignItems: "center",
-  },
-  currencyButtonText: { fontSize: 13, fontWeight: "600" },
-  balanceHelperText: { fontSize: 14, textAlign: "center", marginTop: 4 },
-  balanceFairShare: { fontSize: 13, textAlign: "center", marginBottom: 12 },
-  balanceSettledText: {
-    fontSize: 16,
-    fontWeight: "700",
-    textAlign: "center",
-    marginTop: 4,
-  },
-  balanceRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    borderBottomWidth: 1,
-    paddingVertical: 10,
-    width: "100%",
-  },
-  balanceRowText: { fontSize: 14, flex: 1 },
-  balanceRowName: { fontWeight: "700" },
-  balanceRowAmount: { fontSize: 16, fontWeight: "bold", marginLeft: 12 },
-  paidFilterContainer: {
-    flexDirection: "row",
-    gap: 8,
-    marginBottom: 16,
-  },
-  paidFilterButton: {
-    flex: 1,
-    paddingHorizontal: 8,
-    paddingVertical: 8,
-    borderRadius: 8,
-    borderWidth: 1,
-    alignItems: "center",
-  },
-  paidFilterButtonText: { fontSize: 14, fontWeight: "600" },
-  addButton: {
-    padding: 16,
-    borderRadius: 12,
-    alignItems: "center",
-    marginBottom: 20,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 3.84,
-    elevation: 5,
-  },
-  addButtonText: { fontSize: 16, fontWeight: "600" },
-  expensesList: { flex: 1 },
-  expenseItem: {
-    flexDirection: "row",
-    padding: 16,
-    borderRadius: 12,
-    marginBottom: 12,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.1,
-    shadowRadius: 2,
-    elevation: 2,
-  },
-  expenseContent: { flex: 1 },
-  expenseHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "flex-start",
-    marginBottom: 8,
-  },
-  expenseDescription: { fontSize: 16, fontWeight: "600", flex: 1, marginRight: 12 },
-  expenseDescriptionPaid: { textDecorationLine: "line-through" },
-  expenseAmount: { fontSize: 16, fontWeight: "bold" },
-  expenseDetails: { flexDirection: "row", justifyContent: "space-between" },
-  expenseDate: { fontSize: 14 },
-  expensePayer: { fontSize: 14 },
-  paidBadge: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    marginTop: 6,
-  },
-  paidBadgeText: { fontSize: 12, fontWeight: "700" },
-  expenseActions: { flexDirection: "column", gap: 8, marginLeft: 12 },
-  actionButton: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 6,
-    minWidth: 60,
-    alignItems: "center",
-  },
-  actionButtonText: { fontSize: 12, fontWeight: "600" },
-  emptyContainer: {
-    flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
-    paddingVertical: 60,
-  },
-  emptyIcon: { fontSize: 64, marginBottom: 16 },
-  emptyText: { fontSize: 18, fontWeight: "600", marginBottom: 8, textAlign: "center" },
-  emptySubtext: { fontSize: 14, textAlign: "center" },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: "rgba(0, 0, 0, 0.5)",
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  modalContent: {
-    width: "90%",
-    maxWidth: 400,
-    borderRadius: 12,
-    padding: 24,
-    maxHeight: "80%",
-  },
-  modalTitle: {
-    fontSize: 20,
-    fontWeight: "bold",
-    textAlign: "center",
-    marginBottom: 24,
-  },
-  inputContainer: { marginBottom: 20 },
-  inputLabel: { fontSize: 16, fontWeight: "600", marginBottom: 8 },
-  textInput: { borderWidth: 1, borderRadius: 8, padding: 12, fontSize: 16 },
-  dropdownButton: {
-    borderWidth: 1,
-    borderRadius: 8,
-    padding: 12,
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-  },
-  dropdownButtonText: { fontSize: 16, flex: 1 },
-  dropdownArrow: { fontSize: 12, marginLeft: 8 },
-  dropdownList: { borderWidth: 1, borderRadius: 8, marginTop: 8, maxHeight: 200 },
-  dropdownItem: {
-    padding: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: "#e0e0e0",
-  },
-  dropdownItemText: { fontSize: 16 },
-  modalActions: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    marginTop: 24,
-    gap: 12,
-  },
-  modalButton: {
-    flex: 1,
-    padding: 16,
-    borderRadius: 8,
-    alignItems: "center",
-    borderWidth: 1,
-  },
-  cancelButton: {},
-  saveButton: {},
-  modalButtonText: { fontSize: 16, fontWeight: "600" },
-  deleteExpenseButton: {
-    alignItems: "center",
-    marginTop: 16,
-    padding: 12,
-  },
-  deleteExpenseButtonText: { fontSize: 14, fontWeight: "600" },
-  keyboardAccessory: {
-    borderTopWidth: 1,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    alignItems: "flex-end",
-  },
-  keyboardAccessoryDoneButton: { paddingHorizontal: 8, paddingVertical: 4 },
-  keyboardAccessoryDoneText: { fontSize: 17, fontWeight: "600" },
-});

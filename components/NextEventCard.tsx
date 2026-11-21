@@ -1,19 +1,9 @@
-import { Colors } from "@/constants/Colors";
-import { useColorScheme } from "@/hooks/useColorScheme";
-import {
-  useUpcomingEvents,
-  type UpcomingEventItem,
-} from "@/hooks/queries/useUpcomingEvents";
+import { useUpcomingEvents, type UpcomingEventItem } from "@/hooks/queries/useUpcomingEvents";
+import { useTheme } from "@/hooks/useTheme";
 import { Ionicons } from "@expo/vector-icons";
 import React from "react";
-import {
-  ActivityIndicator,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import { ActivityIndicator, ScrollView, View } from "react-native";
+import { AppText, Card } from "./ui";
 
 interface NextEventCardProps {
   childId: string | undefined;
@@ -28,9 +18,6 @@ interface RelativeDayInfo {
 const startOfDay = (date: Date) =>
   new Date(date.getFullYear(), date.getMonth(), date.getDate());
 
-// Turns a Date into a short, unambiguous "when" label. Anything that isn't
-// today gets its own distinct label so it reads clearly against the day
-// badge's accent color (see DIFFERENT_DAY_ACCENT below).
 function getRelativeDayInfo(date: Date, now: Date): RelativeDayInfo {
   const diffDays = Math.round(
     (startOfDay(date).getTime() - startOfDay(now).getTime()) / 86400000,
@@ -51,287 +38,157 @@ function getRelativeDayInfo(date: Date, now: Date): RelativeDayInfo {
 }
 
 const formatTime = (date: Date) =>
-  date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-
-// A dedicated accent (independent of the app's green tint) used only when the
-// next event is NOT today, so "this is a different/upcoming date" reads at a
-// glance rather than blending into the rest of the card.
-const DIFFERENT_DAY_ACCENT = { light: "#2F80ED", dark: "#5B9BF7" };
+  date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 
 export default function NextEventCard({ childId, onPress }: NextEventCardProps) {
-  const colorScheme = useColorScheme();
-  const theme = Colors[colorScheme ?? "light"];
-  const differentDayAccent = DIFFERENT_DAY_ACCENT[colorScheme ?? "light"];
-
-  const {
-    data: upcomingEvents,
-    isLoading,
-    isError,
-  } = useUpcomingEvents(childId);
+  const { colors, spacing, radius } = useTheme();
+  const { data: upcomingEvents, isLoading, isError } = useUpcomingEvents(childId);
 
   if (!childId) return null;
 
   if (isLoading) {
     return (
-      <View
-        style={[
-          styles.card,
-          styles.centeredCard,
-          { backgroundColor: theme.cardBackground },
-        ]}
-      >
-        <ActivityIndicator color={theme.tint} />
-      </View>
+      <Card style={{ alignItems: "center", paddingVertical: spacing.xxl }}>
+        <ActivityIndicator color={colors.primary} />
+      </Card>
     );
   }
 
   if (isError) {
     return (
-      <View
-        style={[
-          styles.card,
-          styles.centeredCard,
-          { backgroundColor: theme.cardBackground },
-        ]}
-      >
-        <Text style={[styles.emptyText, { color: theme.textSecondary }]}>
+      <Card style={{ alignItems: "center", paddingVertical: spacing.xxl }}>
+        <AppText variant="footnote" tone="secondary">
           Couldn&apos;t load upcoming events.
-        </Text>
-      </View>
+        </AppText>
+      </Card>
     );
   }
 
   const events = upcomingEvents ?? [];
   const nextEvent: UpcomingEventItem | undefined = events[0];
-  const restOfEvents = events.slice(1);
+  const rest = events.slice(1);
 
   if (!nextEvent) {
     return (
-      <TouchableOpacity
-        style={[
-          styles.card,
-          styles.centeredCard,
-          { backgroundColor: theme.cardBackground },
-        ]}
-        onPress={onPress}
-        accessibilityRole="button"
-        accessibilityLabel="No upcoming events, open calendar"
-      >
-        <Ionicons name="calendar-outline" size={22} color={theme.textSecondary} />
-        <Text style={[styles.emptyText, { color: theme.textSecondary }]}>
-          No upcoming events
-        </Text>
-      </TouchableOpacity>
+      <Card onPress={onPress} style={{ marginBottom: spacing.lg }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
+          <View
+            style={{
+              width: 40,
+              height: 40,
+              borderRadius: 12,
+              backgroundColor: colors.surfaceSunken,
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <Ionicons name="calendar-outline" size={20} color={colors.inkTertiary} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <AppText variant="callout" weight="600">
+              No upcoming events
+            </AppText>
+            <AppText variant="caption" tone="secondary">
+              Tap to open the calendar
+            </AppText>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={colors.inkTertiary} />
+        </View>
+      </Card>
     );
   }
 
   const now = new Date();
   const dayInfo = getRelativeDayInfo(nextEvent.startTime, now);
-  const badgeColor = dayInfo.isToday ? theme.tint : differentDayAccent;
 
   return (
-    <View style={styles.container}>
-      <TouchableOpacity
-        style={[styles.card, { backgroundColor: theme.cardBackground }]}
-        onPress={onPress}
-        accessibilityRole="button"
-        accessibilityLabel={`Next event: ${nextEvent.activityName}, ${dayInfo.label}, ${formatTime(nextEvent.startTime)}`}
-        activeOpacity={0.85}
-      >
-        <View style={styles.cardHeaderRow}>
-          <Text style={[styles.eyebrow, { color: theme.textSecondary }]}>
-            NEXT EVENT
-          </Text>
-          <Ionicons name="chevron-forward" size={18} color={theme.textLight} />
+    <View style={{ marginBottom: spacing.lg }}>
+      <Card onPress={onPress}>
+        <View style={{ flexDirection: "row", alignItems: "center", marginBottom: spacing.sm }}>
+          <AppText variant="caption" tone="secondary" style={{ flex: 1 }}>
+            Next up
+          </AppText>
+          <Ionicons name="chevron-forward" size={16} color={colors.inkTertiary} />
         </View>
 
-        <View style={styles.mainRow}>
-          <View style={[styles.dayBadge, { backgroundColor: badgeColor }]}>
-            <Text style={styles.dayBadgeText}>{dayInfo.label}</Text>
-          </View>
-          <View style={styles.eventInfo}>
-            <Text
-              style={[styles.eventTitle, { color: theme.text }]}
-              numberOfLines={1}
+        <View style={{ flexDirection: "row", alignItems: "flex-start", gap: spacing.md }}>
+          <View
+            style={{
+              backgroundColor: dayInfo.isToday ? colors.primarySoft : colors.surfaceSunken,
+              borderRadius: radius.sm,
+              paddingHorizontal: 10,
+              paddingVertical: 6,
+              minWidth: 72,
+              alignItems: "center",
+            }}
+          >
+            <AppText
+              variant="caption"
+              tone={dayInfo.isToday ? "primary" : "secondary"}
+              weight="700"
             >
+              {dayInfo.label}
+            </AppText>
+          </View>
+
+          <View style={{ flex: 1 }}>
+            <AppText variant="subhead" numberOfLines={1}>
               {nextEvent.activityName}
-            </Text>
-            <View style={styles.metaRow}>
+            </AppText>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 5, marginTop: 3 }}>
               <Ionicons
                 name={nextEvent.isRecurring ? "repeat-outline" : "time-outline"}
                 size={14}
-                color={theme.textSecondary}
+                color={colors.inkSecondary}
               />
-              <Text style={[styles.eventMeta, { color: theme.textSecondary }]}>
+              <AppText variant="footnote" tone="secondary">
                 {formatTime(nextEvent.startTime)} – {formatTime(nextEvent.endTime)}
-              </Text>
+              </AppText>
             </View>
             {nextEvent.location ? (
-              <View style={styles.metaRow}>
-                <Ionicons
-                  name="location-outline"
-                  size={14}
-                  color={theme.textSecondary}
-                />
-                <Text
-                  style={[styles.eventMeta, { color: theme.textSecondary }]}
-                  numberOfLines={1}
-                >
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 5, marginTop: 2 }}>
+                <Ionicons name="location-outline" size={14} color={colors.inkSecondary} />
+                <AppText variant="footnote" tone="secondary" numberOfLines={1} style={{ flex: 1 }}>
                   {nextEvent.location}
-                </Text>
+                </AppText>
               </View>
             ) : null}
           </View>
         </View>
-      </TouchableOpacity>
+      </Card>
 
-      {restOfEvents.length > 0 && (
+      {rest.length > 0 ? (
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.upcomingStrip}
+          contentContainerStyle={{ gap: spacing.sm, paddingTop: spacing.sm }}
         >
-          {restOfEvents.map((item) => {
-            const itemDayInfo = getRelativeDayInfo(item.startTime, now);
+          {rest.map((item) => {
+            const info = getRelativeDayInfo(item.startTime, now);
             return (
-              <TouchableOpacity
+              <Card
                 key={item.id}
-                style={[
-                  styles.upcomingChip,
-                  {
-                    backgroundColor: theme.cardBackground,
-                    borderColor: theme.border,
-                  },
-                ]}
                 onPress={onPress}
-                accessibilityRole="button"
-                accessibilityLabel={`${item.activityName}, ${itemDayInfo.label}, ${formatTime(item.startTime)}`}
-                activeOpacity={0.85}
+                style={{ width: 150, padding: spacing.md }}
               >
-                <Text
-                  style={[
-                    styles.upcomingChipDay,
-                    {
-                      color: itemDayInfo.isToday
-                        ? theme.tint
-                        : differentDayAccent,
-                    },
-                  ]}
+                <AppText
+                  variant="caption"
+                  tone={info.isToday ? "primary" : "muted"}
+                  weight="600"
                 >
-                  {itemDayInfo.label.toUpperCase()}
-                </Text>
-                <Text
-                  style={[styles.upcomingChipTitle, { color: theme.text }]}
-                  numberOfLines={1}
-                >
+                  {info.label}
+                </AppText>
+                <AppText variant="footnote" weight="600" numberOfLines={1} style={{ marginTop: 2 }}>
                   {item.activityName}
-                </Text>
-                <Text style={[styles.upcomingChipTime, { color: theme.textSecondary }]}>
+                </AppText>
+                <AppText variant="caption" tone="secondary" style={{ marginTop: 2 }}>
                   {formatTime(item.startTime)}
-                </Text>
-              </TouchableOpacity>
+                </AppText>
+              </Card>
             );
           })}
         </ScrollView>
-      )}
+      ) : null}
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    width: "100%",
-    marginBottom: 24,
-  },
-  card: {
-    borderRadius: 16,
-    padding: 16,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 3,
-  },
-  centeredCard: {
-    alignItems: "center",
-    justifyContent: "center",
-    paddingVertical: 24,
-    gap: 8,
-  },
-  emptyText: {
-    fontSize: 14,
-  },
-  cardHeaderRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: 12,
-  },
-  eyebrow: {
-    fontSize: 12,
-    fontWeight: "700",
-    letterSpacing: 0.6,
-  },
-  mainRow: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 12,
-  },
-  dayBadge: {
-    borderRadius: 10,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    minWidth: 68,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  dayBadgeText: {
-    color: "#fff",
-    fontSize: 12,
-    fontWeight: "700",
-    textAlign: "center",
-  },
-  eventInfo: {
-    flex: 1,
-    gap: 4,
-  },
-  eventTitle: {
-    fontSize: 18,
-    fontWeight: "700",
-  },
-  metaRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  eventMeta: {
-    fontSize: 13,
-    flexShrink: 1,
-  },
-  upcomingStrip: {
-    flexDirection: "row",
-    gap: 10,
-    paddingTop: 12,
-  },
-  upcomingChip: {
-    borderRadius: 12,
-    borderWidth: 1,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    minWidth: 120,
-    maxWidth: 160,
-    gap: 4,
-  },
-  upcomingChipDay: {
-    fontSize: 11,
-    fontWeight: "700",
-    letterSpacing: 0.4,
-  },
-  upcomingChipTitle: {
-    fontSize: 14,
-    fontWeight: "600",
-  },
-  upcomingChipTime: {
-    fontSize: 12,
-  },
-});

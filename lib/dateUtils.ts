@@ -1,0 +1,64 @@
+/**
+ * Birth-date helpers that tolerate bad stored values.
+ *
+ * Some rows in the existing database contain an empty/invalid date (for
+ * example "0000-00-00"). `new Date("0000-00-00")` produces NaN, which used to
+ * surface as "NaN years old" throughout the app.
+ */
+
+export function parseBirthDate(value?: string | null): Date | null {
+  if (!value) return null;
+
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
+  if (!match) return null;
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+
+  if (year < 1900 || year > new Date().getFullYear()) return null;
+  if (month < 1 || month > 12) return null;
+  if (day < 1 || day > 31) return null;
+
+  const date = new Date(year, month - 1, day);
+  if (
+    date.getFullYear() !== year ||
+    date.getMonth() !== month - 1 ||
+    date.getDate() !== day
+  ) {
+    return null;
+  }
+
+  return date;
+}
+
+/** Completed years, or null when the stored birthday is missing/invalid. */
+export function calculateAge(value?: string | null): number | null {
+  const birth = parseBirthDate(value);
+  if (!birth) return null;
+
+  const today = new Date();
+  let age = today.getFullYear() - birth.getFullYear();
+  const monthDiff = today.getMonth() - birth.getMonth();
+  if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < birth.getDate())) {
+    age -= 1;
+  }
+  return age >= 0 ? age : null;
+}
+
+export function formatBirthDate(value?: string | null): string | null {
+  const birth = parseBirthDate(value);
+  if (!birth) return null;
+  return birth.toLocaleDateString(undefined, {
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+  });
+}
+
+export function ageLabel(value?: string | null): string {
+  const age = calculateAge(value);
+  if (age === null) return "Birthday not set";
+  if (age === 0) return "Less than a year old";
+  return age === 1 ? "1 year old" : `${age} years old`;
+}

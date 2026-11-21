@@ -1,5 +1,5 @@
 import { Colors } from "@/constants/Colors";
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
     ScrollView,
     StyleSheet,
@@ -8,8 +8,8 @@ import {
     View,
 } from "react-native";
 
-import type { CalendarEvent } from "./types";
-import { isAllDayEvent, layoutDayEvents } from "./utils";
+import type { CalendarEvent } from "@/lib/calendar/types";
+import { isAllDayEvent, layoutDayEvents } from "@/lib/calendar/utils";
 
 /**
  * Event blocks are laid out at 1px per minute, which makes a 15 minute event a
@@ -36,8 +36,22 @@ export function DayTimeline({
   onEventPress,
 }: DayTimelineProps) {
   const [overlayWidth, setOverlayWidth] = useState(0);
+  const scrollRef = useRef<ScrollView | null>(null);
   const pixelsPerMinute = 1;
   const timelineHeight = 24 * 60 * pixelsPerMinute;
+  const now = new Date();
+  const isToday = !!date && date.toDateString() === now.toDateString();
+  const nowMinutes = now.getHours() * 60 + now.getMinutes();
+
+  useEffect(() => {
+    // Open the day around "now" (or the morning for other days) instead of
+    // forcing a scroll from midnight every time.
+    const startHour = isToday ? Math.max(0, now.getHours() - 1) : 7;
+    const timer = setTimeout(() => {
+      scrollRef.current?.scrollTo({ y: startHour * 60, animated: false });
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [date, isToday, now.getHours()]);
 
   const laidOutEvents = useMemo(() => {
     const dayEvents = date ? getEventsForDate(date) : [];
@@ -88,7 +102,7 @@ export function DayTimeline({
         </View>
       ) : null}
 
-      <ScrollView style={styles.dayTimelineScroll}>
+      <ScrollView ref={scrollRef} style={styles.dayTimelineScroll}>
         <View style={[styles.dayTimelineContainer, { height: timelineHeight }]}>
           {Array.from({ length: 24 }, (_, i) => {
             const hourString = i.toString().padStart(2, "0") + ":00";
@@ -114,6 +128,15 @@ export function DayTimeline({
               </View>
             );
           })}
+
+          {isToday ? (
+            <View
+              pointerEvents="none"
+              style={[styles.nowLine, { top: nowMinutes, backgroundColor: Colors[colorScheme ?? "light"].primary }]}
+            >
+              <View style={[styles.nowDot, { backgroundColor: Colors[colorScheme ?? "light"].primary }]} />
+            </View>
+          ) : null}
 
           <View
             pointerEvents="box-none"
@@ -263,6 +286,22 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     zIndex: 2,
+  },
+  nowLine: {
+    position: "absolute",
+    left: 44,
+    right: 8,
+    height: 1.5,
+    borderRadius: 1,
+    zIndex: 1,
+  },
+  nowDot: {
+    position: "absolute",
+    left: -3,
+    top: -2,
+    width: 7,
+    height: 7,
+    borderRadius: 4,
   },
   dayEventBlock: {
     position: "absolute",

@@ -2,343 +2,324 @@ import { Colors } from "@/constants/Colors";
 import { useColorScheme } from "@/hooks/useColorScheme";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useAddChild, useChildren } from "@/hooks/queries/useChildren";
+import { useUpcomingEvents } from "@/hooks/queries/useUpcomingEvents";
+import { useUserProfile } from "@/hooks/queries/useUserProfile";
+import { useTheme } from "@/hooks/useTheme";
 import type { Child } from "@/lib/types";
+import { Ionicons } from "@expo/vector-icons";
 import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
 import { useRouter } from "expo-router";
 import React, { useState } from "react";
 import {
-    Image,
-    Modal,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TextInput,
-    TouchableOpacity,
-    View,
+  ActivityIndicator,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  View,
 } from "react-native";
-import IOSAlert from "../../components/IOSAlert";
-import { useIOSAlert } from "../../hooks/useIOSAlert";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import {
+  AppText,
+  Avatar,
+  Button,
+  DateField,
+  EmptyState,
+  Field,
+  IconButton,
+  Screen,
+  Sheet,
+} from "../../components/ui";
+import { CHILD_COLOR_SWATCHES } from "../../constants/ChildColors";
+import { ageLabel } from "../../lib/dateUtils";
+
+interface ChildCardProps {
+  child: Child;
+  index: number;
+  onPress: () => void;
+}
+
+function ChildCard({ child, index, onPress }: ChildCardProps) {
+  const { colors, radius, spacing } = useTheme();
+  const { data: upcoming } = useUpcomingEvents(child.id);
+  const next = upcoming?.[0];
+  const color = child.color || CHILD_COLOR_SWATCHES[index % CHILD_COLOR_SWATCHES.length];
+
+  const age = ageLabel(child.date_of_birth);
+
+  const nextLabel = next
+    ? `${next.startTime.toLocaleDateString(undefined, {
+        weekday: "short",
+      })} · ${next.startTime.toLocaleTimeString([], {
+        hour: "numeric",
+        minute: "2-digit",
+      })}`
+    : null;
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Open ${child.name}`}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        backgroundColor: colors.surface,
+        borderRadius: radius.lg,
+        borderWidth: 1,
+        borderColor: colors.line,
+        marginBottom: spacing.md,
+        overflow: "hidden",
+        flexDirection: "row",
+        opacity: pressed ? 0.9 : 1,
+      })}
+    >
+      <View style={{ width: 5, backgroundColor: color }} />
+      <View style={{ flex: 1, padding: spacing.lg }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
+          <Avatar uri={child.avatar_url} name={child.name} size={52} color={color} />
+          <View style={{ flex: 1 }}>
+            <AppText variant="subhead" numberOfLines={1}>
+              {child.name}
+            </AppText>
+            <AppText variant="footnote" tone="secondary">
+              {age}
+            </AppText>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={colors.inkTertiary} />
+        </View>
+
+        {next ? (
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 8,
+              marginTop: spacing.md,
+              paddingTop: spacing.md,
+              borderTopWidth: 1,
+              borderTopColor: colors.line,
+            }}
+          >
+            <Ionicons name="time-outline" size={15} color={color} />
+            <AppText variant="footnote" style={{ flex: 1 }} numberOfLines={1}>
+              {next.activityName}
+            </AppText>
+            <AppText variant="caption" tone="secondary">
+              {nextLabel}
+            </AppText>
+          </View>
+        ) : (
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 8,
+              marginTop: spacing.md,
+              paddingTop: spacing.md,
+              borderTopWidth: 1,
+              borderTopColor: colors.line,
+            }}
+          >
+            <Ionicons name="calendar-outline" size={15} color={colors.inkTertiary} />
+            <AppText variant="footnote" tone="muted" style={{ flex: 1 }}>
+              Nothing scheduled yet
+            </AppText>
+          </View>
+        )}
+      </View>
+    </Pressable>
+  );
+}
 
 export default function HomeScreen() {
-  const colorScheme = useColorScheme();
-  const { showAlert, alertProps } = useIOSAlert();
   const router = useRouter();
+  const { colors, spacing } = useTheme();
+  const insets = useSafeAreaInsets();
   const tabBarHeight = useBottomTabBarHeight();
 
   const { data: currentUser } = useCurrentUser();
   const userId = currentUser?.id;
+  const { data: profile } = useUserProfile(userId);
 
-  const { data: items = [] } = useChildren(userId);
+  const { data: children = [], isLoading, refetch, isRefetching } = useChildren(userId);
   const addChild = useAddChild(userId);
 
-  const [modalVisible, setModalVisible] = useState(false);
-  const [newChildName, setNewChildName] = useState("");
-  const [newChildBirthdate, setNewChildBirthdate] = useState("");
+  const [sheetVisible, setSheetVisible] = useState(false);
+  const [name, setName] = useState("");
+  const [birthDate, setBirthDate] = useState("");
+  const [formError, setFormError] = useState<string | null>(null);
 
-  const handleAddNewChild = async () => {
-    if (!newChildName.trim()) {
-      showAlert({ message: "Please enter a name for the child.", type: "warning" });
+  const displayName = profile?.first_name || profile?.display_name || "";
+  const greeting = (() => {
+    const hour = new Date().getHours();
+    if (hour < 12) return "Good morning";
+    if (hour < 18) return "Good afternoon";
+    return "Good evening";
+  })();
+
+  const openAddChild = () => {
+    setName("");
+    setBirthDate("");
+    setFormError(null);
+    setSheetVisible(true);
+  };
+
+  const handleAddChild = () => {
+    if (!name.trim()) {
+      setFormError("Give your child a name.");
       return;
     }
-    if (!userId) {
-      showAlert({ message: "No user is currently logged in.", type: "error" });
-      return;
-    }
+    if (!userId) return;
 
     addChild.mutate(
-      { name: newChildName, dateOfBirth: newChildBirthdate },
+      { name: name.trim(), dateOfBirth: birthDate },
       {
-        onSuccess: (child) => {
-          showAlert({
-            message: `${newChildName} added successfully!`,
-            type: "success",
-            duration: 3000,
-          });
-          setNewChildName("");
-          setNewChildBirthdate("");
-          setModalVisible(false);
+        onSuccess: () => {
+          setSheetVisible(false);
+          setName("");
+          setBirthDate("");
         },
         onError: (error) => {
-          showAlert({
-            message:
-              error instanceof Error && error.message === "duplicate-child-name"
-                ? "A child with this name already exists."
-                : "Failed to add child.",
-            type: "error",
-          });
+          setFormError(
+            error instanceof Error && error.message === "duplicate-child-name"
+              ? "A child with that name is already in your family."
+              : "Couldn't add this child. Try again.",
+          );
         },
       },
     );
   };
 
-  const handleChildPress = (child: Child) => {
-    router.push({
-      pathname: "/child/menu",
-      params: {
-        childId: child.id,
-        childName: child.name,
-        childDob: child.date_of_birth ?? "",
-        childAvatarUrl: child.avatar_url ?? "",
-      },
-    });
-  }
-
   return (
-    <View
-      style={[
-        styles.container,
-        { backgroundColor: Colors[colorScheme ?? "light"].background },
-      ]}
-    >
-      <ScrollView
-        style={styles.scrollView}
-        contentContainerStyle={[
-          styles.scrollContent,
-          { paddingBottom: tabBarHeight + 20 },
-        ]}
-        contentInsetAdjustmentBehavior="automatic"
-        keyboardShouldPersistTaps="handled"
+    <Screen>
+      <View
+        style={{
+          paddingHorizontal: spacing.xl,
+          paddingTop: spacing.sm,
+          paddingBottom: spacing.lg,
+          flexDirection: "row",
+          alignItems: "flex-end",
+        }}
       >
-        <Image
-          source={require("../../assets/images/logo.png")}
-          style={styles.logo}
-          resizeMode="contain"
-        />
-        <View style={styles.buttonContainer}>
-          {items.length > 0 ? (
-            items.map((item) => (
-              <TouchableOpacity
-                key={item.id}
-                style={[
-                  styles.button,
-                  { backgroundColor: Colors[colorScheme ?? "light"].primary },
-                ]}
-                onPress={() => handleChildPress(item)}
-              >
-                <Text
-                  style={[
-                    styles.buttonText,
-                    { color: Colors[colorScheme ?? "light"].buttonText },
-                  ]}
-                >
-                  {item.name || "Unknown Item"}
-                </Text>
-              </TouchableOpacity>
-            ))
-          ) : (
-            <Text
-              style={[
-                styles.noItemsText,
-                { color: Colors[colorScheme ?? "light"].textSecondary },
-              ]}
-            >
-              No items found in database
-            </Text>
-          )}
-          <TouchableOpacity
-            style={[
-              styles.addButton,
-              { borderColor: Colors[colorScheme ?? "light"].primary },
-            ]}
-            onPress={() => setModalVisible(true)}
-          >
-            <Text
-              style={[
-                styles.addButtonText,
-                { color: Colors[colorScheme ?? "light"].primary },
-              ]}
-            >
-              Add Child
-            </Text>
-          </TouchableOpacity>
+        <View style={{ flex: 1 }}>
+          <AppText variant="footnote" tone="secondary">
+            {new Date().toLocaleDateString(undefined, {
+              weekday: "long",
+              month: "long",
+              day: "numeric",
+            })}
+          </AppText>
+          <AppText variant="headline" style={{ marginTop: 2 }} numberOfLines={1}>
+            {displayName ? `${greeting}, ${displayName}` : greeting}
+          </AppText>
         </View>
-      </ScrollView>
-      <Modal
-        animationType="slide"
-        transparent={true}
-        visible={modalVisible}
-        onRequestClose={() => setModalVisible(false)}
-      >
-        <View style={styles.modalContainer}>
-          <View
-            style={[
-              styles.modalContent,
-              {
-                backgroundColor: Colors[colorScheme ?? "light"].cardBackground,
-              },
-            ]}
-          >
-            <Text
-              style={[
-                styles.modalTitle,
-                { color: Colors[colorScheme ?? "light"].text },
-              ]}
-            >
-              Add New Child
-            </Text>
-            <TextInput
-              style={[
-                styles.input,
-                {
-                  backgroundColor: Colors[colorScheme ?? "light"].inputBackground,
-                  borderColor: Colors[colorScheme ?? "light"].border,
-                  color: Colors[colorScheme ?? "light"].text,
-                },
-              ]}
-              placeholder="Child's Name"
-              placeholderTextColor={Colors[colorScheme ?? "light"].textSecondary}
-              value={newChildName}
-              onChangeText={setNewChildName}
-            />
-            <TextInput
-              style={[
-                styles.input,
-                {
-                  backgroundColor: Colors[colorScheme ?? "light"].inputBackground,
-                  borderColor: Colors[colorScheme ?? "light"].border,
-                  color: Colors[colorScheme ?? "light"].text,
-                },
-              ]}
-              placeholder="Child's Birthdate (YYYY-MM-DD)"
-              placeholderTextColor={Colors[colorScheme ?? "light"].textSecondary}
-              value={newChildBirthdate}
-              onChangeText={setNewChildBirthdate}
-            />
-            <View style={styles.modalButtons}>
-              <TouchableOpacity
-                style={[
-                  styles.modalButton,
-                  {
-                    backgroundColor: Colors[colorScheme ?? "light"].textSecondary,
-                  },
-                ]}
-                onPress={() => setModalVisible(false)}
-              >
-                <Text
-                  style={[
-                    styles.modalButtonText,
-                    { color: Colors[colorScheme ?? "light"].cardBackground },
-                  ]}
-                >
-                  Cancel
-                </Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[
-                  styles.modalButton,
-                  { backgroundColor: Colors[colorScheme ?? "light"].primary },
-                ]}
-                onPress={handleAddNewChild}
-                disabled={addChild.isPending}
-              >
-                <Text
-                  style={[
-                    styles.modalButtonText,
-                    { color: Colors[colorScheme ?? "light"].buttonText },
-                  ]}
-                >
-                  {addChild.isPending ? "Adding..." : "Add"}
-                </Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
-      </Modal>
+        <IconButton icon="add" label="Add a child" onPress={openAddChild} filled />
+      </View>
 
-      <IOSAlert {...alertProps} />
-    </View>
+      <ScrollView
+        style={{ flex: 1 }}
+        contentContainerStyle={{
+          paddingHorizontal: spacing.xl,
+          paddingBottom: tabBarHeight + 24,
+        }}
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={isRefetching}
+            onRefresh={refetch}
+            tintColor={colors.primary}
+          />
+        }
+      >
+        {isLoading ? (
+          <View style={{ paddingVertical: 80, alignItems: "center" }}>
+            <ActivityIndicator color={colors.primary} />
+          </View>
+        ) : children.length === 0 ? (
+          <EmptyState
+            icon="people-outline"
+            title="Add your first child"
+            message="Their calendar, activities, contacts and shared costs live here."
+            actionLabel="Add a child"
+            onAction={openAddChild}
+          />
+        ) : (
+          <>
+            <AppText variant="subhead" style={{ marginBottom: spacing.md }}>
+              {children.length === 1 ? "Your child" : "Your children"}
+            </AppText>
+
+            {children.map((child, index) => (
+              <ChildCard
+                key={child.id}
+                child={child}
+                index={index}
+                onPress={() =>
+                  router.push({
+                    pathname: "/child/menu",
+                    params: {
+                      childId: child.id,
+                      childName: child.name,
+                      childDob: child.date_of_birth ?? "",
+                      childAvatarUrl: child.avatar_url ?? "",
+                    },
+                  })
+                }
+              />
+            ))}
+
+            <Button
+              label="Add another child"
+              variant="ghost"
+              icon="add"
+              onPress={openAddChild}
+              style={{ marginTop: spacing.sm }}
+            />
+          </>
+        )}
+      </ScrollView>
+
+      <Sheet
+        visible={sheetVisible}
+        onClose={() => setSheetVisible(false)}
+        title="Add a child"
+        subtitle="You can change these details later."
+        footer={
+          <Button
+            label="Add child"
+            size="lg"
+            loading={addChild.isPending}
+            onPress={handleAddChild}
+          />
+        }
+      >
+        <Field
+          label="Name"
+          value={name}
+          onChangeText={(value) => {
+            setName(value);
+            setFormError(null);
+          }}
+          placeholder="Their first name"
+          autoCapitalize="words"
+          autoFocus
+          returnKeyType="done"
+          onSubmitEditing={handleAddChild}
+        />
+
+        <DateField
+          label="Date of birth"
+          value={birthDate}
+          onChange={setBirthDate}
+          maximumDate={new Date()}
+          allowClear
+          hint="Optional, but it powers birthdays and age labels."
+        />
+
+        {formError ? (
+          <AppText variant="footnote" tone="danger">
+            {formError}
+          </AppText>
+        ) : null}
+      </Sheet>
+    </Screen>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  scrollView: {
-    flex: 1,
-  },
-  scrollContent: {
-    flexGrow: 1,
-    alignItems: "center",
-    padding: 20,
-    paddingTop: 60,
-  },
-  logo: {
-    width: 200,
-    height: 200,
-    marginBottom: 40,
-  },
-  buttonContainer: {
-    width: "100%",
-    alignItems: "center",
-  },
-  button: {
-    padding: 15,
-    borderRadius: 10,
-    marginVertical: 10,
-    width: "80%",
-    alignItems: "center",
-  },
-  addButton: {
-    padding: 15,
-    borderRadius: 10,
-    marginVertical: 10,
-    width: "80%",
-    alignItems: "center",
-    borderWidth: 2,
-  },
-  buttonText: {
-    color: "#fff",
-    fontSize: 16,
-    fontWeight: "bold",
-  },
-  addButtonText: {
-    fontSize: 16,
-    fontWeight: "bold",
-  },
-  noItemsText: {
-    fontSize: 16,
-    marginTop: 20,
-  },
-  modalContainer: {
-    flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
-    backgroundColor: "rgba(0, 0, 0, 0.5)",
-  },
-  modalContent: {
-    borderRadius: 10,
-    padding: 20,
-    width: "80%",
-    alignItems: "center",
-  },
-  modalTitle: {
-    fontSize: 18,
-    fontWeight: "bold",
-    marginBottom: 15,
-  },
-  input: {
-    width: "100%",
-    padding: 10,
-    borderWidth: 1,
-    borderRadius: 5,
-    marginBottom: 10,
-  },
-  modalButtons: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    width: "100%",
-    paddingHorizontal: 20,
-    marginTop: 20,
-  },
-  modalButton: {
-    paddingVertical: 12,
-    paddingHorizontal: 24,
-    borderRadius: 8,
-    marginHorizontal: 8,
-  },
-  modalButtonText: {
-    fontSize: 16,
-    fontWeight: "bold",
-  },
-});

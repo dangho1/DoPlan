@@ -1,6 +1,5 @@
-import { Colors } from "@/constants/Colors";
-import { useColorScheme } from "@/hooks/useColorScheme";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { useTheme } from "@/hooks/useTheme";
 import {
   useAddConversationParticipants,
   useConversation,
@@ -8,38 +7,36 @@ import {
   useRemoveConversationParticipant,
 } from "@/hooks/queries/useConversations";
 import { useFriends } from "@/hooks/queries/useFriendships";
-import {
-  useMarkMessagesRead,
-  useMessages,
-  useSendMessage,
-} from "@/hooks/queries/useMessages";
+import { useMarkMessagesRead, useMessages, useSendMessage } from "@/hooks/queries/useMessages";
 import { supabase } from "@/lib/supabase";
 import type { Message } from "@/lib/types";
 import { Ionicons } from "@expo/vector-icons";
 import { useQueryClient } from "@tanstack/react-query";
-import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
-  ActivityIndicator,
   Alert,
   FlatList,
-  Keyboard,
-  Modal,
-  ScrollView,
-  StyleSheet,
-  Text,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
   TextInput,
-  TouchableOpacity,
   View,
 } from "react-native";
-import Animated, { useAnimatedStyle } from "react-native-reanimated";
-import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import {
+  AppText,
+  Avatar,
+  Button,
+  IconButton,
+  ScreenHeader,
+  Sheet,
+} from "../../../components/ui";
 
 export default function ChatConversationScreen() {
-  const colorScheme = useColorScheme();
-  const colors = Colors[colorScheme ?? "light"];
+  const { colors, spacing, radius } = useTheme();
+  const insets = useSafeAreaInsets();
   const router = useRouter();
-  const navigation = useNavigation();
   const queryClient = useQueryClient();
   const { conversationId, friendId, friendName, title } = useLocalSearchParams<{
     conversationId?: string;
@@ -50,21 +47,17 @@ export default function ChatConversationScreen() {
 
   const { data: currentUser } = useCurrentUser();
   const currentUserId = currentUser?.id;
-  const { data: conversation } = useConversation(
-    conversationId,
-    currentUserId,
-  );
+  const { data: conversation } = useConversation(conversationId, currentUserId);
   const { data: friends = [] } = useFriends(currentUserId);
   const addParticipants = useAddConversationParticipants(currentUserId);
   const removeParticipant = useRemoveConversationParticipant(currentUserId);
   const leaveConversation = useLeaveConversation(currentUserId);
 
   const effectiveFriendId =
-    conversation?.participant_ids.find((id) => id !== currentUserId) ??
-    friendId ??
-    "";
+    conversation?.participant_ids.find((id) => id !== currentUserId) ?? friendId ?? "";
   const displayTitle = conversation?.title || title || friendName || "Chat";
   const participantCount = conversation?.participant_ids.length ?? 0;
+  const isGroup = participantCount > 2;
   const participantLabel =
     participantCount > 0
       ? `${participantCount} ${participantCount === 1 ? "member" : "members"}`
@@ -72,18 +65,12 @@ export default function ChatConversationScreen() {
   const memberNames = useMemo(
     () =>
       new Map(
-        conversation?.members.map((member) => [
-          member.user_id,
-          member.display_name,
-        ]) ?? [],
+        conversation?.members.map((member) => [member.user_id, member.display_name]) ?? [],
       ),
     [conversation?.members],
   );
   const availableFriends = useMemo(
-    () =>
-      friends.filter(
-        (friend) => !conversation?.participant_ids.includes(friend.user_id),
-      ),
+    () => friends.filter((friend) => !conversation?.participant_ids.includes(friend.user_id)),
     [conversation?.participant_ids, friends],
   );
 
@@ -92,59 +79,17 @@ export default function ChatConversationScreen() {
     effectiveFriendId,
     conversationId,
   );
-  const sendMessage = useSendMessage(
-    currentUserId,
-    effectiveFriendId,
-    conversationId,
-  );
+  const sendMessage = useSendMessage(currentUserId, effectiveFriendId, conversationId);
   const { mutate: markMessagesRead } = useMarkMessagesRead(
     currentUserId,
     effectiveFriendId,
     conversationId,
   );
 
-  const [newMessage, setNewMessage] = useState("");
-  const [manageModalVisible, setManageModalVisible] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [manageOpen, setManageOpen] = useState(false);
   const [selectedFriendIds, setSelectedFriendIds] = useState<string[]>([]);
-  const flatListRef = useRef<FlatList>(null);
-  const { height: keyboardHeight } = useReanimatedKeyboardAnimation();
-
-  const listContainerStyle = useAnimatedStyle(() => ({
-    flex: 1,
-    marginBottom: Math.abs(keyboardHeight.value),
-  }));
-
-  useEffect(() => {
-    navigation.setOptions({
-      headerBackTitle: "Chats",
-      headerTitle: () => (
-        <View style={styles.headerTitleContainer}>
-          <Text
-            numberOfLines={1}
-            style={styles.headerTitle}
-          >
-            {displayTitle}
-          </Text>
-          <Text style={styles.headerSubtitle}>{participantLabel}</Text>
-        </View>
-      ),
-      headerRight: () => (
-        <TouchableOpacity
-          accessibilityRole="button"
-          accessibilityLabel="Manage chat"
-          onPress={() => setManageModalVisible(true)}
-          style={styles.headerButton}
-        >
-          <Ionicons
-            name="settings-outline"
-            size={24}
-            color="black"
-            style={styles.headerButtonIcon}
-          />
-        </TouchableOpacity>
-      ),
-    });
-  }, [displayTitle, navigation, participantLabel]);
+  const listRef = useRef<FlatList<Message>>(null);
 
   useEffect(() => {
     if (!currentUserId || !effectiveFriendId) return;
@@ -157,12 +102,6 @@ export default function ChatConversationScreen() {
       currentUserId,
       effectiveFriendId,
     ];
-
-    // Unique per-mount suffix: `removeChannel` unsubscribes asynchronously, so a
-    // fast unmount/remount (e.g. leaving/deleting the chat right after this
-    // screen mounted) can call `.channel()` again before the previous instance's
-    // teardown lands, resurrecting a channel that's still mid-`subscribe()` and
-    // throwing on `.on()`. A unique topic per effect run avoids that race.
     const instanceId = `${Date.now()}_${Math.random().toString(36).slice(2)}`;
 
     const channel = supabase
@@ -184,10 +123,6 @@ export default function ChatConversationScreen() {
             return [...old, newMsg];
           });
           markMessagesRead();
-          setTimeout(
-            () => flatListRef.current?.scrollToEnd({ animated: true }),
-            100,
-          );
         },
       )
       .on(
@@ -205,9 +140,7 @@ export default function ChatConversationScreen() {
         (payload) => {
           queryClient.setQueryData<Message[]>(queryKey, (old = []) =>
             old.map((message) =>
-              message.id === payload.new.id
-                ? (payload.new as Message)
-                : message,
+              message.id === payload.new.id ? (payload.new as Message) : message,
             ),
           );
         },
@@ -225,76 +158,35 @@ export default function ChatConversationScreen() {
     queryClient,
   ]);
 
-  useEffect(() => {
-    if (messages.length > 0) {
-      setTimeout(
-        () => flatListRef.current?.scrollToEnd({ animated: false }),
-        100,
-      );
-    }
-  }, [isLoading, messages.length]);
-
   const handleSend = () => {
-    if (!newMessage.trim() || sendMessage.isPending || !effectiveFriendId) {
-      return;
-    }
-
-    const content = newMessage.trim();
-    setNewMessage("");
+    const content = draft.trim();
+    if (!content || sendMessage.isPending || !effectiveFriendId) return;
+    setDraft("");
     sendMessage.mutate(content, {
-      onError: () => setNewMessage(content),
+      onError: () => setDraft(content),
     });
   };
 
-  // Pressing the keyboard's return key (returnKeyType="send") lands here.
-  // With a message typed, send it (mirrors tapping the Send button, and
-  // keeps the keyboard open for the next message). With nothing typed,
-  // there's nothing to send, so fall back to dismissing the keyboard —
-  // matching the return-key-dismisses convention used elsewhere in the app.
-  const handleSubmitEditing = () => {
-    if (newMessage.trim()) {
-      handleSend();
-    } else {
-      Keyboard.dismiss();
-    }
-  };
-
-  const toggleSelectedFriend = (participantId: string) => {
+  const toggleFriend = (id: string) => {
     setSelectedFriendIds((current) =>
-      current.includes(participantId)
-        ? current.filter((id) => id !== participantId)
-        : [...current, participantId],
+      current.includes(id) ? current.filter((value) => value !== id) : [...current, id],
     );
   };
 
-  const handleAddSelectedParticipants = () => {
+  const handleAddSelected = () => {
     if (!conversationId || selectedFriendIds.length === 0) return;
-
     addParticipants.mutate(
       { conversationId, participantIds: selectedFriendIds },
       {
-        onSuccess: () => {
-          Alert.alert(
-            "Added",
-            `${selectedFriendIds.length} ${
-              selectedFriendIds.length === 1 ? "person was" : "people were"
-            } added to the chat.`,
-          );
-          setSelectedFriendIds([]);
-        },
-        onError: (error) =>
-          Alert.alert(
-            "Could not add people",
-            error instanceof Error ? error.message : "Please try again.",
-          ),
+        onSuccess: () => setSelectedFriendIds([]),
+        onError: () => Alert.alert("Couldn't add them", "Please try again."),
       },
     );
   };
 
-  const handleRemoveParticipant = (participantId: string, name: string) => {
-    if (!conversationId || participantId === currentUserId) return;
-
-    Alert.alert("Remove from chat", `Remove ${name} from this chat?`, [
+  const handleRemove = (participantId: string, name: string) => {
+    if (!conversationId) return;
+    Alert.alert("Remove from chat?", `${name} will no longer see this conversation.`, [
       { text: "Cancel", style: "cancel" },
       {
         text: "Remove",
@@ -302,27 +194,19 @@ export default function ChatConversationScreen() {
         onPress: () =>
           removeParticipant.mutate(
             { conversationId, participantId },
-            {
-              onError: (error) =>
-                Alert.alert(
-                  "Could not remove person",
-                  error instanceof Error ? error.message : "Please try again.",
-                ),
-            },
+            { onError: () => Alert.alert("Couldn't remove them", "Please try again.") },
           ),
       },
     ]);
   };
 
-  const handleLeaveConversation = () => {
+  const handleLeave = () => {
     if (!conversationId) return;
-
-    const isGroup = participantCount > 2;
     Alert.alert(
-      isGroup ? "Leave chat" : "Delete chat",
+      isGroup ? "Leave chat?" : "Delete chat?",
       isGroup
-        ? "You will no longer see this chat or receive new messages from it."
-        : "This is a two-person chat. Deleting it removes the chat and its messages for both people.",
+        ? "You will stop receiving messages from this chat."
+        : "This deletes the conversation and its messages for both of you.",
       [
         { text: "Cancel", style: "cancel" },
         {
@@ -331,14 +215,10 @@ export default function ChatConversationScreen() {
           onPress: () =>
             leaveConversation.mutate(conversationId, {
               onSuccess: () => {
-                setManageModalVisible(false);
+                setManageOpen(false);
                 router.replace("/(tabs)/friends");
               },
-              onError: (error) =>
-                Alert.alert(
-                  "Could not update chat",
-                  error instanceof Error ? error.message : "Please try again.",
-                ),
+              onError: () => Alert.alert("Couldn't update the chat", "Please try again."),
             }),
         },
       ],
@@ -346,386 +226,259 @@ export default function ChatConversationScreen() {
   };
 
   const renderMessage = ({ item }: { item: Message }) => {
-    const isMyMessage = item.sender_id === currentUserId;
-    const senderName = isMyMessage
-      ? "You"
-      : memberNames.get(item.sender_id) || friendName || "Unknown sender";
+    const mine = item.sender_id === currentUserId;
+    const sender = mine ? "You" : memberNames.get(item.sender_id) || friendName || "Unknown";
     const sentAt = new Date(item.created_at ?? "").toLocaleTimeString([], {
-      hour: "2-digit",
+      hour: "numeric",
       minute: "2-digit",
     });
 
     return (
       <View
-        style={[
-          styles.messageContainer,
-          isMyMessage
-            ? styles.myMessageContainer
-            : styles.theirMessageContainer,
-        ]}
+        style={{
+          alignSelf: mine ? "flex-end" : "flex-start",
+          maxWidth: "80%",
+          marginBottom: spacing.sm,
+        }}
       >
+        {isGroup && !mine ? (
+          <AppText variant="caption" tone="secondary" style={{ marginBottom: 3, marginLeft: 4 }}>
+            {sender}
+          </AppText>
+        ) : null}
         <View
-          style={[
-            styles.messageBubble,
-            {
-              backgroundColor: isMyMessage
-                ? colors.tint
-                : colors.tabIconDefault + "20",
-            },
-          ]}
+          style={{
+            backgroundColor: mine ? colors.primary : colors.surface,
+            borderWidth: mine ? 0 : 1,
+            borderColor: colors.line,
+            paddingHorizontal: spacing.md,
+            paddingVertical: 10,
+            borderRadius: radius.lg,
+            borderBottomRightRadius: mine ? 6 : radius.lg,
+            borderBottomLeftRadius: mine ? radius.lg : 6,
+          }}
         >
-          <Text
-            style={[
-              styles.messageText,
-              { color: isMyMessage ? "white" : colors.text },
-            ]}
+          <AppText
+            variant="callout"
+            style={{ color: mine ? colors.onPrimary : colors.ink }}
           >
             {item.content}
-          </Text>
+          </AppText>
         </View>
-        <Text
-          style={[
-            styles.messageMeta,
-            { color: colors.textSecondary },
-            isMyMessage ? styles.myMessageMeta : styles.theirMessageMeta,
-          ]}
+        <AppText
+          variant="caption"
+          tone="muted"
+          style={{ marginTop: 3, alignSelf: mine ? "flex-end" : "flex-start", paddingHorizontal: 4 }}
         >
-          {senderName} · {sentAt}
-        </Text>
+          {sentAt}
+        </AppText>
       </View>
     );
   };
 
-  if (isLoading) {
-    return (
-      <View style={[styles.container, { backgroundColor: colors.background }]}>
-        <View style={styles.loadingContainer}>
-          <ActivityIndicator color={colors.tint} />
-          <Text style={{ color: colors.text }}>Loading messages...</Text>
-        </View>
-      </View>
-    );
-  }
-
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <Animated.View style={listContainerStyle}>
+    <View style={{ flex: 1, backgroundColor: colors.canvas, paddingTop: insets.top }}>
+      <ScreenHeader
+        title={displayTitle}
+        subtitle={participantLabel}
+        showBack
+        right={
+          <IconButton
+            icon="settings-outline"
+            label="Chat details"
+            onPress={() => setManageOpen(true)}
+          />
+        }
+      />
+
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+      >
         <FlatList
-          ref={flatListRef}
+          ref={listRef}
           data={messages}
           renderItem={renderMessage}
-          inverted
           keyExtractor={(item) => item.id}
-          style={styles.messagesListContainer}
-          contentContainerStyle={styles.messagesList}
+          contentContainerStyle={{
+            paddingHorizontal: spacing.xl,
+            paddingTop: spacing.sm,
+            paddingBottom: spacing.md,
+            flexGrow: 1,
+            justifyContent: "flex-end",
+          }}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="interactive"
+          showsVerticalScrollIndicator={false}
+          onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: false })}
           ListEmptyComponent={
-            <View style={styles.emptyState}>
-              <Text style={[styles.emptyStateText, { color: colors.tabIconDefault }]}>
-                No messages yet. Start the conversation!
-              </Text>
-            </View>
+            !isLoading ? (
+              <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
+                <AppText variant="callout" tone="secondary">
+                  No messages yet. Say hello.
+                </AppText>
+              </View>
+            ) : null
           }
         />
 
         <View
-          style={[styles.inputContainer, { borderTopColor: colors.tabIconDefault }]}
+          style={{
+            flexDirection: "row",
+            alignItems: "flex-end",
+            gap: spacing.sm,
+            paddingHorizontal: spacing.lg,
+            paddingTop: spacing.sm,
+            paddingBottom: Math.max(insets.bottom, spacing.sm),
+            backgroundColor: colors.canvas,
+            borderTopWidth: 1,
+            borderTopColor: colors.line,
+          }}
         >
           <TextInput
-            style={[
-              styles.input,
-              {
-                backgroundColor: colors.background,
-                color: colors.text,
-                borderColor: colors.tabIconDefault,
-              },
-            ]}
-            value={newMessage}
-            onChangeText={setNewMessage}
-            placeholder="Type a message..."
-            placeholderTextColor={colors.tabIconDefault}
+            value={draft}
+            onChangeText={setDraft}
+            placeholder="Message"
+            placeholderTextColor={colors.inkTertiary}
             multiline
             maxLength={1000}
-            returnKeyType="send"
-            blurOnSubmit={false}
-            onSubmitEditing={handleSubmitEditing}
+            style={{
+              flex: 1,
+              minHeight: 44,
+              maxHeight: 120,
+              paddingHorizontal: spacing.lg,
+              paddingVertical: 10,
+              borderRadius: 22,
+              backgroundColor: colors.surface,
+              borderWidth: 1,
+              borderColor: colors.line,
+              color: colors.ink,
+              fontSize: 16,
+            }}
           />
-          <TouchableOpacity
-            style={[
-              styles.sendButton,
-              {
-                backgroundColor: colors.tint,
-                opacity:
-                  !newMessage.trim() || sendMessage.isPending || !effectiveFriendId
-                    ? 0.5
-                    : 1,
-              },
-            ]}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Send message"
             onPress={handleSend}
-            disabled={
-              !newMessage.trim() || sendMessage.isPending || !effectiveFriendId
-            }
+            disabled={!draft.trim() || sendMessage.isPending || !effectiveFriendId}
+            style={{
+              width: 44,
+              height: 44,
+              borderRadius: 22,
+              alignItems: "center",
+              justifyContent: "center",
+              backgroundColor: colors.primary,
+              opacity: !draft.trim() || sendMessage.isPending ? 0.4 : 1,
+            }}
           >
-            <Text style={styles.sendButtonText}>Send</Text>
-          </TouchableOpacity>
+            <Ionicons name="arrow-up" size={22} color={colors.onPrimary} />
+          </Pressable>
         </View>
-      </Animated.View>
+      </KeyboardAvoidingView>
 
-      <Modal
-        visible={manageModalVisible}
-        animationType="slide"
-        presentationStyle="pageSheet"
-        onRequestClose={() => setManageModalVisible(false)}
+      <Sheet
+        visible={manageOpen}
+        onClose={() => setManageOpen(false)}
+        title="Chat details"
+        subtitle={participantLabel}
+        footer={
+          <Button
+            label={isGroup ? "Leave chat" : "Delete chat"}
+            variant="danger"
+            loading={leaveConversation.isPending}
+            onPress={handleLeave}
+          />
+        }
       >
-        <ScrollView
-          contentInsetAdjustmentBehavior="automatic"
-          style={{ backgroundColor: colors.background }}
-          contentContainerStyle={styles.manageContent}
-        >
-          <View style={styles.manageHeader}>
-            <Text style={[styles.manageTitle, { color: colors.text }]}>Chat details</Text>
-            <TouchableOpacity onPress={() => setManageModalVisible(false)}>
-              <Text style={[styles.doneText, { color: colors.tint }]}>Done</Text>
-            </TouchableOpacity>
-          </View>
-
-          <View style={styles.section}>
-            <Text style={[styles.sectionTitle, { color: colors.text }]}>Members</Text>
-            {conversation?.members.map((member) => (
-              <View
-                key={member.user_id}
-                style={[styles.row, { borderBottomColor: colors.tabIconDefault }]}
-              >
-                <View style={styles.rowText}>
-                  <Text style={[styles.rowTitle, { color: colors.text }]}>
-                    {member.display_name}
-                    {member.user_id === currentUserId ? " (You)" : ""}
-                  </Text>
-                  <Text style={[styles.rowSubtitle, { color: colors.tabIconDefault }]}>
-                    {member.email}
-                  </Text>
-                </View>
-                {member.user_id !== currentUserId && participantCount > 2 && (
-                  <TouchableOpacity
-                    style={styles.removeButton}
-                    disabled={removeParticipant.isPending}
-                    onPress={() =>
-                      handleRemoveParticipant(member.user_id, member.display_name)
-                    }
-                  >
-                    <Text style={styles.removeButtonText}>Remove</Text>
-                  </TouchableOpacity>
-                )}
+        <AppText variant="label" tone="secondary" style={{ marginBottom: 6 }}>
+          Members
+        </AppText>
+        <View style={{ marginBottom: spacing.xl }}>
+          {conversation?.members.map((member) => (
+            <View
+              key={member.user_id}
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: spacing.md,
+                paddingVertical: 10,
+                borderBottomWidth: 1,
+                borderBottomColor: colors.line,
+              }}
+            >
+              <Avatar name={member.display_name} size={38} />
+              <View style={{ flex: 1 }}>
+                <AppText variant="callout">
+                  {member.display_name}
+                  {member.user_id === currentUserId ? " (you)" : ""}
+                </AppText>
+                <AppText variant="caption" tone="secondary" numberOfLines={1}>
+                  {member.email}
+                </AppText>
               </View>
-            ))}
-          </View>
-
-          <View style={styles.section}>
-            <Text style={[styles.sectionTitle, { color: colors.text }]}>Add a friend</Text>
-            {availableFriends.length === 0 ? (
-              <Text style={[styles.helpText, { color: colors.tabIconDefault }]}>
-                All of your friends are already in this chat.
-              </Text>
-            ) : (
-              availableFriends.map((friend) => (
-                <View
-                  key={friend.user_id}
-                  style={[styles.row, { borderBottomColor: colors.tabIconDefault }]}
+              {member.user_id !== currentUserId && isGroup ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Remove ${member.display_name}`}
+                  onPress={() => handleRemove(member.user_id, member.display_name)}
+                  hitSlop={8}
                 >
-                  <View style={styles.rowText}>
-                    <Text style={[styles.rowTitle, { color: colors.text }]}>
-                      {friend.display_name}
-                    </Text>
-                    <Text style={[styles.rowSubtitle, { color: colors.tabIconDefault }]}>
-                      {friend.email}
-                    </Text>
-                  </View>
-                  <TouchableOpacity
-                    accessibilityRole="checkbox"
-                    accessibilityState={{
-                      checked: selectedFriendIds.includes(friend.user_id),
-                    }}
-                    style={[
-                      styles.selectButton,
-                      {
-                        borderColor: colors.tint,
-                        backgroundColor: selectedFriendIds.includes(friend.user_id)
-                          ? colors.tint
-                          : "transparent",
-                      },
-                    ]}
-                    disabled={addParticipants.isPending}
-                    onPress={() => toggleSelectedFriend(friend.user_id)}
-                  >
-                    <Text
-                      style={[
-                        styles.selectButtonText,
-                        {
-                          color: selectedFriendIds.includes(friend.user_id)
-                            ? "white"
-                            : colors.tint,
-                        },
-                      ]}
-                    >
-                      {selectedFriendIds.includes(friend.user_id) ? "Selected" : "Select"}
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-              ))
-            )}
-            {availableFriends.length > 0 && (
-              <TouchableOpacity
-                style={[
-                  styles.addSelectedButton,
-                  {
-                    backgroundColor: colors.tint,
-                    opacity:
-                      selectedFriendIds.length === 0 || addParticipants.isPending
-                        ? 0.5
-                        : 1,
-                  },
-                ]}
-                disabled={selectedFriendIds.length === 0 || addParticipants.isPending}
-                onPress={handleAddSelectedParticipants}
-              >
-                <Text style={styles.addSelectedButtonText}>
-                  {addParticipants.isPending
-                    ? "Adding..."
-                    : `Add ${selectedFriendIds.length || "selected"}`}
-                </Text>
-              </TouchableOpacity>
-            )}
-          </View>
+                  <Ionicons name="close-circle-outline" size={20} color={colors.danger} />
+                </Pressable>
+              ) : null}
+            </View>
+          ))}
+        </View>
 
-          <TouchableOpacity
-            style={styles.destructiveButton}
-            disabled={leaveConversation.isPending}
-            onPress={handleLeaveConversation}
-          >
-            <Text style={styles.destructiveButtonText}>
-              {leaveConversation.isPending
-                ? "Updating..."
-                : participantCount > 2
-                  ? "Leave chat"
-                  : "Delete chat"}
-            </Text>
-          </TouchableOpacity>
-        </ScrollView>
-      </Modal>
+        <AppText variant="label" tone="secondary" style={{ marginBottom: 6 }}>
+          Add someone
+        </AppText>
+        {availableFriends.length === 0 ? (
+          <AppText variant="footnote" tone="secondary">
+            All your friends are already in this chat.
+          </AppText>
+        ) : (
+          <>
+            {availableFriends.map((friend) => {
+              const selected = selectedFriendIds.includes(friend.user_id);
+              return (
+                <Pressable
+                  key={friend.user_id}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: selected }}
+                  onPress={() => toggleFriend(friend.user_id)}
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: spacing.md,
+                    paddingVertical: 10,
+                    borderBottomWidth: 1,
+                    borderBottomColor: colors.line,
+                  }}
+                >
+                  <Avatar uri={friend.avatar_url} name={friend.display_name} size={36} />
+                  <AppText variant="callout" style={{ flex: 1 }}>
+                    {friend.display_name}
+                  </AppText>
+                  <Ionicons
+                    name={selected ? "checkmark-circle" : "ellipse-outline"}
+                    size={22}
+                    color={selected ? colors.primary : colors.inkTertiary}
+                  />
+                </Pressable>
+              );
+            })}
+            <Button
+              label={`Add ${selectedFriendIds.length || ""}`.trim()}
+              variant="secondary"
+              disabled={selectedFriendIds.length === 0}
+              loading={addParticipants.isPending}
+              onPress={handleAddSelected}
+              style={{ marginTop: spacing.md }}
+            />
+          </>
+        )}
+      </Sheet>
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  container: { flex: 1 },
-  headerButton: {
-    minWidth: 44,
-    minHeight: 44,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  headerButtonIcon: { transform: [{ translateY: 1, }], marginBottom: 10 },
-  headerTitleContainer: {
-    maxWidth: 210,
-    alignItems: "center",
-    gap: 1,
-  },
-  headerTitle: { color: "white", fontSize: 17, fontWeight: "700" },
-  headerSubtitle: {
-    color: "rgba(255,255,255,0.75)",
-    fontSize: 11,
-    fontWeight: "500",
-  },
-  loadingContainer: {
-    flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
-    gap: 12,
-  },
-  messagesListContainer: { flex: 1 },
-  messagesList: { padding: 16 },
-  messageContainer: { marginVertical: 5, maxWidth: "78%" },
-  myMessageContainer: { alignSelf: "flex-end" },
-  theirMessageContainer: { alignSelf: "flex-start" },
-  messageBubble: {
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 18,
-    borderCurve: "continuous",
-  },
-  messageText: { fontSize: 16, lineHeight: 21 },
-  messageMeta: { fontSize: 11, paddingTop: 4, fontWeight: "500" },
-  myMessageMeta: { alignSelf: "flex-end", paddingRight: 4 },
-  theirMessageMeta: { alignSelf: "flex-start", paddingLeft: 4 },
-  emptyState: { padding: 32, alignItems: "center" },
-  emptyStateText: { fontSize: 16, textAlign: "center" },
-  inputContainer: {
-    flexDirection: "row",
-    padding: 12,
-    borderTopWidth: 1,
-    gap: 8,
-  },
-  input: {
-    flex: 1,
-    borderWidth: 1,
-    borderRadius: 20,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    maxHeight: 100,
-    fontSize: 16,
-  },
-  sendButton: {
-    paddingHorizontal: 20,
-    borderRadius: 20,
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  sendButtonText: { color: "white", fontWeight: "bold", fontSize: 16 },
-  manageContent: { padding: 20, gap: 28 },
-  manageHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  manageTitle: { fontSize: 24, fontWeight: "700" },
-  doneText: { fontSize: 17, fontWeight: "600" },
-  section: { gap: 4 },
-  sectionTitle: { fontSize: 17, fontWeight: "700", paddingBottom: 8 },
-  row: {
-    minHeight: 64,
-    flexDirection: "row",
-    alignItems: "center",
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    gap: 12,
-  },
-  rowText: { flex: 1, gap: 2 },
-  rowTitle: { fontSize: 16, fontWeight: "600" },
-  rowSubtitle: { fontSize: 14 },
-  helpText: { fontSize: 15, lineHeight: 21 },
-  selectButton: {
-    minWidth: 86,
-    alignItems: "center",
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    borderRadius: 18,
-    borderWidth: 1,
-  },
-  selectButtonText: { fontWeight: "700" },
-  addSelectedButton: {
-    minHeight: 46,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 14,
-    marginTop: 10,
-  },
-  addSelectedButtonText: { color: "white", fontSize: 16, fontWeight: "700" },
-  removeButton: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 14 },
-  removeButtonText: { color: "#dc2626", fontWeight: "700" },
-  destructiveButton: {
-    minHeight: 50,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 14,
-    backgroundColor: "#dc2626",
-  },
-  destructiveButtonText: { color: "white", fontSize: 16, fontWeight: "700" },
-});

@@ -1,0 +1,132 @@
+import React from "react";
+import { Pressable, View, type StyleProp, type ViewStyle } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+import { useRouter } from "expo-router";
+import { useTheme } from "@/hooks/useTheme";
+import { AppText } from "./AppText";
+
+interface ScreenHeaderProps {
+  title: string;
+  subtitle?: string;
+  onBack?: () => void;
+  showBack?: boolean;
+  right?: React.ReactNode;
+  large?: boolean;
+  style?: StyleProp<ViewStyle>;
+}
+
+/**
+ * The one header used across screens. It owns safe spacing, the 44pt back
+ * target and the title scale so navigation feels the same everywhere.
+ */
+export function ScreenHeader({
+  title,
+  subtitle,
+  onBack,
+  showBack = false,
+  right,
+  large = false,
+  style,
+}: ScreenHeaderProps) {
+  const { colors, spacing } = useTheme();
+  const router = useRouter();
+
+  const handleBack = () => {
+    if (onBack) return onBack();
+    if (router.canGoBack()) router.back();
+  };
+
+  return (
+    <View
+      style={[
+        {
+          paddingHorizontal: spacing.xl,
+          paddingTop: spacing.sm,
+          paddingBottom: spacing.md,
+          flexDirection: "row",
+          alignItems: "center",
+          gap: spacing.md,
+          backgroundColor: colors.canvas,
+        },
+        style,
+      ]}
+    >
+      {showBack ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Go back"
+          onPress={handleBack}
+          hitSlop={12}
+          style={({ pressed }) => ({
+            width: 40,
+            height: 40,
+            marginLeft: -8,
+            borderRadius: 20,
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: pressed ? colors.surfaceSunken : "transparent",
+          })}
+        >
+          <Ionicons name="chevron-back" size={24} color={colors.ink} />
+        </Pressable>
+      ) : null}
+
+      <View style={{ flex: 1 }}>
+        <AppText variant={large ? "title" : "headline"} numberOfLines={1}>
+          {title}
+        </AppText>
+        {subtitle ? (
+          <AppText variant="footnote" tone="secondary" numberOfLines={1} style={{ marginTop: 2 }}>
+            {subtitle}
+          </AppText>
+        ) : null}
+      </View>
+
+      {right ? <View style={{ flexDirection: "row", gap: spacing.xs }}>{right}</View> : null}
+    </View>
+  );
+}
+
+interface IconButtonProps {
+  icon: keyof typeof Ionicons.glyphMap;
+  onPress: () => void;
+  label: string;
+  tint?: string;
+  filled?: boolean;
+  size?: number;
+  disabled?: boolean;
+}
+
+export function IconButton({
+  icon,
+  onPress,
+  label,
+  tint,
+  filled = false,
+  size = 20,
+  disabled = false,
+}: IconButtonProps) {
+  const { colors } = useTheme();
+  const color = tint ?? (filled ? colors.onPrimary : colors.ink);
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      disabled={disabled}
+      hitSlop={8}
+      style={({ pressed }) => ({
+        width: 40,
+        height: 40,
+        borderRadius: 20,
+        alignItems: "center",
+        justifyContent: "center",
+        backgroundColor: filled ? colors.primary : pressed ? colors.surfaceSunken : "transparent",
+        opacity: disabled ? 0.4 : 1,
+      })}
+    >
+      <Ionicons name={icon} size={size} color={color} />
+    </Pressable>
+  );
+}

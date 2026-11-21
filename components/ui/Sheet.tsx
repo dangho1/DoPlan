@@ -1,0 +1,178 @@
+import React from "react";
+import {
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  View,
+  type StyleProp,
+  type ViewStyle,
+} from "react-native";
+import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Ionicons } from "@expo/vector-icons";
+import { useTheme } from "@/hooks/useTheme";
+import { AppText } from "./AppText";
+
+interface SheetProps {
+  visible: boolean;
+  onClose: () => void;
+  title?: string;
+  subtitle?: string;
+  children: React.ReactNode;
+  footer?: React.ReactNode;
+  /** Set false for short, non-form content that must not scroll. */
+  scroll?: boolean;
+  contentStyle?: StyleProp<ViewStyle>;
+}
+
+/**
+ * Bottom sheet used for every form in the app. It keeps the title and the
+ * primary action visible while the keyboard is open, instead of letting the
+ * keyboard cover the save button.
+ */
+export function Sheet({
+  visible,
+  onClose,
+  title,
+  subtitle,
+  children,
+  footer,
+  scroll = true,
+  contentStyle,
+}: SheetProps) {
+  const { colors, radius, spacing } = useTheme();
+  const insets = useSafeAreaInsets();
+
+  return (
+    <Modal
+      visible={visible}
+      transparent
+      animationType="slide"
+      onRequestClose={onClose}
+      statusBarTranslucent
+    >
+      <View style={{ flex: 1, justifyContent: "flex-end" }}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Close"
+          onPress={onClose}
+          style={{
+            ...StyleSheetAbsolute,
+            backgroundColor: colors.surfaceOverlay,
+          }}
+        />
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+          style={{ maxHeight: "94%" }}
+        >
+          <View
+            style={{
+              backgroundColor: colors.canvas,
+              borderTopLeftRadius: radius.xl,
+              borderTopRightRadius: radius.xl,
+              paddingBottom: Math.max(insets.bottom, spacing.md),
+              maxHeight: "100%",
+            }}
+          >
+            <View
+              style={{
+                alignItems: "center",
+                paddingTop: spacing.sm,
+                paddingBottom: spacing.xs,
+              }}
+            >
+              <View
+                style={{
+                  width: 36,
+                  height: 4,
+                  borderRadius: 2,
+                  backgroundColor: colors.lineStrong,
+                }}
+              />
+            </View>
+
+            {title ? (
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "flex-start",
+                  paddingHorizontal: spacing.xl,
+                  paddingTop: spacing.sm,
+                  paddingBottom: spacing.md,
+                  gap: spacing.md,
+                }}
+              >
+                <View style={{ flex: 1 }}>
+                  <AppText variant="headline">{title}</AppText>
+                  {subtitle ? (
+                    <AppText variant="footnote" tone="secondary" style={{ marginTop: 4 }}>
+                      {subtitle}
+                    </AppText>
+                  ) : null}
+                </View>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Close"
+                  onPress={onClose}
+                  hitSlop={10}
+                  style={{
+                    width: 32,
+                    height: 32,
+                    borderRadius: 16,
+                    alignItems: "center",
+                    justifyContent: "center",
+                    backgroundColor: colors.surfaceSunken,
+                  }}
+                >
+                  <Ionicons name="close" size={18} color={colors.inkSecondary} />
+                </Pressable>
+              </View>
+            ) : null}
+
+            {scroll ? (
+              <KeyboardAwareScrollView
+                keyboardShouldPersistTaps="handled"
+                showsVerticalScrollIndicator={false}
+                bottomOffset={24}
+                contentContainerStyle={[
+                  {
+                    paddingHorizontal: spacing.xl,
+                    paddingBottom: spacing.lg,
+                  },
+                  contentStyle,
+                ]}
+              >
+                {children}
+              </KeyboardAwareScrollView>
+            ) : (
+              <View style={[{ paddingHorizontal: spacing.xl }, contentStyle]}>{children}</View>
+            )}
+
+            {footer ? (
+              <View
+                style={{
+                  paddingHorizontal: spacing.xl,
+                  paddingTop: spacing.md,
+                  borderTopWidth: 1,
+                  borderTopColor: colors.line,
+                  backgroundColor: colors.canvas,
+                }}
+              >
+                {footer}
+              </View>
+            ) : null}
+          </View>
+        </KeyboardAvoidingView>
+      </View>
+    </Modal>
+  );
+}
+
+const StyleSheetAbsolute = {
+  position: "absolute" as const,
+  top: 0,
+  left: 0,
+  right: 0,
+  bottom: 0,
+};

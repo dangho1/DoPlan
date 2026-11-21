@@ -1,0 +1,301 @@
+import React, { useMemo, useState } from "react";
+import { Pressable, View } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+import { useTheme } from "@/hooks/useTheme";
+import { AppText } from "./AppText";
+import { Button } from "./Button";
+import { Sheet } from "./Sheet";
+
+const MONTHS = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
+
+const WEEKDAYS = ["M", "T", "W", "T", "F", "S", "S"];
+
+const pad = (value: number) => `${value}`.padStart(2, "0");
+
+export const formatDateInput = (date: Date) =>
+  `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+
+export const parseDateInput = (value?: string | null): Date | null => {
+  if (!value) return null;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return null;
+  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  return Number.isNaN(date.getTime()) ? null : date;
+};
+
+export const formatDateLong = (date: Date) =>
+  date.toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
+
+const sameDay = (a: Date, b: Date) =>
+  a.getFullYear() === b.getFullYear() &&
+  a.getMonth() === b.getMonth() &&
+  a.getDate() === b.getDate();
+
+interface DateFieldProps {
+  label?: string;
+  value: string;
+  onChange: (value: string) => void;
+  placeholder?: string;
+  error?: string | null;
+  allowClear?: boolean;
+  maximumDate?: Date;
+  minimumDate?: Date;
+  hint?: string;
+}
+
+/** A date input that opens a real calendar instead of asking for YYYY-MM-DD. */
+export function DateField({
+  label,
+  value,
+  onChange,
+  placeholder = "Choose a date",
+  error,
+  allowClear = false,
+  maximumDate,
+  minimumDate,
+  hint,
+}: DateFieldProps) {
+  const { colors, radius, spacing } = useTheme();
+  const [open, setOpen] = useState(false);
+  const selected = parseDateInput(value);
+  const [visibleMonth, setVisibleMonth] = useState<Date>(selected ?? new Date());
+
+  const openPicker = () => {
+    setVisibleMonth(selected ?? new Date());
+    setOpen(true);
+  };
+
+  const days = useMemo(() => {
+    const year = visibleMonth.getFullYear();
+    const month = visibleMonth.getMonth();
+    const first = new Date(year, month, 1);
+    const leading = (first.getDay() + 6) % 7;
+    const count = new Date(year, month + 1, 0).getDate();
+    const cells: (Date | null)[] = Array.from({ length: leading }, () => null);
+    for (let day = 1; day <= count; day += 1) cells.push(new Date(year, month, day));
+    while (cells.length % 7 !== 0) cells.push(null);
+    return cells;
+  }, [visibleMonth]);
+
+  const isDisabled = (date: Date) => {
+    if (maximumDate && date > maximumDate) return true;
+    if (minimumDate && date < minimumDate) return true;
+    return false;
+  };
+
+  return (
+    <View style={{ marginBottom: spacing.lg }}>
+      {label ? (
+        <AppText variant="label" tone="secondary" style={{ marginBottom: 6 }}>
+          {label}
+        </AppText>
+      ) : null}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={label ? `${label}: ${value || placeholder}` : placeholder}
+        onPress={openPicker}
+        style={({ pressed }) => ({
+          flexDirection: "row",
+          alignItems: "center",
+          gap: spacing.sm,
+          minHeight: 50,
+          paddingHorizontal: spacing.md,
+          borderRadius: radius.md,
+          borderWidth: 1.5,
+          borderColor: error ? colors.danger : colors.line,
+          backgroundColor: pressed ? colors.surfaceSunken : colors.surface,
+        })}
+      >
+        <Ionicons name="calendar-outline" size={18} color={colors.inkTertiary} />
+        <AppText
+          variant="body"
+          tone={selected ? "default" : "muted"}
+          style={{ flex: 1 }}
+          numberOfLines={1}
+        >
+          {selected ? formatDateLong(selected) : placeholder}
+        </AppText>
+        <Ionicons name="chevron-down" size={16} color={colors.inkTertiary} />
+      </Pressable>
+      {error ? (
+        <AppText variant="caption" tone="danger" style={{ marginTop: 5 }}>
+          {error}
+        </AppText>
+      ) : hint ? (
+        <AppText variant="caption" tone="muted" style={{ marginTop: 5 }}>
+          {hint}
+        </AppText>
+      ) : null}
+
+      <Sheet
+        visible={open}
+        onClose={() => setOpen(false)}
+        title={label ?? "Choose a date"}
+        scroll={false}
+        footer={
+          <View style={{ flexDirection: "row", gap: spacing.sm }}>
+            {allowClear ? (
+              <Button
+                label="Clear"
+                variant="ghost"
+                onPress={() => {
+                  onChange("");
+                  setOpen(false);
+                }}
+                style={{ flex: 1 }}
+              />
+            ) : null}
+            <Button
+              label="Today"
+              variant="secondary"
+              onPress={() => {
+                const now = new Date();
+                onChange(formatDateInput(now));
+                setVisibleMonth(now);
+              }}
+              style={{ flex: 1 }}
+            />
+            <Button label="Done" onPress={() => setOpen(false)} style={{ flex: 1 }} />
+          </View>
+        }
+      >
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            marginBottom: spacing.md,
+          }}
+        >
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Previous year"
+            hitSlop={8}
+            onPress={() =>
+              setVisibleMonth(
+                (current) => new Date(current.getFullYear() - 1, current.getMonth(), 1),
+              )
+            }
+            style={{ padding: 8 }}
+          >
+            <AppText variant="headline" tone="muted">
+              «
+            </AppText>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Previous month"
+            hitSlop={8}
+            onPress={() =>
+              setVisibleMonth(
+                (current) => new Date(current.getFullYear(), current.getMonth() - 1, 1),
+              )
+            }
+            style={{ padding: 8 }}
+          >
+            <Ionicons name="chevron-back" size={20} color={colors.ink} />
+          </Pressable>
+          <AppText variant="subhead">
+            {MONTHS[visibleMonth.getMonth()]} {visibleMonth.getFullYear()}
+          </AppText>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Next month"
+            hitSlop={8}
+            onPress={() =>
+              setVisibleMonth(
+                (current) => new Date(current.getFullYear(), current.getMonth() + 1, 1),
+              )
+            }
+            style={{ padding: 8 }}
+          >
+            <Ionicons name="chevron-forward" size={20} color={colors.ink} />
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Next year"
+            hitSlop={8}
+            onPress={() =>
+              setVisibleMonth(
+                (current) => new Date(current.getFullYear() + 1, current.getMonth(), 1),
+              )
+            }
+            style={{ padding: 8 }}
+          >
+            <AppText variant="headline" tone="muted">
+              »
+            </AppText>
+          </Pressable>
+        </View>
+
+        <View style={{ flexDirection: "row", marginBottom: spacing.xs }}>
+          {WEEKDAYS.map((day, index) => (
+            <View key={`${day}-${index}`} style={{ flex: 1, alignItems: "center" }}>
+              <AppText variant="caption" tone="muted">
+                {day}
+              </AppText>
+            </View>
+          ))}
+        </View>
+
+        <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
+          {days.map((day, index) => {
+            if (!day) {
+              return <View key={`empty-${index}`} style={{ width: `${100 / 7}%`, height: 44 }} />;
+            }
+            const disabled = isDisabled(day);
+            const isSelected = selected ? sameDay(day, selected) : false;
+            const isToday = sameDay(day, new Date());
+
+            return (
+              <View key={day.toISOString()} style={{ width: `${100 / 7}%`, height: 44, padding: 2 }}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={formatDateLong(day)}
+                  accessibilityState={{ selected: isSelected, disabled }}
+                  disabled={disabled}
+                  onPress={() => onChange(formatDateInput(day))}
+                  style={({ pressed }) => ({
+                    flex: 1,
+                    borderRadius: radius.sm,
+                    alignItems: "center",
+                    justifyContent: "center",
+                    backgroundColor: isSelected
+                      ? colors.primary
+                      : pressed
+                        ? colors.surfaceSunken
+                        : "transparent",
+                    borderWidth: isToday && !isSelected ? 1 : 0,
+                    borderColor: colors.primary,
+                    opacity: disabled ? 0.3 : 1,
+                  })}
+                >
+                  <AppText
+                    variant="callout"
+                    weight={isSelected || isToday ? "600" : "400"}
+                    style={{ color: isSelected ? colors.onPrimary : colors.ink }}
+                  >
+                    {day.getDate()}
+                  </AppText>
+                </Pressable>
+              </View>
+            );
+          })}
+        </View>
+      </Sheet>
+    </View>
+  );
+}

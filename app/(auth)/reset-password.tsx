@@ -1,16 +1,11 @@
 import { Ionicons } from "@expo/vector-icons";
+import * as Linking from "expo-linking";
 import React, { useState } from "react";
-import {
-  Alert,
-  SafeAreaView,
-  StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
-} from "react-native";
-import { Colors } from "../../constants/Colors";
-import { useColorScheme } from "../../hooks/useColorScheme";
+import { Pressable, View } from "react-native";
+import { KeyboardAwareScrollView, KeyboardToolbar } from "react-native-keyboard-controller";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { AppText, Button, Field, LogoMark } from "../../components/ui";
+import { useTheme } from "../../hooks/useTheme";
 import { supabase } from "../../lib/supabase";
 
 interface ResetPasswordProps {
@@ -18,265 +13,131 @@ interface ResetPasswordProps {
 }
 
 export default function ResetPassword({ onBack }: ResetPasswordProps) {
-  const colorScheme = useColorScheme();
+  const { colors, spacing } = useTheme();
+  const insets = useSafeAreaInsets();
   const [email, setEmail] = useState("");
+  const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [emailSent, setEmailSent] = useState(false);
+  const [sent, setSent] = useState(false);
 
   async function handleResetPassword() {
-    if (!email) {
-      Alert.alert("Error", "Please enter your email address");
-      return;
-    }
-
     const normalizedEmail = email.trim().toLowerCase();
 
-    if (!normalizedEmail) {
-      Alert.alert("Error", "Please enter your email address");
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+      setError("Enter a valid email address.");
       return;
     }
 
+    setError(null);
     setLoading(true);
 
-    const { data: accountExists, error: checkError } = await supabase.rpc(
-      "email_exists_for_reset",
-      { input_email: normalizedEmail },
-    );
+    const { error: resetError } = await supabase.auth.resetPasswordForEmail(normalizedEmail, {
+      redirectTo: Linking.createURL("auth/callback"),
+    });
 
-    if (checkError) {
-      setLoading(false);
-      Alert.alert(
-        "Error",
-        "Could not verify this email right now. Please try again.",
-      );
-      return;
-    }
-
-    if (!accountExists) {
-      setLoading(false);
-      Alert.alert("No Account Found", "No account exists for this email.");
-      return;
-    }
-
-    const { error } = await supabase.auth.resetPasswordForEmail(
-      normalizedEmail,
-      {
-        redirectTo:
-          "https://tanudin.github.io/brillin.github.io/doplan-redirect.html",
-      },
-    );
-
-    if (error) {
-      Alert.alert("Error", error.message);
-    } else {
-      setEmailSent(true);
-      Alert.alert(
-        "Reset Email Sent",
-        "We sent a reset link to your email. If it doesn't appear within a few minutes, check your spam folder.",
-      );
-    }
     setLoading(false);
+
+    if (resetError) {
+      setError("Couldn't send the email right now. Try again in a moment.");
+      return;
+    }
+
+    // Always report success, even for an unknown address: telling the visitor
+    // whether an account exists leaks who is registered.
+    setSent(true);
   }
 
   return (
-    <SafeAreaView
-      style={[
-        styles.container,
-        { backgroundColor: Colors[colorScheme ?? "light"].background },
-      ]}
-    >
-      <View
-        style={[
-          styles.formContainer,
-          { backgroundColor: Colors[colorScheme ?? "light"].cardBackground },
-        ]}
+    <View style={{ flex: 1, backgroundColor: colors.canvas }}>
+      <KeyboardAwareScrollView
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{
+          flexGrow: 1,
+          paddingTop: insets.top + spacing.sm,
+          paddingBottom: insets.bottom + spacing.xxl,
+          paddingHorizontal: spacing.xxl,
+        }}
       >
-        <Text
-          style={[styles.title, { color: Colors[colorScheme ?? "light"].text }]}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Go back"
+          onPress={onBack}
+          hitSlop={12}
+          style={{ width: 40, height: 40, justifyContent: "center", marginLeft: -8 }}
         >
-          Reset Password
-        </Text>
+          <Ionicons name="chevron-back" size={24} color={colors.ink} />
+        </Pressable>
 
-        <Text
-          style={[
-            styles.subtitle,
-            { color: Colors[colorScheme ?? "light"].textSecondary },
-          ]}
-        >
-          Enter your email address and we'll send you a link to reset your
-          password.
-        </Text>
-
-        <View style={styles.inputContainer}>
-          <Text
-            style={[
-              styles.inputLabel,
-              { color: Colors[colorScheme ?? "light"].text },
-            ]}
-          >
-            Email
-          </Text>
-          <TextInput
-            style={[
-              styles.textInput,
-              {
-                backgroundColor: Colors[colorScheme ?? "light"].inputBackground,
-                color: Colors[colorScheme ?? "light"].text,
-              },
-            ]}
-            value={email}
-            onChangeText={setEmail}
-            placeholder="Enter your email address"
-            placeholderTextColor={Colors[colorScheme ?? "light"].textLight}
-            autoCapitalize="none"
-            autoCorrect={false}
-            keyboardType="email-address"
-            editable={!emailSent}
-          />
-        </View>
-
-        <TouchableOpacity
-          style={[
-            styles.submitButton,
-            {
-              backgroundColor: emailSent
-                ? Colors[colorScheme ?? "light"].textLight
-                : Colors[colorScheme ?? "light"].secondary,
-            },
-          ]}
-          onPress={handleResetPassword}
-          disabled={loading || emailSent}
-        >
-          <Text style={styles.submitButtonText}>
-            {emailSent
-              ? "Email Sent"
-              : loading
-                ? "Sending..."
-                : "Send Reset Email"}
-          </Text>
-        </TouchableOpacity>
-
-        {emailSent && (
-          <View style={styles.successContainer}>
-            <Ionicons
-              name="checkmark-circle"
-              size={24}
-              color={Colors[colorScheme ?? "light"].accent}
-            />
-            <Text
-              style={[
-                styles.successText,
-                { color: Colors[colorScheme ?? "light"].text },
-              ]}
+        {sent ? (
+          <View style={{ flex: 1, justifyContent: "center", alignItems: "center" }}>
+            <View
+              style={{
+                width: 72,
+                height: 72,
+                borderRadius: 36,
+                backgroundColor: colors.primarySoft,
+                alignItems: "center",
+                justifyContent: "center",
+              }}
             >
-              Reset email sent successfully!
-            </Text>
+              <Ionicons name="paper-plane-outline" size={30} color={colors.primary} />
+            </View>
+            <AppText variant="title" align="center" style={{ marginTop: spacing.xl }}>
+              Email sent
+            </AppText>
+            <AppText
+              variant="body"
+              tone="secondary"
+              align="center"
+              style={{ marginTop: spacing.sm }}
+            >
+              If an account exists for {email.trim()}, a reset link is on its way. Check spam if it
+              doesn&apos;t arrive in a few minutes.
+            </AppText>
+            <Button
+              label="Back to sign in"
+              onPress={onBack}
+              variant="secondary"
+              style={{ marginTop: spacing.xxl }}
+            />
           </View>
+        ) : (
+          <>
+            <LogoMark size={44} style={{ marginTop: spacing.xl }} />
+            <AppText variant="title" style={{ marginTop: spacing.xl }}>
+              Reset your password
+            </AppText>
+            <AppText variant="body" tone="secondary" style={{ marginTop: spacing.xs }}>
+              We&apos;ll email you a link to choose a new one.
+            </AppText>
+
+            <View style={{ marginTop: spacing.xxl }}>
+              <Field
+                label="Email"
+                value={email}
+                onChangeText={(value) => {
+                  setEmail(value);
+                  setError(null);
+                }}
+                error={error}
+                keyboardType="email-address"
+                autoCapitalize="none"
+                autoCorrect={false}
+                textContentType="emailAddress"
+                placeholder="you@example.com"
+                icon="mail-outline"
+                returnKeyType="send"
+                onSubmitEditing={handleResetPassword}
+              />
+
+              <Button label="Send reset link" size="lg" loading={loading} onPress={handleResetPassword} />
+            </View>
+          </>
         )}
+      </KeyboardAwareScrollView>
 
-        <TouchableOpacity style={styles.backToLoginContainer} onPress={onBack}>
-          <Text
-            style={[
-              styles.backToLoginText,
-              { color: Colors[colorScheme ?? "light"].accent },
-            ]}
-          >
-            Back to Log In
-          </Text>
-        </TouchableOpacity>
-      </View>
-
-      <TouchableOpacity style={styles.backButton} onPress={onBack}>
-        <Ionicons
-          name="arrow-back"
-          size={24}
-          color={Colors[colorScheme ?? "light"].textSecondary}
-        />
-      </TouchableOpacity>
-    </SafeAreaView>
+      <KeyboardToolbar />
+    </View>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  formContainer: {
-    margin: 20,
-    marginTop: 80,
-    borderRadius: 15,
-    padding: 30,
-    shadowColor: "#000",
-    shadowOffset: {
-      width: 0,
-      height: 2,
-    },
-    shadowOpacity: 0.1,
-    shadowRadius: 3.84,
-    elevation: 5,
-  },
-  title: {
-    fontSize: 28,
-    fontWeight: "bold",
-    marginBottom: 10,
-    textAlign: "center",
-  },
-  subtitle: {
-    fontSize: 16,
-    textAlign: "center",
-    marginBottom: 30,
-    lineHeight: 22,
-  },
-  inputContainer: {
-    marginBottom: 25,
-  },
-  inputLabel: {
-    fontSize: 16,
-    marginBottom: 8,
-    fontWeight: "500",
-  },
-  textInput: {
-    borderRadius: 8,
-    paddingHorizontal: 15,
-    paddingVertical: 15,
-    fontSize: 16,
-  },
-  submitButton: {
-    borderRadius: 8,
-    paddingVertical: 15,
-    marginBottom: 20,
-  },
-  submitButtonText: {
-    color: "#fff",
-    fontSize: 16,
-    fontWeight: "600",
-    textAlign: "center",
-  },
-  successContainer: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: 20,
-    padding: 15,
-    borderRadius: 8,
-    backgroundColor: "rgba(34, 197, 94, 0.1)",
-  },
-  successText: {
-    marginLeft: 8,
-    fontSize: 14,
-    fontWeight: "500",
-  },
-  backToLoginContainer: {
-    alignItems: "center",
-  },
-  backToLoginText: {
-    fontSize: 16,
-    fontWeight: "500",
-  },
-  backButton: {
-    position: "absolute",
-    top: 50,
-    left: 20,
-    zIndex: 1,
-  },
-});

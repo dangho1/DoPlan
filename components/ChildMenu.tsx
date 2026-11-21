@@ -1,22 +1,20 @@
-import { Colors } from "@/constants/Colors";
-import { useColorScheme } from "@/hooks/useColorScheme";
+import { CHILD_COLOR_SWATCHES } from "@/constants/ChildColors";
+import { ageLabel } from "@/lib/dateUtils";
+import { useTheme } from "@/hooks/useTheme";
 import type { Child } from "@/lib/types";
 import { Ionicons } from "@expo/vector-icons";
+import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
 import React from "react";
-import {
-  Image,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import { Pressable, ScrollView, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { AppText, Avatar, ScreenHeader } from "./ui";
 import NextEventCard from "./NextEventCard";
 
 interface MenuOption {
   id: string;
   title: string;
-  icon: string;
+  caption: string;
+  icon: keyof typeof Ionicons.glyphMap;
   onPress: () => void;
 }
 
@@ -29,7 +27,6 @@ interface ChildMenuProps {
   onActivities: () => void;
   onContacts: () => void;
   onEdit: () => void;
-  // Add more function props as needed for future features
 }
 
 export default function ChildMenu({
@@ -42,318 +39,172 @@ export default function ChildMenu({
   onContacts,
   onEdit,
 }: ChildMenuProps) {
-  const colorScheme = useColorScheme();
+  const { colors, radius, spacing } = useTheme();
+  const insets = useSafeAreaInsets();
+  const tabBarHeight = useBottomTabBarHeight();
+  const color =
+    child.color ?? CHILD_COLOR_SWATCHES[0];
 
-  // Template for menu options - easy to add more icons/functions
   const menuOptions: MenuOption[] = [
     {
       id: "calendar",
       title: "Calendar",
-      icon: "📅",
+      caption: "Events and custody",
+      icon: "calendar-outline",
       onPress: onCalendar,
     },
     {
       id: "economics",
       title: "Expenses",
-      icon: "💰",
+      caption: "Shared costs and balance",
+      icon: "wallet-outline",
       onPress: onEconomics,
     },
     {
       id: "contacts",
-      title: "Contact Book",
-      icon: "📇",
+      title: "Contacts",
+      caption: "School, doctors, coaches",
+      icon: "people-outline",
       onPress: onContacts,
+    },
+    {
+      id: "activities",
+      title: "Activities",
+      caption: "Weekly routines",
+      icon: "repeat-outline",
+      onPress: onActivities,
     },
   ];
 
-  const calculateAge = (birthDate: string | null): string => {
-    if (!birthDate) return "";
-
-    const birth = new Date(birthDate);
-    const today = new Date();
-    let age = today.getFullYear() - birth.getFullYear();
-    const monthDiff = today.getMonth() - birth.getMonth();
-
-    if (
-      monthDiff < 0 ||
-      (monthDiff === 0 && today.getDate() < birth.getDate())
-    ) {
-      age--;
-    }
-
-    return age > 0 ? `${age} years old` : "Less than 1 year old";
-  };
-
   return (
-    <View
-      style={[
-        styles.container,
-        { backgroundColor: Colors[colorScheme ?? "light"].background },
-      ]}
-    >
-      <View style={styles.header}>
-        <TouchableOpacity onPress={onBack} style={styles.backButton}>
-          <Text
-            style={[
-              styles.backButtonText,
-              { color: Colors[colorScheme ?? "light"].tint },
-            ]}
-          >
-            ‹ Back
-          </Text>
-        </TouchableOpacity>
-      </View>
+    <View style={{ flex: 1, backgroundColor: colors.canvas, paddingTop: insets.top }}>
+      <ScreenHeader title={child.name} showBack onBack={onBack} large right={
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Edit ${child.name}`}
+          onPress={onEdit}
+          hitSlop={10}
+          style={{
+            width: 40,
+            height: 40,
+            borderRadius: 20,
+            backgroundColor: colors.surface,
+            borderWidth: 1,
+            borderColor: colors.line,
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <Ionicons name="pencil" size={18} color={colors.ink} />
+        </Pressable>
+      } />
 
       <ScrollView
-        style={styles.scrollView}
-        contentContainerStyle={styles.scrollContent}
+        style={{ flex: 1 }}
+        contentContainerStyle={{
+          paddingHorizontal: spacing.xl,
+          paddingBottom: tabBarHeight + 24,
+        }}
         showsVerticalScrollIndicator={false}
       >
-        {/* Child profile section */}
-        <TouchableOpacity
-          style={styles.profileSection}
-          onPress={onEdit}
-          accessibilityRole="button"
-          accessibilityLabel={`Edit ${child.name}'s name and picture`}
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: spacing.lg,
+            padding: spacing.lg,
+            backgroundColor: colors.surface,
+            borderRadius: radius.lg,
+            borderWidth: 1,
+            borderColor: colors.line,
+            marginBottom: spacing.lg,
+          }}
         >
-          {/* Child's picture with fixed size and cropping */}
-          <View style={styles.profileImageContainer}>
-            <Image
-              source={
-                child.avatar_url
-                  ? { uri: child.avatar_url }
-                  : require("../assets/images/child_placeholder.png")
-              }
-              style={styles.profileImage}
-              resizeMode="cover"
-            />
-            <View
-              style={[
-                styles.profileEditBadge,
-                { backgroundColor: Colors[colorScheme ?? "light"].primary },
-              ]}
-            >
-              <Ionicons name="camera" size={16} color="#fff" />
-            </View>
+          <Avatar uri={child.avatar_url} name={child.name} size={64} color={color} />
+          <View style={{ flex: 1 }}>
+            <AppText variant="subhead">{child.name}</AppText>
+            <AppText variant="footnote" tone="secondary" style={{ marginTop: 2 }}>
+              {ageLabel(child.date_of_birth)}
+            </AppText>
           </View>
+          <View
+            style={{
+              width: 10,
+              height: 10,
+              borderRadius: 5,
+              backgroundColor: color,
+            }}
+          />
+        </View>
 
-          <View style={styles.childNameRow}>
-            <Text
-              style={[
-                styles.childName,
-                { color: Colors[colorScheme ?? "light"].text },
-              ]}
-            >
-              {child.name}
-            </Text>
-            <Ionicons
-              name="pencil"
-              size={18}
-              color={Colors[colorScheme ?? "light"].tint}
-            />
-          </View>
-
-          {child.date_of_birth && (
-            <Text
-              style={[
-                styles.childAge,
-                { color: Colors[colorScheme ?? "light"].text },
-              ]}
-            >
-              {calculateAge(child.date_of_birth)}
-            </Text>
-          )}
-        </TouchableOpacity>
-
-        {/* Next upcoming event, clearly marked when it isn't today */}
         <NextEventCard childId={child.id} onPress={onCalendar} />
 
-        {/* Menu options grid */}
-        <View style={styles.menuGrid}>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.md }}>
           {menuOptions.map((option) => (
-            <TouchableOpacity
+            <Pressable
               key={option.id}
-              style={[
-                styles.menuButton,
-                { backgroundColor: Colors[colorScheme ?? "light"].background },
-              ]}
+              accessibilityRole="button"
+              accessibilityLabel={`${option.title}. ${option.caption}`}
               onPress={option.onPress}
+              style={({ pressed }) => ({
+                width: "47.8%",
+                flexGrow: 1,
+                minHeight: 132,
+                padding: spacing.lg,
+                borderRadius: radius.lg,
+                backgroundColor: colors.surface,
+                borderWidth: 1,
+                borderColor: colors.line,
+                opacity: pressed ? 0.9 : 1,
+              })}
             >
               <View
-                style={[
-                  styles.menuButtonContent,
-                  { borderColor: Colors[colorScheme ?? "light"].tint },
-                ]}
+                style={{
+                  width: 40,
+                  height: 40,
+                  borderRadius: 12,
+                  backgroundColor: colors.primarySoft,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  marginBottom: spacing.md,
+                }}
               >
-                <Text style={styles.menuIcon}>{option.icon}</Text>
-                <Text
-                  style={[
-                    styles.menuTitle,
-                    { color: Colors[colorScheme ?? "light"].text },
-                  ]}
-                >
-                  {option.title}
-                </Text>
+                <Ionicons name={option.icon} size={20} color={colors.primary} />
               </View>
-            </TouchableOpacity>
+              <AppText variant="subhead">{option.title}</AppText>
+              <AppText variant="caption" tone="secondary" style={{ marginTop: 3 }}>
+                {option.caption}
+              </AppText>
+            </Pressable>
           ))}
-
-          {/* Active menu buttons for additional features */}
-          <TouchableOpacity
-            style={[
-              styles.menuButton,
-              { backgroundColor: Colors[colorScheme ?? "light"].background },
-            ]}
-            onPress={onActivities}
-          >
-            <View
-              style={[
-                styles.menuButtonContent,
-                { borderColor: Colors[colorScheme ?? "light"].tint },
-              ]}
-            >
-              <Text style={styles.menuIcon}>🎨</Text>
-              <Text
-                style={[
-                  styles.menuTitle,
-                  { color: Colors[colorScheme ?? "light"].text },
-                ]}
-              >
-                Recurring Activities
-              </Text>
-            </View>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[
-              styles.menuButton,
-              { backgroundColor: Colors[colorScheme ?? "light"].background },
-            ]}
-            onPress={onSettings}
-          >
-            <View
-              style={[
-                styles.menuButtonContent,
-                { borderColor: Colors[colorScheme ?? "light"].tint },
-              ]}
-            >
-              <Text style={styles.menuIcon}>⚙️</Text>
-              <Text
-                style={[
-                  styles.menuTitle,
-                  { color: Colors[colorScheme ?? "light"].text },
-                ]}
-              >
-                Settings
-              </Text>
-            </View>
-          </TouchableOpacity>
         </View>
+
+        <Pressable
+          accessibilityRole="button"
+          onPress={onSettings}
+          style={({ pressed }) => ({
+            flexDirection: "row",
+            alignItems: "center",
+            gap: spacing.md,
+            marginTop: spacing.md,
+            padding: spacing.lg,
+            borderRadius: radius.lg,
+            backgroundColor: colors.surface,
+            borderWidth: 1,
+            borderColor: colors.line,
+            opacity: pressed ? 0.9 : 1,
+          })}
+        >
+          <Ionicons name="settings-outline" size={20} color={colors.inkSecondary} />
+          <View style={{ flex: 1 }}>
+            <AppText variant="subhead">Settings</AppText>
+            <AppText variant="caption" tone="secondary" style={{ marginTop: 2 }}>
+              Parents, colour and child details
+            </AppText>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={colors.inkTertiary} />
+        </Pressable>
       </ScrollView>
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    padding: 20,
-    paddingTop: 60, // Add top padding to account for removed header
-  },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    marginBottom: 20,
-  },
-  backButton: {
-    padding: 10,
-  },
-  backButtonText: {
-    fontSize: 16,
-    fontWeight: "bold",
-  },
-  scrollView: {
-    flex: 1,
-  },
-  scrollContent: {
-    paddingBottom: 24,
-  },
-  profileSection: {
-    alignItems: "center",
-    marginBottom: 40,
-  },
-  profileImageContainer: {
-    width: 120,
-    height: 120,
-    borderRadius: 60,
-    overflow: "hidden",
-    marginBottom: 15,
-    backgroundColor: "#f0f0f0",
-  },
-  profileImage: {
-    width: "100%",
-    height: "100%",
-  },
-  profileEditBadge: {
-    position: "absolute",
-    right: 0,
-    bottom: 0,
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    alignItems: "center",
-    justifyContent: "center",
-    borderWidth: 2,
-    borderColor: "#fff",
-  },
-  childNameRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  childName: {
-    fontSize: 28,
-    fontWeight: "bold",
-    marginBottom: 5,
-  },
-  childAge: {
-    fontSize: 16,
-    opacity: 0.7,
-  },
-  menuGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    justifyContent: "space-around",
-    alignItems: "flex-start",
-    paddingHorizontal: 5,
-  },
-  menuButton: {
-    width: "47%",
-    marginBottom: 20,
-    alignItems: "center",
-  },
-  menuButtonContent: {
-    padding: 20,
-    borderRadius: 15,
-    borderWidth: 2,
-    alignItems: "center",
-    justifyContent: "center",
-    width: "100%",
-    height: 140,
-    gap: 10,
-  },
-  menuIcon: {
-    fontSize: 40,
-    textAlign: "center",
-    lineHeight: 44,
-    marginBottom: 5,
-  },
-  menuTitle: {
-    fontSize: 14,
-    fontWeight: "bold",
-    textAlign: "center",
-    lineHeight: 16,
-    flexWrap: "wrap",
-    maxWidth: "100%",
-  },
-});

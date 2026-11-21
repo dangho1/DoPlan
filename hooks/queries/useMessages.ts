@@ -96,21 +96,23 @@ export function useMarkMessagesRead(
 
   return useMutation({
     mutationFn: async () => {
+      if (conversationId) {
+        const { error } = await supabase
+          .from('messages')
+          .update({ read: true })
+          .eq('conversation_id', conversationId)
+          .neq('sender_id', currentUserId!)
+          .eq('read', false)
+        if (error) throw error
+        return
+      }
+
       let query = supabase
         .from('messages')
         .update({ read: true })
         .eq('sender_id', friendId!)
         .eq('receiver_id', currentUserId!)
         .eq('read', false)
-
-      if (conversationId) {
-        query = supabase
-          .from('messages')
-          .update({ read: true })
-          .eq('conversation_id', conversationId)
-          .eq('sender_id', friendId!)
-          .eq('read', false)
-      }
 
       await query
     },

@@ -11,6 +11,7 @@ import {
   LayoutAnimation,
   Modal,
   Platform,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -37,7 +38,11 @@ import {
   PARENT_COLOR_FALLBACKS,
 } from "@/constants/ParentColors";
 import { supabase } from "@/lib/supabase";
-import { DayTimeline } from "./calendar/DayTimeline";
+import { Ionicons } from "@expo/vector-icons";
+import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { AppText, Button, DateField, Field, Sheet } from "../../../components/ui";
+import { DayTimeline } from "@/components/calendar/DayTimeline";
 import type {
   CalendarEvent,
   CustodyDraft,
@@ -49,7 +54,7 @@ import type {
   CustodyTemplate,
   RecurringActivity,
   WeekPattern,
-} from "./calendar/types";
+} from "@/lib/calendar/types";
 import {
   buildCustodyTemplate,
   formatLocalDateInput,
@@ -62,7 +67,7 @@ import {
   parseDayTimeRanges,
   parseLocalDateInput,
   parseMinutes,
-} from "./calendar/utils";
+} from "@/lib/calendar/utils";
 
 
 const TIME_WHEEL_ITEM_HEIGHT = 44;
@@ -85,6 +90,25 @@ const EMPTY_OVERRIDE_DRAFT: CustodyOverrideDraft = {
 };
 
 const formatTimeUnit = (value: number) => value.toString().padStart(2, "0");
+
+/** Pick black or white text for a calendar colour so pills stay readable. */
+const getReadableTextColor = (hex?: string | null) => {
+  if (!hex) return "#FFFFFF";
+  const normalized = hex.replace("#", "");
+  const expanded =
+    normalized.length === 3
+      ? normalized
+          .split("")
+          .map((char) => char + char)
+          .join("")
+      : normalized;
+  if (expanded.length !== 6) return "#FFFFFF";
+  const r = Number.parseInt(expanded.slice(0, 2), 16);
+  const g = Number.parseInt(expanded.slice(2, 4), 16);
+  const b = Number.parseInt(expanded.slice(4, 6), 16);
+  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  return luminance > 0.62 ? "#16201B" : "#FFFFFF";
+};
 
 const normalizeClockTime = (value: string) => {
   const [rawHour = "0", rawMinute = "0"] = value.split(":");
@@ -243,6 +267,8 @@ export default function Calendar({
   const handleCancel = onCancel ?? (() => router.back());
   const colorScheme = useColorScheme();
   const theme = Colors[colorScheme ?? "light"];
+  const insets = useSafeAreaInsets();
+  const tabBarHeight = useBottomTabBarHeight();
   const isDarkMode = (colorScheme ?? "light") === "dark";
   const addEventScrollRef = useRef<ScrollView | null>(null);
   const addEventDateInputRef = useRef<TextInput | null>(null);
@@ -2392,84 +2418,57 @@ export default function Calendar({
       ]}
     >
       {/* Header */}
-      <View
-        style={[
-          styles.header,
-          { borderBottomColor: Colors[colorScheme ?? "light"].border },
-        ]}
-      >
-        <TouchableOpacity onPress={handleCancel} style={styles.backButton}>
-          <Text
-            style={[
-              styles.backButtonText,
-              { color: Colors[colorScheme ?? "light"].tint },
-            ]}
+      <View style={[styles.header, { paddingTop: insets.top + 6 }]}>
+        <View style={styles.headerTop}>
+          <TouchableOpacity
+            onPress={handleCancel}
+            style={styles.backButton}
+            hitSlop={12}
+            accessibilityRole="button"
+            accessibilityLabel="Go back"
           >
-            ‹ Back
-          </Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          onPress={() => setCurrentMonth(new Date())}
-          style={[
-            styles.todayButton,
-            {
-              backgroundColor: Colors[colorScheme ?? "light"].tint,
-              opacity:
-                currentMonth.getMonth() === new Date().getMonth() &&
-                currentMonth.getFullYear() === new Date().getFullYear()
-                  ? 0.5
-                  : 1,
-            },
-          ]}
-        >
-          <Text style={styles.todayButtonText}>Today</Text>
-        </TouchableOpacity>
+            <Ionicons name="chevron-back" size={24} color={theme.text} />
+          </TouchableOpacity>
+          <View style={{ flex: 1, marginLeft: 4 }}>
+            <AppText variant="title">Calendar</AppText>
+            {resolvedChildName ? (
+              <AppText variant="footnote" tone="secondary">
+                {resolvedChildName}
+              </AppText>
+            ) : null}
+          </View>
+          <TouchableOpacity
+            onPress={() => setCurrentMonth(new Date())}
+            style={[styles.todayButton, { backgroundColor: theme.primarySoft }]}
+            accessibilityRole="button"
+            accessibilityLabel="Jump to today"
+          >
+            <Ionicons name="locate-outline" size={15} color={theme.tint} />
+            <AppText variant="caption" tone="primary">
+              Today
+            </AppText>
+          </TouchableOpacity>
+        </View>
+
         <View style={styles.monthControls}>
           <TouchableOpacity
             onPress={() => navigateMonth("prev")}
-            style={[
-              styles.navButton,
-              {
-                backgroundColor: `${Colors[colorScheme ?? "light"].tint}15`,
-                borderColor: `${Colors[colorScheme ?? "light"].tint}40`,
-              },
-            ]}
+            style={styles.navButton}
+            accessibilityRole="button"
+            accessibilityLabel="Previous month"
           >
-            <Text
-              style={[
-                styles.navButtonText,
-                { color: Colors[colorScheme ?? "light"].tint },
-              ]}
-            >
-              ‹
-            </Text>
+            <Ionicons name="chevron-back" size={20} color={theme.text} />
           </TouchableOpacity>
-          <Text
-            style={[
-              styles.monthText,
-              { color: Colors[colorScheme ?? "light"].text },
-            ]}
-          >
+          <AppText variant="headline">
             {monthNames[currentMonth.getMonth()]} {currentMonth.getFullYear()}
-          </Text>
+          </AppText>
           <TouchableOpacity
             onPress={() => navigateMonth("next")}
-            style={[
-              styles.navButton,
-              {
-                backgroundColor: `${Colors[colorScheme ?? "light"].tint}15`,
-                borderColor: `${Colors[colorScheme ?? "light"].tint}40`,
-              },
-            ]}
+            style={styles.navButton}
+            accessibilityRole="button"
+            accessibilityLabel="Next month"
           >
-            <Text
-              style={[
-                styles.navButtonText,
-                { color: Colors[colorScheme ?? "light"].tint },
-              ]}
-            >
-              ›
-            </Text>
+            <Ionicons name="chevron-forward" size={20} color={theme.text} />
           </TouchableOpacity>
         </View>
       </View>
@@ -2488,7 +2487,7 @@ export default function Calendar({
               <Text
                 style={[
                   styles.dayNameText,
-                  { color: Colors[colorScheme ?? "light"].text },
+                  { color: Colors[colorScheme ?? "light"].textSecondary },
                 ]}
               >
                 {day}
@@ -2637,7 +2636,10 @@ export default function Calendar({
                                 ]}
                               >
                                 <Text
-                                  style={styles.eventText}
+                                  style={[
+                                    styles.eventText,
+                                    { color: getReadableTextColor(eventColor) },
+                                  ]}
                                   numberOfLines={1}
                                 >
                                   {event.activity_name}
@@ -2668,64 +2670,39 @@ export default function Calendar({
         </ScrollView>
 
         {/* Floating Action Button */}
-        <View style={styles.fabContainer}>
+        <View style={[styles.fabContainer, { bottom: tabBarHeight + 16 }]}>
           {fabMenuVisible && (
             <View style={styles.fabMenu}>
               <TouchableOpacity
-                style={[
-                  styles.fabMenuItem,
-                  {
-                    backgroundColor:
-                      Colors[colorScheme ?? "light"].cardBackground,
-                  },
-                ]}
+                style={[styles.fabMenuItem, { backgroundColor: theme.cardBackground }]}
                 onPress={() => {
                   setFabMenuVisible(false);
                   setSelectedDate(new Date());
                   setAddEventModalVisible(true);
                 }}
               >
-                <Text
-                  style={[
-                    styles.fabMenuText,
-                    { color: Colors[colorScheme ?? "light"].text },
-                  ]}
-                >
-                  Add Event
-                </Text>
+                <Ionicons name="add-circle-outline" size={20} color={theme.text} />
+                <Text style={[styles.fabMenuText, { color: theme.text }]}>Add event</Text>
               </TouchableOpacity>
               <TouchableOpacity
-                style={[
-                  styles.fabMenuItem,
-                  {
-                    backgroundColor:
-                      Colors[colorScheme ?? "light"].cardBackground,
-                  },
-                ]}
+                style={[styles.fabMenuItem, { backgroundColor: theme.cardBackground }]}
                 onPress={() => {
                   setFabMenuVisible(false);
                   setCustodyModalVisible(true);
                 }}
               >
-                <Text
-                  style={[
-                    styles.fabMenuText,
-                    { color: Colors[colorScheme ?? "light"].text },
-                  ]}
-                >
-                  Custody Schedule
-                </Text>
+                <Ionicons name="people-outline" size={20} color={theme.text} />
+                <Text style={[styles.fabMenuText, { color: theme.text }]}>Custody schedule</Text>
               </TouchableOpacity>
             </View>
           )}
           <TouchableOpacity
-            style={[
-              styles.fab,
-              { backgroundColor: Colors[colorScheme ?? "light"].tint },
-            ]}
+            style={[styles.fab, { backgroundColor: theme.tint }]}
             onPress={() => setFabMenuVisible(!fabMenuVisible)}
+            accessibilityRole="button"
+            accessibilityLabel={fabMenuVisible ? "Close actions" : "Add to calendar"}
           >
-            <Text style={styles.fabText}>{fabMenuVisible ? "×" : "+"}</Text>
+            <Ionicons name={fabMenuVisible ? "close" : "add"} size={28} color="#FFFFFF" />
           </TouchableOpacity>
         </View>
       </View>
@@ -2752,6 +2729,7 @@ export default function Calendar({
               style={[
                 styles.dayViewHeader,
                 {
+                  paddingTop: insets.top + 8,
                   backgroundColor:
                     Colors[colorScheme ?? "light"].cardBackground,
                 },
@@ -2852,551 +2830,184 @@ export default function Calendar({
       </Modal>
 
       {/* Add Event Modal */}
-      <Modal
+      <Sheet
         visible={addEventModalVisible}
-        transparent
-        animationType="fade"
-        onRequestClose={() => {
-          pendingAddEventFocusRef.current = null;
+        onClose={() => {
           setAddEventModalVisible(false);
-          setNewEventRepeat("none");
-          setNewEventAlertMinutes(null);
-          setNewEventAlertDropdownOpen(false);
+          resetAddEventForm();
         }}
+        title="New event"
+        subtitle={
+          selectedDate
+            ? selectedDate.toLocaleDateString(undefined, {
+                weekday: "long",
+                month: "long",
+                day: "numeric",
+              })
+            : undefined
+        }
+        footer={<Button label="Add event" onPress={handleAddEvent} />}
       >
-        <View
-          style={[
-            styles.modalOverlay,
-            addEventKeyboardVisible && styles.modalOverlayKeyboardVisible,
-          ]}
+        <DateField
+          label="Date"
+          value={selectedDate ? formatLocalDateInput(selectedDate) : ""}
+          onChange={(value) => {
+            const parsed = parseLocalDateInput(value);
+            if (parsed) setSelectedDate(parsed);
+          }}
+        />
+
+        <Field
+          label="Event"
+          value={newEventName}
+          onChangeText={setNewEventName}
+          placeholder="e.g. Football practice"
+          autoCapitalize="sentences"
+          autoFocus
+        />
+
+        <Field
+          label="Location"
+          value={newEventLocation}
+          onChangeText={setNewEventLocation}
+          placeholder="Optional"
+          autoCapitalize="sentences"
+        />
+
+        <Field
+          label="Notes"
+          value={newEventNotes}
+          onChangeText={setNewEventNotes}
+          placeholder="Optional"
+          multiline
+        />
+
+        <Pressable
+          accessibilityRole="switch"
+          accessibilityState={{ checked: newEventAllDay }}
+          onPress={() => setNewEventAllDay((previous) => !previous)}
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            paddingVertical: 10,
+            marginBottom: 8,
+          }}
         >
-          <View style={styles.addEventModalShell}>
-            <ScrollView
-              ref={addEventScrollRef}
-              style={[styles.modalContentScroll]}
-              contentContainerStyle={[
-                styles.addEventModalContent,
-                addEventKeyboardVisible && styles.addEventModalContentKeyboard,
-                {
-                  backgroundColor:
-                    Colors[colorScheme ?? "light"].cardBackground,
-                },
-              ]}
-              showsVerticalScrollIndicator={false}
-              keyboardShouldPersistTaps="always"
-              keyboardDismissMode="interactive"
-              automaticallyAdjustKeyboardInsets
-              onScroll={(event) => {
-                currentAddEventScrollYRef.current =
-                  event.nativeEvent.contentOffset.y;
-              }}
-              scrollEventThrottle={16}
-            >
-              <Text
-                style={[
-                  styles.modalTitle,
-                  { color: Colors[colorScheme ?? "light"].text },
-                ]}
-              >
-                Add Event
-              </Text>
-
-              {/* Date Input - Full Width */}
-              <View style={styles.dateFieldContainer}>
-                <Text
-                  style={[
-                    styles.timeLabel,
-                    { color: Colors[colorScheme ?? "light"].text },
-                  ]}
-                >
-                  Date
-                </Text>
-                <TextInput
-                  ref={(ref) => {
-                    if (ref) {
-                      addEventDateInputRef.current = ref;
-                    }
-                  }}
-                  style={[
-                    styles.modalInput,
-                    {
-                      backgroundColor:
-                        Colors[colorScheme ?? "light"].inputBackground,
-                      color: Colors[colorScheme ?? "light"].text,
-                      borderColor: Colors[colorScheme ?? "light"].border,
-                    },
-                  ]}
-                  value={
-                    dateInputText ||
-                    (selectedDate ? formatLocalDateInput(selectedDate) : "")
-                  }
-                  onChangeText={(text) => {
-                    setDateInputText(text);
-                    // Only update the date if it's a valid complete date (10 characters: YYYY-MM-DD)
-                    if (text.length === 10) {
-                      const newDate = parseLocalDateInput(text);
-                      if (newDate) {
-                        setSelectedDate(newDate);
-                      }
-                    }
-                  }}
-                  onFocus={() => {
-                    handleAddEventInputFocus(addEventDateInputRef.current);
-                    // Set the text field to current date when focused
-                    if (selectedDate) {
-                      setDateInputText(formatLocalDateInput(selectedDate));
-                    }
-                  }}
-                  onBlur={() => {
-                    // Clear the text input on blur, it will show the formatted date
-                    setDateInputText("");
-                  }}
-                  placeholder="YYYY-MM-DD"
-                  placeholderTextColor={
-                    Colors[colorScheme ?? "light"].textLight
-                  }
-                  inputAccessoryViewID={
-                    Platform.OS === "ios" ? addEventDateAccessoryId : undefined
-                  }
-                  keyboardType={
-                    Platform.OS === "ios"
-                      ? "numbers-and-punctuation"
-                      : "default"
-                  }
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  spellCheck={false}
-                  autoComplete="off"
-                  textContentType="none"
-                  smartInsertDelete={false}
-                  returnKeyType="done"
-                  onSubmitEditing={dismissAddEventKeyboard}
-                />
-              </View>
-
-              {/* Event Name */}
-              <TextInput
-                ref={(ref) => {
-                  if (ref) {
-                    addEventNameInputRef.current = ref;
-                  }
-                }}
-                style={[
-                  styles.modalInput,
-                  {
-                    backgroundColor:
-                      Colors[colorScheme ?? "light"].inputBackground,
-                    color: Colors[colorScheme ?? "light"].text,
-                    borderColor: Colors[colorScheme ?? "light"].border,
-                  },
-                ]}
-                value={newEventName}
-                onChangeText={setNewEventName}
-                onFocus={() =>
-                  handleAddEventInputFocus(addEventNameInputRef.current)
-                }
-                placeholder="Event name"
-                placeholderTextColor={Colors[colorScheme ?? "light"].textLight}
-                inputAccessoryViewID={
-                  Platform.OS === "ios" ? addEventNameAccessoryId : undefined
-                }
-                keyboardType="default"
-                autoCapitalize="none"
-                autoCorrect={false}
-                spellCheck={false}
-                autoComplete="off"
-                textContentType="none"
-                smartInsertDelete={false}
-                returnKeyType="done"
-                onSubmitEditing={dismissAddEventKeyboard}
-                blurOnSubmit
-              />
-
-              {/* Location */}
-              <TextInput
-                style={[
-                  styles.modalInput,
-                  {
-                    backgroundColor:
-                      Colors[colorScheme ?? "light"].inputBackground,
-                    color: Colors[colorScheme ?? "light"].text,
-                    borderColor: Colors[colorScheme ?? "light"].border,
-                  },
-                ]}
-                value={newEventLocation}
-                onChangeText={setNewEventLocation}
-                placeholder="Location"
-                placeholderTextColor={Colors[colorScheme ?? "light"].textLight}
-                autoCapitalize="sentences"
-                returnKeyType="done"
-                onSubmitEditing={dismissAddEventKeyboard}
-                blurOnSubmit
-              />
-
-              {/* Notes */}
-              <TextInput
-                style={[
-                  styles.modalInput,
-                  styles.modalMultilineInput,
-                  {
-                    backgroundColor:
-                      Colors[colorScheme ?? "light"].inputBackground,
-                    color: Colors[colorScheme ?? "light"].text,
-                    borderColor: Colors[colorScheme ?? "light"].border,
-                  },
-                ]}
-                value={newEventNotes}
-                onChangeText={setNewEventNotes}
-                placeholder="Notes"
-                placeholderTextColor={Colors[colorScheme ?? "light"].textLight}
-                multiline
-                textAlignVertical="top"
-              />
-
-              <View style={styles.allDayToggleRow}>
-                <Text
-                  style={[
-                    styles.timeLabel,
-                    { color: Colors[colorScheme ?? "light"].text },
-                  ]}
-                >
-                  All day
-                </Text>
-                <TouchableOpacity
-                  style={[
-                    styles.allDayToggleButton,
-                    {
-                      borderColor: Colors[colorScheme ?? "light"].border,
-                      backgroundColor: newEventAllDay
-                        ? Colors[colorScheme ?? "light"].tint
-                        : Colors[colorScheme ?? "light"].inputBackground,
-                    },
-                  ]}
-                  onPress={() => setNewEventAllDay((prev) => !prev)}
-                >
-                  <Text
-                    style={[
-                      styles.allDayToggleButtonText,
-                      {
-                        color: newEventAllDay
-                          ? "white"
-                          : Colors[colorScheme ?? "light"].text,
-                      },
-                    ]}
-                  >
-                    {newEventAllDay ? "Enabled" : "Disabled"}
-                  </Text>
-                </TouchableOpacity>
-              </View>
-
-              <View style={styles.repeatSection}>
-                <Text
-                  style={[
-                    styles.timeLabel,
-                    { color: Colors[colorScheme ?? "light"].text },
-                  ]}
-                >
-                  Repeat
-                </Text>
-                <View style={styles.repeatOptionsRow}>
-                  <TouchableOpacity
-                    style={[
-                      styles.repeatOptionButton,
-                      {
-                        borderColor: Colors[colorScheme ?? "light"].border,
-                        backgroundColor:
-                          newEventRepeat === "none"
-                            ? Colors[colorScheme ?? "light"].tint
-                            : Colors[colorScheme ?? "light"].inputBackground,
-                      },
-                    ]}
-                    onPress={() => setNewEventRepeat("none")}
-                  >
-                    <Text
-                      style={[
-                        styles.repeatOptionText,
-                        {
-                          color:
-                            newEventRepeat === "none"
-                              ? "#fff"
-                              : Colors[colorScheme ?? "light"].text,
-                        },
-                      ]}
-                    >
-                      Does not repeat
-                    </Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={[
-                      styles.repeatOptionButton,
-                      {
-                        borderColor: Colors[colorScheme ?? "light"].border,
-                        backgroundColor:
-                          newEventRepeat === "weekly"
-                            ? Colors[colorScheme ?? "light"].tint
-                            : Colors[colorScheme ?? "light"].inputBackground,
-                      },
-                    ]}
-                    onPress={() => setNewEventRepeat("weekly")}
-                  >
-                    <Text
-                      style={[
-                        styles.repeatOptionText,
-                        {
-                          color:
-                            newEventRepeat === "weekly"
-                              ? "#fff"
-                              : Colors[colorScheme ?? "light"].text,
-                        },
-                      ]}
-                    >
-                      Weekly
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-                {newEventRepeat === "weekly" && selectedDate ? (
-                  <Text
-                    style={[
-                      styles.repeatHintText,
-                      { color: Colors[colorScheme ?? "light"].textLight },
-                    ]}
-                  >
-                    Repeats every{" "}
-                    {dayLabelForIndex[getDayOfWeekMondayIndex(selectedDate)]}
-                  </Text>
-                ) : null}
-              </View>
-
-              <View style={styles.repeatSection}>
-                <Text
-                  style={[
-                    styles.timeLabel,
-                    { color: Colors[colorScheme ?? "light"].text },
-                  ]}
-                >
-                  Alert
-                </Text>
-                {newEventRepeat === "weekly" ? (
-                  <Text
-                    style={[
-                      styles.repeatHintText,
-                      { color: Colors[colorScheme ?? "light"].textLight },
-                    ]}
-                  >
-                    Alerts currently apply to one-time events.
-                  </Text>
-                ) : (
-                  <>
-                    <TouchableOpacity
-                      style={[
-                        styles.alertDropdownTrigger,
-                        {
-                          borderColor: Colors[colorScheme ?? "light"].border,
-                          backgroundColor:
-                            Colors[colorScheme ?? "light"].inputBackground,
-                        },
-                      ]}
-                      onPress={() =>
-                        setNewEventAlertDropdownOpen(
-                          (previousValue) => !previousValue,
-                        )
-                      }
-                    >
-                      <Text
-                        style={[
-                          styles.alertDropdownTriggerText,
-                          { color: Colors[colorScheme ?? "light"].text },
-                        ]}
-                      >
-                        {selectedAlertLabel}
-                      </Text>
-                      <Text
-                        style={[
-                          styles.alertDropdownChevron,
-                          { color: Colors[colorScheme ?? "light"].textLight },
-                        ]}
-                      >
-                        {newEventAlertDropdownOpen ? "▲" : "▼"}
-                      </Text>
-                    </TouchableOpacity>
-                    {newEventAlertDropdownOpen ? (
-                      <View
-                        style={[
-                          styles.alertDropdownList,
-                          {
-                            borderColor: Colors[colorScheme ?? "light"].border,
-                            backgroundColor:
-                              Colors[colorScheme ?? "light"].cardBackground,
-                          },
-                        ]}
-                      >
-                        {EVENT_ALERT_OPTIONS.map((option) => {
-                          const isSelected =
-                            option.minutesBefore === newEventAlertMinutes;
-                          return (
-                            <TouchableOpacity
-                              key={option.label}
-                              style={[
-                                styles.alertDropdownItem,
-                                {
-                                  backgroundColor: isSelected
-                                    ? Colors[colorScheme ?? "light"].tint
-                                    : "transparent",
-                                },
-                              ]}
-                              onPress={() => {
-                                setNewEventAlertMinutes(option.minutesBefore);
-                                setNewEventAlertDropdownOpen(false);
-                              }}
-                            >
-                              <Text
-                                style={[
-                                  styles.alertDropdownItemText,
-                                  {
-                                    color: isSelected
-                                      ? "#fff"
-                                      : Colors[colorScheme ?? "light"].text,
-                                  },
-                                ]}
-                              >
-                                {option.label}
-                              </Text>
-                            </TouchableOpacity>
-                          );
-                        })}
-                      </View>
-                    ) : null}
-                    <Text
-                      style={[
-                        styles.repeatHintText,
-                        { color: Colors[colorScheme ?? "light"].textLight },
-                      ]}
-                    >
-                      Selected: {selectedAlertLabel}
-                    </Text>
-                  </>
-                )}
-              </View>
-
-              {!newEventAllDay ? (
-                <View style={styles.timeInputsRow}>
-                  <TimeWheelPicker
-                    label="Start Time"
-                    value={startTime}
-                    onChange={setStartTime}
-                  />
-                  <TimeWheelPicker
-                    label="End Time"
-                    value={endTime}
-                    onChange={setEndTime}
-                  />
-                </View>
-              ) : (
-                <Text
-                  style={[
-                    styles.allDayHintText,
-                    { color: Colors[colorScheme ?? "light"].textLight },
-                  ]}
-                >
-                  This event will appear at the top of day view as an all-day
-                  item.
-                </Text>
-              )}
-              <View style={styles.modalButtons}>
-                <TouchableOpacity
-                  style={[
-                    styles.modalButton,
-                    styles.cancelButton,
-                    { borderColor: Colors[colorScheme ?? "light"].border },
-                  ]}
-                  onPress={() => {
-                    pendingAddEventFocusRef.current = null;
-                    setAddEventModalVisible(false);
-                    resetAddEventForm();
-                  }}
-                >
-                  <Text
-                    style={[
-                      styles.modalButtonText,
-                      { color: Colors[colorScheme ?? "light"].text },
-                    ]}
-                  >
-                    Cancel
-                  </Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[
-                    styles.modalButton,
-                    styles.addButton,
-                    { backgroundColor: Colors[colorScheme ?? "light"].tint },
-                  ]}
-                  onPress={handleAddEvent}
-                >
-                  <Text style={[styles.modalButtonText, styles.addButtonText]}>
-                    Add
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            </ScrollView>
-            {Platform.OS === "ios" ? (
-              <>
-                <InputAccessoryView nativeID={addEventDateAccessoryId}>
-                  <View
-                    style={[
-                      styles.keyboardAccessory,
-                      {
-                        backgroundColor:
-                          Colors[colorScheme ?? "light"].cardBackground,
-                        borderTopColor: Colors[colorScheme ?? "light"].border,
-                      },
-                    ]}
-                  >
-                    <TouchableOpacity
-                      style={styles.keyboardAccessoryDoneButton}
-                      onPress={dismissAddEventKeyboard}
-                    >
-                      <Text
-                        style={[
-                          styles.keyboardAccessoryDoneText,
-                          { color: Colors[colorScheme ?? "light"].tint },
-                        ]}
-                      >
-                        Done
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
-                </InputAccessoryView>
-                <InputAccessoryView nativeID={addEventNameAccessoryId}>
-                  <View
-                    style={[
-                      styles.keyboardAccessory,
-                      {
-                        backgroundColor:
-                          Colors[colorScheme ?? "light"].cardBackground,
-                        borderTopColor: Colors[colorScheme ?? "light"].border,
-                      },
-                    ]}
-                  >
-                    <TouchableOpacity
-                      style={styles.keyboardAccessoryDoneButton}
-                      onPress={dismissAddEventKeyboard}
-                    >
-                      <Text
-                        style={[
-                          styles.keyboardAccessoryDoneText,
-                          { color: Colors[colorScheme ?? "light"].tint },
-                        ]}
-                      >
-                        Done
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
-                </InputAccessoryView>
-              </>
-            ) : null}
+          <View style={{ flex: 1 }}>
+            <AppText variant="callout">All day</AppText>
+            <AppText variant="caption" tone="secondary">
+              Shows at the top of the day.
+            </AppText>
           </View>
+          <View
+            style={{
+              width: 48,
+              height: 28,
+              borderRadius: 14,
+              padding: 3,
+              backgroundColor: newEventAllDay ? theme.primary : theme.lineStrong,
+              alignItems: newEventAllDay ? "flex-end" : "flex-start",
+            }}
+          >
+            <View
+              style={{
+                width: 22,
+                height: 22,
+                borderRadius: 11,
+                backgroundColor: "#FFFFFF",
+              }}
+            />
+          </View>
+        </Pressable>
+
+        <AppText variant="label" tone="secondary" style={{ marginBottom: 6 }}>
+          Repeat
+        </AppText>
+        <View style={{ flexDirection: "row", gap: 8, marginBottom: 12 }}>
+          {([
+            { value: "none", label: "Once" },
+            { value: "weekly", label: "Every week" },
+          ] as const).map((option) => {
+            const selected = newEventRepeat === option.value;
+            return (
+              <Pressable
+                key={option.value}
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
+                onPress={() => setNewEventRepeat(option.value)}
+                style={{
+                  flex: 1,
+                  alignItems: "center",
+                  paddingVertical: 10,
+                  borderRadius: 10,
+                  borderWidth: 1,
+                  borderColor: selected ? theme.primary : theme.line,
+                  backgroundColor: selected ? theme.primarySoft : theme.surface,
+                }}
+              >
+                <AppText variant="label" tone={selected ? "primary" : "secondary"}>
+                  {option.label}
+                </AppText>
+              </Pressable>
+            );
+          })}
         </View>
-      </Modal>
+        {newEventRepeat === "weekly" && selectedDate ? (
+          <AppText variant="caption" tone="muted" style={{ marginBottom: 12 }}>
+            Repeats every {dayLabelForIndex[getDayOfWeekMondayIndex(selectedDate)]}
+          </AppText>
+        ) : null}
+
+        {!newEventAllDay ? (
+          <View style={{ flexDirection: "row", gap: 12 }}>
+            <TimeWheelPicker label="Starts" value={startTime} onChange={setStartTime} />
+            <TimeWheelPicker label="Ends" value={endTime} onChange={setEndTime} />
+          </View>
+        ) : null}
+
+        {newEventRepeat === "none" ? (
+          <>
+            <AppText variant="label" tone="secondary" style={{ marginTop: 16, marginBottom: 6 }}>
+              Reminder
+            </AppText>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ gap: 8, paddingRight: 12 }}
+              style={{ marginBottom: 8 }}
+            >
+              {EVENT_ALERT_OPTIONS.map((option) => {
+                const selected = option.minutesBefore === newEventAlertMinutes;
+                return (
+                  <Pressable
+                    key={option.label}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected }}
+                    onPress={() => setNewEventAlertMinutes(option.minutesBefore)}
+                    style={{
+                      paddingHorizontal: 14,
+                      paddingVertical: 9,
+                      borderRadius: 999,
+                      borderWidth: 1,
+                      borderColor: selected ? theme.primary : theme.line,
+                      backgroundColor: selected ? theme.primarySoft : theme.surface,
+                    }}
+                  >
+                    <AppText variant="caption" tone={selected ? "primary" : "secondary"}>
+                      {option.label}
+                    </AppText>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          </>
+        ) : (
+          <AppText variant="caption" tone="muted" style={{ marginTop: 12 }}>
+            Reminders apply to one-time events. Recurring activities have no alert.
+          </AppText>
+        )}
+      </Sheet>
 
       {/* Edit Event Modal */}
       <Modal
@@ -3954,19 +3565,14 @@ const styles = StyleSheet.create({
     fontSize: 16,
   },
   header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    paddingTop: 50,
-    borderBottomWidth: 1,
+    paddingHorizontal: 16,
+    paddingBottom: 6,
     gap: 4,
   },
   headerTop: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
+    gap: 4,
   },
   headerLeft: {
     flexDirection: "row",
@@ -3974,41 +3580,40 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   backButton: {
-    padding: 6,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: "center",
+    justifyContent: "center",
   },
   backButtonText: {
     fontSize: 15,
     fontWeight: "600",
   },
   todayButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
     paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 16,
+    paddingVertical: 7,
+    borderRadius: 999,
   },
   todayButtonText: {
-    color: "#fff",
     fontSize: 12,
     fontWeight: "600",
   },
   monthControls: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 4,
+    justifyContent: "space-between",
+    paddingHorizontal: 4,
   },
   navButton: {
-    paddingHorizontal: 8,
-    paddingVertical: 10,
-    width: 38,
-    height: 44,
+    width: 36,
+    height: 36,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 8,
-    borderWidth: 1.5,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.1,
-    shadowRadius: 2,
-    elevation: 2,
+    borderRadius: 18,
   },
   navButtonText: {
     fontSize: 24,
@@ -4023,19 +3628,19 @@ const styles = StyleSheet.create({
   },
   calendarWrapper: {
     flex: 1,
-    paddingHorizontal: 8,
+    paddingHorizontal: 12,
+    paddingTop: 4,
   },
   dayNamesRow: {
     flexDirection: "row",
-    borderBottomWidth: 1,
-    paddingVertical: 8,
+    paddingVertical: 6,
   },
   dayNameCell: {
     flex: 1,
     alignItems: "center",
   },
   dayNameText: {
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: "600",
   },
   calendarScroll: {
@@ -4046,16 +3651,19 @@ const styles = StyleSheet.create({
   },
   weekRow: {
     flexDirection: "row",
-    height: 100,
+    height: 86,
   },
   dayCell: {
     flex: 1,
-    borderWidth: 0.5,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 8,
+    margin: 1,
     padding: 4,
     position: "relative",
+    overflow: "hidden",
   },
   otherMonthDay: {
-    opacity: 0.3,
+    opacity: 0.35,
   },
   custodyBarContainer: {
     position: "absolute",
@@ -4084,15 +3692,15 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
   },
   dateNumberContainer: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
     alignItems: "center",
     justifyContent: "center",
     marginBottom: 2,
   },
   dateNumber: {
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: "600",
   },
   todayText: {
@@ -4100,21 +3708,23 @@ const styles = StyleSheet.create({
   },
   eventsContainer: {
     flex: 1,
-    gap: 2,
+    gap: 3,
   },
   eventDot: {
-    paddingHorizontal: 4,
+    paddingHorizontal: 5,
     paddingVertical: 2,
-    borderRadius: 3,
+    borderRadius: 5,
+    minHeight: 16,
+    justifyContent: "center",
   },
   eventText: {
-    fontSize: 10,
-    color: "#fff",
-    fontWeight: "500",
+    fontSize: 9.5,
+    fontWeight: "600",
   },
   moreEvents: {
     fontSize: 9,
-    marginTop: 2,
+    marginTop: 1,
+    paddingLeft: 3,
   },
   modalOverlay: {
     flex: 1,
@@ -4443,10 +4053,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     paddingHorizontal: 16,
-    paddingVertical: 12,
-    paddingTop: 50,
-    borderBottomWidth: 1,
-    borderBottomColor: "#e0e0e0",
+    paddingBottom: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
   },
   dayViewTitle: {
     fontSize: 18,
@@ -4479,7 +4087,6 @@ const styles = StyleSheet.create({
   // FAB Styles
   fabContainer: {
     position: "absolute",
-    bottom: 20,
     right: 20,
     alignItems: "flex-end",
   },
@@ -4488,32 +4095,34 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   fabMenuItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
     paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderRadius: 8,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.25,
-    shadowRadius: 3.84,
-    elevation: 5,
-    minWidth: 150,
+    paddingVertical: 13,
+    borderRadius: 14,
+    shadowColor: "#0E1411",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.12,
+    shadowRadius: 12,
+    elevation: 4,
+    minWidth: 170,
   },
   fabMenuText: {
     fontSize: 14,
     fontWeight: "600",
-    textAlign: "center",
   },
   fab: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
+    width: 58,
+    height: 58,
+    borderRadius: 20,
     justifyContent: "center",
     alignItems: "center",
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.25,
-    shadowRadius: 3.84,
-    elevation: 5,
+    shadowColor: "#0E1411",
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.24,
+    shadowRadius: 16,
+    elevation: 8,
   },
   fabText: {
     color: "#fff",

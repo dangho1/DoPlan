@@ -3,10 +3,13 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import * as Linking from "expo-linking";
 import { Stack } from "expo-router";
 import { useEffect, useState } from "react";
-import { ActivityIndicator, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import Auth from "../components/Auth";
+import { AppText, LogoMark } from "../components/ui";
+import { Colors } from "../constants/Colors";
+import { useColorScheme } from "../hooks/useColorScheme";
 import { isRecoveryUrl, parseAuthLink } from "../lib/authLinking";
 import { supabase } from "../lib/supabase";
 import { KeyboardProvider } from "react-native-keyboard-controller";
@@ -21,6 +24,7 @@ const SESSION_LOAD_MAX_RETRIES = 3;
 const SESSION_LOAD_RETRY_BASE_MS = 500;
 
 export default function RootLayout() {
+  const colorScheme = useColorScheme();
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
   const [isPasswordRecovery, setIsPasswordRecovery] = useState(false);
@@ -145,16 +149,21 @@ export default function RootLayout() {
       <QueryClientProvider client={queryClient}>
         <GestureHandlerRootView style={styles.gestureRoot}>
           <SafeAreaProvider>
-            <View style={styles.keyboardContainer}>
-              <View
-                style={{
-                  flex: 1,
-                  justifyContent: "center",
-                  alignItems: "center",
-                }}
+            <View
+              style={[
+                styles.keyboardContainer,
+                styles.loadingScreen,
+                { backgroundColor: Colors[colorScheme ?? "light"].background },
+              ]}
+            >
+              <LogoMark size={64} />
+              <AppText
+                variant="callout"
+                tone="secondary"
+                style={{ marginTop: 16 }}
               >
-                <ActivityIndicator size="large" />
-              </View>
+                Getting your family organised…
+              </AppText>
             </View>
           </SafeAreaProvider>
         </GestureHandlerRootView>
@@ -215,6 +224,11 @@ const styles = StyleSheet.create({
   },
   keyboardContainer: {
     flex: 1,
+  },
+  loadingScreen: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
   },
   keyboardAccessoryBar: {
     position: "absolute",

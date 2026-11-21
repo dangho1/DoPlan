@@ -41,8 +41,7 @@ export function useConversations(userId: string | undefined) {
             .from('messages')
             .select('*', { count: 'exact', head: true })
             .eq('conversation_id', conversation.id)
-            .eq('sender_id', otherParticipantId)
-            .eq('receiver_id', userId!)
+            .neq('sender_id', userId!)
             .eq('read', false)
 
           unreadCount = count ?? 0
