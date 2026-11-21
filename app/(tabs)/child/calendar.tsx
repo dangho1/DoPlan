@@ -12,7 +12,6 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
   UIManager,
   View,
@@ -1279,6 +1278,45 @@ export default function Calendar({
     }
   };
 
+  const monthTouchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const monthFade = useRef(new Animated.Value(1)).current;
+
+  const animateMonthChange = (direction: "prev" | "next") => {
+    Animated.timing(monthFade, {
+      toValue: 0.35,
+      duration: 80,
+      useNativeDriver: true,
+    }).start(() => {
+      navigateMonth(direction);
+      Animated.timing(monthFade, {
+        toValue: 1,
+        duration: 140,
+        useNativeDriver: true,
+      }).start();
+    });
+  };
+
+  const handleMonthTouchStart = (event: GestureResponderEvent) => {
+    monthTouchStartRef.current = {
+      x: event.nativeEvent.pageX,
+      y: event.nativeEvent.pageY,
+    };
+  };
+
+  const handleMonthTouchEnd = (event: GestureResponderEvent) => {
+    const start = monthTouchStartRef.current;
+    monthTouchStartRef.current = null;
+    if (!start) return;
+
+    const dx = event.nativeEvent.pageX - start.x;
+    const dy = event.nativeEvent.pageY - start.y;
+
+    // Horizontal swipes change month; vertical drags stay with the grid scroll.
+    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+      animateMonthChange(dx < 0 ? "next" : "prev");
+    }
+  };
+
   const navigateWeek = (direction: "prev" | "next") => {
     setWeekStart((previous) => {
       const next = new Date(previous);
@@ -1414,6 +1452,58 @@ export default function Calendar({
     setNewEventAlertMinutes(null);
     setStartTime("09:00");
     setEndTime("17:00");
+  };
+
+  const handleDaySlotPress = (date: Date, hour: number) => {
+    resetAddEventForm();
+    setSelectedDate(date);
+    setStartTime(`${String(hour).padStart(2, "0")}:00`);
+    setEndTime(
+      hour === 23 ? "23:59" : `${String(hour + 1).padStart(2, "0")}:00`,
+    );
+    setAddEventModalVisible(true);
+  };
+
+  const handleEventMove = async (
+    event: CalendarEvent,
+    deltaMinutes: number,
+  ) => {
+    if (event.isRecurring || String(event.id).startsWith("recurring-")) return;
+
+    const start = new Date(event.start_time);
+    const end = new Date(event.end_time);
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return;
+
+    start.setMinutes(start.getMinutes() + deltaMinutes);
+    end.setMinutes(end.getMinutes() + deltaMinutes);
+    const startIso = start.toISOString();
+    const endIso = end.toISOString();
+
+    setEvents((previous) =>
+      previous.map((item) =>
+        item.id === event.id
+          ? { ...item, start_time: startIso, end_time: endIso }
+          : item,
+      ),
+    );
+
+    const { error } = await supabase
+      .from("calendar_events")
+      .update({ start_time: startIso, end_time: endIso })
+      .eq("id", event.id);
+
+    if (error) {
+      Alert.alert("Couldn't move the event", "Please try again.");
+      fetchEvents();
+      return;
+    }
+
+    await rescheduleEventAlertFromPreference({
+      eventId: event.id,
+      title: event.activity_name,
+      startTimeISO: startIso,
+      childName: resolvedChildName,
+    });
   };
 
   const handleAddEvent = async () => {
@@ -2289,7 +2379,11 @@ export default function Calendar({
       {/* Calendar Grid */}
       {calendarMode === "month" ? (
         <>
-      <View style={styles.calendarWrapper}>
+      <Animated.View
+        onTouchStart={handleMonthTouchStart}
+        onTouchEnd={handleMonthTouchEnd}
+        style={[styles.calendarWrapper, { opacity: monthFade }]}
+      >
         {/* Day Names */}
         <View
           style={[
@@ -2483,7 +2577,7 @@ export default function Calendar({
             ))}
           </View>
         </ScrollView>
-      </View>
+      </Animated.View>
         </>
       ) : (
         renderWeekView()
@@ -2611,6 +2705,8 @@ export default function Calendar({
                   date={selectedDate}
                   getEventsForDate={getEventsForDate}
                   onEventPress={handleDayEventPress}
+                  onSlotPress={handleDaySlotPress}
+                  onEventMove={handleEventMove}
                 />
               </Animated.View>
               {transitionDate ? (

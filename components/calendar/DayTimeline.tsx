@@ -1,12 +1,21 @@
 import { Colors } from "@/constants/Colors";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
+    Animated,
+    Pressable,
     ScrollView,
     StyleSheet,
     Text,
     TouchableOpacity,
     View,
+    type StyleProp,
+    type ViewStyle,
 } from "react-native";
+import {
+    PanGestureHandler,
+    State,
+    type PanGestureHandlerGestureEvent,
+} from "react-native-gesture-handler";
 
 import type { CalendarEvent } from "@/lib/calendar/types";
 import { isAllDayEvent, layoutDayEvents } from "@/lib/calendar/utils";
@@ -27,13 +36,21 @@ interface DayTimelineProps {
   date: Date | null;
   getEventsForDate: (date: Date) => CalendarEvent[];
   onEventPress: (event: CalendarEvent) => void;
+  /** Tapping an empty hour starts a new event at that hour. */
+  onSlotPress?: (date: Date, hour: number) => void;
+  /** Long-press an event and drag it to move it, snapped to 15 minutes. */
+  onEventMove?: (event: CalendarEvent, deltaMinutes: number) => void;
 }
+
+const SNAP_MINUTES = 15;
 
 export function DayTimeline({
   colorScheme,
   date,
   getEventsForDate,
   onEventPress,
+  onSlotPress,
+  onEventMove,
 }: DayTimelineProps) {
   const [overlayWidth, setOverlayWidth] = useState(0);
   const scrollRef = useRef<ScrollView | null>(null);
@@ -119,7 +136,10 @@ export function DayTimeline({
                     {hourString}
                   </Text>
                 </View>
-                <View
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Add an event at ${hourString}`}
+                  onPress={() => (date ? onSlotPress?.(date, i) : undefined)}
                   style={[
                     styles.hourContent,
                     { borderColor: Colors[colorScheme ?? "light"].border },
@@ -167,49 +187,175 @@ export function DayTimeline({
               );
               const isCompact = blockHeight < COMPACT_EVENT_BLOCK_HEIGHT;
 
+              const draggable =
+                !!onEventMove &&
+                !("isRecurring" in item.event && item.event.isRecurring) &&
+                !String(item.event.id).startsWith("recurring-");
+
               return (
-                <TouchableOpacity
+                <TimelineEventBlock
                   key={item.event.id}
-                  style={[
-                    styles.dayEventBlock,
-                    isCompact && styles.dayEventBlockCompact,
-                    {
-                      backgroundColor:
-                        item.event.color ?? Colors[colorScheme ?? "light"].tint,
-                      height: blockHeight,
-                      top: item.startMinutes * pixelsPerMinute,
-                      left: leftPx !== null ? leftPx : `${leftPct}%`,
-                      width:
-                        columnWidthPx !== null
-                          ? columnWidthPx
-                          : `${columnWidthPct}%`,
-                    },
-                  ]}
-                  hitSlop={EVENT_BLOCK_HIT_SLOP}
+                  event={item.event}
+                  color={
+                    item.event.color ?? Colors[colorScheme ?? "light"].tint
+                  }
+                  height={blockHeight}
+                  top={item.startMinutes * pixelsPerMinute}
+                  left={
+                    leftPx !== null
+                      ? leftPx
+                      : (`${leftPct}%` as `${number}%`)
+                  }
+                  width={
+                    columnWidthPx !== null
+                      ? columnWidthPx
+                      : (`${columnWidthPct}%` as `${number}%`)
+                  }
+                  isCompact={isCompact}
+                  startLabel={item.startTimeStr.substring(0, 5)}
+                  endLabel={item.endTimeStr.substring(0, 5)}
+                  draggable={draggable}
                   onPress={() => onEventPress(item.event)}
-                >
-                  <Text
-                    style={[
-                      styles.dayEventName,
-                      isCompact && styles.dayEventNameCompact,
-                    ]}
-                    numberOfLines={1}
-                  >
-                    {item.event.activity_name}
-                  </Text>
-                  {isCompact ? null : (
-                    <Text style={styles.dayEventTime} numberOfLines={1}>
-                      {item.startTimeStr.substring(0, 5)} -{" "}
-                      {item.endTimeStr.substring(0, 5)}
-                    </Text>
-                  )}
-                </TouchableOpacity>
+                  onMove={(deltaMinutes) =>
+                    onEventMove?.(item.event, deltaMinutes)
+                  }
+                />
               );
             })}
           </View>
         </View>
       </ScrollView>
     </View>
+  );
+}
+
+interface TimelineEventBlockProps {
+  event: CalendarEvent;
+  color: string;
+  height: number;
+  top: number;
+  left: number | `${number}%`;
+  width: number | `${number}%`;
+  isCompact: boolean;
+  startLabel: string;
+  endLabel: string;
+  draggable: boolean;
+  onPress: () => void;
+  onMove: (deltaMinutes: number) => void;
+}
+
+function TimelineEventBlock({
+  event,
+  color,
+  height,
+  top,
+  left,
+  width,
+  isCompact,
+  startLabel,
+  endLabel,
+  draggable,
+  onPress,
+  onMove,
+}: TimelineEventBlockProps) {
+  const translateY = useRef(new Animated.Value(0)).current;
+  const [dragging, setDragging] = useState(false);
+
+  const handleGesture = Animated.event(
+    [{ nativeEvent: { translationY: translateY } }],
+    { useNativeDriver: true },
+  );
+
+  const settle = (translationY: number) => {
+    setDragging(false);
+    translateY.setValue(0);
+
+    // 1px per minute in the timeline, snapped to a quarter hour.
+    const deltaMinutes =
+      Math.round(translationY / SNAP_MINUTES) * SNAP_MINUTES;
+    if (deltaMinutes !== 0) onMove(deltaMinutes);
+  };
+
+  const blockStyle: StyleProp<ViewStyle> = [
+    styles.dayEventBlock,
+    isCompact && styles.dayEventBlockCompact,
+    {
+      backgroundColor: color,
+      height,
+      top,
+      left,
+      width,
+    },
+  ];
+
+  const content = (
+    <>
+      <Text
+        style={[styles.dayEventName, isCompact && styles.dayEventNameCompact]}
+        numberOfLines={1}
+      >
+        {event.activity_name}
+      </Text>
+      {isCompact ? null : (
+        <Text style={styles.dayEventTime} numberOfLines={1}>
+          {startLabel} - {endLabel}
+        </Text>
+      )}
+    </>
+  );
+
+  if (!draggable) {
+    return (
+      <TouchableOpacity
+        style={blockStyle}
+        hitSlop={EVENT_BLOCK_HIT_SLOP}
+        onPress={onPress}
+      >
+        {content}
+      </TouchableOpacity>
+    );
+  }
+
+  return (
+    <PanGestureHandler
+      activateAfterLongPress={220}
+      minDist={2}
+      onGestureEvent={(event: PanGestureHandlerGestureEvent) => {
+        setDragging(true);
+        handleGesture(event);
+      }}
+      onEnded={(event) => {
+        const { translationY } = event.nativeEvent as {
+          translationY?: number;
+        };
+        settle(translationY ?? 0);
+      }}
+      onHandlerStateChange={(event) => {
+        if (event.nativeEvent.state === State.CANCELLED) {
+          settle(0);
+        }
+      }}
+    >
+      <Animated.View
+        style={[
+          blockStyle,
+          {
+            transform: [{ translateY }],
+            opacity: dragging ? 0.85 : 1,
+            zIndex: dragging ? 10 : 3,
+          },
+        ]}
+      >
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${event.activity_name}, ${startLabel} to ${endLabel}. Long-press and drag to move.`}
+          onPress={onPress}
+          style={{ flex: 1 }}
+        >
+          {content}
+        </Pressable>
+      </Animated.View>
+    </PanGestureHandler>
   );
 }
 
