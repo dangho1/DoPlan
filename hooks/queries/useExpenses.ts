@@ -1,6 +1,7 @@
 import { supabase } from '@/lib/supabase'
 import type { Expense, ExpenseInsert, UserProfile } from '@/lib/types'
 import type { Tables } from '@/database.types'
+import { track } from '@/lib/analytics'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 export function useExpenses(childId: string | undefined) {
@@ -77,6 +78,7 @@ export function useSaveExpense(childId: string | undefined) {
         ])
 
         if (error) throw error
+        track('expense_created')
       }
     },
     onSuccess: () => {

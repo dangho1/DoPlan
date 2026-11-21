@@ -1,5 +1,6 @@
 import { supabase } from '@/lib/supabase'
 import { isValidBirthDate } from '@/lib/dateUtils'
+import { track } from '@/lib/analytics'
 import type { Child } from '@/lib/types'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
@@ -94,6 +95,7 @@ export function useAddChild(userId: string | undefined) {
         throw linkError
       }
 
+      track('child_created')
       return childData
     },
     onSuccess: () => {

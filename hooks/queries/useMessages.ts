@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabase'
+import { track } from '@/lib/analytics'
 import type { Message } from '@/lib/types'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
@@ -91,6 +92,7 @@ export function useSendMessage(
         .single()
 
       if (error) throw error
+      track('chat_message_sent', { attachment: !!outgoing.attachment })
       return data as Message
     },
     onMutate: async (payload) => {

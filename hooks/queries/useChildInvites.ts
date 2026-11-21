@@ -1,4 +1,5 @@
 import { supabase } from "@/lib/supabase";
+import { track } from "@/lib/analytics";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 export type CoParentInvite = {
@@ -75,8 +76,11 @@ export function useInviteChildGuardian(childId: string | undefined) {
         p_email: email.trim().toLowerCase(),
       });
       if (error) throw error;
+      const status = statusOf(data);
+      if (status === "invited") track("co_parent_invite_sent");
+
       return {
-        status: statusOf(data),
+        status,
         displayName: (data as { display_name?: string } | null)?.display_name,
       };
     },
@@ -102,7 +106,9 @@ export function useRespondChildInvite() {
         { p_invite: inviteId, p_accept: accept },
       );
       if (error) throw error;
-      return statusOf(data);
+      const status = statusOf(data);
+      track("co_parent_invite_answered", { accepted: status === "accepted" });
+      return status;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["childInvites"] });

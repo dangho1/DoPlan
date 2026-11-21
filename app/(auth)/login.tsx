@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText, Button, DateField, Field, LogoMark } from "../../components/ui";
 import { useTheme } from "../../hooks/useTheme";
 import { supabase } from "../../lib/supabase";
+import { track } from "../../lib/analytics";
 import { calculateAge } from "../../lib/userProfileService";
 
 interface AuthFormProps {
@@ -188,6 +189,7 @@ export default function AuthForm({
       return;
     }
 
+    track("account_created");
     setSentReason("signup");
     setResent(false);
     setCooldown(0);

@@ -4,7 +4,7 @@ import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client
 import { createAsyncStoragePersister } from "@tanstack/query-async-storage-persister";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Linking from "expo-linking";
-import { Stack } from "expo-router";
+import { Stack, usePathname } from "expo-router";
 import { useEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
@@ -17,6 +17,7 @@ import { usePushNotifications } from "../hooks/usePushNotifications";
 import { isRecoveryUrl, parseAuthLink } from "../lib/authLinking";
 import { initCrashReporting, setCrashReportingUser } from "../lib/crashReporting";
 import { hydrateLanguage } from "../lib/i18n";
+import { trackScreen } from "../lib/analytics";
 import { supabase } from "../lib/supabase";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 
@@ -65,6 +66,15 @@ export default function RootLayout() {
   const [isPasswordRecovery, setIsPasswordRecovery] = useState(false);
 
   usePushNotifications(session?.user.id);
+
+  const pathname = usePathname();
+  useEffect(() => {
+    // Strip record ids so analytics never stores child/conversation identifiers.
+    const coarse = pathname
+      .replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, ":id")
+      .replace(/recurring-[^/]+/g, ":id");
+    trackScreen(coarse);
+  }, [pathname]);
 
   // Applies the recovery tokens from a deep link and flips into recovery mode.
   // This is the ONLY path that works when the link is tapped while the app is

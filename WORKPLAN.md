@@ -65,7 +65,7 @@ Audit: [AUDIT.md](./AUDIT.md). Screens: [docs/screens](./docs/screens).
 | 32 | DOP-119 | Localisation: implement Swedish (decision: ships in v1) | In Review |
 | 33 | DOP-125 | Add README/runbook for Supabase, deep links and releases | In Review |
 | 34 | DOP-117 | Home: today-across-the-family summary and global search | In Review |
-| 35 | DOP-121 | Analytics and App Store release assets | Backlog |
+| 35 | DOP-121 | Analytics and App Store release assets | In Review |
 | 36 | DOP-122 | Remove unused template components and assets | In Review |
 | 37 | DOP-123 | Calendar import (ICS/Google) and public holidays | Backlog |
 
