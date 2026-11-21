@@ -38,6 +38,9 @@ import {
 } from "@/constants/ParentColors";
 import { supabase } from "@/lib/supabase";
 import { eventLink } from "@/lib/appLinks";
+import { getHolidayForDate } from "@/lib/holidays";
+import { parseIcs } from "@/lib/icsImport";
+import * as DocumentPicker from "expo-document-picker";
 import { Ionicons } from "@expo/vector-icons";
 import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -672,7 +675,23 @@ export default function Calendar({
         ];
       });
 
-    return [...regularEvents, ...recurringEvents];
+    const holiday = getHolidayForDate(date);
+    const holidayEvents = holiday
+      ? [
+          {
+            id: `holiday-${dateStr}`,
+            start_time: `${dateStr}T00:00:00`,
+            end_time: `${dateStr}T23:59:00`,
+            activity_name: holiday,
+            child_id: resolvedChildId,
+            isRecurring: false,
+            isHoliday: true,
+            color: theme.warning,
+          },
+        ]
+      : [];
+
+    return [...regularEvents, ...recurringEvents, ...holidayEvents];
   };
 
   const getParentColorForUser = (userId: string | null) =>
@@ -1549,6 +1568,13 @@ export default function Calendar({
   };
 
   const handleDayEventPress = (event: CalendarEvent) => {
+    if ((event as { isHoliday?: boolean }).isHoliday) {
+      Alert.alert(event.activity_name || "Public holiday", "Swedish public holiday.", [
+        { text: "OK" },
+      ]);
+      return;
+    }
+
     if (event.isRecurring || event.id?.toString().startsWith("recurring-")) {
       const activityId = (event as { recurringActivityId?: string })
         .recurringActivityId;
@@ -1718,6 +1744,69 @@ export default function Calendar({
       startTimeISO: startIso,
       childName: resolvedChildName,
     });
+  };
+
+  const handleImportCalendar = async () => {
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: ["text/calendar", "application/octet-stream", "*/*"],
+        copyToCacheDirectory: true,
+      });
+      if (result.canceled || !result.assets[0]) return;
+
+      const response = await fetch(result.assets[0].uri);
+      const text = await response.text();
+      const imported = parseIcs(text).slice(0, 300);
+
+      if (imported.length === 0) {
+        Alert.alert(
+          "Nothing to import",
+          "No events with a start date were found in that file.",
+        );
+        return;
+      }
+
+      const { data: userData } = await supabase.auth.getUser();
+      const userId = userData?.user?.id;
+      if (!userId) return;
+
+      Alert.alert(
+        "Import calendar?",
+        `${imported.length} event${imported.length === 1 ? "" : "s"} will be added to ${resolvedChildName}'s calendar. Recurring entries cover the next ${120} days.`,
+        [
+          { text: "Cancel", style: "cancel" },
+          {
+            text: "Import",
+            onPress: async () => {
+              const { error } = await supabase.from("calendar_events").insert(
+                imported.map((event) => ({
+                  child_id: resolvedChildId,
+                  user_id: userId,
+                  activity_name: event.name,
+                  location: event.location,
+                  notes: event.notes,
+                  start_time: event.start.toISOString(),
+                  end_time: event.end.toISOString(),
+                  event_type: "imported",
+                })),
+              );
+
+              if (error) {
+                console.error("ICS import failed:", error);
+                Alert.alert("Import failed", "Please try again.");
+                return;
+              }
+
+              await fetchEvents();
+              Alert.alert("Calendar imported", `${imported.length} events added.`);
+            },
+          },
+        ],
+      );
+    } catch (error) {
+      console.error("Could not read the calendar file:", error);
+      Alert.alert("Couldn't read that file", "Export an .ics file and try again.");
+    }
   };
 
   const handleAddEvent = async () => {
@@ -2951,6 +3040,16 @@ export default function Calendar({
               >
                 <Ionicons name="people-outline" size={20} color={theme.text} />
                 <Text style={[styles.fabMenuText, { color: theme.text }]}>Custody schedule</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.fabMenuItem, { backgroundColor: theme.cardBackground }]}
+                onPress={() => {
+                  setFabMenuVisible(false);
+                  handleImportCalendar();
+                }}
+              >
+                <Ionicons name="download-outline" size={20} color={theme.text} />
+                <Text style={[styles.fabMenuText, { color: theme.text }]}>Import .ics</Text>
               </TouchableOpacity>
             </View>
           )}
