@@ -498,6 +498,7 @@ export type Database = {
           id: string
           paid: boolean | null
           payer: string
+          payer_user_id: string | null
           updated_at: string | null
           user_id: string
         }
@@ -510,6 +511,7 @@ export type Database = {
           id?: string
           paid?: boolean | null
           payer: string
+          payer_user_id?: string | null
           updated_at?: string | null
           user_id: string
         }
@@ -522,6 +524,7 @@ export type Database = {
           id?: string
           paid?: boolean | null
           payer?: string
+          payer_user_id?: string | null
           updated_at?: string | null
           user_id?: string
         }

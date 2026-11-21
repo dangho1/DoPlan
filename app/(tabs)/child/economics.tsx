@@ -52,7 +52,7 @@ const CURRENCY_FORMAT: Record<CurrencyCode, { symbol: string; position: "prefix"
 const isCurrencyCode = (value: string | null | undefined): value is CurrencyCode =>
   !!value && (CURRENCY_OPTIONS as readonly string[]).includes(value);
 
-type ParentBalance = { name: string; amount: number };
+type ParentBalance = { userId: string; name: string; amount: number };
 type Settlement = { from: string; to: string; amount: number };
 
 const computeSettlements = (balances: ParentBalance[]): Settlement[] => {
@@ -116,6 +116,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
   const [amount, setAmount] = useState("");
   const [date, setDate] = useState(() => new Date().toISOString().split("T")[0]);
   const [payer, setPayer] = useState("");
+  const [payerUserId, setPayerUserId] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
   const parentNames = parents.map((parent) => getParentDisplayName(parent));
@@ -178,25 +179,37 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
   const balances = useMemo(() => {
     if (parents.length < 2) return { balances: [] as ParentBalance[], fairShare: 0 };
 
-    const names = parents.map((parent) => getParentDisplayName(parent));
-    const paidByParent = new Map<string, number>(names.map((name) => [name, 0]));
+    // Balances are keyed by user id (DOP-101). Rows saved before payers had an
+    // id fall back to an exact display-name match inside this child's guardians.
+    const paidByUser = new Map<string, number>(
+      parents.map((parent) => [parent.user_id, 0]),
+    );
     let totalMatched = 0;
 
     expenses.forEach((expense) => {
-      const normalized = expense.payer?.trim().toLowerCase();
-      const matched = names.find((name) => name.trim().toLowerCase() === normalized);
-      if (matched) {
-        paidByParent.set(matched, (paidByParent.get(matched) ?? 0) + expense.amount);
+      let payerId: string | null = expense.payer_user_id;
+      if (!payerId) {
+        const normalized = expense.payer?.trim().toLowerCase();
+        payerId =
+          parents.find(
+            (parent) =>
+              getParentDisplayName(parent).trim().toLowerCase() === normalized,
+          )?.user_id ?? null;
+      }
+
+      if (payerId && paidByUser.has(payerId)) {
+        paidByUser.set(payerId, (paidByUser.get(payerId) ?? 0) + expense.amount);
         totalMatched += expense.amount;
       }
     });
 
-    const fairShare = totalMatched / names.length;
+    const fairShare = totalMatched / parents.length;
     return {
       fairShare,
-      balances: names.map((name) => ({
-        name,
-        amount: (paidByParent.get(name) ?? 0) - fairShare,
+      balances: parents.map((parent) => ({
+        userId: parent.user_id,
+        name: getParentDisplayName(parent),
+        amount: (paidByUser.get(parent.user_id) ?? 0) - fairShare,
       })),
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -210,6 +223,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
     setAmount("");
     setDate(new Date().toISOString().split("T")[0]);
     setPayer(parentNames[0] ?? "");
+    setPayerUserId(parents[0]?.user_id ?? null);
     setFormError(null);
     setSheetOpen(true);
   };
@@ -220,6 +234,15 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
     setAmount(expense.amount.toString());
     setDate(expense.date);
     setPayer(expense.payer);
+    setPayerUserId(
+      expense.payer_user_id ??
+        parents.find(
+          (parent) =>
+            getParentDisplayName(parent).trim().toLowerCase() ===
+            expense.payer?.trim().toLowerCase(),
+        )?.user_id ??
+        null,
+    );
     setFormError(null);
     setSheetOpen(true);
   };
@@ -251,6 +274,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
           amount: numericAmount,
           date,
           payer: payer.trim(),
+          payer_user_id: payerUserId,
         },
         userId,
         editingId: editing?.id,
@@ -574,15 +598,19 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
         </AppText>
         {parentNames.length > 0 ? (
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
-            {parentNames.map((name) => {
-              const selected = payer === name;
+            {parents.map((parent) => {
+              const name = getParentDisplayName(parent);
+              const selected = payerUserId
+                ? payerUserId === parent.user_id
+                : payer === name;
               return (
                 <Pressable
-                  key={name}
+                  key={parent.user_id}
                   accessibilityRole="button"
                   accessibilityState={{ selected }}
                   onPress={() => {
                     setPayer(name);
+                    setPayerUserId(parent.user_id);
                     setFormError(null);
                   }}
                   style={{
@@ -605,7 +633,10 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
           <Field
             label=""
             value={payer}
-            onChangeText={setPayer}
+            onChangeText={(value) => {
+              setPayer(value);
+              setPayerUserId(null);
+            }}
             placeholder="Name of the person who paid"
             autoCapitalize="words"
             containerStyle={{ marginBottom: 0 }}
