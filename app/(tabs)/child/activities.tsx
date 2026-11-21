@@ -12,7 +12,7 @@ import type { RecurringActivity } from "@/lib/types";
 import { Ionicons } from "@expo/vector-icons";
 import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Alert, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
@@ -91,6 +91,7 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
   const [endTime, setEndTime] = useState("10:00");
   const [selectedColor, setSelectedColor] = useState(ACTIVITY_COLORS[0]);
   const [error, setError] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
 
   const { data: exceptions = [] } = useActivityExceptions(editing?.id);
   const clearExceptions = useClearActivityExceptions(resolvedChildId);
@@ -219,6 +220,17 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
     ]);
   };
 
+  const visibleActivities = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    if (!query) return activities;
+
+    return activities.filter((activity) =>
+      [activity.activity_name, activity.activity_type, activity.location, activity.notes]
+        .filter(Boolean)
+        .some((value) => value!.toLowerCase().includes(query)),
+    );
+  }, [activities, search]);
+
   const daysLabel = (days: number[]) =>
     [...days]
       .sort((a, b) => a - b)
@@ -258,6 +270,18 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
           }}
           showsVerticalScrollIndicator={false}
         >
+          {activities.length > 0 ? (
+            <Field
+              label=""
+              value={search}
+              onChangeText={setSearch}
+              placeholder="Search activities"
+              icon="search-outline"
+              autoCapitalize="none"
+              containerStyle={{ marginBottom: spacing.md }}
+            />
+          ) : null}
+
           {activities.length === 0 ? (
             <EmptyState
               icon="repeat-outline"
@@ -266,8 +290,14 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
               actionLabel="Add an activity"
               onAction={openAdd}
             />
+          ) : visibleActivities.length === 0 ? (
+            <EmptyState
+              icon="search-outline"
+              title="No matches"
+              message="Try a different name, type or place."
+            />
           ) : (
-            activities.map((activity) => {
+            visibleActivities.map((activity) => {
               const color = activity.color ?? ACTIVITY_COLORS[0];
               return (
                 <View

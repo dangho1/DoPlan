@@ -5,7 +5,8 @@ import type { Contact } from "@/lib/types";
 import { Ionicons } from "@expo/vector-icons";
 import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
+import * as PhoneContacts from "expo-contacts";
 import { Alert, Linking, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
@@ -49,7 +50,21 @@ export default function Contacts({ childName, childId, onBack }: ContactsProps) 
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [notes, setNotes] = useState("");
+  const [address, setAddress] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+  const [importing, setImporting] = useState(false);
+
+  const visibleContacts = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    if (!query) return contacts;
+
+    return contacts.filter((contact) =>
+      [contact.name, contact.role, contact.phone_number, contact.email, contact.address]
+        .filter(Boolean)
+        .some((value) => value!.toLowerCase().includes(query)),
+    );
+  }, [contacts, search]);
 
   const resetForm = () => {
     setName("");
@@ -57,6 +72,7 @@ export default function Contacts({ childName, childId, onBack }: ContactsProps) 
     setPhone("");
     setEmail("");
     setNotes("");
+    setAddress("");
     setEditing(null);
     setError(null);
   };
@@ -73,6 +89,7 @@ export default function Contacts({ childName, childId, onBack }: ContactsProps) 
     setPhone(contact.phone_number || "");
     setEmail(contact.email || "");
     setNotes(contact.notes || "");
+    setAddress(contact.address || "");
     setError(null);
     setOpen(true);
   };
@@ -92,6 +109,7 @@ export default function Contacts({ childName, childId, onBack }: ContactsProps) 
           phone_number: phone.trim() || null,
           email: email.trim() || null,
           notes: notes.trim() || null,
+          address: address.trim() || null,
         },
         userId,
         editingId: editing?.id,
@@ -104,6 +122,46 @@ export default function Contacts({ childName, childId, onBack }: ContactsProps) 
         onError: () => setError("Couldn't save this contact. Try again."),
       },
     );
+  };
+
+  const importFromPhone = async () => {
+    if (importing) return;
+    setImporting(true);
+
+    try {
+      const permission = await PhoneContacts.requestPermissionsAsync();
+      if (permission.status !== "granted") {
+        Alert.alert(
+          "Contacts access needed",
+          "Allow contact access in the system settings to import a person.",
+        );
+        return;
+      }
+
+      const contact = await PhoneContacts.presentContactPickerAsync();
+      if (!contact) return;
+
+      const postal = contact.addresses?.[0];
+      const addressLine = postal
+        ? [postal.street, postal.postalCode, postal.city, postal.country]
+            .filter(Boolean)
+            .join(", ")
+        : "";
+
+      setEditing(null);
+      setName(contact.name || "");
+      setPhone(contact.phoneNumbers?.[0]?.number || "");
+      setEmail(contact.emails?.[0]?.email || "");
+      setAddress(addressLine);
+      setRole("");
+      setNotes("");
+      setError(null);
+      setOpen(true);
+    } catch {
+      Alert.alert("Couldn't open contacts", "Please try again.");
+    } finally {
+      setImporting(false);
+    }
   };
 
   const confirmDelete = (contact: Contact) => {
@@ -130,7 +188,17 @@ export default function Contacts({ childName, childId, onBack }: ContactsProps) 
         subtitle={resolvedChildName || undefined}
         showBack
         onBack={handleBack}
-        right={<IconButton icon="add" label="Add contact" onPress={openAdd} filled />}
+        right={
+          <View style={{ flexDirection: "row", gap: spacing.sm }}>
+            <IconButton
+              icon="download-outline"
+              label="Import from phone contacts"
+              onPress={importFromPhone}
+              disabled={importing}
+            />
+            <IconButton icon="add" label="Add contact" onPress={openAdd} filled />
+          </View>
+        }
       />
 
       {isLoading ? (
@@ -148,6 +216,18 @@ export default function Contacts({ childName, childId, onBack }: ContactsProps) 
           }}
           showsVerticalScrollIndicator={false}
         >
+          {contacts.length > 0 ? (
+            <Field
+              label=""
+              value={search}
+              onChangeText={setSearch}
+              placeholder="Search contacts"
+              icon="search-outline"
+              autoCapitalize="none"
+              containerStyle={{ marginBottom: spacing.md }}
+            />
+          ) : null}
+
           {contacts.length === 0 ? (
             <EmptyState
               icon="people-outline"
@@ -156,8 +236,14 @@ export default function Contacts({ childName, childId, onBack }: ContactsProps) 
               actionLabel="Add a contact"
               onAction={openAdd}
             />
+          ) : visibleContacts.length === 0 ? (
+            <EmptyState
+              icon="search-outline"
+              title="No matches"
+              message="Try a different name, role or phone number."
+            />
           ) : (
-            contacts.map((contact) => (
+            visibleContacts.map((contact) => (
               <View
                 key={contact.id}
                 style={{
@@ -191,7 +277,10 @@ export default function Contacts({ childName, childId, onBack }: ContactsProps) 
                   />
                 </View>
 
-                {contact.phone_number || contact.email || contact.notes ? (
+                {contact.phone_number ||
+                contact.email ||
+                contact.notes ||
+                contact.address ? (
                   <View
                     style={{
                       marginTop: spacing.md,
@@ -227,6 +316,24 @@ export default function Contacts({ childName, childId, onBack }: ContactsProps) 
                         </AppText>
                       </Pressable>
                     ) : null}
+                    {contact.address ? (
+                      <Pressable
+                        accessibilityRole="link"
+                        accessibilityLabel={`Open map for ${contact.address}`}
+                        onPress={() =>
+                          Linking.openURL(
+                            `https://maps.apple.com/?q=${encodeURIComponent(contact.address!)}`,
+                          )
+                        }
+                        style={{ flexDirection: "row", alignItems: "center", gap: 6 }}
+                      >
+                        <Ionicons name="location-outline" size={15} color={colors.primary} />
+                        <AppText variant="footnote" tone="primary" numberOfLines={2}>
+                          {contact.address}
+                        </AppText>
+                      </Pressable>
+                    ) : null}
+
                     {contact.notes ? (
                       <View style={{ flexDirection: "row", gap: spacing.sm }}>
                         <Ionicons
@@ -295,6 +402,13 @@ export default function Contacts({ childName, childId, onBack }: ContactsProps) 
           keyboardType="email-address"
           autoCapitalize="none"
           autoCorrect={false}
+        />
+        <Field
+          label="Address"
+          value={address}
+          onChangeText={setAddress}
+          placeholder="Optional"
+          autoCapitalize="words"
         />
         <Field
           label="Notes"

@@ -57,7 +57,7 @@ Audit: [AUDIT.md](./AUDIT.md). Screens: [docs/screens](./docs/screens).
 | 24 | DOP-106 | Chat: pagination, read receipts, typing indicators and mark-all-read | In Review |
 | 25 | DOP-112 | Chat: add photo and file attachments | In Review |
 | 26 | DOP-107 | Profile: derive age from birth date and allow birthday editing | In Review |
-| 27 | DOP-108 | Contacts and activities: search, contact import and address field | Todo |
+| 27 | DOP-108 | Contacts and activities: search, contact import and address field | In Review |
 | 28 | DOP-110 | Avatar upload validation and account-deletion storage cleanup | Todo |
 | 29 | DOP-114 | Signed-in polish: sheet keyboard room, skeleton loaders, photo permission UX | Todo |
 | 30 | DOP-115 | iPad layout pass | Todo |

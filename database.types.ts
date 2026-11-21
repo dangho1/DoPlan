@@ -136,6 +136,7 @@ export type Database = {
       }
       contacts: {
         Row: {
+          address: string | null
           child_id: string
           created_at: string
           created_by: string | null
@@ -148,6 +149,7 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          address?: string | null
           child_id: string
           created_at?: string
           created_by?: string | null
@@ -160,6 +162,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          address?: string | null
           child_id?: string
           created_at?: string
           created_by?: string | null

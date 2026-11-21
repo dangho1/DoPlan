@@ -72,6 +72,13 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     "expo-router",
     "expo-apple-authentication",
     [
+      "expo-contacts",
+      {
+        contactsPermission:
+          "DoPlan imports a contact you choose, so you do not have to retype their details.",
+      },
+    ],
+    [
       "expo-notifications",
       {
         icon: "./assets/images/notification-icon.png",
