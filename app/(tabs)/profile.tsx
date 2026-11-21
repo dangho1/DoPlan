@@ -22,6 +22,10 @@ import {
   Section,
 } from "../../components/ui";
 import { supabase } from "../../lib/supabase";
+import {
+  describeImageUploadError,
+  prepareImageUpload,
+} from "../../lib/imageUpload";
 import type { UserProfile } from "../../lib/types";
 
 function InfoRow({
@@ -67,14 +71,6 @@ export default function ProfileScreen() {
   const [editedProfile, setEditedProfile] = useState<UserProfile | null>(null);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
 
-  const getAvatarFileExtension = (asset: ImagePicker.ImagePickerAsset) => {
-    const fromName = asset.fileName?.split(".").pop()?.toLowerCase();
-    if (fromName) return fromName;
-    const fromMime = asset.mimeType?.split("/").pop()?.toLowerCase();
-    if (fromMime) return fromMime;
-    return "jpg";
-  };
-
   const handlePickProfileImage = async () => {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (status !== "granted") {
@@ -86,7 +82,7 @@ export default function ProfileScreen() {
       mediaTypes: ImagePicker.MediaTypeOptions.Images,
       allowsEditing: true,
       aspect: [1, 1],
-      quality: 0.8,
+      quality: 0.6,
     });
 
     if (result.canceled || !result.assets?.length) return;
@@ -95,24 +91,20 @@ export default function ProfileScreen() {
 
     setUploadingAvatar(true);
     try {
-      const response = await fetch(asset.uri);
-      const body = await response.arrayBuffer();
-      const filePath = `${currentUser.id}/avatar-${Date.now()}.${getAvatarFileExtension(asset)}`;
+      const { bytes, contentType, extension } = await prepareImageUpload(asset);
+      const filePath = `${currentUser.id}/avatar-${Date.now()}.${extension}`;
 
       const { error: uploadError } = await supabase.storage
         .from("avatars")
-        .upload(filePath, body, {
-          contentType: asset.mimeType || "image/jpeg",
-          upsert: true,
-        });
+        .upload(filePath, bytes, { contentType, upsert: true });
       if (uploadError) throw uploadError;
 
       const { data } = supabase.storage.from("avatars").getPublicUrl(filePath);
       if (!data?.publicUrl) throw new Error("Could not create image URL.");
 
       await updateProfile.mutateAsync({ avatar_url: data.publicUrl });
-    } catch {
-      Alert.alert("Couldn't update picture", "Please try again.");
+    } catch (error) {
+      Alert.alert("Couldn't update picture", describeImageUploadError(error));
     } finally {
       setUploadingAvatar(false);
     }

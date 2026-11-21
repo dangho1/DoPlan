@@ -29,6 +29,10 @@ import {
   Section,
 } from "../../../components/ui";
 import { supabase } from "@/lib/supabase";
+import {
+  describeImageUploadError,
+  prepareImageUpload,
+} from "@/lib/imageUpload";
 
 interface Parent {
   user_id: string;
@@ -173,7 +177,7 @@ export default function ChildSettings({
       mediaTypes: ImagePicker.MediaTypeOptions.Images,
       allowsEditing: true,
       aspect: [1, 1],
-      quality: 0.8,
+      quality: 0.6,
     });
 
     if (result.canceled || !result.assets?.length) return;
@@ -185,17 +189,12 @@ export default function ChildSettings({
       const { data: userData, error: userError } = await supabase.auth.getUser();
       if (userError || !userData.user) throw userError;
 
-      const response = await fetch(asset.uri);
-      const body = await response.arrayBuffer();
-      const extension =
-        asset.fileName?.split(".").pop()?.toLowerCase() ??
-        asset.mimeType?.split("/").pop()?.toLowerCase() ??
-        "jpg";
+      const { bytes, contentType, extension } = await prepareImageUpload(asset);
       const path = `${userData.user.id}/children/${resolvedChildId}/avatar-${Date.now()}.${extension}`;
 
       const { error: uploadError } = await supabase.storage
         .from("avatars")
-        .upload(path, body, { contentType: asset.mimeType || "image/jpeg", upsert: true });
+        .upload(path, bytes, { contentType, upsert: true });
       if (uploadError) throw uploadError;
 
       const { data: urlData } = supabase.storage.from("avatars").getPublicUrl(path);
@@ -210,8 +209,8 @@ export default function ChildSettings({
       setChildAvatarUrl(urlData.publicUrl);
       updateChildCache({ avatar_url: urlData.publicUrl });
       onChildUpdated?.();
-    } catch {
-      Alert.alert("Couldn't update picture", "Please try again.");
+    } catch (error) {
+      Alert.alert("Couldn't update picture", describeImageUploadError(error));
     } finally {
       setUploadingAvatar(false);
     }
