@@ -11,8 +11,14 @@ import { AppText, LogoMark } from "../components/ui";
 import { Colors } from "../constants/Colors";
 import { useColorScheme } from "../hooks/useColorScheme";
 import { isRecoveryUrl, parseAuthLink } from "../lib/authLinking";
+import { initCrashReporting, setCrashReportingUser } from "../lib/crashReporting";
 import { supabase } from "../lib/supabase";
 import { KeyboardProvider } from "react-native-keyboard-controller";
+
+export { ErrorBoundary } from "../components/ErrorBoundary";
+
+// Start crash reporting before anything else runs so early crashes are caught.
+initCrashReporting();
 
 const queryClient = new QueryClient();
 
@@ -143,6 +149,10 @@ export default function RootLayout() {
       };
     }
   }, []);
+
+  useEffect(() => {
+    setCrashReportingUser(session ? { id: session.user.id } : null);
+  }, [session]);
 
   if (loading) {
     return (

@@ -1,6 +1,21 @@
 import { ExpoConfig, ConfigContext } from "expo/config";
 import { androidVersionCode, iosBuildNumber, version } from "./app-version";
 
+// Only register the Sentry build plugin when the organisation/project are
+// known. The runtime SDK works without it; the plugin is what uploads source
+// maps and dSYMs for readable stack traces.
+const sentryPlugin: [string, Record<string, string>] | null =
+  process.env.SENTRY_ORG && process.env.SENTRY_PROJECT
+    ? [
+        "@sentry/react-native/expo",
+        {
+          url: "https://sentry.io/",
+          organization: process.env.SENTRY_ORG,
+          project: process.env.SENTRY_PROJECT,
+        },
+      ]
+    : null;
+
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: "DoPlan",
@@ -38,6 +53,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     "expo-router",
     "expo-apple-authentication",
     "expo-notifications",
+    ...(sentryPlugin ? [sentryPlugin] : []),
     [
       "expo-splash-screen",
       {
