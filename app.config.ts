@@ -16,6 +16,12 @@ const sentryPlugin: [string, Record<string, string>] | null =
       ]
     : null;
 
+// Universal links are opt-in until the production domain is decided (see
+// WORKPLAN external prerequisites). When APP_LINK_HOST is set, the iOS
+// associated-domains entitlement and the Android verified intent filter are
+// generated for that host, and `https://<host>/auth/callback` opens the app.
+const appLinkHost = process.env.APP_LINK_HOST?.trim() || null;
+
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: "DoPlan",
@@ -31,6 +37,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     usesAppleSignIn: true,
     bundleIdentifier: "com.doplan.doplan",
     buildNumber: iosBuildNumber,
+    ...(appLinkHost ? { associatedDomains: [`applinks:${appLinkHost}`] } : {}),
     infoPlist: {
       ITSAppUsesNonExemptEncryption: false,
     },
@@ -43,6 +50,18 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     edgeToEdgeEnabled: true,
     versionCode: androidVersionCode,
     package: "com.doplan.doplan",
+    ...(appLinkHost
+      ? {
+          intentFilters: [
+            {
+              action: "VIEW",
+              autoVerify: true,
+              data: [{ scheme: "https", host: appLinkHost }],
+              category: ["BROWSABLE", "DEFAULT"],
+            },
+          ],
+        }
+      : {}),
   },
   web: {
     bundler: "metro",

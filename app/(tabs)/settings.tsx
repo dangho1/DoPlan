@@ -16,6 +16,7 @@ import {
   Sheet,
 } from "../../components/ui";
 import { supabase } from "../../lib/supabase";
+import { getAuthRedirectUrl } from "../../lib/authRedirect";
 
 const DELETE_CONFIRMATION = "DELETE";
 
@@ -47,7 +48,10 @@ export default function SettingsScreen() {
       return;
     }
 
-    const { error: resetError } = await supabase.auth.resetPasswordForEmail(user.email);
+    const { error: resetError } = await supabase.auth.resetPasswordForEmail(
+      user.email,
+      { redirectTo: getAuthRedirectUrl() },
+    );
     setLoading(false);
 
     if (resetError) {

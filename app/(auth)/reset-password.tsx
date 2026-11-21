@@ -1,11 +1,11 @@
 import { Ionicons } from "@expo/vector-icons";
-import * as Linking from "expo-linking";
 import React, { useState } from "react";
 import { Pressable, View } from "react-native";
 import { KeyboardAwareScrollView, KeyboardToolbar } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText, Button, Field, LogoMark } from "../../components/ui";
 import { useTheme } from "../../hooks/useTheme";
+import { getAuthRedirectUrl } from "../../lib/authRedirect";
 import { supabase } from "../../lib/supabase";
 
 interface ResetPasswordProps {
@@ -32,7 +32,7 @@ export default function ResetPassword({ onBack }: ResetPasswordProps) {
     setLoading(true);
 
     const { error: resetError } = await supabase.auth.resetPasswordForEmail(normalizedEmail, {
-      redirectTo: Linking.createURL("auth/callback"),
+      redirectTo: getAuthRedirectUrl(),
     });
 
     setLoading(false);

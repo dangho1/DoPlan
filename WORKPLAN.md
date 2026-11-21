@@ -35,7 +35,7 @@ Audit: [AUDIT.md](./AUDIT.md). Screens: [docs/screens](./docs/screens).
 | 2 | DOP-90 | Add a root error boundary and crash reporting | In Review |
 | 3 | DOP-93 | CI: type-check, lint and smoke tests before EAS builds | In Review |
 | 4 | DOP-99 | Data: fix invalid child birth dates and validate on save | In Review |
-| 5 | DOP-89 | Auth: allow-list password-reset redirects and add a universal link | Todo |
+| 5 | DOP-89 | Auth: allow-list password-reset redirects and add a universal link | In Review |
 | 6 | DOP-94 | Auth: add a demo/review account and resend-confirmation flow | Todo |
 | 7 | DOP-95 | Database: version the base schema and RLS policies | Todo |
 | 8 | DOP-91 | Privacy: stop profile email enumeration | Todo |
