@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import * as Linking from "expo-linking";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Alert, Pressable, View } from "react-native";
 import { KeyboardAwareScrollView, KeyboardToolbar } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -40,6 +40,46 @@ export default function AuthForm({
   const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState<Errors>({});
   const [sentTo, setSentTo] = useState<string | null>(null);
+  const [sentReason, setSentReason] = useState<"signup" | "unconfirmed">(
+    "signup",
+  );
+  const [resending, setResending] = useState(false);
+  const [resent, setResent] = useState(false);
+  const [cooldown, setCooldown] = useState(0);
+
+  // Supabase rate-limits confirmation e-mails, so keep the resend button
+  // disabled for a minute after a successful request instead of surfacing a
+  // 429 the user cannot act on.
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const timer = setTimeout(() => setCooldown((seconds) => seconds - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [cooldown]);
+
+  const resendConfirmation = async () => {
+    if (!sentTo || resending || cooldown > 0) return;
+
+    setResending(true);
+    setResent(false);
+    const { error } = await supabase.auth.resend({
+      type: "signup",
+      email: sentTo,
+      options: { emailRedirectTo: Linking.createURL("/") },
+    });
+    setResending(false);
+
+    if (error) {
+      setErrors({
+        email:
+          "Couldn't resend the confirmation email right now. Try again in a minute.",
+      });
+      return;
+    }
+
+    setErrors({});
+    setResent(true);
+    setCooldown(60);
+  };
 
   const clearError = (key: keyof Errors) =>
     setErrors((current) => (current[key] ? { ...current, [key]: undefined } : current));
@@ -88,7 +128,10 @@ export default function AuthForm({
       normalized.includes("confirm your email");
 
     if (needsConfirmation) {
+      setSentReason("unconfirmed");
       setSentTo(email.trim());
+      setResent(false);
+      setCooldown(0);
       return;
     }
 
@@ -145,6 +188,9 @@ export default function AuthForm({
       return;
     }
 
+    setSentReason("signup");
+    setResent(false);
+    setCooldown(0);
     setSentTo(email.trim());
   }
 
@@ -184,8 +230,44 @@ export default function AuthForm({
           Check your inbox
         </AppText>
         <AppText variant="body" tone="secondary" align="center" style={{ marginTop: spacing.sm }}>
-          We sent a confirmation link to {sentTo}. Open it, then come back and sign in.
+          {sentReason === "unconfirmed"
+            ? `${sentTo} is not confirmed yet. Resend the link below, open it, then come back and sign in.`
+            : `We sent a confirmation link to ${sentTo}. Open it, then come back and sign in.`}
         </AppText>
+
+        <Button
+          label={
+            cooldown > 0
+              ? `Resend in ${cooldown}s`
+              : "Resend confirmation email"
+          }
+          variant="secondary"
+          onPress={resendConfirmation}
+          loading={resending}
+          disabled={cooldown > 0}
+          style={{ marginTop: spacing.xl }}
+        />
+        {resent ? (
+          <AppText
+            variant="footnote"
+            tone="primary"
+            align="center"
+            style={{ marginTop: spacing.sm }}
+          >
+            Confirmation email sent. It can take a minute to arrive.
+          </AppText>
+        ) : null}
+        {errors.email ? (
+          <AppText
+            variant="footnote"
+            tone="danger"
+            align="center"
+            style={{ marginTop: spacing.sm, maxWidth: 300 }}
+          >
+            {errors.email}
+          </AppText>
+        ) : null}
+
         <Button
           label="Back to sign in"
           onPress={() => {
@@ -193,13 +275,21 @@ export default function AuthForm({
             setMode("login");
             setPassword("");
             setConfirmPassword("");
+            setResent(false);
+            setCooldown(0);
+            setErrors({});
           }}
           style={{ marginTop: spacing.xxl }}
         />
         <Button
           label="Use a different email"
           variant="ghost"
-          onPress={() => setSentTo(null)}
+          onPress={() => {
+            setSentTo(null);
+            setResent(false);
+            setCooldown(0);
+            setErrors({});
+          }}
           style={{ marginTop: spacing.sm }}
         />
       </View>
