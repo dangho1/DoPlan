@@ -47,6 +47,7 @@ interface ChildCardProps {
 
 function ChildCard({ child, index, onPress }: ChildCardProps) {
   const { colors, radius, spacing } = useTheme();
+  const { t } = useLanguage();
   const { data: upcoming } = useUpcomingEvents(child.id);
   const next = upcoming?.[0];
   const color = child.color || CHILD_COLOR_SWATCHES[index % CHILD_COLOR_SWATCHES.length];
@@ -127,7 +128,7 @@ function ChildCard({ child, index, onPress }: ChildCardProps) {
           >
             <Ionicons name="calendar-outline" size={15} color={colors.inkTertiary} />
             <AppText variant="footnote" tone="muted" style={{ flex: 1 }}>
-              Nothing scheduled yet
+              {t("home.nothingScheduled")}
             </AppText>
           </View>
         )}
@@ -303,7 +304,7 @@ export default function HomeScreen() {
         <View style={{ flexDirection: "row", gap: spacing.sm }}>
           <IconButton
             icon="search"
-            label="Search the family"
+            label={t("home.searchFamily")}
             onPress={() => {
               setSearchTerm("");
               setSearchOpen(true);

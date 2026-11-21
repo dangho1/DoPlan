@@ -2418,6 +2418,9 @@ export default function Calendar({
           paddingHorizontal: spacing.lg,
           paddingTop: spacing.sm,
           paddingBottom: tabBarHeight + 140,
+          maxWidth: 760,
+          width: "100%",
+          alignSelf: "center",
         }}
         showsVerticalScrollIndicator={false}
       >

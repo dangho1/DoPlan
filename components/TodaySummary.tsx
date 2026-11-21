@@ -3,6 +3,7 @@ import React from "react";
 import { View } from "react-native";
 import { useTodayFamily } from "@/hooks/queries/useTodayFamily";
 import { useTheme } from "@/hooks/useTheme";
+import { useLanguage } from "@/lib/i18n";
 import { AppText, Card } from "./ui";
 
 type ChildRef = { id: string; name: string; color: string | null };
@@ -13,6 +14,7 @@ type ChildRef = { id: string; name: string; color: string | null };
  */
 export function TodaySummary({ children }: { children: ChildRef[] }) {
   const { colors, spacing } = useTheme();
+  const { t } = useLanguage();
   const { data: items = [] } = useTodayFamily(children);
 
   if (items.length === 0) return null;
@@ -27,7 +29,7 @@ export function TodaySummary({ children }: { children: ChildRef[] }) {
           marginBottom: spacing.sm,
         }}
       >
-        <AppText variant="subhead">Today</AppText>
+        <AppText variant="subhead">{t("home.today")}</AppText>
         <AppText variant="caption" tone="secondary">
           {new Date().toLocaleDateString(undefined, {
             weekday: "long",
@@ -62,7 +64,7 @@ export function TodaySummary({ children }: { children: ChildRef[] }) {
             </AppText>
             {item.events.length === 0 ? (
               <AppText variant="footnote" tone="muted">
-                Nothing planned
+                {t("home.nothingPlanned")}
               </AppText>
             ) : (
               item.events.slice(0, 3).map((event) => (
