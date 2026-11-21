@@ -13,7 +13,7 @@
 
 do $$
 declare
-  demo_email text := 'demo@doplan.app';
+  demo_email text := 'demo@doplan.se';
   demo_user uuid;
   child_one uuid := 'd0d0d0d0-0001-4000-8000-000000000001';
   child_two uuid := 'd0d0d0d0-0002-4000-8000-000000000002';
@@ -55,9 +55,9 @@ begin
   -- Children (cascades remove their events, expenses, contacts, activities).
   delete from public.children where id in (child_one, child_two);
 
-  insert into public.children (id, name, date_of_birth, color, currency) values
-    (child_one, 'Alma', date '2016-03-12', '#E8895B', 'SEK'),
-    (child_two, 'Nils', date '2019-09-02', '#5B8CE8', 'SEK');
+  insert into public.children (id, name, date_of_birth, color, currency, created_by) values
+    (child_one, 'Alma', date '2016-03-12', '#E8895B', 'SEK', demo_user),
+    (child_two, 'Nils', date '2019-09-02', '#5B8CE8', 'SEK', demo_user);
 
   insert into public.user_children (user_id, child_id) values
     (demo_user, child_one),
@@ -100,11 +100,11 @@ begin
   -- Expenses, including one already marked paid, so the balance card shows
   -- a realistic "who owes whom".
   insert into public.expenses
-    (child_id, user_id, description, amount, date, payer, paid)
+    (child_id, user_id, description, amount, date, payer, payer_user_id, category, paid)
   values
-    (child_one, demo_user, 'Football club fee', 450, current_date - 12, 'Demo Parent', true),
-    (child_one, demo_user, 'Winter boots', 699, current_date - 5, 'Demo Parent', false),
-    (child_two, demo_user, 'Dentist visit', 350, current_date - 2, 'Demo Parent', false);
+    (child_one, demo_user, 'Football club fee', 450, current_date - 12, 'Demo Parent', demo_user, 'activities', true),
+    (child_one, demo_user, 'Winter boots', 699, current_date - 5, 'Demo Parent', demo_user, 'clothes', false),
+    (child_two, demo_user, 'Dentist visit', 350, current_date - 2, 'Demo Parent', demo_user, 'health', false);
 
   -- Contacts.
   insert into public.contacts (child_id, name, role, phone_number, email, created_by)

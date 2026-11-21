@@ -5,20 +5,20 @@ app looks broken and slows the review down.
 
 ## 1. Create the account
 
-Supabase → Authentication → Users → **Add user**:
+Supabase → Authentication → Users. The account already exists; to recreate it:
 
 | Field | Value |
 |---|---|
-| Email | `demo@doplan.app` (a mailbox you control — reset e-mails go here) |
-| Password | generated, stored in the password manager |
+| Email | `demo@doplan.se` (exists; confirmed on 2026-11-21) |
+| Password | `Doplan-Demo-2026!` — move it into the password manager and rotate after the first review round |
 | Auto confirm user | **on** (otherwise review cannot sign in) |
 
 Use a different address if you prefer; update `demo_email` in
-`supabase/demo_account.sql` to match.
+`supabase/demo_account.sql` (already applied on 2026-11-21) to match.
 
 ## 2. Seed the family
 
-Run `supabase/demo_account.sql` in the Supabase SQL editor. It creates:
+Run `supabase/demo_account.sql` (already applied on 2026-11-21) in the Supabase SQL editor. It creates:
 
 - the “Demo Parent” profile (not searchable, so real users never find it),
 - two children, Alma and Nils,
