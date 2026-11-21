@@ -2,6 +2,8 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useTheme } from "@/hooks/useTheme";
 import {
   useActivities,
+  useActivityExceptions,
+  useClearActivityExceptions,
   useDeleteActivity,
   useSaveActivity,
   useToggleActivity,
@@ -84,6 +86,9 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
   const [selectedColor, setSelectedColor] = useState(ACTIVITY_COLORS[0]);
   const [error, setError] = useState<string | null>(null);
 
+  const { data: exceptions = [] } = useActivityExceptions(editing?.id);
+  const clearExceptions = useClearActivityExceptions(resolvedChildId);
+
   const resetForm = () => {
     setActivityName("");
     setActivityType("");
@@ -125,19 +130,7 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
     setError(null);
   };
 
-  const handleSave = () => {
-    if (!activityName.trim()) {
-      setError("Give the activity a name.");
-      return;
-    }
-    if (selectedDays.length === 0) {
-      setError("Pick at least one day.");
-      return;
-    }
-    if (startTime >= endTime) {
-      setError("The end time must be after the start time.");
-      return;
-    }
+  const performSave = () => {
     if (!userId) return;
 
     saveActivity.mutate(
@@ -164,6 +157,49 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
         onError: () => setError("Couldn't save this activity. Try again."),
       },
     );
+  };
+
+  const handleSave = () => {
+    if (!activityName.trim()) {
+      setError("Give the activity a name.");
+      return;
+    }
+    if (selectedDays.length === 0) {
+      setError("Pick at least one day.");
+      return;
+    }
+    if (startTime >= endTime) {
+      setError("The end time must be after the start time.");
+      return;
+    }
+    if (!userId) return;
+
+    // Warn about double-bookings before writing (DOP-111): same child, shared
+    // day and overlapping time with another active activity.
+    const conflicts = activities.filter(
+      (activity) =>
+        activity.id !== editing?.id &&
+        activity.is_active &&
+        activity.days_of_week.some((day) => selectedDays.includes(day)) &&
+        activity.start_time.slice(0, 5) < endTime &&
+        activity.end_time.slice(0, 5) > startTime,
+    );
+
+    if (conflicts.length > 0) {
+      Alert.alert(
+        "That time is already taken",
+        `${conflicts
+          .map((activity) => activity.activity_name)
+          .join(", ")} ${conflicts.length === 1 ? "runs" : "run"} at the same time.`,
+        [
+          { text: "Cancel", style: "cancel" },
+          { text: "Save anyway", onPress: performSave },
+        ],
+      );
+      return;
+    }
+
+    performSave();
   };
 
   const confirmDelete = (activity: RecurringActivity) => {
@@ -341,6 +377,37 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
           />
         }
       >
+        {editing && exceptions.length > 0 ? (
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: spacing.sm,
+              padding: spacing.md,
+              marginBottom: spacing.md,
+              borderRadius: 12,
+              backgroundColor: colors.surfaceSunken,
+            }}
+          >
+            <AppText variant="footnote" tone="secondary" style={{ flex: 1 }}>
+              {exceptions.length} changed or skipped{" "}
+              {exceptions.length === 1 ? "date" : "dates"} for this activity.
+            </AppText>
+            <Button
+              label="Reset"
+              size="sm"
+              variant="ghost"
+              loading={clearExceptions.isPending}
+              onPress={() =>
+                clearExceptions.mutate(editing.id, {
+                  onError: () =>
+                    Alert.alert("Couldn't reset", "Please try again."),
+                })
+              }
+            />
+          </View>
+        ) : null}
+
         <Field
           label="Activity"
           value={activityName}

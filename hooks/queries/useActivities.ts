@@ -91,3 +91,45 @@ export function useToggleActivity(childId: string | undefined) {
     },
   })
 }
+
+export type ActivityException = {
+  id: string
+  occurrence_date: string
+  is_cancelled: boolean
+}
+
+export function useActivityExceptions(activityId: string | undefined) {
+  return useQuery({
+    queryKey: ['activityExceptions', activityId],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('recurring_activity_exceptions')
+        .select('id, occurrence_date, is_cancelled')
+        .eq('activity_id', activityId!)
+
+      if (error) throw error
+      return (data ?? []) as ActivityException[]
+    },
+    enabled: !!activityId,
+    staleTime: 30 * 1000,
+  })
+}
+
+export function useClearActivityExceptions(childId: string | undefined) {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: async (activityId: string) => {
+      const { error } = await supabase
+        .from('recurring_activity_exceptions')
+        .delete()
+        .eq('activity_id', activityId)
+
+      if (error) throw error
+    },
+    onSuccess: (_data, activityId) => {
+      queryClient.invalidateQueries({ queryKey: ['activityExceptions', activityId] })
+      queryClient.invalidateQueries({ queryKey: ['activities', childId] })
+    },
+  })
+}
