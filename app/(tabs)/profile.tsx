@@ -1,5 +1,5 @@
 import { PARENT_COLOR_PALETTE } from "@/constants/ParentColors";
-import { formatBirthDate } from "../../lib/dateUtils";
+import { ageLabel, calculateAge, formatBirthDate, isValidBirthDate } from "../../lib/dateUtils";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useTheme } from "@/hooks/useTheme";
 import { useUpdateUserProfile, useUserProfile } from "@/hooks/queries/useUserProfile";
@@ -15,6 +15,7 @@ import {
   Avatar,
   Button,
   Card,
+  DateField,
   Field,
   IconButton,
   ScreenHeader,
@@ -125,6 +126,8 @@ export default function ProfileScreen() {
           first_name: editedProfile.first_name,
           last_name: editedProfile.last_name,
           phone_number: editedProfile.phone_number,
+          birth_date: editedProfile.birth_date,
+          age: calculateAge(editedProfile.birth_date) ?? editedProfile.age,
         },
         {
           onSuccess: () => setEditMode(false),
@@ -279,6 +282,19 @@ export default function ProfileScreen() {
               keyboardType="phone-pad"
               placeholder="Optional"
             />
+            <DateField
+              label="Birthday"
+              value={editedProfile.birth_date ?? ""}
+              onChange={(value) => {
+                if (value && !isValidBirthDate(value)) {
+                  Alert.alert("Check the date", "Enter a valid birthday.");
+                  return;
+                }
+                setEditedProfile({ ...editedProfile, birth_date: value });
+              }}
+              maximumDate={new Date()}
+              minimumDate={new Date(1900, 0, 1)}
+            />
             <View style={{ flexDirection: "row", gap: spacing.md }}>
               <Button
                 label="Cancel"
@@ -307,8 +323,8 @@ export default function ProfileScreen() {
             <InfoRow
               label="Birthday"
               value={formatBirthDate(profile.birth_date) ?? "Not set"}
-              last
             />
+            <InfoRow label="Age" value={ageLabel(profile.birth_date)} last />
           </Card>
         )}
 

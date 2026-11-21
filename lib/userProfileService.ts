@@ -1,3 +1,4 @@
+import { calculateAge as calculateAgeFromBirthDate } from './dateUtils'
 import { supabase } from './supabase'
 import type { TablesInsert } from '../database.types'
 import type { UserProfile } from './types'
@@ -14,16 +15,9 @@ export interface CreateProfileData {
 }
 
 export function calculateAge(birthDateString: string): number {
-  const today = new Date()
-  const birthDate = new Date(birthDateString)
-  let age = today.getFullYear() - birthDate.getFullYear()
-  const monthDiff = today.getMonth() - birthDate.getMonth()
-
-  if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < birthDate.getDate())) {
-    age--
-  }
-
-  return age
+  // Shared, validated implementation: invalid or empty birthdays return 0 so
+  // the signup form can reject them instead of storing NaN.
+  return calculateAgeFromBirthDate(birthDateString) ?? 0
 }
 
 export async function createUserProfile(
