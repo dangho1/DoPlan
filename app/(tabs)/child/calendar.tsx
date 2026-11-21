@@ -25,7 +25,9 @@ import {
 import {
   cancelEventAlert,
   EVENT_ALERT_OPTIONS,
+  getPersistedReminders,
   rescheduleEventAlertFromPreference,
+  scheduleActivityAlert,
   scheduleEventAlert,
 } from "@/lib/eventNotifications";
 import {
@@ -74,6 +76,38 @@ import {
   parseLocalDateInput,
   parseMinutes,
 } from "@/lib/calendar/utils";
+
+type RecurringActivityException = {
+  id: string;
+  activity_id: string;
+  occurrence_date: string;
+  is_cancelled: boolean;
+  activity_name: string | null;
+  start_time: string | null;
+  end_time: string | null;
+  location: string | null;
+  notes: string | null;
+};
+
+/** Monday-indexed weekday of the next occurrence at `time`, or null. */
+const nextOccurrence = (daysOfWeek: number[], time: string) => {
+  const now = new Date();
+
+  for (let offset = 0; offset < 7; offset++) {
+    const candidate = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate() + offset,
+    );
+    if (!daysOfWeek.includes(getDayOfWeekMondayIndex(candidate))) continue;
+
+    const [hour, minute] = time.split(":").map(Number);
+    candidate.setHours(hour || 0, minute || 0, 0, 0);
+    if (candidate.getTime() > Date.now()) return candidate;
+  }
+
+  return null;
+};
 
 
 const TIME_WHEEL_ITEM_HEIGHT = 44;
@@ -152,6 +186,9 @@ export default function Calendar({
   const [recurringActivities, setRecurringActivities] = useState<
     RecurringActivity[]
   >([]);
+  const [recurringExceptions, setRecurringExceptions] = useState<
+    RecurringActivityException[]
+  >([]);
   const [loading, setLoading] = useState(true);
   const [addEventModalVisible, setAddEventModalVisible] = useState(false);
   const [dayViewModalVisible, setDayViewModalVisible] = useState(false);
@@ -164,6 +201,13 @@ export default function Calendar({
     startOfWeek(new Date()),
   );
   const [selectedEvent, setSelectedEvent] = useState<any>(null);
+  const [occurrenceDraft, setOccurrenceDraft] = useState<{
+    activityId: string;
+    date: string;
+    name: string;
+    start: string;
+    end: string;
+  } | null>(null);
   const [newEventName, setNewEventName] = useState("");
   const [newEventLocation, setNewEventLocation] = useState("");
   const [newEventNotes, setNewEventNotes] = useState("");
@@ -371,15 +415,28 @@ export default function Calendar({
         return;
       }
 
-      setEvents(
-        (data || []).map((event) => ({
-          ...event,
-          activity_name: event.activity_name ?? "",
-          child_id: event.child_id ?? "",
-          notes: event.notes ?? undefined,
-          location: event.location ?? undefined,
-        })),
-      );
+      const loadedEvents = (data || []).map((event) => ({
+        ...event,
+        activity_name: event.activity_name ?? "",
+        child_id: event.child_id ?? "",
+        notes: event.notes ?? undefined,
+        location: event.location ?? undefined,
+      }));
+      setEvents(loadedEvents);
+
+      // Re-arm reminders stored in the database (DOP-98) for future events.
+      const reminders = await getPersistedReminders();
+      for (const event of loadedEvents) {
+        if (reminders.events[event.id] === undefined) continue;
+        if (new Date(event.start_time).getTime() <= Date.now()) continue;
+
+        await rescheduleEventAlertFromPreference({
+          eventId: event.id,
+          title: event.activity_name,
+          startTimeISO: event.start_time,
+          childName: resolvedChildName,
+        });
+      }
     } catch (error) {
       console.error("Error fetching events:", error);
     }
@@ -519,12 +576,54 @@ export default function Calendar({
         return;
       }
 
-      setRecurringActivities(
-        (data || []).map((activity) => ({
-          ...activity,
-          color: activity.color ?? theme.tint,
-        })),
+      const activities = (data || []).map((activity) => ({
+        ...activity,
+        color: activity.color ?? theme.tint,
+      }));
+      setRecurringActivities(activities);
+
+      if (activities.length === 0) {
+        setRecurringExceptions([]);
+        return;
+      }
+
+      const { data: exceptionRows, error: exceptionError } = await supabase
+        .from("recurring_activity_exceptions")
+        .select(
+          "id, activity_id, occurrence_date, is_cancelled, activity_name, start_time, end_time, location, notes",
+        )
+        .in(
+          "activity_id",
+          activities.map((activity) => activity.id),
+        );
+
+      if (exceptionError) {
+        console.error("Error fetching recurring exceptions:", exceptionError);
+      }
+      setRecurringExceptions(
+        (exceptionRows ?? []) as RecurringActivityException[],
       );
+
+      // Re-arm persisted alerts for the upcoming occurrence of each series.
+      const reminders = await getPersistedReminders();
+      for (const activity of activities) {
+        const minutesBefore = reminders.activities[activity.id];
+        if (minutesBefore === undefined) continue;
+
+        const occurrence = nextOccurrence(
+          activity.days_of_week,
+          activity.start_time,
+        );
+        if (!occurrence) continue;
+
+        await scheduleActivityAlert({
+          activityId: activity.id,
+          title: activity.activity_name,
+          startTimeISO: occurrence.toISOString(),
+          childName: resolvedChildName,
+          minutesBefore,
+        });
+      }
     } catch (error) {
       console.error("Error fetching recurring activities:", error);
     }
@@ -540,18 +639,36 @@ export default function Calendar({
       return eventDate === dateStr;
     });
 
-    // Get recurring activities for this day of week
+    // Get recurring activities for this day of week, applying single-date
+    // exceptions (renamed, moved or skipped occurrences).
     const recurringEvents = recurringActivities
       .filter((activity) => activity.days_of_week.includes(dayOfWeek))
-      .map((activity) => ({
-        id: `recurring-${activity.id}-${dateStr}`,
-        start_time: activity.start_time,
-        end_time: activity.end_time,
-        activity_name: activity.activity_name,
-        child_id: resolvedChildId,
-        isRecurring: true,
-        color: activity.color,
-      }));
+      .flatMap((activity) => {
+        const exception = recurringExceptions.find(
+          (item) =>
+            item.activity_id === activity.id &&
+            item.occurrence_date === dateStr,
+        );
+
+        if (exception?.is_cancelled) return [];
+
+        return [
+          {
+            id: `recurring-${activity.id}-${dateStr}`,
+            start_time: exception?.start_time ?? activity.start_time,
+            end_time: exception?.end_time ?? activity.end_time,
+            activity_name:
+              exception?.activity_name ?? activity.activity_name,
+            child_id: resolvedChildId,
+            isRecurring: true,
+            color: activity.color,
+            recurringActivityId: activity.id,
+            recurrenceDate: dateStr,
+            location: exception?.location ?? undefined,
+            notes: exception?.notes ?? undefined,
+          },
+        ];
+      });
 
     return [...regularEvents, ...recurringEvents];
   };
@@ -1431,16 +1548,111 @@ export default function Calendar({
 
   const handleDayEventPress = (event: CalendarEvent) => {
     if (event.isRecurring || event.id?.toString().startsWith("recurring-")) {
+      const activityId = (event as { recurringActivityId?: string })
+        .recurringActivityId;
+      const dateKey = (event as { recurrenceDate?: string }).recurrenceDate;
+
+      if (!activityId || !dateKey) return;
+
       Alert.alert(
-        "Recurring Activity",
-        'This is a recurring activity. To edit it, please go to the "Recurring Activities" menu.',
-        [{ text: "OK" }],
+        event.activity_name || "Recurring activity",
+        "This repeats weekly. Change only this date, or edit the whole series.",
+        [
+          { text: "Cancel", style: "cancel" },
+          {
+            text: "Edit series",
+            onPress: () =>
+              router.push({
+                pathname: "/child/activities",
+                params: {
+                  childId: resolvedChildId,
+                  childName: resolvedChildName,
+                },
+              }),
+          },
+          {
+            text: "This date",
+            onPress: () => openOccurrenceEditor(event, activityId, dateKey),
+          },
+        ],
       );
       return;
     }
 
     setSelectedEvent(event);
     setEditEventModalVisible(true);
+  };
+
+  const openOccurrenceEditor = (
+    event: CalendarEvent,
+    activityId: string,
+    dateKey: string,
+  ) => {
+    const activity = recurringActivities.find((item) => item.id === activityId);
+    const exception = recurringExceptions.find(
+      (item) =>
+        item.activity_id === activityId && item.occurrence_date === dateKey,
+    );
+
+    setOccurrenceDraft({
+      activityId,
+      date: dateKey,
+      name: exception?.activity_name ?? activity?.activity_name ?? event.activity_name ?? "",
+      start: (exception?.start_time ?? activity?.start_time ?? "09:00:00").slice(0, 5),
+      end: (exception?.end_time ?? activity?.end_time ?? "10:00:00").slice(0, 5),
+    });
+  };
+
+  const saveOccurrence = async (skip: boolean) => {
+    if (!occurrenceDraft) return;
+
+    const { data: userData } = await supabase.auth.getUser();
+    const userId = userData?.user?.id;
+    if (!userId) return;
+
+    const { error } = await supabase
+      .from("recurring_activity_exceptions")
+      .upsert(
+        {
+          activity_id: occurrenceDraft.activityId,
+          occurrence_date: occurrenceDraft.date,
+          user_id: userId,
+          is_cancelled: skip,
+          activity_name: skip ? null : occurrenceDraft.name.trim(),
+          start_time: skip ? null : `${occurrenceDraft.start}:00`,
+          end_time: skip ? null : `${occurrenceDraft.end}:00`,
+          location: null,
+          notes: null,
+        },
+        { onConflict: "activity_id,occurrence_date" },
+      );
+
+    if (error) {
+      console.error("Error saving recurring exception:", error);
+      Alert.alert("Couldn't update this date", "Please try again.");
+      return;
+    }
+
+    setOccurrenceDraft(null);
+    fetchRecurringActivities();
+  };
+
+  const resetOccurrence = async () => {
+    if (!occurrenceDraft) return;
+
+    const { error } = await supabase
+      .from("recurring_activity_exceptions")
+      .delete()
+      .eq("activity_id", occurrenceDraft.activityId)
+      .eq("occurrence_date", occurrenceDraft.date);
+
+    if (error) {
+      Alert.alert("Couldn't reset this date", "Please try again.");
+      return;
+    }
+
+    setOccurrenceDraft(null);
+    fetchRecurringActivities();
   };
 
   const resetAddEventForm = () => {
@@ -1545,8 +1757,27 @@ export default function Calendar({
             end_time: recurringEndTime,
             color: theme.tint,
             is_active: true,
-          });
+          })
+          .select("id, activity_name, start_time")
+          .single();
         error = insertResult.error as { message?: string } | null;
+
+        if (!error && insertResult.data?.id) {
+          const occurrence = nextOccurrence(
+            [repeatingDayIndex],
+            recurringStartTime,
+          );
+
+          if (occurrence) {
+            await scheduleActivityAlert({
+              activityId: insertResult.data.id,
+              title: insertResult.data.activity_name || newEventName,
+              startTimeISO: occurrence.toISOString(),
+              childName: resolvedChildName,
+              minutesBefore: newEventAlertMinutes,
+            });
+          }
+        }
       } else {
         const startTimeISO = new Date(
           selectedDate.getFullYear(),
@@ -1905,6 +2136,85 @@ export default function Calendar({
           </View>
         ) : null}
       </View>
+    );
+  };
+
+  const renderOccurrenceSheet = () => {
+    if (!occurrenceDraft) return null;
+
+    const hasException = recurringExceptions.some(
+      (item) =>
+        item.activity_id === occurrenceDraft.activityId &&
+        item.occurrence_date === occurrenceDraft.date,
+    );
+
+    return (
+      <Sheet
+        visible
+        onClose={() => setOccurrenceDraft(null)}
+        title="This date only"
+        subtitle={`Only ${new Date(
+          `${occurrenceDraft.date}T12:00:00`,
+        ).toLocaleDateString(undefined, {
+          weekday: "long",
+          month: "long",
+          day: "numeric",
+        })} changes. The rest of the weekly series stays the same.`}
+        footer={
+          <View style={{ flexDirection: "row", gap: spacing.md }}>
+            <Button
+              label="Skip this day"
+              variant="secondary"
+              style={{ flex: 1 }}
+              onPress={() => saveOccurrence(true)}
+            />
+            <Button
+              label="Save"
+              style={{ flex: 2 }}
+              onPress={() => saveOccurrence(false)}
+            />
+          </View>
+        }
+      >
+        <Field
+          label="Name"
+          value={occurrenceDraft.name}
+          onChangeText={(name) =>
+            setOccurrenceDraft((draft) => (draft ? { ...draft, name } : draft))
+          }
+        />
+        <View style={{ flexDirection: "row", gap: spacing.md }}>
+          <View style={{ flex: 1 }}>
+            <TimeField
+              label="From"
+              value={occurrenceDraft.start}
+              onChange={(start) =>
+                setOccurrenceDraft((draft) =>
+                  draft ? { ...draft, start } : draft,
+                )
+              }
+            />
+          </View>
+          <View style={{ flex: 1 }}>
+            <TimeField
+              label="To"
+              value={occurrenceDraft.end}
+              onChange={(end) =>
+                setOccurrenceDraft((draft) =>
+                  draft ? { ...draft, end } : draft,
+                )
+              }
+            />
+          </View>
+        </View>
+        {hasException ? (
+          <Button
+            label="Reset to the series"
+            variant="ghost"
+            onPress={resetOccurrence}
+          />
+        ) : null}
+      </Sheet>
     );
   };
 
@@ -2874,11 +3184,9 @@ export default function Calendar({
           </View>
         ) : null}
 
-        {newEventRepeat === "none" ? (
-          <>
-            <AppText variant="label" tone="secondary" style={{ marginTop: 16, marginBottom: 6 }}>
-              Reminder
-            </AppText>
+        <AppText variant="label" tone="secondary" style={{ marginTop: 16, marginBottom: 6 }}>
+          Reminder
+        </AppText>
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
@@ -2909,14 +3217,9 @@ export default function Calendar({
                 );
               })}
             </ScrollView>
-          </>
-        ) : (
-          <AppText variant="caption" tone="muted" style={{ marginTop: 12 }}>
-            Reminders apply to one-time events. Recurring activities have no alert.
-          </AppText>
-        )}
       </Sheet>
 
+      {renderOccurrenceSheet()}
       {renderEditEventOverlay()}
       {renderCustodyOverrideOverlay()}
 

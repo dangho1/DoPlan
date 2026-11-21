@@ -419,6 +419,75 @@ export type Database = {
           },
         ]
       }
+      event_reminders: {
+        Row: {
+          activity_id: string | null
+          created_at: string
+          event_id: string | null
+          id: string
+          minutes_before: number
+          user_id: string
+        }
+        Insert: {
+          activity_id?: string | null
+          created_at?: string
+          event_id?: string | null
+          id?: string
+          minutes_before: number
+          user_id: string
+        }
+        Update: {
+          activity_id?: string | null
+          created_at?: string
+          event_id?: string | null
+          id?: string
+          minutes_before?: number
+          user_id?: string
+        }
+        Relationships: []
+      }
+      recurring_activity_exceptions: {
+        Row: {
+          activity_id: string
+          activity_name: string | null
+          created_at: string
+          end_time: string | null
+          id: string
+          is_cancelled: boolean
+          location: string | null
+          notes: string | null
+          occurrence_date: string
+          start_time: string | null
+          user_id: string
+        }
+        Insert: {
+          activity_id: string
+          activity_name?: string | null
+          created_at?: string
+          end_time?: string | null
+          id?: string
+          is_cancelled?: boolean
+          location?: string | null
+          notes?: string | null
+          occurrence_date: string
+          start_time?: string | null
+          user_id: string
+        }
+        Update: {
+          activity_id?: string
+          activity_name?: string | null
+          created_at?: string
+          end_time?: string | null
+          id?: string
+          is_cancelled?: boolean
+          location?: string | null
+          notes?: string | null
+          occurrence_date?: string
+          start_time?: string | null
+          user_id?: string
+        }
+        Relationships: []
+      }
       expenses: {
         Row: {
           amount: number

@@ -44,7 +44,7 @@ Audit: [AUDIT.md](./AUDIT.md). Screens: [docs/screens](./docs/screens).
 | 11 | DOP-102 | Migrate edit-event and custody modals to the new form kit | In Review |
 | 12 | DOP-104 | Calendar: add week view (and decide on year view) | In Review |
 | 13 | DOP-100 | Calendar: month swipe, tap-any-hour creation and drag-to-move | In Review |
-| 14 | DOP-98 | Recurring events: edit single vs series, alerts, persist reminders | Todo |
+| 14 | DOP-98 | Recurring events: edit single vs series, alerts, persist reminders | In Review |
 | 15 | DOP-101 | Expenses: add payer_user_id and calculate balances by user | Todo |
 | 16 | DOP-97 | Expenses: categories, receipts, recurring expenses and settle-up history | Todo |
 | 17 | DOP-111 | Activities: migrate weekday data, add exceptions and conflict warnings | Todo |
