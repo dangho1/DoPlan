@@ -709,6 +709,18 @@ export type Database = {
       }
     }
     Views: {
+      profile_directory: {
+        Row: {
+          avatar_url: string | null
+          color: string | null
+          display_name: string
+          first_name: string
+          last_name: string
+          user_id: string
+          username: string
+        }
+        Relationships: []
+      }
       child_guardians: {
         Row: {
           child_id: string | null
@@ -870,6 +882,14 @@ export type Database = {
           p_user_id: string
         }
         Returns: string
+      }
+      find_profile_for_invite: {
+        Args: { candidate_email: string }
+        Returns: {
+          avatar_url: string
+          display_name: string
+          user_id: string
+        }[]
       }
       get_or_create_conversation: {
         Args: { user1_uuid: string; user2_uuid: string }

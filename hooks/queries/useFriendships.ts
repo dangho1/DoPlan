@@ -1,5 +1,6 @@
 import { supabase } from '@/lib/supabase'
-import type { FriendRequest, FriendWithMessages, UserSearchResult } from '@/lib/types'
+import { searchProfiles } from '@/lib/profileSearch'
+import type { FriendRequest, FriendWithMessages } from '@/lib/types'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 export function useFriends(userId: string | undefined) {
@@ -22,7 +23,7 @@ export function useFriends(userId: string | undefined) {
 
         const { data: profile } = await supabase
           .from('user_profiles')
-          .select('user_id, display_name, email, avatar_url')
+          .select('user_id, display_name, username, avatar_url')
           .eq('user_id', friendUserId)
           .single()
 
@@ -49,7 +50,7 @@ export function useFriends(userId: string | undefined) {
           friendship_id: friendship.id,
           user_id: profile.user_id,
           display_name: profile.display_name,
-          email: profile.email,
+          username: profile.username,
           avatar_url: profile.avatar_url,
           status: friendship.status,
           created_at: friendship.created_at,
@@ -91,7 +92,7 @@ export function useFriendRequests(userId: string | undefined) {
       for (const request of data ?? []) {
         const { data: profile } = await supabase
           .from('user_profiles')
-          .select('user_id, display_name, email, avatar_url')
+          .select('user_id, display_name, username, avatar_url')
           .eq('user_id', request.user_id)
           .single()
 
@@ -100,7 +101,7 @@ export function useFriendRequests(userId: string | undefined) {
             friendship_id: request.id,
             user_id: profile.user_id,
             display_name: profile.display_name,
-            email: profile.email,
+            username: profile.username,
             avatar_url: profile.avatar_url,
             created_at: request.created_at,
           })
@@ -131,7 +132,7 @@ export function useSentRequests(userId: string | undefined) {
       for (const request of data ?? []) {
         const { data: profile } = await supabase
           .from('user_profiles')
-          .select('user_id, display_name, email, avatar_url')
+          .select('user_id, display_name, username, avatar_url')
           .eq('user_id', request.friend_id)
           .single()
 
@@ -140,7 +141,7 @@ export function useSentRequests(userId: string | undefined) {
             friendship_id: request.id,
             user_id: profile.user_id,
             display_name: profile.display_name,
-            email: profile.email,
+            username: profile.username,
             avatar_url: profile.avatar_url,
             created_at: request.created_at,
           })
@@ -157,17 +158,7 @@ export function useSentRequests(userId: string | undefined) {
 export function useSearchUsers(userId: string | undefined, searchQuery: string) {
   return useQuery({
     queryKey: ['searchUsers', userId, searchQuery],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from('user_profiles')
-        .select('user_id, display_name, email, avatar_url')
-        .ilike('email', `%${searchQuery.trim()}%`)
-        .neq('user_id', userId!)
-        .limit(10)
-
-      if (error) throw error
-      return (data ?? []) as UserSearchResult[]
-    },
+    queryFn: () => searchProfiles(searchQuery, userId!),
     enabled: !!userId && searchQuery.trim().length > 0,
     staleTime: 30 * 1000,
   })

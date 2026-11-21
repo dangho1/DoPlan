@@ -33,7 +33,7 @@ export type ConversationParticipant = Tables<'conversation_participants'>
 export type ConversationMember = {
   user_id: string
   display_name: string
-  email: string
+  username: string | null
   avatar_url: string | null
 }
 
@@ -68,7 +68,7 @@ export type FriendWithMessages = {
   friendship_id: string
   user_id: string
   display_name: string
-  email: string
+  username: string | null
   avatar_url: string | null
   status: string
   created_at: string | null
@@ -81,7 +81,7 @@ export type FriendRequest = {
   friendship_id: string
   user_id: string
   display_name: string
-  email: string
+  username: string | null
   avatar_url: string | null
   created_at: string | null
 }
@@ -89,6 +89,6 @@ export type FriendRequest = {
 export type UserSearchResult = {
   user_id: string
   display_name: string
-  email: string
+  username: string | null
   avatar_url: string | null
 }

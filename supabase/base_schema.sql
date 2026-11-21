@@ -284,6 +284,10 @@ using (
 -- user_profiles -------------------------------------------------------------
 -- Behaviour unchanged except that anonymous visitors can no longer read the
 -- searchable profile directory (DOP-91 tightens this further).
+--
+-- NOTE: supabase/profile_privacy.sql replaces the two SELECT policies below
+-- with a "connected profiles only" model and adds public.profile_directory.
+-- Apply that file after this one; it is the current privacy model.
 
 drop policy if exists "Users can view their own profile" on public.user_profiles;
 create policy "Users can view their own profile"

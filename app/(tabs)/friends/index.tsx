@@ -18,6 +18,7 @@ import type {
   UserSearchResult,
 } from "@/lib/types";
 import { supabase } from "@/lib/supabase";
+import { searchProfiles } from "@/lib/profileSearch";
 import { Ionicons } from "@expo/vector-icons";
 import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
 import { useRouter } from "expo-router";
@@ -172,21 +173,14 @@ export default function FriendshipsScreen() {
     setSearching(true);
     setSearchError(null);
 
-    const query = searchQuery.trim();
-    const { data, error } = await supabase
-      .from("user_profiles")
-      .select("user_id, display_name, email, avatar_url")
-      .or(`email.ilike.%${query}%,display_name.ilike.%${query}%`)
-      .neq("user_id", userId)
-      .limit(10);
-
-    setSearching(false);
-
-    if (error) {
+    try {
+      const results = await searchProfiles(searchQuery, userId);
+      setSearchResults(results);
+    } catch {
       setSearchError("Search failed. Try again.");
-      return;
+    } finally {
+      setSearching(false);
     }
-    setSearchResults((data ?? []) as UserSearchResult[]);
   };
 
   const handleSendFriendRequest = (result: UserSearchResult) => {
@@ -390,7 +384,7 @@ export default function FriendshipsScreen() {
                           {request.display_name}
                         </AppText>
                         <AppText variant="caption" tone="secondary" numberOfLines={1}>
-                          {request.email}
+                          {request.username ? `@${request.username}` : "DoPlan member"}
                         </AppText>
                       </View>
                     </View>
@@ -463,7 +457,7 @@ export default function FriendshipsScreen() {
           <EmptyState
             icon="people-outline"
             title="No friends yet"
-            message="Invite another parent or family member by email."
+            message="Add someone by name, or invite them with their exact email."
             actionLabel="Find someone"
             onAction={() => setSearchOpen(true)}
           />
@@ -494,7 +488,7 @@ export default function FriendshipsScreen() {
                   {friend.display_name}
                 </AppText>
                 <AppText variant="caption" tone="secondary" numberOfLines={1}>
-                  {friend.email}
+                  {friend.username ? `@${friend.username}` : "DoPlan member"}
                 </AppText>
               </View>
               <Ionicons name="chatbubble-outline" size={20} color={colors.primary} />
@@ -563,19 +557,18 @@ export default function FriendshipsScreen() {
         visible={searchOpen}
         onClose={() => setSearchOpen(false)}
         title="Add a person"
-        subtitle="Search by name or email."
+        subtitle="Search by name, or enter an exact email."
         footer={<Button label="Search" loading={searching} onPress={searchUsers} />}
       >
         <Field
-          label="Email"
+          label="Name or email"
           value={searchQuery}
           onChangeText={(value) => {
             setSearchQuery(value);
             setSearchError(null);
           }}
           error={searchError}
-          placeholder="name@example.com"
-          keyboardType="email-address"
+          placeholder="e.g. Anna or anna@example.com"
           autoCapitalize="none"
           autoCorrect={false}
           autoFocus
@@ -599,7 +592,7 @@ export default function FriendshipsScreen() {
             <View style={{ flex: 1 }}>
               <AppText variant="callout">{result.display_name}</AppText>
               <AppText variant="caption" tone="secondary" numberOfLines={1}>
-                {result.email}
+                {result.username ? `@${result.username}` : "DoPlan member"}
               </AppText>
             </View>
             <Button
@@ -614,7 +607,7 @@ export default function FriendshipsScreen() {
 
         {!searching && searchResults.length === 0 ? (
           <AppText variant="footnote" tone="muted" style={{ marginTop: spacing.md }}>
-            Search for the email they signed up with.
+            Search by name, or enter the exact email they signed up with.
           </AppText>
         ) : null}
       </Sheet>

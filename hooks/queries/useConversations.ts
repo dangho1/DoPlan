@@ -131,7 +131,7 @@ export function useConversation(
 
       const { data: profiles, error: profilesError } = await supabase
         .from('user_profiles')
-        .select('user_id, display_name, email, avatar_url')
+        .select('user_id, display_name, username, avatar_url')
         .in('user_id', conversation.participant_ids)
 
       if (profilesError) throw profilesError

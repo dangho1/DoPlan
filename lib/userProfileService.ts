@@ -156,14 +156,25 @@ export async function updateCurrentUserProfile(
   }
 }
 
+export type ProfileSummary = {
+  user_id: string
+  display_name: string
+  username: string
+  avatar_url: string | null
+}
+
+/**
+ * Name search through `profile_directory` (DOP-91). The directory exposes
+ * names and avatars only, so this can never be used to harvest e-mail
+ * addresses. Use `find_profile_for_invite` for an exact address.
+ */
 export async function searchUsersByName(
   searchTerm: string,
-): Promise<{ data: UserProfile[] | null; error: any }> {
+): Promise<{ data: ProfileSummary[] | null; error: any }> {
   try {
     const { data, error } = await supabase
-      .from('user_profiles')
-      .select('*')
-      .eq('is_searchable', true)
+      .from('profile_directory')
+      .select('user_id, display_name, username, avatar_url')
       .ilike('display_name', `%${searchTerm}%`)
       .order('display_name')
 
@@ -230,18 +241,17 @@ export async function deleteCurrentUserProfile(): Promise<{ error: any }> {
 
 export async function getSearchableProfiles(
   limit = 50,
-): Promise<{ data: UserProfile[] | null; error: any }> {
+): Promise<{ data: ProfileSummary[] | null; error: any }> {
   try {
     const {
       data: { user },
     } = await supabase.auth.getUser()
 
     let query = supabase
-      .from('user_profiles')
-      .select('*')
-      .eq('is_searchable', true)
+      .from('profile_directory')
+      .select('user_id, display_name, username, avatar_url')
       .limit(limit)
-      .order('created_at', { ascending: false })
+      .order('display_name')
 
     if (user) {
       query = query.neq('user_id', user.id)

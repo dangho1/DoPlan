@@ -413,7 +413,7 @@ export default function ChatConversationScreen() {
                   {member.user_id === currentUserId ? " (you)" : ""}
                 </AppText>
                 <AppText variant="caption" tone="secondary" numberOfLines={1}>
-                  {member.email}
+                  {member.username ? `@${member.username}` : "DoPlan member"}
                 </AppText>
               </View>
               {member.user_id !== currentUserId && isGroup ? (

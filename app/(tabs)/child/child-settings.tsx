@@ -253,11 +253,11 @@ export default function ChildSettings({
     setSearching(true);
     setParentError(null);
 
-    const { data: userData, error: userError } = await supabase
-      .from("user_profiles")
-      .select("user_id, email, display_name, first_name, last_name")
-      .eq("email", searchEmail.trim().toLowerCase())
-      .maybeSingle();
+    const { data: inviteMatches, error: userError } = await supabase.rpc(
+      "find_profile_for_invite",
+      { candidate_email: searchEmail.trim().toLowerCase() },
+    );
+    const userData = inviteMatches?.[0] ?? null;
 
     if (userError || !userData) {
       setSearching(false);
