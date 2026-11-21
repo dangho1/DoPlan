@@ -125,6 +125,9 @@ export default function NotificationSettingsScreen() {
         contentContainerStyle={{
           paddingHorizontal: spacing.xl,
           paddingBottom: insets.bottom + spacing.xxl,
+          maxWidth: 760,
+          width: "100%",
+          alignSelf: "center",
         }}
         showsVerticalScrollIndicator={false}
       >

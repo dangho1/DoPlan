@@ -73,6 +73,11 @@ export function Sheet({
               borderTopRightRadius: radius.xl,
               paddingBottom: Math.max(insets.bottom, spacing.md),
               maxHeight: "100%",
+              // Keep forms readable on an iPad instead of stretching them the
+              // full width of the screen.
+              width: "100%",
+              maxWidth: 640,
+              alignSelf: "center",
             }}
           >
             <View

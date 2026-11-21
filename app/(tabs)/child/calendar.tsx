@@ -10,6 +10,7 @@ import {
   Platform,
   Pressable,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -36,6 +37,7 @@ import {
   PARENT_COLOR_FALLBACKS,
 } from "@/constants/ParentColors";
 import { supabase } from "@/lib/supabase";
+import { eventLink } from "@/lib/appLinks";
 import { Ionicons } from "@expo/vector-icons";
 import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -2031,6 +2033,21 @@ export default function Calendar({
           />
         </View>
       </View>
+
+      {selectedEvent?.id && !String(selectedEvent.id).startsWith("recurring-") ? (
+        <Button
+          label="Share event link"
+          variant="ghost"
+          icon="share-outline"
+          onPress={() =>
+            Share.share({
+              message: `${selectedEvent.activity_name || "Event"}: ${eventLink(
+                selectedEvent.id,
+              )}`,
+            })
+          }
+        />
+      ) : null}
     </Sheet>
   );
 
@@ -2696,7 +2713,10 @@ export default function Calendar({
       <Animated.View
         onTouchStart={handleMonthTouchStart}
         onTouchEnd={handleMonthTouchEnd}
-        style={[styles.calendarWrapper, { opacity: monthFade }]}
+        style={[
+          styles.calendarWrapper,
+          { opacity: monthFade, maxWidth: 760, width: "100%", alignSelf: "center" },
+        ]}
       >
         {/* Day Names */}
         <View

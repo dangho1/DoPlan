@@ -1,8 +1,10 @@
 import { Ionicons } from "@expo/vector-icons";
 import * as AppleAuthentication from "expo-apple-authentication";
+import { PRIVACY_URL, TERMS_URL } from "@/lib/appLinks";
 import React, { useState } from "react";
 import {
   Alert,
+  Linking,
   Platform,
   Pressable,
   StyleSheet,
@@ -151,7 +153,25 @@ export default function WelcomeScreen({ onEmailSignUp, onLogin }: WelcomeScreenP
         </Pressable>
 
         <AppText variant="caption" tone="muted" align="center" style={{ marginTop: spacing.sm }}>
-          By continuing you agree to the Terms of Service{"\n"}and Privacy Policy.
+          By continuing you agree to the{" "}
+          <AppText
+            variant="caption"
+            tone="primary"
+            accessibilityRole="link"
+            onPress={() => Linking.openURL(TERMS_URL)}
+          >
+            Terms of Service
+          </AppText>
+          {" "}and{" "}
+          <AppText
+            variant="caption"
+            tone="primary"
+            accessibilityRole="link"
+            onPress={() => Linking.openURL(PRIVACY_URL)}
+          >
+            Privacy Policy
+          </AppText>
+          .
         </AppText>
       </View>
     </View>

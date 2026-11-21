@@ -14,7 +14,7 @@ import { Ionicons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useEffect, useState } from "react";
-import { ActivityIndicator, Alert, Pressable, View } from "react-native";
+import { ActivityIndicator, Alert, Pressable, Share, View } from "react-native";
 import { KeyboardAwareScrollView, KeyboardToolbar } from "react-native-keyboard-controller";
 import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -34,6 +34,7 @@ import {
   prepareImageUpload,
 } from "@/lib/imageUpload";
 import { ensurePhotoPermission } from "@/lib/photoPermission";
+import { inviteLink } from "@/lib/appLinks";
 
 interface Parent {
   user_id: string;
@@ -570,6 +571,28 @@ export default function ChildSettings({
                       Invite pending
                     </AppText>
                   </View>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Share invite link"
+                    hitSlop={8}
+                    onPress={() =>
+                      Share.share({
+                        message: `Join me on DoPlan to share ${currentChildName}'s calendar: ${inviteLink(invite.id)}`,
+                      })
+                    }
+                    style={{
+                      width: 36,
+                      height: 36,
+                      alignItems: "center",
+                      justifyContent: "center",
+                    }}
+                  >
+                    <Ionicons
+                      name="share-outline"
+                      size={18}
+                      color={colors.primary}
+                    />
+                  </Pressable>
                   <IconButtonTrash
                     label="Cancel invite"
                     onPress={() =>

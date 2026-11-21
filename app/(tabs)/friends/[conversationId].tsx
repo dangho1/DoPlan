@@ -414,6 +414,9 @@ export default function ChatConversationScreen() {
             paddingBottom: spacing.md,
             flexGrow: 1,
             justifyContent: "flex-end",
+            maxWidth: 760,
+            width: "100%",
+            alignSelf: "center",
           }}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="interactive"
@@ -462,6 +465,9 @@ export default function ChatConversationScreen() {
             backgroundColor: colors.canvas,
             borderTopWidth: 1,
             borderTopColor: colors.line,
+            maxWidth: 760,
+            width: "100%",
+            alignSelf: "center",
           }}
         >
           <Pressable

@@ -525,6 +525,9 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
           contentContainerStyle={{
             paddingHorizontal: spacing.xl,
             paddingBottom: tabBarHeight + 24,
+            maxWidth: 760,
+            width: "100%",
+            alignSelf: "center",
           }}
           showsVerticalScrollIndicator={false}
         >

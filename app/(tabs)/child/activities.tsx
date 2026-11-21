@@ -267,6 +267,9 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
           contentContainerStyle={{
             paddingHorizontal: spacing.xl,
             paddingBottom: tabBarHeight + 24,
+            maxWidth: 760,
+            width: "100%",
+            alignSelf: "center",
           }}
           showsVerticalScrollIndicator={false}
         >

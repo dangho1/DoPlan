@@ -1,0 +1,25 @@
+import * as Linking from "expo-linking";
+
+/**
+ * Links that leave the app and come back (DOP-118).
+ *
+ * When the production host is configured (`EXPO_PUBLIC_APP_LINK_HOST`), share
+ * links use the HTTPS universal link; otherwise they fall back to the `doplan://`
+ * scheme, which opens the app in development and internal builds.
+ */
+const host = process.env.EXPO_PUBLIC_APP_LINK_HOST?.trim();
+
+export const TERMS_URL =
+  process.env.EXPO_PUBLIC_TERMS_URL?.trim() || "https://doplan.se/terms";
+export const PRIVACY_URL =
+  process.env.EXPO_PUBLIC_PRIVACY_URL?.trim() || "https://doplan.se/privacy";
+export const SUPPORT_EMAIL = "support@doplan.se";
+
+export function appLink(path: string): string {
+  const normalized = path.startsWith("/") ? path : `/${path}`;
+  if (host) return `https://${host}${normalized}`;
+  return Linking.createURL(normalized.replace(/^\//, ""));
+}
+
+export const inviteLink = (inviteId: string) => appLink(`/invite/${inviteId}`);
+export const eventLink = (eventId: string) => appLink(`/event/${eventId}`);

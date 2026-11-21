@@ -4,7 +4,7 @@ import { useTheme } from "@/hooks/useTheme";
 import { version } from "@/app-version";
 import { router } from "expo-router";
 import React, { useState } from "react";
-import { Alert, Pressable, View } from "react-native";
+import { Alert, Linking, Pressable, View } from "react-native";
 import { KeyboardAwareScrollView, KeyboardToolbar } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
@@ -18,6 +18,7 @@ import {
 } from "../../components/ui";
 import { supabase } from "../../lib/supabase";
 import { getAuthRedirectUrl } from "../../lib/authRedirect";
+import { PRIVACY_URL, SUPPORT_EMAIL, TERMS_URL } from "../../lib/appLinks";
 
 const DELETE_CONFIRMATION = "DELETE";
 
@@ -163,6 +164,26 @@ export default function SettingsScreen() {
           />
         </Section>
 
+        <Section title="Legal">
+          <Card padded={false}>
+            <LegalRow
+              label="Terms of Service"
+              icon="document-text-outline"
+              onPress={() => Linking.openURL(TERMS_URL)}
+            />
+            <LegalRow
+              label="Privacy Policy"
+              icon="lock-closed-outline"
+              onPress={() => Linking.openURL(PRIVACY_URL)}
+            />
+            <LegalRow
+              label="Contact support"
+              icon="mail-outline"
+              onPress={() => Linking.openURL(`mailto:${SUPPORT_EMAIL}`)}
+            />
+          </Card>
+        </Section>
+
         <AppText variant="caption" tone="muted" align="center" style={{ marginTop: spacing.lg }}>
           DoPlan {version}
         </AppText>
@@ -202,5 +223,39 @@ export default function SettingsScreen() {
 
       <KeyboardToolbar />
     </View>
+  );
+}
+
+function LegalRow({
+  label,
+  icon,
+  onPress,
+}: {
+  label: string;
+  icon: keyof typeof Ionicons.glyphMap;
+  onPress: () => void;
+}) {
+  const { colors, spacing } = useTheme();
+
+  return (
+    <Pressable
+      accessibilityRole="link"
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: spacing.md,
+        padding: spacing.lg,
+        borderBottomWidth: 1,
+        borderBottomColor: colors.line,
+      }}
+    >
+      <Ionicons name={icon} size={20} color={colors.ink} />
+      <AppText variant="callout" style={{ flex: 1 }}>
+        {label}
+      </AppText>
+      <Ionicons name="open-outline" size={16} color={colors.inkTertiary} />
+    </Pressable>
   );
 }
