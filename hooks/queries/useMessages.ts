@@ -2,13 +2,27 @@ import { supabase } from '@/lib/supabase'
 import type { Message } from '@/lib/types'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
+export const MESSAGE_PAGE_SIZE = 40;
+
+/** Prefix shared by every paged query for one chat. */
+export const messageQueryKeyBase = (
+  currentUserId: string | undefined,
+  friendId: string | undefined,
+  conversationId?: string | null,
+) => ['messages', conversationId ?? friendId, currentUserId, friendId] as const;
+
 export function useMessages(
   currentUserId: string | undefined,
   friendId: string | undefined,
   conversationId?: string | null,
+  /** Number of newest messages to fetch; the screen grows this to page back. */
+  limit = MESSAGE_PAGE_SIZE,
 ) {
   return useQuery({
-    queryKey: ['messages', conversationId ?? friendId, currentUserId, friendId],
+    queryKey: [
+      ...messageQueryKeyBase(currentUserId, friendId, conversationId),
+      limit,
+    ],
     queryFn: async () => {
       let query = supabase.from('messages').select('*')
 
@@ -20,10 +34,14 @@ export function useMessages(
         )
       }
 
-      const { data, error } = await query.order('created_at', { ascending: true })
+      const { data, error } = await query
+        .order('created_at', { ascending: false })
+        .limit(limit)
 
       if (error) throw error
-      return (data ?? []) as Message[]
+
+      // Newest first from the database, oldest first for the list.
+      return (data ?? []).reverse() as Message[]
     },
     enabled: !!(conversationId || (currentUserId && friendId)),
     staleTime: 0,
@@ -38,7 +56,15 @@ export function useSendMessage(
   isDirect = true,
 ) {
   const queryClient = useQueryClient()
-  const queryKey = ['messages', conversationId ?? receiverId, currentUserId, receiverId]
+  const baseKey = messageQueryKeyBase(currentUserId, receiverId, conversationId)
+
+  const updateCachedMessages = (
+    updater: (messages: Message[]) => Message[],
+  ) => {
+    queryClient.setQueriesData<Message[]>({ queryKey: baseKey }, (old = []) =>
+      updater(old),
+    )
+  }
 
   return useMutation({
     mutationFn: async (content: string) => {
@@ -68,21 +94,18 @@ export function useSendMessage(
         created_at: new Date().toISOString(),
         updated_at: null,
       }
-      queryClient.setQueryData<Message[]>(queryKey, (old = []) => [
-        ...old,
-        optimisticMsg,
-      ])
+      updateCachedMessages((old) => [...old, optimisticMsg])
       return { optimisticId: optimisticMsg.id }
     },
     onSuccess: (data, _vars, context) => {
-      queryClient.setQueryData<Message[]>(queryKey, (old = []) => {
+      updateCachedMessages((old) => {
         const filtered = old.filter((m) => m.id !== context?.optimisticId)
         if (filtered.some((m) => m.id === data.id)) return filtered
         return [...filtered, data]
       })
     },
     onError: (_err, _vars, context) => {
-      queryClient.setQueryData<Message[]>(queryKey, (old = []) =>
+      updateCachedMessages((old) =>
         old.filter((m) => m.id !== context?.optimisticId),
       )
     },
@@ -121,6 +144,23 @@ export function useMarkMessagesRead(
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['conversations'] })
       queryClient.invalidateQueries({ queryKey: ['friends'] })
+    },
+  })
+}
+
+/** Mark every unread message in every chat as read (DOP-106). */
+export function useMarkAllMessagesRead(currentUserId: string | undefined) {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: async () => {
+      const { error } = await supabase.rpc('mark_all_messages_read')
+      if (error) throw error
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['messages'] })
+      queryClient.invalidateQueries({ queryKey: ['conversations', currentUserId] })
+      queryClient.invalidateQueries({ queryKey: ['friends', currentUserId] })
     },
   })
 }

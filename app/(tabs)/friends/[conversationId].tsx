@@ -7,7 +7,14 @@ import {
   useRemoveConversationParticipant,
 } from "@/hooks/queries/useConversations";
 import { useFriends } from "@/hooks/queries/useFriendships";
-import { useMarkMessagesRead, useMessages, useSendMessage } from "@/hooks/queries/useMessages";
+import {
+  MESSAGE_PAGE_SIZE,
+  messageQueryKeyBase,
+  useMarkMessagesRead,
+  useMessages,
+  useSendMessage,
+} from "@/hooks/queries/useMessages";
+import { useTypingIndicator } from "@/hooks/useTypingIndicator";
 import { supabase } from "@/lib/supabase";
 import type { Message } from "@/lib/types";
 import { Ionicons } from "@expo/vector-icons";
@@ -74,10 +81,12 @@ export default function ChatConversationScreen() {
     [conversation?.participant_ids, friends],
   );
 
+  const [messageLimit, setMessageLimit] = useState(MESSAGE_PAGE_SIZE);
   const { data: messages = [], isLoading } = useMessages(
     currentUserId,
     effectiveFriendId,
     conversationId,
+    messageLimit,
   );
   const sendMessage = useSendMessage(
     currentUserId,
@@ -91,6 +100,15 @@ export default function ChatConversationScreen() {
     conversationId,
   );
 
+  const myName = conversation?.members.find(
+    (member) => member.user_id === currentUserId,
+  )?.display_name;
+  const { typingLabel, notifyTyping } = useTypingIndicator(
+    conversationId,
+    currentUserId,
+    myName,
+  );
+
   const [draft, setDraft] = useState("");
   const [manageOpen, setManageOpen] = useState(false);
   const [selectedFriendIds, setSelectedFriendIds] = useState<string[]>([]);
@@ -101,12 +119,11 @@ export default function ChatConversationScreen() {
 
     markMessagesRead();
 
-    const queryKey = [
-      "messages",
-      conversationId ?? effectiveFriendId,
+    const queryKey = messageQueryKeyBase(
       currentUserId,
       effectiveFriendId,
-    ];
+      conversationId,
+    );
     const instanceId = `${Date.now()}_${Math.random().toString(36).slice(2)}`;
 
     const channel = supabase
@@ -123,7 +140,7 @@ export default function ChatConversationScreen() {
         },
         (payload) => {
           const newMsg = payload.new as Message;
-          queryClient.setQueryData<Message[]>(queryKey, (old = []) => {
+          queryClient.setQueriesData<Message[]>({ queryKey }, (old = []) => {
             if (old.some((message) => message.id === newMsg.id)) return old;
             return [...old, newMsg];
           });
@@ -134,7 +151,7 @@ export default function ChatConversationScreen() {
         "postgres_changes",
         { event: "DELETE", schema: "public", table: "messages" },
         (payload) => {
-          queryClient.setQueryData<Message[]>(queryKey, (old = []) =>
+          queryClient.setQueriesData<Message[]>({ queryKey }, (old = []) =>
             old.filter((message) => message.id !== payload.old.id),
           );
         },
@@ -143,7 +160,7 @@ export default function ChatConversationScreen() {
         "postgres_changes",
         { event: "UPDATE", schema: "public", table: "messages" },
         (payload) => {
-          queryClient.setQueryData<Message[]>(queryKey, (old = []) =>
+          queryClient.setQueriesData<Message[]>({ queryKey }, (old = []) =>
             old.map((message) =>
               message.id === payload.new.id ? (payload.new as Message) : message,
             ),
@@ -276,6 +293,7 @@ export default function ChatConversationScreen() {
           style={{ marginTop: 3, alignSelf: mine ? "flex-end" : "flex-start", paddingHorizontal: 4 }}
         >
           {sentAt}
+          {mine ? (item.read ? " · Read" : " · Sent") : ""}
         </AppText>
       </View>
     );
@@ -316,6 +334,19 @@ export default function ChatConversationScreen() {
           keyboardDismissMode="interactive"
           showsVerticalScrollIndicator={false}
           onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: false })}
+          ListHeaderComponent={
+            messages.length >= messageLimit && messageLimit < 400 ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setMessageLimit((limit) => limit + MESSAGE_PAGE_SIZE)}
+                style={{ alignSelf: "center", paddingVertical: spacing.md }}
+              >
+                <AppText variant="caption" tone="primary">
+                  Load earlier messages
+                </AppText>
+              </Pressable>
+            ) : null
+          }
           ListEmptyComponent={
             !isLoading ? (
               <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
@@ -326,6 +357,14 @@ export default function ChatConversationScreen() {
             ) : null
           }
         />
+
+        {typingLabel ? (
+          <View style={{ paddingHorizontal: spacing.lg, paddingTop: 4 }}>
+            <AppText variant="caption" tone="secondary">
+              {typingLabel} is typing…
+            </AppText>
+          </View>
+        ) : null}
 
         <View
           style={{
@@ -342,7 +381,10 @@ export default function ChatConversationScreen() {
         >
           <TextInput
             value={draft}
-            onChangeText={setDraft}
+            onChangeText={(value) => {
+              setDraft(value);
+              if (value.trim()) notifyTyping();
+            }}
             placeholder="Message"
             placeholderTextColor={colors.inkTertiary}
             multiline

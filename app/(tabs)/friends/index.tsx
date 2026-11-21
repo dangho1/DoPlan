@@ -11,6 +11,7 @@ import {
   useSentRequests,
 } from "@/hooks/queries/useFriendships";
 import { useConversations, useCreateConversation } from "@/hooks/queries/useConversations";
+import { useMarkAllMessagesRead } from "@/hooks/queries/useMessages";
 import type {
   ConversationWithDetails,
   FriendRequest,
@@ -82,6 +83,10 @@ export default function FriendshipsScreen() {
   const { data: sentRequests = [], refetch: refetchSent } = useSentRequests(userId);
 
   const createConversation = useCreateConversation(userId);
+  const markAllRead = useMarkAllMessagesRead(userId);
+  const hasUnread = conversations.some(
+    (conversation) => (conversation.unread_count ?? 0) > 0,
+  );
   const sendFriendRequest = useSendFriendRequest(userId);
   const acceptRequest = useAcceptFriendRequest(userId);
   const denyRequest = useDenyFriendRequest(userId);
@@ -256,6 +261,19 @@ export default function FriendshipsScreen() {
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />
         }
       >
+        {mode === "chats" && hasUnread ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Mark all messages as read"
+            onPress={() => markAllRead.mutate()}
+            style={{ alignSelf: "flex-end", paddingVertical: spacing.sm }}
+          >
+            <AppText variant="caption" tone="primary">
+              Mark all read
+            </AppText>
+          </Pressable>
+        ) : null}
+
         {loading ? (
           <View style={{ paddingVertical: 60, alignItems: "center" }}>
             <AppText variant="callout" tone="secondary">

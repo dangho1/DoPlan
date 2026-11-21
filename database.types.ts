@@ -1175,6 +1175,7 @@ export type Database = {
         Args: { p_child: string; p_email: string }
         Returns: Json
       }
+      mark_all_messages_read: { Args: never; Returns: number }
       list_my_child_invites: {
         Args: never
         Returns: {
