@@ -10,10 +10,10 @@ import * as Linking from "expo-linking";
 const host = process.env.EXPO_PUBLIC_APP_LINK_HOST?.trim();
 
 export const TERMS_URL =
-  process.env.EXPO_PUBLIC_TERMS_URL?.trim() || "https://doplan.se/terms";
+  process.env.EXPO_PUBLIC_TERMS_URL?.trim() || "https://www.doplan.se/terms";
 export const PRIVACY_URL =
-  process.env.EXPO_PUBLIC_PRIVACY_URL?.trim() || "https://doplan.se/privacy";
-export const SUPPORT_EMAIL = "support@doplan.se";
+  process.env.EXPO_PUBLIC_PRIVACY_URL?.trim() || "https://www.doplan.se/privacy";
+export const SUPPORT_EMAIL = "hello@doplan.se";
 
 export function appLink(path: string): string {
   const normalized = path.startsWith("/") ? path : `/${path}`;

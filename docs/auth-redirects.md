@@ -10,7 +10,7 @@ already in place.
 
 | Situation | Value |
 |---|---|
-| `EXPO_PUBLIC_AUTH_REDIRECT_URL` is set (production) | that exact URL, e.g. `https://doplan.se/auth/callback` |
+| `EXPO_PUBLIC_AUTH_REDIRECT_URL` is set (production) | that exact URL, e.g. `https://www.doplan.se/auth/callback` |
 | Not set (local/dev builds) | `doplan://auth/callback` from `Linking.createURL` |
 
 Both reset flows use it: the signed-out “Reset your password” screen and
@@ -29,7 +29,7 @@ Add **all** of these to *Redirect URLs*:
 
 ```
 doplan://auth/callback
-https://<production-host>/auth/callback
+https://www.doplan.se/auth/callback
 ```
 
 Set *Site URL* to `https://<production-host>` (or the marketing site). Keep
@@ -44,13 +44,13 @@ builds and App Store review still use the scheme.
 Set these when building:
 
 ```
-APP_LINK_HOST=doplan.se
-EXPO_PUBLIC_AUTH_REDIRECT_URL=https://doplan.se/auth/callback
+APP_LINK_HOST=www.doplan.se
+EXPO_PUBLIC_AUTH_REDIRECT_URL=https://www.doplan.se/auth/callback
 ```
 
 `APP_LINK_HOST` makes `app.config.ts` add:
 
-- iOS `associatedDomains: ["applinks:doplan.se"]`
+- iOS `associatedDomains: ["applinks:www.doplan.se"]`
 - an Android `https` intent filter with `autoVerify` for the same host
 
 Changing it requires a new native build (entitlements are compiled in):
@@ -64,23 +64,27 @@ For EAS, add `APP_LINK_HOST` as a *build-time* environment variable and
 `EXPO_PUBLIC_AUTH_REDIRECT_URL` as a regular one for each profile:
 
 ```bash
-eas env:create --name APP_LINK_HOST --value doplan.se --environment production --visibility plaintext
-eas env:create --name EXPO_PUBLIC_AUTH_REDIRECT_URL --value https://doplan.se/auth/callback --environment production --visibility plaintext
+eas env:create --name APP_LINK_HOST --value www.doplan.se --environment production --visibility plaintext
+eas env:create --name EXPO_PUBLIC_AUTH_REDIRECT_URL --value https://www.doplan.se/auth/callback --environment production --visibility plaintext
 ```
 
 ## 3. Host the association files
 
+**Status:** AASA is live on `www.doplan.se` (Team `28C6SZUWR7`). The Android
+`assetlinks.json` is still pending the first EAS Android build, which is what
+produces the signing certificate fingerprint.
+
 Universal links only open the app when the domain proves ownership. Serve static
 files (they must be `200`, `application/json`, no redirects):
 
-`https://doplan.se/.well-known/apple-app-site-association`
+`https://www.doplan.se/.well-known/apple-app-site-association`
 
 ```json
 {
   "applinks": {
     "details": [
       {
-        "appID": "<APPLE_TEAM_ID>.com.doplan.doplan",
+        "appID": "28C6SZUWR7.com.doplan.doplan",
         "paths": ["/auth/*"]
       }
     ]
@@ -88,7 +92,7 @@ files (they must be `200`, `application/json`, no redirects):
 }
 ```
 
-`https://doplan.se/.well-known/assetlinks.json`
+`https://www.doplan.se/.well-known/assetlinks.json`
 
 ```json
 [
@@ -113,7 +117,7 @@ Get the team id from the Apple Developer account and the fingerprint from
 3. The e-mail link should open the app directly (not the browser), show
    “Finishing sign in…”, and land on the new-password screen.
 4. If it opens the browser instead, the association file or the allow-list entry
-   is wrong — check `https://<host>/.well-known/apple-app-site-association` in a
+   is wrong — check `https://www.doplan.se/.well-known/apple-app-site-association` in a
    private window and Apple’s association CDN (`https://app-site-association.cdn-apple.com/a/v1/<host>`).
 
 ## Remaining manual step
