@@ -19,6 +19,7 @@ import {
   AppText,
   Button,
   EmptyState,
+  ErrorState,
   Field,
   IconButton,
   ScreenHeader,
@@ -69,7 +70,12 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
   const { data: currentUser } = useCurrentUser();
   const userId = currentUser?.id;
 
-  const { data: activities = [], isLoading } = useActivities(resolvedChildId);
+  const {
+    data: activities = [],
+    isLoading,
+    isError: activitiesFailed,
+    refetch: refetchActivities,
+  } = useActivities(resolvedChildId);
   const saveActivity = useSaveActivity(resolvedChildId);
   const deleteActivity = useDeleteActivity(resolvedChildId);
   const toggleActivity = useToggleActivity(resolvedChildId);
@@ -235,6 +241,13 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
           <AppText variant="callout" tone="secondary">
             Loading activities…
           </AppText>
+        </View>
+      ) : activitiesFailed && activities.length === 0 ? (
+        <View style={{ flex: 1, justifyContent: "center" }}>
+          <ErrorState
+            title="Couldn't load activities"
+            onRetry={() => refetchActivities()}
+          />
         </View>
       ) : (
         <ScrollView

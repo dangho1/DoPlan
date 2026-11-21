@@ -31,6 +31,7 @@ import {
   Avatar,
   Button,
   EmptyState,
+  ErrorState,
   Field,
   IconButton,
   ScreenHeader,
@@ -67,6 +68,7 @@ export default function FriendshipsScreen() {
   const {
     data: conversations = [],
     isLoading: loadingConversations,
+    isError: conversationsFailed,
     refetch: refetchConversations,
     isRefetching: refetchingConversations,
   } = useConversations(userId);
@@ -260,6 +262,14 @@ export default function FriendshipsScreen() {
               Loading…
             </AppText>
           </View>
+        ) : mode === "chats" && conversationsFailed ? (
+          <ErrorState
+            title="Couldn't load your chats"
+            onRetry={() => {
+              refetchConversations();
+              refetchFriends();
+            }}
+          />
         ) : mode === "chats" ? (
           conversations.length === 0 ? (
             <EmptyState

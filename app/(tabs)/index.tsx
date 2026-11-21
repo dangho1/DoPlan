@@ -26,6 +26,7 @@ import {
   Card,
   DateField,
   EmptyState,
+  ErrorState,
   Field,
   IconButton,
   Screen,
@@ -141,7 +142,13 @@ export default function HomeScreen() {
   const userId = currentUser?.id;
   const { data: profile } = useUserProfile(userId);
 
-  const { data: children = [], isLoading, refetch, isRefetching } = useChildren(userId);
+  const {
+    data: children = [],
+    isLoading,
+    isError: childrenFailed,
+    refetch,
+    isRefetching,
+  } = useChildren(userId);
   const addChild = useAddChild(userId);
   const { data: guardianCounts = {} } = useGuardianCounts(
     children.map((child) => child.id),
@@ -338,6 +345,11 @@ export default function HomeScreen() {
           <View style={{ paddingVertical: 80, alignItems: "center" }}>
             <ActivityIndicator color={colors.primary} />
           </View>
+        ) : childrenFailed && children.length === 0 ? (
+          <ErrorState
+            title="Couldn't load your family"
+            onRetry={() => refetch()}
+          />
         ) : children.length === 0 ? (
           <EmptyState
             icon="people-outline"

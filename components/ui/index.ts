@@ -4,6 +4,7 @@ export { Button } from "./Button";
 export { Card } from "./Card";
 export { DateField, formatDateInput, formatDateLong, parseDateInput } from "./DateField";
 export { EmptyState } from "./EmptyState";
+export { ErrorState } from "./ErrorState";
 export { Field } from "./Field";
 export { IconButton, ScreenHeader } from "./ScreenHeader";
 export { Logo, LogoMark } from "./Logo";

@@ -49,7 +49,7 @@ Audit: [AUDIT.md](./AUDIT.md). Screens: [docs/screens](./docs/screens).
 | 16 | DOP-97 | Expenses: categories, receipts, recurring expenses and settle-up history | In Review |
 | 17 | DOP-111 | Activities: migrate weekday data, add exceptions and conflict warnings | In Review |
 | 18 | DOP-109 | Onboarding after signup: add first child and invite a co-parent | In Review |
-| 19 | DOP-113 | Offline cache and explicit error/retry states | Todo |
+| 19 | DOP-113 | Offline cache and explicit error/retry states | In Review |
 | 20 | DOP-116 | Dark mode and accessibility sweep of legacy calendar/custody UI | Todo |
 | 21 | DOP-120 | Notification settings screen and Android notification assets | Todo |
 | 22 | DOP-103 | Platform: decide Android scope, add Google sign-in if needed, test Android | Todo |

@@ -30,6 +30,7 @@ import {
   Card,
   DateField,
   EmptyState,
+  ErrorState,
   Field,
   IconButton,
   ScreenHeader,
@@ -121,7 +122,12 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
 
   const { data: currentUser } = useCurrentUser();
   const userId = currentUser?.id;
-  const { data: expenses = [], isLoading } = useExpenses(resolvedChildId);
+  const {
+    data: expenses = [],
+    isLoading,
+    isError: expensesFailed,
+    refetch: refetchExpenses,
+  } = useExpenses(resolvedChildId);
   const { data: parents = [] } = useChildParents(resolvedChildId);
   const { data: child } = useChild(resolvedChildId);
   const saveExpense = useSaveExpense(resolvedChildId);
@@ -684,7 +690,12 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
             />
           </View>
 
-          {visibleExpenses.length === 0 ? (
+          {expensesFailed && expenses.length === 0 ? (
+            <ErrorState
+              title="Couldn't load expenses"
+              onRetry={() => refetchExpenses()}
+            />
+          ) : visibleExpenses.length === 0 ? (
             <EmptyState
               icon="wallet-outline"
               title={expenses.length === 0 ? "No expenses yet" : "Nothing here"}

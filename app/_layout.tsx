@@ -1,5 +1,8 @@
 import { isAuthRetryableFetchError, Session } from "@supabase/supabase-js";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient } from "@tanstack/react-query";
+import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
+import { createAsyncStoragePersister } from "@tanstack/query-async-storage-persister";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Linking from "expo-linking";
 import { Stack } from "expo-router";
 import { useEffect, useState } from "react";
@@ -21,7 +24,30 @@ export { ErrorBoundary } from "../components/ErrorBoundary";
 // Start crash reporting before anything else runs so early crashes are caught.
 initCrashReporting();
 
-const queryClient = new QueryClient();
+// Retry transient failures a couple of times, then show an explicit error
+// state. Queries are kept for a day so a cold start can paint cached data
+// before the network answers (DOP-113).
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      retry: 2,
+      retryDelay: (attempt) => Math.min(1000 * 2 ** attempt, 8000),
+      staleTime: 30 * 1000,
+      gcTime: 24 * 60 * 60 * 1000,
+    },
+  },
+});
+
+const queryPersister = createAsyncStoragePersister({
+  storage: AsyncStorage,
+  key: "doplan-query-cache-v1",
+  throttleTime: 1000,
+});
+
+const persistOptions = {
+  persister: queryPersister,
+  maxAge: 7 * 24 * 60 * 60 * 1000,
+};
 
 // A refresh attempted right after the access token expires (e.g. opening the
 // app after it sat backgrounded overnight) can hit a transient network/server
@@ -159,7 +185,7 @@ export default function RootLayout() {
 
   if (loading) {
     return (
-      <QueryClientProvider client={queryClient}>
+      <PersistQueryClientProvider client={queryClient} persistOptions={persistOptions}>
         <GestureHandlerRootView style={styles.gestureRoot}>
           <SafeAreaProvider>
             <View
@@ -180,14 +206,14 @@ export default function RootLayout() {
             </View>
           </SafeAreaProvider>
         </GestureHandlerRootView>
-      </QueryClientProvider>
+      </PersistQueryClientProvider>
     );
   }
 
   if (!session || isPasswordRecovery) {
     return (
       <KeyboardProvider>
-        <QueryClientProvider client={queryClient}>
+        <PersistQueryClientProvider client={queryClient} persistOptions={persistOptions}>
           <GestureHandlerRootView style={styles.gestureRoot}>
             <SafeAreaProvider>
               <View style={styles.keyboardContainer}>
@@ -200,14 +226,14 @@ export default function RootLayout() {
               </View>
             </SafeAreaProvider>
           </GestureHandlerRootView>
-        </QueryClientProvider>
+        </PersistQueryClientProvider>
       </KeyboardProvider>
     );
   }
 
   return (
     <KeyboardProvider>
-      <QueryClientProvider client={queryClient}>
+      <PersistQueryClientProvider client={queryClient} persistOptions={persistOptions}>
         <GestureHandlerRootView style={styles.gestureRoot}>
           <SafeAreaProvider>
             <View style={styles.keyboardContainer}>
@@ -226,7 +252,7 @@ export default function RootLayout() {
             </View>
           </SafeAreaProvider>
         </GestureHandlerRootView>
-      </QueryClientProvider>
+      </PersistQueryClientProvider>
     </KeyboardProvider>
   );
 }
