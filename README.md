@@ -1,0 +1,145 @@
+# DoPlan
+
+A shared family planner for separated and co-parenting families: one calendar,
+custody schedules, activities, contacts, shared expenses and chat.
+
+Expo Router (SDK 54) · React Native 0.81 · TypeScript · Supabase (Postgres, Auth,
+Storage, Realtime) · React Query.
+
+## Quick start
+
+```bash
+npm ci
+cp .env.example .env.local        # fill in the Supabase URL and anon key
+npx expo run:ios                  # builds the native app and starts Metro
+```
+
+Requirements: Node 22, Xcode 26+ for iOS. Android needs the current Android SDK
+command-line tools (see [docs/android.md](./docs/android.md)).
+
+Everyday commands:
+
+| Command | What it does |
+|---|---|
+| `npm start` | Metro only |
+| `npm run ios` / `npm run android` | Native run |
+| `npm run type-check` | `tsc --noEmit --skipLibCheck` |
+| `npm run lint` | `expo lint` |
+| `npm test` | Unit tests (`node:test` + `tsx`) |
+| `npm run smoke` | Bundles the iOS app; catches broken imports/config |
+| `npm run codegen` | Regenerate `database.types.ts` from the live schema |
+
+CI (`.github/workflows/ci.yml`) runs type-check, lint, tests and the smoke
+bundle on every push and pull request; the release workflow refuses to start EAS
+unless those pass.
+
+## Environment variables
+
+All client config is read once in `lib/env.ts`; a missing required value fails
+loudly at startup instead of silently pointing at the wrong project.
+
+| Variable | Required | Purpose |
+|---|---|---|
+| `EXPO_PUBLIC_SUPABASE_URL` | yes | Supabase project URL |
+| `EXPO_PUBLIC_SUPABASE_ANON_KEY` | yes | Public anon key (shipped in the bundle) |
+| `EXPO_PUBLIC_SENTRY_DSN` | no | Crash reporting; disabled when empty |
+| `EXPO_PUBLIC_APP_ENV` | no | Sentry environment tag |
+| `EXPO_PUBLIC_AUTH_REDIRECT_URL` | no | HTTPS password-reset redirect |
+| `EXPO_PUBLIC_APP_LINK_HOST` | no | Public host for universal/share links |
+| `EXPO_PUBLIC_TERMS_URL` / `EXPO_PUBLIC_PRIVACY_URL` | no | Legal pages |
+| `APP_LINK_HOST` | no | Build-time only: adds the iOS/Android universal-link config |
+| `SENTRY_ORG` / `SENTRY_PROJECT` | no | Enables the Sentry build plugin |
+
+Never put a service-role key in an `EXPO_PUBLIC_*` variable — everything with
+that prefix is inlined into the app bundle.
+
+## Database
+
+The schema lives in `supabase/*.sql`. There is no migration tool wired up; the
+files are written to be **idempotent** and are applied in the Supabase SQL
+editor. Apply the base file first, then the feature files once each (order
+matters only where a file references another, e.g. invites depend on
+`base_schema.sql`).
+
+| Order | File | What it adds |
+|---|---|---|
+| 1 | `base_schema.sql` | `children`, `user_children`, `calendar_events`, `user_profiles` + RLS |
+| 2 | `profile_privacy.sql` | Connected-profile RLS, `profile_directory`, exact invite lookup |
+| 3 | `children_birth_date.sql` | Cleans invalid birthdays, constrains the column |
+| 4 | `child_guardian_invites.sql` | Co-parent invites + accept/decline RPCs |
+| 5 | `push_notifications.sql` | Push tokens, Expo fan-out triggers (`pg_net`) |
+| 6 | `notification_preferences.sql` | Per-user push/reminder switches |
+| 7 | `recurring_events.sql` | Single-occurrence exceptions, persisted reminders |
+| 8 | `expenses_payer_user_id.sql` | Payer identity + backfill |
+| 9 | `expenses_extras.sql` | Categories, receipts, recurring costs, settlements |
+| 10 | `activities_weekday_migration.sql` | One-time Sunday→Monday weekday fix |
+| 11 | `chat_cleanup.sql` | `conversation_overview()`, nullable group receiver |
+| 12 | `chat_read_state.sql` | Mark-all-read RPC |
+| 13 | `chat_attachments.sql` | Private attachment bucket + policies |
+| 14 | `profile_age.sql` | Age derived from birthday |
+| 15 | `contacts_address.sql` | Contact street address |
+| 16 | `account_cleanup.sql` | Account deletion also removes stored files |
+| 17 | `demo_account.sql` | Seeds the App Store review family |
+
+Older feature files (`guardian_view_and_policies.sql`, `custody_*`, `expenses_*`,
+`friendships_schema.sql`, `chat_schema.sql`, `recurring_activities_schema.sql`,
+`contacts_schema.sql`, `delete_child.sql`, `delete_my_account.sql`,
+`user_profiles_*`, `children_*`, `profile_avatar_storage.sql`) are still needed
+on a fresh project — apply them alongside the list above where they are
+referenced.
+
+Storage buckets used by the app:
+
+- `avatars` — public; files under `<user-id>/…`
+- `receipts` — private; `<child-id>/…`, guardian-only
+- `chat-attachments` — private; `<conversation-id>/…`, participant-only
+
+Other dashboard steps:
+
+- **Auth → URL Configuration**: allow `doplan://auth/callback` and the
+  production HTTPS callback. See [docs/auth-redirects.md](./docs/auth-redirects.md).
+- **Auth → Providers**: email/password; Apple enabled for iOS.
+- **Auth → Users**: create the review account; see
+  [docs/app-store-review.md](./docs/app-store-review.md).
+- **Storage**: buckets above; upload limits are enforced in the app (8 MB).
+
+## Deep links
+
+- Scheme: `doplan://`
+- Routes: `/auth/callback`, `/invite/<invite-id>`, `/event/<event-id>`
+- Universal links: set `APP_LINK_HOST` and `EXPO_PUBLIC_APP_LINK_HOST`; the
+  association files and allow-list are covered in
+  [docs/auth-redirects.md](./docs/auth-redirects.md).
+
+## Releases
+
+1. Bump `version` / `iosBuildNumber` / `androidVersionCode` in `app-version.js`.
+2. Push to `main`. `.github/workflows/release-app.yml` runs CI and then
+   `eas build --platform ios --auto-submit` from that version bump.
+3. iOS submit uses the `ascAppId` in `eas.json`; Android submission is not wired
+   up yet (see [docs/android.md](./docs/android.md)).
+4. Build-time variables (`APP_LINK_HOST`, Sentry org/project) must exist in EAS
+   for the profile you build:
+   `eas env:create --name … --environment production`.
+
+## Tests
+
+Pure helpers have unit tests in `tests/` (dates, calendar maths, auth-link
+parsing, config guards). UI verification is manual on a simulator; the
+iOS/Android checklists live in `docs/app-store-review.md` and
+`docs/android.md`.
+
+## Troubleshooting
+
+- **Port 8081 busy**: `npx expo start --port 8082`, then point the simulator app
+  at it (`defaults write <bundle-id> RCT_jsLocation <lan-ip>:8082`).
+- **“Missing Supabase configuration”**: `.env.local` is missing or empty; copy
+  `.env.example` and restart Metro.
+- **“column … does not exist / schema cache”**: the matching SQL file has not
+  been applied, or PostgREST needs `notify pgrst, 'reload schema'` (every SQL
+  file does this).
+- **“Invalid Date / NaN years old”**: run `children_birth_date.sql` (DOP-99).
+- **Activities on the wrong day**: run `activities_weekday_migration.sql`
+  (DOP-111).
+- **Reset e-mail opens nothing**: the redirect URL is not allow-listed; see
+  `docs/auth-redirects.md`.

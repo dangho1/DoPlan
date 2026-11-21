@@ -63,7 +63,7 @@ Audit: [AUDIT.md](./AUDIT.md). Screens: [docs/screens](./docs/screens).
 | 30 | DOP-115 | iPad layout pass | In Review |
 | 31 | DOP-118 | Legal links and universal links for invites and events | In Review |
 | 32 | DOP-119 | Localisation: implement Swedish (decision: ships in v1) | In Review |
-| 33 | DOP-125 | Add README/runbook for Supabase, deep links and releases | Todo |
+| 33 | DOP-125 | Add README/runbook for Supabase, deep links and releases | In Review |
 | 34 | DOP-117 | Home: today-across-the-family summary and global search | Backlog |
 | 35 | DOP-121 | Analytics and App Store release assets | Backlog |
 | 36 | DOP-122 | Remove unused template components and assets | Backlog |
