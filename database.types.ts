@@ -682,6 +682,9 @@ export type Database = {
       }
       messages: {
         Row: {
+          attachment_name: string | null
+          attachment_type: string | null
+          attachment_url: string | null
           content: string
           conversation_id: string | null
           created_at: string | null
@@ -692,7 +695,10 @@ export type Database = {
           updated_at: string | null
         }
         Insert: {
-          content: string
+          attachment_name?: string | null
+          attachment_type?: string | null
+          attachment_url?: string | null
+          content?: string
           conversation_id?: string | null
           created_at?: string | null
           id?: string
@@ -702,6 +708,9 @@ export type Database = {
           updated_at?: string | null
         }
         Update: {
+          attachment_name?: string | null
+          attachment_type?: string | null
+          attachment_url?: string | null
           content?: string
           conversation_id?: string | null
           created_at?: string | null

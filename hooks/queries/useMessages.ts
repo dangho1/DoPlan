@@ -48,6 +48,11 @@ export function useMessages(
   })
 }
 
+export type OutgoingMessage = {
+  content?: string;
+  attachment?: { path: string; type: string; name: string };
+};
+
 export function useSendMessage(
   currentUserId: string | undefined,
   receiverId: string | undefined,
@@ -67,13 +72,18 @@ export function useSendMessage(
   }
 
   return useMutation({
-    mutationFn: async (content: string) => {
+    mutationFn: async (payload: string | OutgoingMessage) => {
+      const outgoing =
+        typeof payload === 'string' ? { content: payload } : payload;
       const { data, error } = await supabase
         .from('messages')
         .insert({
           sender_id: currentUserId!,
           receiver_id: isDirect ? receiverId! : null,
-          content,
+          content: outgoing.content ?? '',
+          attachment_url: outgoing.attachment?.path ?? null,
+          attachment_type: outgoing.attachment?.type ?? null,
+          attachment_name: outgoing.attachment?.name ?? null,
           read: false,
           conversation_id: conversationId || null,
         })
@@ -83,12 +93,17 @@ export function useSendMessage(
       if (error) throw error
       return data as Message
     },
-    onMutate: async (content) => {
+    onMutate: async (payload) => {
+      const outgoing =
+        typeof payload === 'string' ? { content: payload } : payload;
       const optimisticMsg: Message = {
         id: `optimistic-${Date.now()}`,
         sender_id: currentUserId!,
         receiver_id: isDirect ? (receiverId ?? null) : null,
-        content,
+        attachment_url: outgoing.attachment?.path ?? null,
+        attachment_type: outgoing.attachment?.type ?? null,
+        attachment_name: outgoing.attachment?.name ?? null,
+        content: outgoing.content ?? '',
         read: false,
         conversation_id: conversationId || null,
         created_at: new Date().toISOString(),

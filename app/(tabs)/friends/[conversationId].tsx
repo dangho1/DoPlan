@@ -15,6 +15,9 @@ import {
   useSendMessage,
 } from "@/hooks/queries/useMessages";
 import { useTypingIndicator } from "@/hooks/useTypingIndicator";
+import { AttachmentMessage } from "@/components/chat/AttachmentMessage";
+import * as DocumentPicker from "expo-document-picker";
+import * as ImagePicker from "expo-image-picker";
 import { supabase } from "@/lib/supabase";
 import type { Message } from "@/lib/types";
 import { Ionicons } from "@expo/vector-icons";
@@ -110,6 +113,7 @@ export default function ChatConversationScreen() {
   );
 
   const [draft, setDraft] = useState("");
+  const [uploadingAttachment, setUploadingAttachment] = useState(false);
   const [manageOpen, setManageOpen] = useState(false);
   const [selectedFriendIds, setSelectedFriendIds] = useState<string[]>([]);
   const listRef = useRef<FlatList<Message>>(null);
@@ -179,6 +183,81 @@ export default function ChatConversationScreen() {
     markMessagesRead,
     queryClient,
   ]);
+
+  const uploadAndSendAttachment = async (
+    uri: string,
+    name: string,
+    type: string,
+  ) => {
+    if (!conversationId) {
+      Alert.alert(
+        "Attachments need a saved chat",
+        "Send a message first, then try again.",
+      );
+      return;
+    }
+
+    setUploadingAttachment(true);
+    try {
+      const response = await fetch(uri);
+      const bytes = await response.arrayBuffer();
+      const safeName = name.replace(/[^a-zA-Z0-9._-]/g, "_") || "attachment";
+      const path = `${conversationId}/${Date.now()}-${safeName}`;
+      const contentType = type || "application/octet-stream";
+
+      const { error } = await supabase.storage
+        .from("chat-attachments")
+        .upload(path, bytes, { contentType, upsert: false });
+
+      if (error) throw error;
+
+      sendMessage.mutate({
+        content: "",
+        attachment: { path, type: contentType, name },
+      });
+    } catch {
+      Alert.alert("Couldn't send the attachment", "Please try again.");
+    } finally {
+      setUploadingAttachment(false);
+    }
+  };
+
+  const pickPhoto = async () => {
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ["images"],
+      quality: 0.7,
+    });
+    if (result.canceled || !result.assets[0]) return;
+
+    const asset = result.assets[0];
+    await uploadAndSendAttachment(
+      asset.uri,
+      asset.fileName || `photo-${Date.now()}.jpg`,
+      asset.mimeType || "image/jpeg",
+    );
+  };
+
+  const pickFile = async () => {
+    const result = await DocumentPicker.getDocumentAsync({
+      copyToCacheDirectory: true,
+    });
+    if (result.canceled || !result.assets[0]) return;
+
+    const asset = result.assets[0];
+    await uploadAndSendAttachment(
+      asset.uri,
+      asset.name,
+      asset.mimeType || "application/octet-stream",
+    );
+  };
+
+  const openAttachmentMenu = () => {
+    Alert.alert("Add attachment", undefined, [
+      { text: "Photo", onPress: pickPhoto },
+      { text: "File", onPress: pickFile },
+      { text: "Cancel", style: "cancel" },
+    ]);
+  };
 
   const handleSend = () => {
     const content = draft.trim();
@@ -280,12 +359,15 @@ export default function ChatConversationScreen() {
             borderBottomLeftRadius: mine ? radius.lg : 6,
           }}
         >
-          <AppText
-            variant="callout"
-            style={{ color: mine ? colors.onPrimary : colors.ink }}
-          >
-            {item.content}
-          </AppText>
+          <AttachmentMessage message={item} mine={mine} />
+          {item.content ? (
+            <AppText
+              variant="callout"
+              style={{ color: mine ? colors.onPrimary : colors.ink }}
+            >
+              {item.content}
+            </AppText>
+          ) : null}
         </View>
         <AppText
           variant="caption"
@@ -379,6 +461,26 @@ export default function ChatConversationScreen() {
             borderTopColor: colors.line,
           }}
         >
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Attach a photo or file"
+            onPress={openAttachmentMenu}
+            disabled={uploadingAttachment}
+            hitSlop={6}
+            style={{
+              width: 40,
+              height: 44,
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <Ionicons
+              name={uploadingAttachment ? "hourglass-outline" : "attach"}
+              size={22}
+              color={colors.inkSecondary}
+            />
+          </Pressable>
+
           <TextInput
             value={draft}
             onChangeText={(value) => {

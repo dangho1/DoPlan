@@ -55,7 +55,7 @@ Audit: [AUDIT.md](./AUDIT.md). Screens: [docs/screens](./docs/screens).
 | 22 | DOP-103 | Platform: decide Android scope, add Google sign-in if needed, test Android | In Review |
 | 23 | DOP-105 | Chat: remove N+1 conversation queries and clean up group message model | In Review |
 | 24 | DOP-106 | Chat: pagination, read receipts, typing indicators and mark-all-read | In Review |
-| 25 | DOP-112 | Chat: add photo and file attachments | Todo |
+| 25 | DOP-112 | Chat: add photo and file attachments | In Review |
 | 26 | DOP-107 | Profile: derive age from birth date and allow birthday editing | Todo |
 | 27 | DOP-108 | Contacts and activities: search, contact import and address field | Todo |
 | 28 | DOP-110 | Avatar upload validation and account-deletion storage cleanup | Todo |
