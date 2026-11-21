@@ -219,6 +219,11 @@ export const scheduleEventAlert = async ({
     return;
   }
 
+  if (!(await eventAlertsEnabled())) {
+    await cancelEventAlert(eventId);
+    return;
+  }
+
   if (!(await ensureNotificationPermission())) return;
 
   const eventStartMs = new Date(startTimeISO).getTime();
@@ -283,6 +288,11 @@ export const scheduleActivityAlert = async ({
   if (minutesBefore === null) {
     await cancelEventAlert(key);
     await persistReminder({ activityId, minutesBefore: null });
+    return;
+  }
+
+  if (!(await eventAlertsEnabled())) {
+    await cancelEventAlert(key);
     return;
   }
 
@@ -351,4 +361,27 @@ export const rescheduleEventAlertFromPreference = async ({
     childName,
     minutesBefore,
   });
+};
+
+/** Whether the user still wants local event/activity reminders (DOP-120). */
+export const eventAlertsEnabled = async () => {
+  try {
+    const { data } = await supabase
+      .from("notification_preferences")
+      .select("event_alerts_enabled")
+      .maybeSingle();
+    return data?.event_alerts_enabled ?? true;
+  } catch {
+    return true;
+  }
+};
+
+/** Turn every scheduled reminder off and forget the local map. */
+export const cancelAllEventAlerts = async () => {
+  try {
+    await Notifications.cancelAllScheduledNotificationsAsync();
+  } catch {
+    // Nothing scheduled.
+  }
+  await saveEventAlertMap({});
 };

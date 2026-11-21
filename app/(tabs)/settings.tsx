@@ -1,9 +1,10 @@
+import { Ionicons } from "@expo/vector-icons";
 import { deleteCurrentUserAccount } from "@/lib/accountService";
 import { useTheme } from "@/hooks/useTheme";
 import { version } from "@/app-version";
 import { router } from "expo-router";
 import React, { useState } from "react";
-import { Alert, View } from "react-native";
+import { Alert, Pressable, View } from "react-native";
 import { KeyboardAwareScrollView, KeyboardToolbar } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
@@ -113,6 +114,36 @@ export default function SettingsScreen() {
                 disabled={loading}
               />
             </View>
+          </Card>
+        </Section>
+
+        <Section title="Preferences">
+          <Card padded={false}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Notification settings"
+              onPress={() => router.push("/notifications")}
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: spacing.md,
+                padding: spacing.lg,
+              }}
+            >
+              <Ionicons
+                name="notifications-outline"
+                size={20}
+                color={colors.ink}
+              />
+              <AppText variant="callout" style={{ flex: 1 }}>
+                Notifications
+              </AppText>
+              <Ionicons
+                name="chevron-forward"
+                size={18}
+                color={colors.inkTertiary}
+              />
+            </Pressable>
           </Card>
         </Section>
 

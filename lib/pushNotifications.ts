@@ -43,6 +43,13 @@ export async function registerPushNotifications(userId: string): Promise<void> {
       });
     }
 
+    const { data: preferences } = await supabase
+      .from("notification_preferences")
+      .select("push_enabled")
+      .maybeSingle();
+
+    if (preferences && preferences.push_enabled === false) return;
+
     const existing = await Notifications.getPermissionsAsync();
     let status = existing.status;
     if (status !== "granted") {

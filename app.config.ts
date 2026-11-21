@@ -71,7 +71,13 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   plugins: [
     "expo-router",
     "expo-apple-authentication",
-    "expo-notifications",
+    [
+      "expo-notifications",
+      {
+        icon: "./assets/images/notification-icon.png",
+        color: "#2E6B55",
+      },
+    ],
     ...(sentryPlugin ? [sentryPlugin] : []),
     [
       "expo-splash-screen",

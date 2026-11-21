@@ -51,7 +51,7 @@ Audit: [AUDIT.md](./AUDIT.md). Screens: [docs/screens](./docs/screens).
 | 18 | DOP-109 | Onboarding after signup: add first child and invite a co-parent | In Review |
 | 19 | DOP-113 | Offline cache and explicit error/retry states | In Review |
 | 20 | DOP-116 | Dark mode and accessibility sweep of legacy calendar/custody UI | In Review |
-| 21 | DOP-120 | Notification settings screen and Android notification assets | Todo |
+| 21 | DOP-120 | Notification settings screen and Android notification assets | In Review |
 | 22 | DOP-103 | Platform: decide Android scope, add Google sign-in if needed, test Android | Todo |
 | 23 | DOP-105 | Chat: remove N+1 conversation queries and clean up group message model | Todo |
 | 24 | DOP-106 | Chat: pagination, read receipts, typing indicators and mark-all-read | Todo |
