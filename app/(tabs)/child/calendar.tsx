@@ -45,6 +45,7 @@ import {
   DateField,
   Field,
   Sheet,
+  Segmented,
   TimeField,
 } from "../../../components/ui";
 import { spacing } from "@/constants/theme";
@@ -96,6 +97,13 @@ const EMPTY_OVERRIDE_DRAFT: CustodyOverrideDraft = {
 };
 
 const formatTimeUnit = (value: number) => value.toString().padStart(2, "0");
+
+/** Monday 00:00 of the week containing `date`. */
+const startOfWeek = (date: Date) => {
+  const monday = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  monday.setDate(monday.getDate() - getDayOfWeekMondayIndex(monday));
+  return monday;
+};
 
 const normalizeClockTime = (value: string) => {
   const [rawHour = "0", rawMinute = "0"] = value.split(":");
@@ -152,6 +160,10 @@ export default function Calendar({
   const [custodyModalVisible, setCustodyModalVisible] = useState(false);
   const [fabMenuVisible, setFabMenuVisible] = useState(false);
   const [selectedDate, setSelectedDate] = useState<Date | null>(null);
+  const [calendarMode, setCalendarMode] = useState<"month" | "week">("month");
+  const [weekStart, setWeekStart] = useState<Date>(() =>
+    startOfWeek(new Date()),
+  );
   const [selectedEvent, setSelectedEvent] = useState<any>(null);
   const [newEventName, setNewEventName] = useState("");
   const [newEventLocation, setNewEventLocation] = useState("");
@@ -1267,6 +1279,14 @@ export default function Calendar({
     }
   };
 
+  const navigateWeek = (direction: "prev" | "next") => {
+    setWeekStart((previous) => {
+      const next = new Date(previous);
+      next.setDate(next.getDate() + (direction === "next" ? 7 : -7));
+      return next;
+    });
+  };
+
   const navigateMonth = (direction: "prev" | "next") => {
     const newMonth = new Date(currentMonth);
     if (direction === "prev") {
@@ -1966,6 +1986,142 @@ export default function Calendar({
     );
   };
 
+  const renderWeekView = () => {
+    const weekDays = Array.from({ length: 7 }, (_, index) => {
+      const day = new Date(weekStart);
+      day.setDate(weekStart.getDate() + index);
+      return day;
+    });
+    const todayKey = formatLocalDateKey(new Date());
+
+    return (
+      <ScrollView
+        style={styles.calendarScroll}
+        contentContainerStyle={{
+          paddingHorizontal: spacing.lg,
+          paddingTop: spacing.sm,
+          paddingBottom: tabBarHeight + 140,
+        }}
+        showsVerticalScrollIndicator={false}
+      >
+        {weekDays.map((date) => {
+          const dayEvents = getEventsForDate(date);
+          const override = getCustodyOverrideForDate(date);
+          const isToday = formatLocalDateKey(date) === todayKey;
+
+          return (
+            <Pressable
+              key={formatLocalDateKey(date)}
+              accessibilityRole="button"
+              accessibilityLabel={`Open ${date.toLocaleDateString(undefined, {
+                weekday: "long",
+                day: "numeric",
+                month: "long",
+              })}`}
+              onPress={() => {
+                setSelectedDate(date);
+                setDayViewModalVisible(true);
+              }}
+              style={({ pressed }) => ({
+                flexDirection: "row",
+                gap: spacing.md,
+                padding: spacing.md,
+                marginBottom: spacing.sm,
+                borderRadius: 16,
+                borderWidth: 1,
+                borderColor: isToday ? theme.tint : theme.border,
+                backgroundColor: pressed ? theme.primarySoft : theme.cardBackground,
+              })}
+            >
+              <View style={{ width: 48, alignItems: "center" }}>
+                <AppText variant="caption" tone="secondary">
+                  {date.toLocaleDateString(undefined, { weekday: "short" })}
+                </AppText>
+                <AppText
+                  variant="headline"
+                  tone={isToday ? "primary" : "default"}
+                >
+                  {date.getDate()}
+                </AppText>
+                {override ? (
+                  <View
+                    style={{
+                      width: 8,
+                      height: 8,
+                      borderRadius: 4,
+                      marginTop: 4,
+                      backgroundColor: getCustodyOverrideColor(override),
+                    }}
+                  />
+                ) : null}
+              </View>
+
+              <View style={{ flex: 1, gap: 4 }}>
+                {dayEvents.length === 0 ? (
+                  <AppText variant="footnote" tone="muted">
+                    Nothing planned
+                  </AppText>
+                ) : (
+                  dayEvents.slice(0, 3).map((event) => {
+                    const isRecurring =
+                      "isRecurring" in event && event.isRecurring;
+                    const eventColor =
+                      isRecurring && "color" in event && event.color
+                        ? event.color
+                        : theme.tint;
+                    const time = getTimeFromEventValue(event.start_time);
+
+                    return (
+                      <View
+                        key={event.id}
+                        style={{
+                          flexDirection: "row",
+                          alignItems: "center",
+                          gap: 6,
+                        }}
+                      >
+                        <View
+                          style={{
+                            width: 3,
+                            height: 16,
+                            borderRadius: 2,
+                            backgroundColor: eventColor,
+                          }}
+                        />
+                        <AppText
+                          variant="footnote"
+                          numberOfLines={1}
+                          style={{ flex: 1 }}
+                        >
+                          {event.activity_name}
+                        </AppText>
+                        {time ? (
+                          <AppText variant="caption" tone="muted">
+                            {time}
+                          </AppText>
+                        ) : null}
+                      </View>
+                    );
+                  })
+                )}
+                {dayEvents.length > 3 ? (
+                  <AppText variant="caption" tone="muted">
+                    +{dayEvents.length - 3} more
+                  </AppText>
+                ) : null}
+                {override ? (
+                  <AppText variant="caption" tone="secondary" numberOfLines={1}>
+                    One-off change · {getCustodyOverrideAssigneeLabel(override)}
+                  </AppText>
+                ) : null}
+              </View>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+    );
+  };
+
   const monthNames = [
     "January",
     "February",
@@ -2034,7 +2190,10 @@ export default function Calendar({
             ) : null}
           </View>
           <TouchableOpacity
-            onPress={() => setCurrentMonth(new Date())}
+            onPress={() => {
+              setCurrentMonth(new Date());
+              setWeekStart(startOfWeek(new Date()));
+            }}
             style={[styles.todayButton, { backgroundColor: theme.primarySoft }]}
             accessibilityRole="button"
             accessibilityLabel="Jump to today"
@@ -2067,9 +2226,69 @@ export default function Calendar({
             <Ionicons name="chevron-forward" size={20} color={theme.text} />
           </TouchableOpacity>
         </View>
+
+        <View style={{ marginTop: spacing.md }}>
+          {/* Month + week cover the shared-calendar use cases. A year view was
+              considered for v1 and deliberately left out: the grid would show
+              no event detail on a phone and the month view already jumps by
+              month. Revisit if usage data asks for it. */}
+          <Segmented
+            compact
+            options={[
+              { value: "month", label: "Month" },
+              { value: "week", label: "Week" },
+            ]}
+            value={calendarMode}
+            onChange={(mode) => {
+              setCalendarMode(mode);
+              if (mode === "week") {
+                setWeekStart(startOfWeek(selectedDate ?? new Date()));
+              }
+            }}
+          />
+        </View>
+
+        {calendarMode === "week" ? (
+          <View style={styles.monthControls}>
+            <TouchableOpacity
+              onPress={() => navigateWeek("prev")}
+              style={styles.navButton}
+              accessibilityRole="button"
+              accessibilityLabel="Previous week"
+            >
+              <Ionicons name="chevron-back" size={20} color={theme.text} />
+            </TouchableOpacity>
+            <AppText variant="subhead">
+              {weekStart.toLocaleDateString(undefined, {
+                day: "numeric",
+                month: "short",
+              })}
+              {" – "}
+              {new Date(
+                weekStart.getFullYear(),
+                weekStart.getMonth(),
+                weekStart.getDate() + 6,
+              ).toLocaleDateString(undefined, {
+                day: "numeric",
+                month: "short",
+                year: "numeric",
+              })}
+            </AppText>
+            <TouchableOpacity
+              onPress={() => navigateWeek("next")}
+              style={styles.navButton}
+              accessibilityRole="button"
+              accessibilityLabel="Next week"
+            >
+              <Ionicons name="chevron-forward" size={20} color={theme.text} />
+            </TouchableOpacity>
+          </View>
+        ) : null}
       </View>
 
       {/* Calendar Grid */}
+      {calendarMode === "month" ? (
+        <>
       <View style={styles.calendarWrapper}>
         {/* Day Names */}
         <View
@@ -2264,6 +2483,11 @@ export default function Calendar({
             ))}
           </View>
         </ScrollView>
+      </View>
+        </>
+      ) : (
+        renderWeekView()
+      )}
 
         {/* Floating Action Button */}
         <View style={[styles.fabContainer, { bottom: tabBarHeight + 16 }]}>
@@ -2301,7 +2525,6 @@ export default function Calendar({
             <Ionicons name={fabMenuVisible ? "close" : "add"} size={28} color="#FFFFFF" />
           </TouchableOpacity>
         </View>
-      </View>
 
       {/* Day View Modal */}
       <Modal
