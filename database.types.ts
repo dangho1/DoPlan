@@ -73,6 +73,7 @@ export type Database = {
           avatar_url: string | null
           color: string | null
           created_at: string | null
+          created_by: string | null
           currency: string | null
           date_of_birth: string | null
           id: string
@@ -82,6 +83,7 @@ export type Database = {
           avatar_url?: string | null
           color?: string | null
           created_at?: string | null
+          created_by?: string | null
           currency?: string | null
           date_of_birth?: string | null
           id?: string
@@ -91,6 +93,7 @@ export type Database = {
           avatar_url?: string | null
           color?: string | null
           created_at?: string | null
+          created_by?: string | null
           currency?: string | null
           date_of_birth?: string | null
           id?: string

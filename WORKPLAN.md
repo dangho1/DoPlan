@@ -37,7 +37,7 @@ Audit: [AUDIT.md](./AUDIT.md). Screens: [docs/screens](./docs/screens).
 | 4 | DOP-99 | Data: fix invalid child birth dates and validate on save | In Review |
 | 5 | DOP-89 | Auth: allow-list password-reset redirects and add a universal link | In Review |
 | 6 | DOP-94 | Auth: add a demo/review account and resend-confirmation flow | In Review |
-| 7 | DOP-95 | Database: version the base schema and RLS policies | Todo |
+| 7 | DOP-95 | Database: version the base schema and RLS policies | In Review |
 | 8 | DOP-91 | Privacy: stop profile email enumeration | Todo |
 | 9 | DOP-96 | Co-parent access: replace silent grant with an invite/consent flow | Todo |
 | 10 | DOP-92 | Push notifications for messages, invites, custody and expenses | Todo |
