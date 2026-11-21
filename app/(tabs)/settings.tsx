@@ -11,6 +11,7 @@ import {
   AppText,
   Button,
   Card,
+  Chip,
   Field,
   ScreenHeader,
   Section,
@@ -19,11 +20,13 @@ import {
 import { supabase } from "../../lib/supabase";
 import { getAuthRedirectUrl } from "../../lib/authRedirect";
 import { PRIVACY_URL, SUPPORT_EMAIL, TERMS_URL } from "../../lib/appLinks";
+import { useLanguage } from "../../lib/i18n";
 
 const DELETE_CONFIRMATION = "DELETE";
 
 export default function SettingsScreen() {
   const { colors, spacing } = useTheme();
+  const { language, setLanguage, t } = useLanguage();
   const insets = useSafeAreaInsets();
   const [loading, setLoading] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -118,7 +121,25 @@ export default function SettingsScreen() {
           </Card>
         </Section>
 
-        <Section title="Preferences">
+        <Section
+          title={t("settings.language")}
+          description={t("settings.languageDescription")}
+        >
+          <View style={{ flexDirection: "row", gap: spacing.sm }}>
+            <Chip
+              label="English"
+              selected={language === "en"}
+              onPress={() => setLanguage("en")}
+            />
+            <Chip
+              label="Svenska"
+              selected={language === "sv"}
+              onPress={() => setLanguage("sv")}
+            />
+          </View>
+        </Section>
+
+        <Section title={t("settings.preferences")}>
           <Card padded={false}>
             <Pressable
               accessibilityRole="button"
@@ -137,7 +158,7 @@ export default function SettingsScreen() {
                 color={colors.ink}
               />
               <AppText variant="callout" style={{ flex: 1 }}>
-                Notifications
+                {t("settings.notifications")}
               </AppText>
               <Ionicons
                 name="chevron-forward"
@@ -164,20 +185,20 @@ export default function SettingsScreen() {
           />
         </Section>
 
-        <Section title="Legal">
+        <Section title={t("settings.legal")}>
           <Card padded={false}>
             <LegalRow
-              label="Terms of Service"
+              label={t("settings.terms")}
               icon="document-text-outline"
               onPress={() => Linking.openURL(TERMS_URL)}
             />
             <LegalRow
-              label="Privacy Policy"
+              label={t("settings.privacy")}
               icon="lock-closed-outline"
               onPress={() => Linking.openURL(PRIVACY_URL)}
             />
             <LegalRow
-              label="Contact support"
+              label={t("settings.support")}
               icon="mail-outline"
               onPress={() => Linking.openURL(`mailto:${SUPPORT_EMAIL}`)}
             />
@@ -236,6 +257,7 @@ function LegalRow({
   onPress: () => void;
 }) {
   const { colors, spacing } = useTheme();
+  const { language, setLanguage, t } = useLanguage();
 
   return (
     <Pressable

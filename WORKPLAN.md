@@ -60,7 +60,7 @@ Audit: [AUDIT.md](./AUDIT.md). Screens: [docs/screens](./docs/screens).
 | 27 | DOP-108 | Contacts and activities: search, contact import and address field | In Review |
 | 28 | DOP-110 | Avatar upload validation and account-deletion storage cleanup | In Review |
 | 29 | DOP-114 | Signed-in polish: sheet keyboard room, skeleton loaders, photo permission UX | In Review |
-| 30 | DOP-115 | iPad layout pass | Todo |
+| 30 | DOP-115 | iPad layout pass | In Review |
 | 31 | DOP-118 | Legal links and universal links for invites and events | In Review |
 | 32 | DOP-119 | Localisation: implement Swedish (decision: ships in v1) | Todo |
 | 33 | DOP-125 | Add README/runbook for Supabase, deep links and releases | Todo |

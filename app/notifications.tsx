@@ -26,6 +26,7 @@ import {
 } from "@/hooks/queries/useNotificationPreferences";
 import { useTheme } from "@/hooks/useTheme";
 import { cancelAllEventAlerts } from "@/lib/eventNotifications";
+import { useLanguage } from "@/lib/i18n";
 import {
   registerPushNotifications,
   unregisterPushNotifications,
@@ -39,6 +40,7 @@ import {
 export default function NotificationSettingsScreen() {
   const router = useRouter();
   const { colors, spacing } = useTheme();
+  const { t } = useLanguage();
   const insets = useSafeAreaInsets();
   const { data: currentUser } = useCurrentUser();
   const userId = currentUser?.id;
@@ -115,8 +117,8 @@ export default function NotificationSettingsScreen() {
   return (
     <Screen>
       <ScreenHeader
-        title="Notifications"
-        subtitle="Choose what reaches you."
+        title={t("notifications.title")}
+        subtitle={t("notifications.subtitle")}
         showBack
         onBack={() => router.back()}
       />
@@ -135,10 +137,10 @@ export default function NotificationSettingsScreen() {
           <View style={rowStyle}>
             <View style={{ flex: 1 }}>
               <AppText variant="callout" weight="600">
-                Push notifications
+                {t("notifications.push")}
               </AppText>
               <AppText variant="caption" tone="secondary">
-                Messages, co-parent invites, custody changes and new expenses.
+                {t("notifications.pushDescription")}
               </AppText>
             </View>
             <Switch
@@ -154,10 +156,10 @@ export default function NotificationSettingsScreen() {
           <View style={rowStyle}>
             <View style={{ flex: 1 }}>
               <AppText variant="callout" weight="600">
-                Event reminders
+                {t("notifications.reminders")}
               </AppText>
               <AppText variant="caption" tone="secondary">
-                Alerts before a calendar event or a weekly activity.
+                {t("notifications.remindersDescription")}
               </AppText>
             </View>
             <Switch
@@ -170,11 +172,11 @@ export default function NotificationSettingsScreen() {
         </Card>
 
         <Section
-          title="System permission"
+          title={t("notifications.permission")}
           description={
             permission === "granted"
-              ? "DoPlan is allowed to send notifications on this device."
-              : "Notifications are off at the system level, so nothing can reach you until this is enabled."
+              ? t("notifications.allowed")
+              : t("notifications.blocked")
           }
         >
           <View style={rowStyle}>
@@ -199,7 +201,7 @@ export default function NotificationSettingsScreen() {
           </View>
           {permission !== "granted" ? (
             <Button
-              label="Open system settings"
+              label={t("notifications.openSettings")}
               variant="secondary"
               icon="settings-outline"
               onPress={() => Linking.openSettings()}
@@ -214,7 +216,7 @@ export default function NotificationSettingsScreen() {
           style={{ alignSelf: "center", paddingVertical: spacing.lg }}
         >
           <AppText variant="footnote" tone="muted">
-            Refresh status
+            {t("notifications.refresh")}
           </AppText>
         </Pressable>
       </ScrollView>

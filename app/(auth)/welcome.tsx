@@ -1,6 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import * as AppleAuthentication from "expo-apple-authentication";
 import { PRIVACY_URL, TERMS_URL } from "@/lib/appLinks";
+import { useLanguage } from "@/lib/i18n";
 import React, { useState } from "react";
 import {
   Alert,
@@ -24,6 +25,7 @@ export default function WelcomeScreen({ onEmailSignUp, onLogin }: WelcomeScreenP
   const { colors, spacing, isDark } = useTheme();
   const insets = useSafeAreaInsets();
   const [appleLoading, setAppleLoading] = useState(false);
+  const { t } = useLanguage();
 
   async function signInWithApple() {
     if (appleLoading) return;
@@ -102,7 +104,7 @@ export default function WelcomeScreen({ onEmailSignUp, onLogin }: WelcomeScreenP
         <LogoMark size={72} />
 
         <AppText variant="display" align="center" style={{ marginTop: spacing.xxl }}>
-          One family,{"\n"}one plan.
+          {t("welcome.title")}
         </AppText>
 
         <AppText
@@ -111,7 +113,7 @@ export default function WelcomeScreen({ onEmailSignUp, onLogin }: WelcomeScreenP
           align="center"
           style={{ marginTop: spacing.md, maxWidth: 300 }}
         >
-          Share the calendar, the pickup runs and the costs — without another group chat.
+          {t("welcome.subtitle")}
         </AppText>
       </View>
 
@@ -131,7 +133,7 @@ export default function WelcomeScreen({ onEmailSignUp, onLogin }: WelcomeScreenP
         ) : null}
 
         <Button
-          label="Continue with email"
+          label={t("welcome.email")}
           size="lg"
           onPress={onEmailSignUp}
           icon="mail-outline"
@@ -145,31 +147,31 @@ export default function WelcomeScreen({ onEmailSignUp, onLogin }: WelcomeScreenP
           style={{ alignItems: "center", paddingVertical: spacing.md }}
         >
           <AppText variant="callout" tone="secondary">
-            Already have an account?{" "}
+            {t("welcome.haveAccount")}{" "}
             <AppText variant="callout" tone="primary" weight="600">
-              Sign in
+              {t("welcome.signIn")}
             </AppText>
           </AppText>
         </Pressable>
 
         <AppText variant="caption" tone="muted" align="center" style={{ marginTop: spacing.sm }}>
-          By continuing you agree to the{" "}
+          {t("welcome.termsPrefix")}{" "}
           <AppText
             variant="caption"
             tone="primary"
             accessibilityRole="link"
             onPress={() => Linking.openURL(TERMS_URL)}
           >
-            Terms of Service
+            {t("welcome.terms")}
           </AppText>
-          {" "}and{" "}
+          {" "}{t("welcome.and")}{" "}
           <AppText
             variant="caption"
             tone="primary"
             accessibilityRole="link"
             onPress={() => Linking.openURL(PRIVACY_URL)}
           >
-            Privacy Policy
+            {t("welcome.privacy")}
           </AppText>
           .
         </AppText>
@@ -187,9 +189,16 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
+    width: "100%",
+    maxWidth: 480,
+    alignSelf: "center",
   },
   actions: {
     gap: 10,
+    width: "100%",
+    maxWidth: 480,
+    alignSelf: "center",
+    paddingBottom: 16,
   },
   appleButton: {
     width: "100%",

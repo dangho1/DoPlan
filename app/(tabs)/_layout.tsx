@@ -1,10 +1,12 @@
 import { TabBarIcon } from "@/components/navigation/TabBarIcon";
 import { useTheme } from "@/hooks/useTheme";
+import { useLanguage } from "@/lib/i18n";
 import { Tabs } from "expo-router";
 import React from "react";
 
 export default function TabLayout() {
   const { colors } = useTheme();
+  const { t } = useLanguage();
 
   return (
     <Tabs
@@ -34,7 +36,7 @@ export default function TabLayout() {
       <Tabs.Screen
         name="index"
         options={{
-          title: "Home",
+          title: t("tab.home"),
           tabBarIcon: ({ color, focused }) => (
             <TabBarIcon name={focused ? "home" : "home-outline"} color={color} size={24} />
           ),
@@ -43,7 +45,7 @@ export default function TabLayout() {
       <Tabs.Screen
         name="friends"
         options={{
-          title: "Messages",
+          title: t("tab.messages"),
           tabBarIcon: ({ color, focused }) => (
             <TabBarIcon
               name={focused ? "chatbubble" : "chatbubble-outline"}
@@ -56,7 +58,7 @@ export default function TabLayout() {
       <Tabs.Screen
         name="combined-calendar"
         options={{
-          title: "Calendar",
+          title: t("tab.calendar"),
           tabBarIcon: ({ color, focused }) => (
             <TabBarIcon name={focused ? "calendar" : "calendar-outline"} color={color} size={24} />
           ),
@@ -65,7 +67,7 @@ export default function TabLayout() {
       <Tabs.Screen
         name="profile"
         options={{
-          title: "Profile",
+          title: t("tab.profile"),
           tabBarIcon: ({ color, focused }) => (
             <TabBarIcon name={focused ? "person" : "person-outline"} color={color} size={24} />
           ),

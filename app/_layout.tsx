@@ -16,6 +16,7 @@ import { useColorScheme } from "../hooks/useColorScheme";
 import { usePushNotifications } from "../hooks/usePushNotifications";
 import { isRecoveryUrl, parseAuthLink } from "../lib/authLinking";
 import { initCrashReporting, setCrashReportingUser } from "../lib/crashReporting";
+import { hydrateLanguage } from "../lib/i18n";
 import { supabase } from "../lib/supabase";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 
@@ -23,6 +24,7 @@ export { ErrorBoundary } from "../components/ErrorBoundary";
 
 // Start crash reporting before anything else runs so early crashes are caught.
 initCrashReporting();
+hydrateLanguage();
 
 // Retry transient failures a couple of times, then show an explicit error
 // state. Queries are kept for a day so a cold start can paint cached data

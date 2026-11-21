@@ -7,6 +7,7 @@ import {
 import { useUpcomingEvents } from "@/hooks/queries/useUpcomingEvents";
 import { useUserProfile } from "@/hooks/queries/useUserProfile";
 import { useTheme } from "@/hooks/useTheme";
+import { useLanguage } from "@/lib/i18n";
 import type { Child } from "@/lib/types";
 import { Ionicons } from "@expo/vector-icons";
 import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
@@ -136,6 +137,7 @@ function ChildCard({ child, index, onPress }: ChildCardProps) {
 export default function HomeScreen() {
   const router = useRouter();
   const { colors, spacing } = useTheme();
+  const { t } = useLanguage();
   const tabBarHeight = useBottomTabBarHeight();
 
   const { data: currentUser } = useCurrentUser();
@@ -173,9 +175,9 @@ export default function HomeScreen() {
   const displayName = profile?.first_name || profile?.display_name || "";
   const greeting = (() => {
     const hour = new Date().getHours();
-    if (hour < 12) return "Good morning";
-    if (hour < 18) return "Good afternoon";
-    return "Good evening";
+    if (hour < 12) return t("home.morning");
+    if (hour < 18) return t("home.afternoon");
+    return t("home.evening");
   })();
 
   const openAddChild = () => {
@@ -327,16 +329,15 @@ export default function HomeScreen() {
               </View>
               <View style={{ flex: 1 }}>
                 <AppText variant="callout" weight="600">
-                  Share {childWithoutCoParent.name} with a co-parent
+                  {t("home.shareWith", { name: childWithoutCoParent.name })}
                 </AppText>
                 <AppText variant="caption" tone="secondary">
-                  They see the calendar, expenses and custody plan — after they
-                  accept.
+                  {t("home.shareBody")}
                 </AppText>
               </View>
             </View>
             <Button
-              label="Send invite"
+              label={t("home.sendInvite")}
               variant="secondary"
               onPress={() => openInvite(childWithoutCoParent)}
               style={{ marginTop: spacing.md }}
@@ -351,21 +352,21 @@ export default function HomeScreen() {
           </View>
         ) : childrenFailed && children.length === 0 ? (
           <ErrorState
-            title="Couldn't load your family"
+            title={t("home.failedTitle")}
             onRetry={() => refetch()}
           />
         ) : children.length === 0 ? (
           <EmptyState
             icon="people-outline"
-            title="Add your first child"
-            message="Their calendar, activities, contacts and shared costs live here."
-            actionLabel="Add a child"
+            title={t("home.emptyTitle")}
+            message={t("home.emptyMessage")}
+            actionLabel={t("home.addChild")}
             onAction={openAddChild}
           />
         ) : (
           <>
             <AppText variant="subhead" style={{ marginBottom: spacing.md }}>
-              {children.length === 1 ? "Your child" : "Your children"}
+              {children.length === 1 ? t("home.child") : t("home.children")}
             </AppText>
 
             {children.map((child, index) => (
@@ -388,7 +389,7 @@ export default function HomeScreen() {
             ))}
 
             <Button
-              label="Add another child"
+              label={t("home.addAnother")}
               variant="ghost"
               icon="add"
               onPress={openAddChild}
