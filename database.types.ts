@@ -101,6 +101,39 @@ export type Database = {
         }
         Relationships: []
       }
+      child_guardian_invites: {
+        Row: {
+          child_id: string
+          created_at: string
+          email: string
+          id: string
+          invited_by: string
+          invited_user_id: string
+          responded_at: string | null
+          status: string
+        }
+        Insert: {
+          child_id: string
+          created_at?: string
+          email: string
+          id?: string
+          invited_by: string
+          invited_user_id: string
+          responded_at?: string | null
+          status?: string
+        }
+        Update: {
+          child_id?: string
+          created_at?: string
+          email?: string
+          id?: string
+          invited_by?: string
+          invited_user_id?: string
+          responded_at?: string | null
+          status?: string
+        }
+        Relationships: []
+      }
       contacts: {
         Row: {
           child_id: string
@@ -912,6 +945,28 @@ export type Database = {
           email: string
           friend_id: string
         }[]
+      }
+      invite_child_guardian: {
+        Args: { p_child: string; p_email: string }
+        Returns: Json
+      }
+      list_my_child_invites: {
+        Args: never
+        Returns: {
+          child_id: string
+          child_name: string
+          created_at: string
+          invite_id: string
+          inviter_name: string
+        }[]
+      }
+      revoke_child_guardian_invite: {
+        Args: { p_invite: string }
+        Returns: Json
+      }
+      respond_child_guardian_invite: {
+        Args: { p_accept: boolean; p_invite: string }
+        Returns: Json
       }
       is_placeholder_display_name: {
         Args: { input_text: string }

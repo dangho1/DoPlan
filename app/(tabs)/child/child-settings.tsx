@@ -3,6 +3,11 @@ import { ageLabel, formatBirthDate, isValidBirthDate } from "@/lib/dateUtils";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useTheme } from "@/hooks/useTheme";
 import { useDeleteChild } from "@/hooks/queries/useChildren";
+import {
+  useChildGuardianInvites,
+  useInviteChildGuardian,
+  useRevokeChildInvite,
+} from "@/hooks/queries/useChildInvites";
 import type { Child } from "@/lib/types";
 import { useQueryClient } from "@tanstack/react-query";
 import { Ionicons } from "@expo/vector-icons";
@@ -59,12 +64,16 @@ export default function ChildSettings({
   const { data: currentUser } = useCurrentUser();
   const deleteChild = useDeleteChild(currentUser?.id);
   const queryClient = useQueryClient();
+  const inviteGuardian = useInviteChildGuardian(resolvedChildId);
+  const { data: pendingInvites = [] } = useChildGuardianInvites(resolvedChildId);
+  const revokeInvite = useRevokeChildInvite(resolvedChildId);
 
   const [loading, setLoading] = useState(true);
   const [parents, setParents] = useState<Parent[]>([]);
   const [searchEmail, setSearchEmail] = useState("");
   const [searching, setSearching] = useState(false);
   const [parentError, setParentError] = useState<string | null>(null);
+  const [inviteNotice, setInviteNotice] = useState<string | null>(null);
 
   const [editingChild, setEditingChild] = useState(false);
   const [currentChildName, setCurrentChildName] = useState(initialChildName);
@@ -244,7 +253,7 @@ export default function ChildSettings({
     onChildUpdated?.();
   };
 
-  const handleAddParent = async () => {
+  const handleInviteParent = async () => {
     if (!searchEmail.trim()) {
       setParentError("Enter the email they signed up with.");
       return;
@@ -253,44 +262,30 @@ export default function ChildSettings({
     setSearching(true);
     setParentError(null);
 
-    const { data: inviteMatches, error: userError } = await supabase.rpc(
-      "find_profile_for_invite",
-      { candidate_email: searchEmail.trim().toLowerCase() },
-    );
-    const userData = inviteMatches?.[0] ?? null;
+    try {
+      const { status, displayName } = await inviteGuardian.mutateAsync(
+        searchEmail.trim(),
+      );
 
-    if (userError || !userData) {
+      if (status === "invited") {
+        setSearchEmail("");
+        setInviteNotice(
+          `${displayName ?? "They"} will see your invite next time they open DoPlan.`,
+        );
+      } else if (status === "already_guardian") {
+        setParentError("They already have access.");
+      } else if (status === "not_found") {
+        setParentError("No DoPlan account uses that email.");
+      } else if (status === "not_allowed") {
+        setParentError("You can't invite guardians for this child.");
+      } else {
+        setParentError("Couldn't send the invite. Please try again.");
+      }
+    } catch {
+      setParentError("Couldn't send the invite. Please try again.");
+    } finally {
       setSearching(false);
-      setParentError("No DoPlan account uses that email.");
-      return;
     }
-
-    const { data: existing } = await supabase
-      .from("user_children")
-      .select("user_id")
-      .eq("user_id", userData.user_id)
-      .eq("child_id", resolvedChildId)
-      .maybeSingle();
-
-    if (existing) {
-      setSearching(false);
-      setParentError("They already have access.");
-      return;
-    }
-
-    const { error: linkError } = await supabase
-      .from("user_children")
-      .insert([{ user_id: userData.user_id, child_id: resolvedChildId }]);
-
-    setSearching(false);
-
-    if (linkError) {
-      setParentError("Couldn't add them. Please try again.");
-      return;
-    }
-
-    setSearchEmail("");
-    fetchParents();
   };
 
   const handleRemoveParent = (parent: Parent) => {
@@ -561,8 +556,39 @@ export default function ChildSettings({
                 gap: spacing.sm,
               }}
             >
+              {pendingInvites.map((invite) => (
+                <View
+                  key={invite.id}
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: spacing.md,
+                  }}
+                >
+                  <Avatar name={invite.email} size={40} color={colors.primarySoft} />
+                  <View style={{ flex: 1 }}>
+                    <AppText variant="callout" numberOfLines={1}>
+                      {invite.email}
+                    </AppText>
+                    <AppText variant="caption" tone="secondary">
+                      Invite pending
+                    </AppText>
+                  </View>
+                  <IconButtonTrash
+                    label="Cancel invite"
+                    onPress={() =>
+                      revokeInvite.mutate(invite.id, {
+                        onError: () =>
+                          Alert.alert("Couldn't cancel", "Please try again."),
+                      })
+                    }
+                  />
+                </View>
+              ))}
+
               <AppText variant="footnote" tone="secondary">
-                Add a parent by the email they signed up with.
+                Invite another parent by the email they signed up with. They get
+                access only after they accept.
               </AppText>
               <Field
                 label=""
@@ -570,6 +596,7 @@ export default function ChildSettings({
                 onChangeText={(value) => {
                   setSearchEmail(value);
                   setParentError(null);
+                  setInviteNotice(null);
                 }}
                 error={parentError}
                 placeholder="parent@example.com"
@@ -579,12 +606,17 @@ export default function ChildSettings({
                 containerStyle={{ marginBottom: 0 }}
               />
               <Button
-                label="Add parent"
+                label="Send invite"
                 variant="secondary"
                 icon="person-add-outline"
                 loading={searching}
-                onPress={handleAddParent}
+                onPress={handleInviteParent}
               />
+              {inviteNotice ? (
+                <AppText variant="footnote" tone="primary">
+                  {inviteNotice}
+                </AppText>
+              ) : null}
             </View>
           </Card>
         </Section>
@@ -605,12 +637,18 @@ export default function ChildSettings({
   );
 }
 
-function IconButtonTrash({ onPress }: { onPress: () => void }) {
+function IconButtonTrash({
+  onPress,
+  label = "Remove access",
+}: {
+  onPress: () => void;
+  label?: string;
+}) {
   const { colors } = useTheme();
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel="Remove access"
+      accessibilityLabel={label}
       onPress={onPress}
       hitSlop={8}
       style={{ width: 36, height: 36, alignItems: "center", justifyContent: "center" }}

@@ -39,7 +39,7 @@ Audit: [AUDIT.md](./AUDIT.md). Screens: [docs/screens](./docs/screens).
 | 6 | DOP-94 | Auth: add a demo/review account and resend-confirmation flow | In Review |
 | 7 | DOP-95 | Database: version the base schema and RLS policies | In Review |
 | 8 | DOP-91 | Privacy: stop profile email enumeration | In Review |
-| 9 | DOP-96 | Co-parent access: replace silent grant with an invite/consent flow | Todo |
+| 9 | DOP-96 | Co-parent access: replace silent grant with an invite/consent flow | In Review |
 | 10 | DOP-92 | Push notifications for messages, invites, custody and expenses | Todo |
 | 11 | DOP-102 | Migrate edit-event and custody modals to the new form kit | Todo |
 | 12 | DOP-104 | Calendar: add week view (and decide on year view) | Todo |

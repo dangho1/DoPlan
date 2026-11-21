@@ -27,6 +27,7 @@ import {
   Sheet,
 } from "../../components/ui";
 import { CHILD_COLOR_SWATCHES } from "../../constants/ChildColors";
+import { CoParentInvites } from "../../components/CoParentInvites";
 import { ageLabel, isValidBirthDate } from "../../lib/dateUtils";
 
 interface ChildCardProps {
@@ -234,6 +235,8 @@ export default function HomeScreen() {
           />
         }
       >
+        <CoParentInvites />
+
         {isLoading ? (
           <View style={{ paddingVertical: 80, alignItems: "center" }}>
             <ActivityIndicator color={colors.primary} />
