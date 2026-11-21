@@ -79,7 +79,12 @@ export default function ChatConversationScreen() {
     effectiveFriendId,
     conversationId,
   );
-  const sendMessage = useSendMessage(currentUserId, effectiveFriendId, conversationId);
+  const sendMessage = useSendMessage(
+    currentUserId,
+    effectiveFriendId,
+    conversationId,
+    !isGroup,
+  );
   const { mutate: markMessagesRead } = useMarkMessagesRead(
     currentUserId,
     effectiveFriendId,

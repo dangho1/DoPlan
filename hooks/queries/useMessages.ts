@@ -34,6 +34,8 @@ export function useSendMessage(
   currentUserId: string | undefined,
   receiverId: string | undefined,
   conversationId?: string | null,
+  /** Direct chats keep a receiver_id for legacy messages; group chats do not. */
+  isDirect = true,
 ) {
   const queryClient = useQueryClient()
   const queryKey = ['messages', conversationId ?? receiverId, currentUserId, receiverId]
@@ -44,7 +46,7 @@ export function useSendMessage(
         .from('messages')
         .insert({
           sender_id: currentUserId!,
-          receiver_id: receiverId!,
+          receiver_id: isDirect ? receiverId! : null,
           content,
           read: false,
           conversation_id: conversationId || null,
@@ -59,7 +61,7 @@ export function useSendMessage(
       const optimisticMsg: Message = {
         id: `optimistic-${Date.now()}`,
         sender_id: currentUserId!,
-        receiver_id: receiverId!,
+        receiver_id: isDirect ? (receiverId ?? null) : null,
         content,
         read: false,
         conversation_id: conversationId || null,

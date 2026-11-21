@@ -14,65 +14,73 @@ export function useConversations(userId: string | undefined) {
 
       if (error) throw error
 
-      const conversationsWithDetails: ConversationWithDetails[] = []
+      const { data: overview, error: overviewError } = await supabase.rpc(
+        'conversation_overview',
+      )
+      if (overviewError) throw overviewError
 
-      for (const conversation of conversations ?? []) {
+      const overviewById = new Map(
+        (overview ?? []).map((row) => [row.conversation_id, row]),
+      )
+
+      const otherParticipantIds = Array.from(
+        new Set(
+          (conversations ?? []).flatMap((conversation) =>
+            conversation.participant_ids.filter((id: string) => id !== userId),
+          ),
+        ),
+      )
+
+      const profilesById = new Map<
+        string,
+        { display_name: string; avatar_url: string | null }
+      >()
+
+      if (otherParticipantIds.length > 0) {
+        const { data: profiles, error: profilesError } = await supabase
+          .from('user_profiles')
+          .select('user_id, display_name, avatar_url')
+          .in('user_id', otherParticipantIds)
+
+        if (profilesError) throw profilesError
+
+        for (const profile of profiles ?? []) {
+          profilesById.set(profile.user_id, {
+            display_name: profile.display_name,
+            avatar_url: profile.avatar_url,
+          })
+        }
+      }
+
+      const conversationsWithDetails: ConversationWithDetails[] = (
+        conversations ?? []
+      ).map((conversation) => {
         const otherParticipantId = conversation.participant_ids.find(
           (id: string) => id !== userId,
         )
+        const otherProfile = otherParticipantId
+          ? profilesById.get(otherParticipantId)
+          : undefined
+        const summary = overviewById.get(conversation.id)
 
-        let otherParticipantName: string | undefined
-        let otherParticipantAvatar: string | null | undefined
-        let unreadCount = 0
-
-        if (otherParticipantId) {
-          const { data: profile } = await supabase
-            .from('user_profiles')
-            .select('display_name, avatar_url')
-            .eq('user_id', otherParticipantId)
-            .single()
-
-          if (profile) {
-            otherParticipantName = profile.display_name
-            otherParticipantAvatar = profile.avatar_url
-          }
-
-          const { count } = await supabase
-            .from('messages')
-            .select('*', { count: 'exact', head: true })
-            .eq('conversation_id', conversation.id)
-            .neq('sender_id', userId!)
-            .eq('read', false)
-
-          unreadCount = count ?? 0
-        }
-
-        const { data: lastMsg } = await supabase
-          .from('messages')
-          .select('id, content, sender_id, created_at, read')
-          .eq('conversation_id', conversation.id)
-          .order('created_at', { ascending: false })
-          .limit(1)
-          .single()
-
-        conversationsWithDetails.push({
+        return {
           conversation_id: conversation.id,
           title: conversation.title,
           created_by: conversation.created_by,
           participant_ids: conversation.participant_ids,
           created_at: conversation.created_at,
-          last_message_id: lastMsg?.id ?? null,
-          last_message: lastMsg?.content ?? null,
-          last_message_sender_id: lastMsg?.sender_id ?? null,
-          last_message_time: lastMsg?.created_at ?? null,
-          last_message_read: lastMsg?.read ?? null,
+          last_message_id: summary?.last_message_id ?? null,
+          last_message: summary?.last_message ?? null,
+          last_message_sender_id: summary?.last_message_sender_id ?? null,
+          last_message_time: summary?.last_message_time ?? null,
+          last_message_read: summary?.last_message_read ?? null,
           participant_count: conversation.participant_ids.length,
-          other_participant_name: otherParticipantName,
-          other_participant_avatar: otherParticipantAvatar,
+          other_participant_name: otherProfile?.display_name,
+          other_participant_avatar: otherProfile?.avatar_url,
           other_participant_id: otherParticipantId,
-          unread_count: unreadCount,
-        })
-      }
+          unread_count: Number(summary?.unread_count ?? 0),
+        }
+      })
 
       return conversationsWithDetails.sort((a, b) => {
         if (!a.last_message_time && !b.last_message_time) {

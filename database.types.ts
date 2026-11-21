@@ -687,7 +687,7 @@ export type Database = {
           created_at: string | null
           id: string
           read: boolean | null
-          receiver_id: string
+          receiver_id: string | null
           sender_id: string
           updated_at: string | null
         }
@@ -697,7 +697,7 @@ export type Database = {
           created_at?: string | null
           id?: string
           read?: boolean | null
-          receiver_id: string
+          receiver_id?: string | null
           sender_id: string
           updated_at?: string | null
         }
@@ -707,7 +707,7 @@ export type Database = {
           created_at?: string | null
           id?: string
           read?: boolean | null
-          receiver_id?: string
+          receiver_id?: string | null
           sender_id?: string
           updated_at?: string | null
         }
@@ -1099,6 +1099,18 @@ export type Database = {
       add_conversation_participants: {
         Args: { p_conversation_id: string; p_user_ids: string[] }
         Returns: undefined
+      }
+      conversation_overview: {
+        Args: never
+        Returns: {
+          conversation_id: string
+          last_message: string
+          last_message_id: string
+          last_message_read: boolean
+          last_message_sender_id: string
+          last_message_time: string
+          unread_count: number
+        }[]
       }
       create_conversation: {
         Args: {
