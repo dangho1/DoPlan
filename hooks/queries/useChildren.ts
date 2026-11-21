@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabase'
+import { isValidBirthDate } from '@/lib/dateUtils'
 import type { Child } from '@/lib/types'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
@@ -52,6 +53,13 @@ export function useAddChild(userId: string | undefined) {
       dateOfBirth: string
     }) => {
       const normalizedName = name.trim()
+
+      // The date picker only produces ISO dates, but a stale value (or a
+      // future integration) must never reach the database: "0000-00-00" used
+      // to be stored and rendered as "Invalid Date / NaN years old".
+      if (dateOfBirth && !isValidBirthDate(dateOfBirth)) {
+        throw new Error('invalid-birth-date')
+      }
 
       const { data: existingChildren, error: existingChildrenError } = await supabase
         .from('user_children')

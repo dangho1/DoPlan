@@ -4,6 +4,7 @@ import {
   ageLabel,
   calculateAge,
   formatBirthDate,
+  isValidBirthDate,
   parseBirthDate,
 } from "../lib/dateUtils";
 
@@ -35,6 +36,16 @@ describe("parseBirthDate", () => {
     assert.equal(parseBirthDate(""), null);
     assert.equal(parseBirthDate(null), null);
     assert.equal(parseBirthDate(undefined), null);
+  });
+});
+
+describe("isValidBirthDate", () => {
+  test("accepts ISO dates and rejects stored junk", () => {
+    assert.equal(isValidBirthDate("2015-04-09"), true);
+    assert.equal(isValidBirthDate("0000-00-00"), false);
+    assert.equal(isValidBirthDate("31/12/1999"), false);
+    assert.equal(isValidBirthDate(""), false);
+    assert.equal(isValidBirthDate(null), false);
   });
 });
 

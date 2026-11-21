@@ -32,6 +32,10 @@ export function parseBirthDate(value?: string | null): Date | null {
   return date;
 }
 
+/** True when the stored value is a real, plausible birthday. */
+export const isValidBirthDate = (value?: string | null): boolean =>
+  parseBirthDate(value) !== null;
+
 /** Completed years, or null when the stored birthday is missing/invalid. */
 export function calculateAge(value?: string | null): number | null {
   const birth = parseBirthDate(value);

@@ -1,5 +1,5 @@
 import { CHILD_COLOR_SWATCHES } from "@/constants/ChildColors";
-import { ageLabel, formatBirthDate } from "@/lib/dateUtils";
+import { ageLabel, formatBirthDate, isValidBirthDate } from "@/lib/dateUtils";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useTheme } from "@/hooks/useTheme";
 import { useDeleteChild } from "@/hooks/queries/useChildren";
@@ -47,7 +47,7 @@ export default function ChildSettings({
   onChildUpdated,
 }: ChildSettingsProps) {
   const router = useRouter();
-  const { colors, spacing, radius } = useTheme();
+  const { colors, spacing } = useTheme();
   const insets = useSafeAreaInsets();
   const tabBarHeight = useBottomTabBarHeight();
   const params = useLocalSearchParams<{ childName?: string; childId?: string }>();
@@ -211,6 +211,14 @@ export default function ChildSettings({
   const handleSaveChild = async () => {
     if (!editedName.trim()) {
       Alert.alert("Name needed", "Give your child a name.");
+      return;
+    }
+
+    if (editedBirthDate && !isValidBirthDate(editedBirthDate)) {
+      Alert.alert(
+        "Check the date",
+        "Enter a valid birthday between 1900 and today.",
+      );
       return;
     }
 
@@ -411,6 +419,7 @@ export default function ChildSettings({
                     value={editedBirthDate}
                     onChange={setEditedBirthDate}
                     maximumDate={new Date()}
+                    minimumDate={new Date(1900, 0, 1)}
                     allowClear
                   />
                   <View style={{ flexDirection: "row", gap: spacing.md }}>

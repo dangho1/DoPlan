@@ -1,5 +1,3 @@
-import { Colors } from "@/constants/Colors";
-import { useColorScheme } from "@/hooks/useColorScheme";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useAddChild, useChildren } from "@/hooks/queries/useChildren";
 import { useUpcomingEvents } from "@/hooks/queries/useUpcomingEvents";
@@ -17,7 +15,6 @@ import {
   ScrollView,
   View,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   AppText,
   Avatar,
@@ -30,7 +27,7 @@ import {
   Sheet,
 } from "../../components/ui";
 import { CHILD_COLOR_SWATCHES } from "../../constants/ChildColors";
-import { ageLabel } from "../../lib/dateUtils";
+import { ageLabel, isValidBirthDate } from "../../lib/dateUtils";
 
 interface ChildCardProps {
   child: Child;
@@ -132,7 +129,6 @@ function ChildCard({ child, index, onPress }: ChildCardProps) {
 export default function HomeScreen() {
   const router = useRouter();
   const { colors, spacing } = useTheme();
-  const insets = useSafeAreaInsets();
   const tabBarHeight = useBottomTabBarHeight();
 
   const { data: currentUser } = useCurrentUser();
@@ -167,6 +163,10 @@ export default function HomeScreen() {
       setFormError("Give your child a name.");
       return;
     }
+    if (birthDate && !isValidBirthDate(birthDate)) {
+      setFormError("Enter a valid date of birth.");
+      return;
+    }
     if (!userId) return;
 
     addChild.mutate(
@@ -178,11 +178,16 @@ export default function HomeScreen() {
           setBirthDate("");
         },
         onError: (error) => {
-          setFormError(
-            error instanceof Error && error.message === "duplicate-child-name"
-              ? "A child with that name is already in your family."
-              : "Couldn't add this child. Try again.",
-          );
+          if (error instanceof Error && error.message === "duplicate-child-name") {
+            setFormError("A child with that name is already in your family.");
+          } else if (
+            error instanceof Error &&
+            error.message === "invalid-birth-date"
+          ) {
+            setFormError("Enter a valid date of birth.");
+          } else {
+            setFormError("Couldn't add this child. Try again.");
+          }
         },
       },
     );
@@ -310,6 +315,7 @@ export default function HomeScreen() {
           value={birthDate}
           onChange={setBirthDate}
           maximumDate={new Date()}
+          minimumDate={new Date(1900, 0, 1)}
           allowClear
           hint="Optional, but it powers birthdays and age labels."
         />
