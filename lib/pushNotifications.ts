@@ -1,0 +1,133 @@
+import Constants from "expo-constants";
+import * as Device from "expo-device";
+import * as Notifications from "expo-notifications";
+import { Platform } from "react-native";
+import { supabase } from "./supabase";
+
+/**
+ * Expo push registration (DOP-92).
+ *
+ * The database triggers in `supabase/push_notifications.sql` send pushes to
+ * every token registered here. Registration is optional: if the user has no
+ * permission, or this is a simulator, we simply store nothing.
+ */
+
+const projectId = (
+  Constants.expoConfig?.extra as { eas?: { projectId?: string } } | undefined
+)?.eas?.projectId;
+
+let currentToken: string | null = null;
+
+// Foreground notifications should still be visible; tapping one is handled in
+// usePushNotifications.
+Notifications.setNotificationHandler({
+  handleNotification: async () => ({
+    shouldShowBanner: true,
+    shouldShowList: true,
+    shouldSetBadge: true,
+    shouldPlaySound: false,
+  }),
+});
+
+export async function registerPushNotifications(userId: string): Promise<void> {
+  try {
+    // Expo Go no longer supports remote push on Android, and simulators have no
+    // push token. Fail quietly — the app works fine without notifications.
+    if (!Device.isDevice) return;
+
+    if (Platform.OS === "android") {
+      await Notifications.setNotificationChannelAsync("default", {
+        name: "Family updates",
+        importance: Notifications.AndroidImportance.DEFAULT,
+        lightColor: "#2E6B55",
+      });
+    }
+
+    const existing = await Notifications.getPermissionsAsync();
+    let status = existing.status;
+    if (status !== "granted") {
+      status = (await Notifications.requestPermissionsAsync()).status;
+    }
+    if (status !== "granted") return;
+
+    const tokenResponse = await Notifications.getExpoPushTokenAsync(
+      projectId ? { projectId } : undefined,
+    );
+    const token = tokenResponse.data;
+    if (!token) return;
+
+    const { error } = await supabase.from("push_tokens").upsert(
+      {
+        user_id: userId,
+        token,
+        platform: Platform.OS,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "user_id,token" },
+    );
+
+    if (error) {
+      console.warn("[push] could not save token:", error.message);
+      return;
+    }
+
+    currentToken = token;
+  } catch (error) {
+    console.warn("[push] registration skipped:", error);
+  }
+}
+
+/** Remove this device's token so a signed-out phone stops receiving pushes. */
+export async function unregisterPushNotifications(
+  userId: string,
+): Promise<void> {
+  if (!currentToken) return;
+  try {
+    await supabase
+      .from("push_tokens")
+      .delete()
+      .eq("user_id", userId)
+      .eq("token", currentToken);
+  } catch (error) {
+    console.warn("[push] unregister failed:", error);
+  } finally {
+    currentToken = null;
+  }
+}
+
+export type PushTarget =
+  | { target: "home" }
+  | { target: "chat"; conversationId?: string }
+  | { target: "child"; childId?: string }
+  | { target: "expenses"; childId?: string };
+
+export function readPushTarget(
+  data: Record<string, unknown> | undefined,
+): PushTarget | null {
+  if (!data) return null;
+
+  switch (data.target) {
+    case "home":
+      return { target: "home" };
+    case "chat":
+      return {
+        target: "chat",
+        conversationId:
+          typeof data.conversationId === "string"
+            ? data.conversationId
+            : undefined,
+      };
+    case "child":
+      return {
+        target: "child",
+        childId: typeof data.childId === "string" ? data.childId : undefined,
+      };
+    case "expenses":
+      return {
+        target: "expenses",
+        childId: typeof data.childId === "string" ? data.childId : undefined,
+      };
+    default:
+      return null;
+  }
+}

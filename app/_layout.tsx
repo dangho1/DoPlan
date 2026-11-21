@@ -10,6 +10,7 @@ import Auth from "../components/Auth";
 import { AppText, LogoMark } from "../components/ui";
 import { Colors } from "../constants/Colors";
 import { useColorScheme } from "../hooks/useColorScheme";
+import { usePushNotifications } from "../hooks/usePushNotifications";
 import { isRecoveryUrl, parseAuthLink } from "../lib/authLinking";
 import { initCrashReporting, setCrashReportingUser } from "../lib/crashReporting";
 import { supabase } from "../lib/supabase";
@@ -34,6 +35,8 @@ export default function RootLayout() {
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
   const [isPasswordRecovery, setIsPasswordRecovery] = useState(false);
+
+  usePushNotifications(session?.user.id);
 
   // Applies the recovery tokens from a deep link and flips into recovery mode.
   // This is the ONLY path that works when the link is tapped while the app is
