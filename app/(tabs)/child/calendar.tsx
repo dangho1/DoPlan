@@ -6,9 +6,6 @@ import {
   Alert,
   Animated,
   Dimensions,
-  InputAccessoryView,
-  Keyboard,
-  LayoutAnimation,
   Modal,
   Platform,
   Pressable,
@@ -41,7 +38,16 @@ import { supabase } from "@/lib/supabase";
 import { Ionicons } from "@expo/vector-icons";
 import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { AppText, Button, DateField, Field, Sheet } from "../../../components/ui";
+import {
+  AppText,
+  Button,
+  Chip,
+  DateField,
+  Field,
+  Sheet,
+  TimeField,
+} from "../../../components/ui";
+import { spacing } from "@/constants/theme";
 import { DayTimeline } from "@/components/calendar/DayTimeline";
 import type {
   CalendarEvent,
@@ -91,25 +97,6 @@ const EMPTY_OVERRIDE_DRAFT: CustodyOverrideDraft = {
 
 const formatTimeUnit = (value: number) => value.toString().padStart(2, "0");
 
-/** Pick black or white text for a calendar colour so pills stay readable. */
-const getReadableTextColor = (hex?: string | null) => {
-  if (!hex) return "#FFFFFF";
-  const normalized = hex.replace("#", "");
-  const expanded =
-    normalized.length === 3
-      ? normalized
-          .split("")
-          .map((char) => char + char)
-          .join("")
-      : normalized;
-  if (expanded.length !== 6) return "#FFFFFF";
-  const r = Number.parseInt(expanded.slice(0, 2), 16);
-  const g = Number.parseInt(expanded.slice(2, 4), 16);
-  const b = Number.parseInt(expanded.slice(4, 6), 16);
-  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-  return luminance > 0.62 ? "#16201B" : "#FFFFFF";
-};
-
 const normalizeClockTime = (value: string) => {
   const [rawHour = "0", rawMinute = "0"] = value.split(":");
   const hour = Number.parseInt(rawHour, 10);
@@ -120,129 +107,6 @@ const normalizeClockTime = (value: string) => {
   )}`;
 };
 
-type TimeWheelPickerProps = {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-};
-
-function TimeWheelPicker({ label, value, onChange }: TimeWheelPickerProps) {
-  const colorScheme = useColorScheme();
-  const normalizedValue = normalizeClockTime(value);
-  const [selectedHour, selectedMinute] = normalizedValue.split(":").map(Number);
-  const hourScrollRef = useRef<ScrollView | null>(null);
-  const minuteScrollRef = useRef<ScrollView | null>(null);
-  const hours = Array.from({ length: 24 }, (_, index) => index);
-  const minutes = Array.from({ length: 60 }, (_, index) => index);
-
-  useEffect(() => {
-    hourScrollRef.current?.scrollTo({
-      y: selectedHour * TIME_WHEEL_ITEM_HEIGHT,
-      animated: false,
-    });
-    minuteScrollRef.current?.scrollTo({
-      y: selectedMinute * TIME_WHEEL_ITEM_HEIGHT,
-      animated: false,
-    });
-  }, [selectedHour, selectedMinute]);
-
-  const updateTime = (nextHour: number, nextMinute: number) => {
-    onChange(`${formatTimeUnit(nextHour)}:${formatTimeUnit(nextMinute)}`);
-  };
-
-  const handleWheelEnd = (type: "hour" | "minute", offsetY: number) => {
-    const maxValue = type === "hour" ? 23 : 59;
-    const nextValue = Math.min(
-      Math.max(Math.round(offsetY / TIME_WHEEL_ITEM_HEIGHT), 0),
-      maxValue,
-    );
-
-    if (type === "hour") {
-      updateTime(nextValue, selectedMinute);
-      return;
-    }
-
-    updateTime(selectedHour, nextValue);
-  };
-
-  const renderWheel = (
-    values: number[],
-    selectedValue: number,
-    type: "hour" | "minute",
-    ref: React.RefObject<ScrollView | null>,
-  ) => (
-    <ScrollView
-      ref={ref}
-      showsVerticalScrollIndicator={false}
-      snapToInterval={TIME_WHEEL_ITEM_HEIGHT}
-      decelerationRate="fast"
-      bounces={false}
-      contentContainerStyle={styles.timeWheelContent}
-      onMomentumScrollEnd={(event) =>
-        handleWheelEnd(type, event.nativeEvent.contentOffset.y)
-      }
-      onScrollEndDrag={(event) =>
-        handleWheelEnd(type, event.nativeEvent.contentOffset.y)
-      }
-    >
-      {values.map((item) => {
-        const isSelected = item === selectedValue;
-        return (
-          <View key={`${type}-${item}`} style={styles.timeWheelItem}>
-            <Text
-              style={[
-                styles.timeWheelItemText,
-                {
-                  color: isSelected
-                    ? Colors[colorScheme ?? "light"].text
-                    : Colors[colorScheme ?? "light"].textLight,
-                  opacity: isSelected ? 1 : 0.45,
-                },
-              ]}
-            >
-              {formatTimeUnit(item)}
-            </Text>
-          </View>
-        );
-      })}
-    </ScrollView>
-  );
-
-  return (
-    <View style={styles.timeWheelContainer}>
-      <Text
-        style={[styles.timeLabel, { color: Colors[colorScheme ?? "light"].text }]}
-      >
-        {label}
-      </Text>
-      <View
-        style={[
-          styles.timeWheelFrame,
-          {
-            backgroundColor: Colors[colorScheme ?? "light"].inputBackground,
-            borderColor: Colors[colorScheme ?? "light"].border,
-          },
-        ]}
-      >
-        <View
-          pointerEvents="none"
-          style={[
-            styles.timeWheelSelection,
-            { backgroundColor: colorScheme === "dark" ? "#3A3A3C" : "#E9E9EC" },
-          ]}
-        />
-        {renderWheel(hours, selectedHour, "hour", hourScrollRef)}
-        <Text
-          pointerEvents="none"
-          style={[styles.timeWheelSeparator, { color: Colors[colorScheme ?? "light"].text }]}
-        >
-          :
-        </Text>
-        {renderWheel(minutes, selectedMinute, "minute", minuteScrollRef)}
-      </View>
-    </View>
-  );
-}
 
 interface CalendarProps {
   childName?: string;
@@ -267,14 +131,12 @@ export default function Calendar({
   const handleCancel = onCancel ?? (() => router.back());
   const colorScheme = useColorScheme();
   const theme = Colors[colorScheme ?? "light"];
+  // `theme` carries both the new tokens and the legacy aliases; expose the new
+  // names used by the migrated form-kit sections.
+  const colors = theme;
   const insets = useSafeAreaInsets();
   const tabBarHeight = useBottomTabBarHeight();
   const isDarkMode = (colorScheme ?? "light") === "dark";
-  const addEventScrollRef = useRef<ScrollView | null>(null);
-  const addEventDateInputRef = useRef<TextInput | null>(null);
-  const addEventNameInputRef = useRef<TextInput | null>(null);
-  const currentAddEventScrollYRef = useRef(0);
-  const pendingAddEventFocusRef = useRef<TextInput | null>(null);
   const [currentMonth, setCurrentMonth] = useState(new Date());
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [custodySchedules, setCustodySchedules] = useState<CustodySchedule[]>(
@@ -301,18 +163,12 @@ export default function Calendar({
   const [newEventAlertMinutes, setNewEventAlertMinutes] = useState<
     number | null
   >(null);
-  const [newEventAlertDropdownOpen, setNewEventAlertDropdownOpen] =
-    useState(false);
   const [startTime, setStartTime] = useState("09:00");
   const [endTime, setEndTime] = useState("17:00");
-  const [dateInputText, setDateInputText] = useState("");
-  const hourRowHeight = 60;
-  const timelineHeight = 24 * hourRowHeight;
   const [editDateInputText, setEditDateInputText] = useState("");
   const [parents, setParents] = useState<
     { id: string; name: string; color: string }[]
   >([]);
-  const [addEventKeyboardVisible, setAddEventKeyboardVisible] = useState(false);
   const [transitionDate, setTransitionDate] = useState<Date | null>(null);
   const [custodyDrafts, setCustodyDrafts] = useState<
     Record<string, CustodyDraft>
@@ -330,11 +186,6 @@ export default function Calendar({
     EMPTY_OVERRIDE_DRAFT,
   );
   const [overrideSaving, setOverrideSaving] = useState(false);
-  const [custodyTimeEditor, setCustodyTimeEditor] = useState<{
-    parentId: string;
-    dayIndex: number;
-    field: "start" | "end";
-  } | null>(null);
 
   const dayContentTranslateX = useRef(new Animated.Value(0)).current;
   const transitionContentTranslateX = useRef(new Animated.Value(0)).current;
@@ -342,13 +193,7 @@ export default function Calendar({
   const touchStartXRef = useRef(0);
   const touchStartYRef = useRef(0);
 
-  const addEventDateAccessoryId = "calendarAddEventDateAccessory";
-  const addEventNameAccessoryId = "calendarAddEventNameAccessory";
 
-  const selectedAlertLabel =
-    EVENT_ALERT_OPTIONS.find(
-      (option) => option.minutesBefore === newEventAlertMinutes,
-    )?.label ?? "None";
 
   useEffect(() => {
     if (
@@ -362,23 +207,6 @@ export default function Calendar({
   useEffect(() => {
     loadData();
   }, [resolvedChildId, currentMonth]);
-
-  useEffect(() => {
-    const showSub = Keyboard.addListener("keyboardDidShow", () => {
-      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-      setAddEventKeyboardVisible(true);
-    });
-    const hideSub = Keyboard.addListener("keyboardDidHide", () => {
-      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-      setAddEventKeyboardVisible(false);
-      pendingAddEventFocusRef.current = null;
-    });
-
-    return () => {
-      showSub.remove();
-      hideSub.remove();
-    };
-  }, []);
 
   const loadData = async () => {
     await Promise.all([
@@ -416,24 +244,6 @@ export default function Calendar({
       maybeMessage.includes("custody_overrides") ||
       maybeMessage.includes("schema cache")
     );
-  };
-
-  const dismissAddEventKeyboard = () => {
-    Keyboard.dismiss();
-  };
-
-  const handleAddEventInputFocus = (inputRef: TextInput | null) => {
-    pendingAddEventFocusRef.current = inputRef;
-    setTimeout(() => {
-      const ref = pendingAddEventFocusRef.current;
-      if (!ref || !addEventScrollRef.current) return;
-
-      // Keep focused input clear of keyboard when modal is scrolled.
-      addEventScrollRef.current.scrollTo({
-        y: currentAddEventScrollYRef.current + 120,
-        animated: true,
-      });
-    }, 120);
   };
 
   const fetchParents = async () => {
@@ -975,7 +785,6 @@ export default function Calendar({
     );
 
   const closeCustodyModal = () => {
-    setCustodyTimeEditor(null);
     if (!hasUnsavedCustodyChanges()) {
       setCustodyModalVisible(false);
       return;
@@ -1468,20 +1277,6 @@ export default function Calendar({
     setCurrentMonth(newMonth);
   };
 
-  const navigateSelectedDay = (direction: "prev" | "next") => {
-    if (!selectedDate) return;
-
-    const newDate = new Date(selectedDate);
-    if (direction === "prev") {
-      newDate.setDate(newDate.getDate() - 1);
-    } else {
-      newDate.setDate(newDate.getDate() + 1);
-    }
-
-    setSelectedDate(newDate);
-    setCurrentMonth(newDate);
-  };
-
   const animateDaySwipe = (swipeDirection: "left" | "right") => {
     if (!selectedDate || isDayTransitioningRef.current) return;
 
@@ -1597,7 +1392,6 @@ export default function Calendar({
     setNewEventAllDay(false);
     setNewEventRepeat("none");
     setNewEventAlertMinutes(null);
-    setNewEventAlertDropdownOpen(false);
     setStartTime("09:00");
     setEndTime("17:00");
   };
@@ -1728,265 +1522,175 @@ export default function Calendar({
     });
   };
 
+  const closeEditEvent = () => {
+    setEditEventModalVisible(false);
+    setSelectedEvent(null);
+    setEditDateInputText("");
+  };
+
+  const shiftEventDate = (value: string, iso: string) => {
+    const nextDate = parseLocalDateInput(value);
+    const current = new Date(iso);
+    if (!nextDate || Number.isNaN(current.getTime())) return iso;
+
+    return new Date(
+      nextDate.getFullYear(),
+      nextDate.getMonth(),
+      nextDate.getDate(),
+      current.getHours(),
+      current.getMinutes(),
+      current.getSeconds(),
+    ).toISOString();
+  };
+
+  const handleEditEventDateChange = (value: string) => {
+    setEditDateInputText(value);
+    setSelectedEvent((previous: CalendarEvent | null) =>
+      previous
+        ? {
+            ...previous,
+            start_time: shiftEventDate(value, previous.start_time),
+            end_time: shiftEventDate(value, previous.end_time),
+          }
+        : previous,
+    );
+  };
+
+  const handleDeleteEvent = async () => {
+    if (!selectedEvent) return;
+
+    try {
+      const { error } = await supabase
+        .from("calendar_events")
+        .delete()
+        .eq("id", selectedEvent.id);
+      if (error) throw error;
+
+      await cancelEventAlert(selectedEvent.id);
+      closeEditEvent();
+      fetchEvents();
+    } catch (error) {
+      console.error("Error deleting event:", error);
+      Alert.alert("Couldn't delete", "Please try again.");
+    }
+  };
+
+  const handleSaveEditedEvent = async () => {
+    if (!selectedEvent) return;
+    if (!selectedEvent.activity_name?.trim()) {
+      Alert.alert("Name needed", "Give this event a name.");
+      return;
+    }
+
+    try {
+      const { error } = await supabase
+        .from("calendar_events")
+        .update({
+          activity_name: selectedEvent.activity_name.trim(),
+          location: selectedEvent.location?.trim() ?? "",
+          notes: selectedEvent.notes?.trim() ?? "",
+          start_time: selectedEvent.start_time,
+          end_time: selectedEvent.end_time,
+        })
+        .eq("id", selectedEvent.id);
+      if (error) throw error;
+
+      await rescheduleEventAlertFromPreference({
+        eventId: selectedEvent.id,
+        title: selectedEvent.activity_name,
+        startTimeISO: selectedEvent.start_time,
+        childName: resolvedChildName,
+      });
+
+      closeEditEvent();
+      fetchEvents();
+    } catch (error) {
+      console.error("Error updating event:", error);
+      Alert.alert("Couldn't save", "Please try again.");
+    }
+  };
+
   const renderEditEventOverlay = () => (
-    <View style={styles.modalOverlay}>
-      <View
-        style={[
-          styles.editEventModalShell,
-          {
-            backgroundColor: Colors[colorScheme ?? "light"].cardBackground,
-          },
-        ]}
-      >
-        <ScrollView
-          contentContainerStyle={styles.editEventModalContent}
-          showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="always"
-        >
-        <Text
-          style={[
-            styles.modalTitle,
-            { color: Colors[colorScheme ?? "light"].text },
-          ]}
-        >
-          Edit Event
-        </Text>
-
-        {/* Date Input - Full Width */}
-        <View style={styles.dateFieldContainer}>
-          <Text
-            style={[
-              styles.timeLabel,
-              { color: Colors[colorScheme ?? "light"].text },
-            ]}
-          >
-            Date
-          </Text>
-          <TextInput
-            style={[
-              styles.modalInput,
-              {
-                backgroundColor: Colors[colorScheme ?? "light"].inputBackground,
-                color: Colors[colorScheme ?? "light"].text,
-                borderColor: Colors[colorScheme ?? "light"].border,
-              },
-            ]}
-            value={
-              editDateInputText ||
-              (selectedEvent?.start_time
-                ? formatLocalDateInput(new Date(selectedEvent.start_time))
-                : "")
-            }
-            onChangeText={(text) => {
-              setEditDateInputText(text);
-              if (text.length === 10 && selectedEvent) {
-                const newDate = parseLocalDateInput(text);
-                if (newDate && !Number.isNaN(newDate.getTime())) {
-                  const applyDateKeepingTimeOfDay = (value: string) => {
-                    const current = new Date(value);
-                    if (Number.isNaN(current.getTime())) return value;
-                    return new Date(
-                      newDate.getFullYear(),
-                      newDate.getMonth(),
-                      newDate.getDate(),
-                      current.getHours(),
-                      current.getMinutes(),
-                      current.getSeconds(),
-                    ).toISOString();
-                  };
-
-                  setSelectedEvent({
-                    ...selectedEvent,
-                    start_time: applyDateKeepingTimeOfDay(
-                      selectedEvent.start_time,
-                    ),
-                    end_time: applyDateKeepingTimeOfDay(
-                      selectedEvent.end_time,
-                    ),
-                  });
-                }
-              }
-            }}
-            onFocus={() => {
-              if (selectedEvent?.start_time) {
-                const date = new Date(selectedEvent.start_time);
-                if (!Number.isNaN(date.getTime())) {
-                  setEditDateInputText(formatLocalDateInput(date));
-                }
-              }
-            }}
-            onBlur={() => {
-              setEditDateInputText("");
-            }}
-            placeholder="YYYY-MM-DD"
-            placeholderTextColor={Colors[colorScheme ?? "light"].textLight}
+    <Sheet
+      visible={editEventModalVisible}
+      onClose={closeEditEvent}
+      title="Edit event"
+      subtitle="Everyone sharing this calendar sees the change."
+      footer={
+        <View style={{ flexDirection: "row", gap: spacing.md }}>
+          <Button
+            label="Delete"
+            variant="danger"
+            style={{ flex: 1 }}
+            onPress={handleDeleteEvent}
+          />
+          <Button
+            label="Save"
+            style={{ flex: 2 }}
+            onPress={handleSaveEditedEvent}
           />
         </View>
-
-        <TextInput
-          style={[
-            styles.modalInput,
-            {
-              backgroundColor: Colors[colorScheme ?? "light"].inputBackground,
-              color: Colors[colorScheme ?? "light"].text,
-              borderColor: Colors[colorScheme ?? "light"].border,
-            },
-          ]}
-          value={selectedEvent?.activity_name}
-          onChangeText={(text) =>
-            setSelectedEvent((prev: CalendarEvent | null) =>
-              prev ? { ...prev, activity_name: text } : null,
-            )
-          }
-          placeholder="Event name"
-          placeholderTextColor={Colors[colorScheme ?? "light"].textLight}
-        />
-
-        <TextInput
-          style={[
-            styles.modalInput,
-            {
-              backgroundColor: Colors[colorScheme ?? "light"].inputBackground,
-              color: Colors[colorScheme ?? "light"].text,
-              borderColor: Colors[colorScheme ?? "light"].border,
-            },
-          ]}
-          value={selectedEvent?.location ?? ""}
-          onChangeText={(text) =>
-            setSelectedEvent((prev: CalendarEvent | null) =>
-              prev ? { ...prev, location: text } : null,
-            )
-          }
-          placeholder="Location"
-          placeholderTextColor={Colors[colorScheme ?? "light"].textLight}
-        />
-
-        <TextInput
-          style={[
-            styles.modalInput,
-            styles.modalMultilineInput,
-            {
-              backgroundColor: Colors[colorScheme ?? "light"].inputBackground,
-              color: Colors[colorScheme ?? "light"].text,
-              borderColor: Colors[colorScheme ?? "light"].border,
-            },
-          ]}
-          value={selectedEvent?.notes ?? ""}
-          onChangeText={(text) =>
-            setSelectedEvent((prev: CalendarEvent | null) =>
-              prev ? { ...prev, notes: text } : null,
-            )
-          }
-          placeholder="Notes"
-          placeholderTextColor={Colors[colorScheme ?? "light"].textLight}
-          multiline
-          textAlignVertical="top"
-        />
-
-        <View style={styles.timeInputsRow}>
-          <TimeWheelPicker
-            label="Start Time"
+      }
+    >
+      <DateField
+        label="Date"
+        value={
+          editDateInputText ||
+          (selectedEvent?.start_time
+            ? formatLocalDateInput(new Date(selectedEvent.start_time))
+            : "")
+        }
+        onChange={handleEditEventDateChange}
+      />
+      <Field
+        label="Event"
+        value={selectedEvent?.activity_name ?? ""}
+        onChangeText={(text) =>
+          setSelectedEvent((previous: CalendarEvent | null) =>
+            previous ? { ...previous, activity_name: text } : previous,
+          )
+        }
+        placeholder="Event name"
+      />
+      <Field
+        label="Location"
+        value={selectedEvent?.location ?? ""}
+        onChangeText={(text) =>
+          setSelectedEvent((previous: CalendarEvent | null) =>
+            previous ? { ...previous, location: text } : previous,
+          )
+        }
+        placeholder="Optional"
+      />
+      <Field
+        label="Notes"
+        value={selectedEvent?.notes ?? ""}
+        onChangeText={(text) =>
+          setSelectedEvent((previous: CalendarEvent | null) =>
+            previous ? { ...previous, notes: text } : previous,
+          )
+        }
+        placeholder="Anything to remember"
+        multiline
+        style={{ minHeight: 72, textAlignVertical: "top" }}
+      />
+      <View style={{ flexDirection: "row", gap: spacing.md }}>
+        <View style={{ flex: 1 }}>
+          <TimeField
+            label="Starts"
             value={getTimeFromEventValue(selectedEvent?.start_time) ?? "09:00"}
             onChange={(value) => setSelectedEventTime("start", value)}
           />
-          <TimeWheelPicker
-            label="End Time"
+        </View>
+        <View style={{ flex: 1 }}>
+          <TimeField
+            label="Ends"
             value={getTimeFromEventValue(selectedEvent?.end_time) ?? "17:00"}
             onChange={(value) => setSelectedEventTime("end", value)}
           />
         </View>
-        <View style={styles.modalButtons}>
-          <TouchableOpacity
-            style={[
-              styles.modalButton,
-              styles.deleteButton,
-              { backgroundColor: "#FF3B30" },
-            ]}
-            onPress={async () => {
-              if (!selectedEvent) return;
-              try {
-                const { error } = await supabase
-                  .from("calendar_events")
-                  .delete()
-                  .eq("id", selectedEvent.id);
-                if (error) throw error;
-                await cancelEventAlert(selectedEvent.id);
-                setEditEventModalVisible(false);
-                setSelectedEvent(null);
-                fetchEvents();
-              } catch (error) {
-                console.error("Error deleting event:", error);
-              }
-            }}
-          >
-            <Text style={[styles.modalButtonText, { color: "white" }]}>
-              Delete
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[
-              styles.modalButton,
-              styles.cancelButton,
-              { borderColor: Colors[colorScheme ?? "light"].border },
-            ]}
-            onPress={() => {
-              setEditEventModalVisible(false);
-              setSelectedEvent(null);
-            }}
-          >
-            <Text
-              style={[
-                styles.modalButtonText,
-                { color: Colors[colorScheme ?? "light"].text },
-              ]}
-            >
-              Cancel
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[
-              styles.modalButton,
-              styles.addButton,
-              { backgroundColor: Colors[colorScheme ?? "light"].tint },
-            ]}
-            onPress={async () => {
-              if (!selectedEvent) return;
-              try {
-                const { error } = await supabase
-                  .from("calendar_events")
-                  .update({
-                    activity_name: selectedEvent.activity_name,
-                    location: selectedEvent.location?.trim() ?? "",
-                    notes: selectedEvent.notes?.trim() ?? "",
-                    start_time: selectedEvent.start_time,
-                    end_time: selectedEvent.end_time,
-                  })
-                  .eq("id", selectedEvent.id);
-                if (error) throw error;
-
-                await rescheduleEventAlertFromPreference({
-                  eventId: selectedEvent.id,
-                  title: selectedEvent.activity_name,
-                  startTimeISO: selectedEvent.start_time,
-                  childName: resolvedChildName,
-                });
-
-                setEditEventModalVisible(false);
-                setSelectedEvent(null);
-                fetchEvents();
-              } catch (error) {
-                console.error("Error updating event:", error);
-              }
-            }}
-          >
-            <Text style={[styles.modalButtonText, styles.addButtonText]}>
-              Save
-            </Text>
-          </TouchableOpacity>
-        </View>
-        </ScrollView>
       </View>
-    </View>
+    </Sheet>
   );
 
   const renderDayCustodyBanner = () => {
@@ -2108,265 +1812,157 @@ export default function Calendar({
     ];
 
     return (
-      <View style={styles.modalOverlay}>
-        <View
-          style={[
-            styles.overrideModalShell,
-            { backgroundColor: theme.cardBackground },
-          ]}
-        >
-          <ScrollView
-            contentContainerStyle={styles.overrideModalContent}
-            showsVerticalScrollIndicator={false}
-            keyboardShouldPersistTaps="always"
-          >
-            <Text style={[styles.modalTitle, { color: theme.text }]}>
-              Change this day
-            </Text>
-            <Text
-              style={[
-                styles.custodySubtitle,
-                {
-                  color: isDarkMode ? theme.textSecondary : theme.textLight,
-                  textAlign: "left",
-                },
-              ]}
-            >
-              {date
-                ? date.toLocaleDateString("en-US", {
-                    weekday: "long",
-                    month: "long",
-                    day: "numeric",
-                  })
-                : ""}{" "}
-              — a one-off exception that only affects this date.
-            </Text>
-
-            <Text style={[styles.timeLabel, { color: theme.text }]}>
-              Who has the child?
-            </Text>
-            <View style={styles.overrideChipRow}>
-              {assignmentOptions.map((option) => {
-                const isActive = overrideDraft.assignment === option.value;
-                return (
-                  <TouchableOpacity
-                    key={option.value}
-                    style={[
-                      styles.overrideChip,
-                      {
-                        borderColor: theme.tint,
-                        backgroundColor: isActive
-                          ? theme.tint
-                          : theme.inputBackground,
-                      },
-                    ]}
-                    onPress={() =>
-                      updateOverrideDraft({ assignment: option.value })
-                    }
-                  >
-                    <Text
-                      style={[
-                        styles.overrideChipText,
-                        { color: isActive ? "#fff" : theme.text },
-                      ]}
-                    >
-                      {option.label}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-
-            {overrideDraft.assignment === "parent" ? (
-              parents.length === 0 ? (
-                <Text
-                  style={[
-                    styles.repeatHintText,
-                    {
-                      color: isDarkMode ? theme.textSecondary : theme.textLight,
-                    },
-                  ]}
-                >
-                  No guardians found for this child.
-                </Text>
-              ) : (
-                <View style={styles.overrideChipRow}>
-                  {parents.map((parent) => {
-                    const isActive = overrideDraft.parentId === parent.id;
-                    return (
-                      <TouchableOpacity
-                        key={parent.id}
-                        style={[
-                          styles.overrideChip,
-                          {
-                            borderColor: parent.color,
-                            backgroundColor: isActive
-                              ? parent.color
-                              : theme.inputBackground,
-                          },
-                        ]}
-                        onPress={() =>
-                          updateOverrideDraft({ parentId: parent.id })
-                        }
-                      >
-                        <Text
-                          style={[
-                            styles.overrideChipText,
-                            {
-                              color: isActive
-                                ? getReadableTextColor(parent.color)
-                                : theme.text,
-                            },
-                          ]}
-                        >
-                          {parent.name}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
-              )
-            ) : null}
-
-            {overrideDraft.assignment === "other" ? (
-              <TextInput
-                style={[
-                  styles.modalInput,
-                  {
-                    backgroundColor: theme.inputBackground,
-                    color: theme.text,
-                    borderColor: theme.border,
-                  },
-                ]}
-                value={overrideDraft.label}
-                onChangeText={(text) => updateOverrideDraft({ label: text })}
-                placeholder="Name (e.g. Aunt Lisa)"
-                placeholderTextColor={theme.textLight}
+      <Sheet
+        visible={overrideModalVisible}
+        onClose={() => setOverrideModalVisible(false)}
+        title="Change this day"
+        subtitle={
+          date
+            ? `${date.toLocaleDateString(undefined, {
+                weekday: "long",
+                month: "long",
+                day: "numeric",
+              })} — a one-off exception that only affects this date.`
+            : "A one-off exception that only affects this date."
+        }
+        footer={
+          <View style={{ flexDirection: "row", gap: spacing.md }}>
+            {existingOverride ? (
+              <Button
+                label="Remove"
+                variant="danger"
+                style={{ flex: 1 }}
+                loading={overrideSaving}
+                onPress={removeCustodyOverride}
               />
             ) : null}
-
-            {overrideDraft.assignment === "none" ? (
-              <Text
-                style={[
-                  styles.repeatHintText,
-                  { color: isDarkMode ? theme.textSecondary : theme.textLight },
-                ]}
-              >
-                Neither guardian has the child on this date.
-              </Text>
-            ) : null}
-
-            <View style={styles.allDayToggleRow}>
-              <Text style={[styles.timeLabel, { color: theme.text }]}>
-                All day
-              </Text>
-              <TouchableOpacity
-                style={[
-                  styles.allDayToggleButton,
-                  {
-                    borderColor: theme.border,
-                    backgroundColor: overrideDraft.allDay
-                      ? theme.tint
-                      : theme.inputBackground,
-                  },
-                ]}
-                onPress={() =>
-                  updateOverrideDraft({ allDay: !overrideDraft.allDay })
-                }
-              >
-                <Text
-                  style={[
-                    styles.allDayToggleButtonText,
-                    { color: overrideDraft.allDay ? "white" : theme.text },
-                  ]}
-                >
-                  {overrideDraft.allDay ? "Enabled" : "Disabled"}
-                </Text>
-              </TouchableOpacity>
-            </View>
-
-            {overrideDraft.allDay ? null : (
-              <View style={styles.timeInputsRow}>
-                <TimeWheelPicker
-                  label="From"
-                  value={overrideDraft.startTime}
-                  onChange={(value) => updateOverrideDraft({ startTime: value })}
-                />
-                <TimeWheelPicker
-                  label="To"
-                  value={overrideDraft.endTime}
-                  onChange={(value) => updateOverrideDraft({ endTime: value })}
-                />
-              </View>
-            )}
-
-            <Text style={[styles.timeLabel, { color: theme.text }]}>
-              Handover note
-            </Text>
-            <TextInput
-              style={[
-                styles.modalInput,
-                styles.modalMultilineInput,
-                {
-                  backgroundColor: theme.inputBackground,
-                  color: theme.text,
-                  borderColor: theme.border,
-                },
-              ]}
-              value={overrideDraft.note}
-              onChangeText={(text) => updateOverrideDraft({ note: text })}
-              placeholder="e.g. If she gets sick at school, Andy picks her up"
-              placeholderTextColor={theme.textLight}
-              multiline
-              textAlignVertical="top"
+            <Button
+              label="Cancel"
+              variant="secondary"
+              style={{ flex: 1 }}
+              disabled={overrideSaving}
+              onPress={() => setOverrideModalVisible(false)}
             />
-
-            <View style={styles.modalButtons}>
-              {existingOverride ? (
-                <TouchableOpacity
-                  style={[
-                    styles.modalButton,
-                    styles.deleteButton,
-                    { backgroundColor: "#FF3B30" },
-                  ]}
-                  onPress={removeCustodyOverride}
-                  disabled={overrideSaving}
-                >
-                  <Text style={[styles.modalButtonText, { color: "white" }]}>
-                    Remove
-                  </Text>
-                </TouchableOpacity>
-              ) : null}
-              <TouchableOpacity
-                style={[
-                  styles.modalButton,
-                  styles.cancelButton,
-                  { borderColor: theme.border },
-                ]}
-                onPress={() => setOverrideModalVisible(false)}
-                disabled={overrideSaving}
-              >
-                <Text style={[styles.modalButtonText, { color: theme.text }]}>
-                  Cancel
-                </Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[
-                  styles.modalButton,
-                  styles.addButton,
-                  { backgroundColor: theme.tint, opacity: overrideSaving ? 0.6 : 1 },
-                ]}
-                onPress={saveCustodyOverride}
-                disabled={overrideSaving}
-              >
-                <Text style={[styles.modalButtonText, styles.addButtonText]}>
-                  {overrideSaving ? "Saving…" : "Save"}
-                </Text>
-              </TouchableOpacity>
-            </View>
-          </ScrollView>
+            <Button
+              label="Save"
+              style={{ flex: 2 }}
+              loading={overrideSaving}
+              onPress={saveCustodyOverride}
+            />
+          </View>
+        }
+      >
+        <AppText variant="label" tone="secondary" style={{ marginBottom: 6 }}>
+          Who has the child?
+        </AppText>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
+          {assignmentOptions.map((option) => {
+            const isActive = overrideDraft.assignment === option.value;
+            return (
+              <Chip
+                key={option.value}
+                label={option.label}
+                selected={isActive}
+                onPress={() => updateOverrideDraft({ assignment: option.value })}
+              />
+            );
+          })}
         </View>
-      </View>
+
+        {overrideDraft.assignment === "parent" ? (
+          parents.length === 0 ? (
+            <AppText variant="footnote" tone="secondary" style={{ marginTop: spacing.md }}>
+              No guardians found for this child.
+            </AppText>
+          ) : (
+            <View
+              style={{
+                flexDirection: "row",
+                flexWrap: "wrap",
+                gap: spacing.sm,
+                marginTop: spacing.md,
+              }}
+            >
+              {parents.map((parent) => (
+                <Chip
+                  key={parent.id}
+                  label={parent.name}
+                  color={parent.color}
+                  selected={overrideDraft.parentId === parent.id}
+                  onPress={() => updateOverrideDraft({ parentId: parent.id })}
+                />
+              ))}
+            </View>
+          )
+        ) : null}
+
+        {overrideDraft.assignment === "other" ? (
+          <View style={{ marginTop: spacing.md }}>
+            <Field
+              label="Who is it?"
+              value={overrideDraft.label}
+              onChangeText={(text) => updateOverrideDraft({ label: text })}
+              placeholder="e.g. Aunt Lisa"
+              containerStyle={{ marginBottom: 0 }}
+            />
+          </View>
+        ) : null}
+
+        {overrideDraft.assignment === "none" ? (
+          <AppText variant="footnote" tone="secondary" style={{ marginTop: spacing.md }}>
+            Neither guardian has the child on this date.
+          </AppText>
+        ) : null}
+
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            marginTop: spacing.lg,
+          }}
+        >
+          <AppText variant="label" tone="secondary">
+            All day
+          </AppText>
+          <Chip
+            label={overrideDraft.allDay ? "On" : "Off"}
+            selected={overrideDraft.allDay}
+            onPress={() => updateOverrideDraft({ allDay: !overrideDraft.allDay })}
+          />
+        </View>
+
+        {overrideDraft.allDay ? null : (
+          <View style={{ flexDirection: "row", gap: spacing.md, marginTop: spacing.lg }}>
+            <View style={{ flex: 1 }}>
+              <TimeField
+                label="From"
+                value={overrideDraft.startTime}
+                onChange={(value) => updateOverrideDraft({ startTime: value })}
+              />
+            </View>
+            <View style={{ flex: 1 }}>
+              <TimeField
+                label="To"
+                value={overrideDraft.endTime}
+                onChange={(value) => updateOverrideDraft({ endTime: value })}
+              />
+            </View>
+          </View>
+        )}
+
+        <View style={{ marginTop: spacing.lg }}>
+          <Field
+            label="Handover note"
+            value={overrideDraft.note}
+            onChangeText={(text) => updateOverrideDraft({ note: text })}
+            placeholder="e.g. If she gets sick at school, Andy picks her up"
+            multiline
+            style={{ minHeight: 72, textAlignVertical: "top" }}
+            containerStyle={{ marginBottom: 0 }}
+          />
+        </View>
+      </Sheet>
     );
   };
 
@@ -2814,17 +2410,6 @@ export default function Calendar({
               ) : null}
             </View>
 
-            {editEventModalVisible ? (
-              <View style={styles.dayModalOverlayAbsolute}>
-                {renderEditEventOverlay()}
-              </View>
-            ) : null}
-
-            {overrideModalVisible ? (
-              <View style={styles.dayModalOverlayAbsolute}>
-                {renderCustodyOverrideOverlay()}
-              </View>
-            ) : null}
           </View>
         </PanGestureHandler>
       </Modal>
@@ -2961,8 +2546,12 @@ export default function Calendar({
 
         {!newEventAllDay ? (
           <View style={{ flexDirection: "row", gap: 12 }}>
-            <TimeWheelPicker label="Starts" value={startTime} onChange={setStartTime} />
-            <TimeWheelPicker label="Ends" value={endTime} onChange={setEndTime} />
+            <View style={{ flex: 1 }}>
+              <TimeField label="Starts" value={startTime} onChange={setStartTime} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <TimeField label="Ends" value={endTime} onChange={setEndTime} />
+            </View>
           </View>
         ) : null}
 
@@ -3009,76 +2598,36 @@ export default function Calendar({
         )}
       </Sheet>
 
-      {/* Edit Event Modal */}
-      <Modal
-        visible={editEventModalVisible && !dayViewModalVisible}
-        animationType="slide"
-        transparent={true}
-      >
-        {renderEditEventOverlay()}
-      </Modal>
+      {renderEditEventOverlay()}
+      {renderCustodyOverrideOverlay()}
 
       {/* Custody Schedule Modal */}
-      <Modal
+      <Sheet
         visible={custodyModalVisible}
-        animationType="slide"
-        transparent={true}
-        onRequestClose={closeCustodyModal}
+        onClose={closeCustodyModal}
+        title="Custody schedule"
+        subtitle={
+          parents.length === 0
+            ? "No guardians found for this child"
+            : parents.length > 1
+              ? "Changes are sent as proposals that another guardian must approve"
+              : "Assign the days each guardian has this child"
+        }
+        footer={
+          <Button
+            label={parents.length > 1 ? "Send proposal" : "Save schedule"}
+            onPress={saveCustodySchedules}
+          />
+        }
       >
-        <View style={styles.modalOverlay}>
-          <View
-            style={[
-              styles.custodyModalContent,
-              {
-                backgroundColor: theme.cardBackground,
-                borderColor: theme.border,
-              },
-            ]}
-          >
-            <View style={styles.custodyModalHeader}>
-              <TouchableOpacity
-                style={styles.custodyBackButton}
-                onPress={closeCustodyModal}
-                accessibilityRole="button"
-                accessibilityLabel="Go back from custody schedule"
-              >
-                <Text
-                  style={[styles.custodyBackButtonText, { color: theme.tint }]}
-                >
-                  ‹ Back
-                </Text>
-              </TouchableOpacity>
-              <Text
-                style={[
-                  styles.modalTitle,
-                  styles.custodyModalTitle,
-                  { color: theme.text },
-                ]}
-              >
-                Custody Schedule
-              </Text>
-              <View style={styles.custodyHeaderSpacer} />
-            </View>
-            <Text
-              style={[
-                styles.custodySubtitle,
-                { color: isDarkMode ? theme.textSecondary : theme.textLight },
-              ]}
-            >
-              {parents.length === 0
-                ? "No guardians found for this child"
-                : parents.length > 1
-                  ? "Changes are sent as proposals that another guardian must approve"
-                  : `Assign days for ${parents.length} guardian${parents.length > 1 ? "s" : ""}`}
-            </Text>
 
             {custodyChangeRequests.length > 0 && (
               <View
                 style={[
                   styles.changeRequestPanel,
                   {
-                    backgroundColor: isDarkMode ? "#2A2418" : "#FFF7E6",
-                    borderColor: isDarkMode ? "#8A6D2F" : "#F5C35B",
+                    backgroundColor: colors.primarySoft,
+                    borderColor: colors.primary,
                   },
                 ]}
               >
@@ -3101,7 +2650,7 @@ export default function Calendar({
                         : "New proposal"}
                     </Text>
                     <TouchableOpacity
-                      style={[styles.requestActionButton, { backgroundColor: theme.tint }]}
+                      style={[styles.requestActionButton, { backgroundColor: colors.primary }]}
                       onPress={() => approveCustodyChangeRequest(request)}
                     >
                       <Text style={styles.requestActionButtonText}>Approve</Text>
@@ -3109,7 +2658,7 @@ export default function Calendar({
                     <TouchableOpacity
                       style={[
                         styles.requestActionButton,
-                        { backgroundColor: "#E74C3C" },
+                        { backgroundColor: colors.danger },
                       ]}
                       onPress={() => rejectCustodyChangeRequest(request.id)}
                     >
@@ -3135,7 +2684,7 @@ export default function Calendar({
                 </Text>
               </View>
             ) : (
-              <ScrollView style={styles.parentsContainer}>
+              <View>
                 {parents.map((parent) => {
                   const draft = custodyDrafts[parent.id] || {
                     days: [],
@@ -3150,8 +2699,8 @@ export default function Calendar({
                       style={[
                         styles.parentSection,
                         {
-                          backgroundColor: isDarkMode ? "#1F1F1F" : "#F5F5F5",
-                          borderColor: theme.border,
+                          backgroundColor: colors.surfaceSunken,
+                          borderColor: colors.line,
                         },
                       ]}
                     >
@@ -3413,121 +2962,49 @@ export default function Calendar({
                               start: "00:00",
                               end: "23:59",
                             };
-                            const isEditingStart =
-                              custodyTimeEditor?.parentId === parent.id &&
-                              custodyTimeEditor?.dayIndex === dayIndex &&
-                              custodyTimeEditor?.field === "start";
-                            const isEditingEnd =
-                              custodyTimeEditor?.parentId === parent.id &&
-                              custodyTimeEditor?.dayIndex === dayIndex &&
-                              custodyTimeEditor?.field === "end";
-
-                            const renderTimeButton = (
-                              field: "start" | "end",
-                              isEditing: boolean,
-                            ) => (
-                              <TouchableOpacity
-                                style={[
-                                  styles.timeRangeButton,
-                                  {
-                                    borderColor: isEditing
-                                      ? theme.tint
-                                      : theme.border,
-                                    backgroundColor: theme.inputBackground,
-                                  },
-                                ]}
-                                onPress={() =>
-                                  setCustodyTimeEditor(
-                                    isEditing
-                                      ? null
-                                      : {
-                                          parentId: parent.id,
-                                          dayIndex,
-                                          field,
-                                        },
-                                  )
-                                }
-                                accessibilityRole="button"
-                                accessibilityLabel={`Set ${field} time for ${dayLabelForIndex[dayIndex]}`}
-                              >
-                                <Text
-                                  style={[
-                                    styles.timeRangeButtonText,
-                                    { color: theme.text },
-                                  ]}
-                                >
-                                  {range[field]}
-                                </Text>
-                              </TouchableOpacity>
-                            );
 
                             return (
-                              <View key={`${parent.id}-${dayIndex}`}>
-                                <View style={styles.timeRangeRow}>
-                                  <Text
-                                    style={[
-                                      styles.timeRangeDayLabel,
-                                      {
-                                        color: theme.text,
-                                      },
-                                    ]}
-                                  >
-                                    {dayLabelForIndex[dayIndex]}
-                                  </Text>
-                                  {renderTimeButton("start", isEditingStart)}
-                                  <Text
-                                    style={[
-                                      styles.timeRangeSeparator,
-                                      {
-                                        color: isDarkMode
-                                          ? theme.textSecondary
-                                          : theme.textLight,
-                                      },
-                                    ]}
-                                  >
-                                    to
-                                  </Text>
-                                  {renderTimeButton("end", isEditingEnd)}
-                                </View>
-
-                                {/* Scroll-wheel entry replaces manual HH:MM
-                                    typing; only one row expands at a time so
-                                    the modal stays usable with seven days. */}
-                                {isEditingStart || isEditingEnd ? (
-                                  <View style={styles.custodyTimeWheelRow}>
-                                    <TimeWheelPicker
-                                      label={
-                                        isEditingStart
-                                          ? `${dayLabelForIndex[dayIndex]} from`
-                                          : `${dayLabelForIndex[dayIndex]} to`
-                                      }
-                                      value={
-                                        isEditingStart ? range.start : range.end
-                                      }
+                              <View
+                                key={`${parent.id}-${dayIndex}`}
+                                style={{ marginTop: spacing.md }}
+                              >
+                                <AppText
+                                  variant="label"
+                                  tone="secondary"
+                                  style={{ marginBottom: 6 }}
+                                >
+                                  {dayLabelForIndex[dayIndex]}
+                                </AppText>
+                                <View style={{ flexDirection: "row", gap: spacing.md }}>
+                                  <View style={{ flex: 1 }}>
+                                    <TimeField
+                                      label="From"
+                                      value={range.start}
                                       onChange={(value) =>
                                         updateDraftTime(
                                           parent.id,
                                           dayIndex,
-                                          isEditingStart ? "start" : "end",
+                                          "start",
                                           value,
                                         )
                                       }
                                     />
-                                    <TouchableOpacity
-                                      style={[
-                                        styles.custodyTimeWheelDone,
-                                        { backgroundColor: theme.tint },
-                                      ]}
-                                      onPress={() => setCustodyTimeEditor(null)}
-                                    >
-                                      <Text
-                                        style={styles.custodyTimeWheelDoneText}
-                                      >
-                                        Done
-                                      </Text>
-                                    </TouchableOpacity>
                                   </View>
-                                ) : null}
+                                  <View style={{ flex: 1 }}>
+                                    <TimeField
+                                      label="To"
+                                      value={range.end}
+                                      onChange={(value) =>
+                                        updateDraftTime(
+                                          parent.id,
+                                          dayIndex,
+                                          "end",
+                                          value,
+                                        )
+                                      }
+                                    />
+                                  </View>
+                                </View>
                               </View>
                             );
                           })}
@@ -3536,18 +3013,9 @@ export default function Calendar({
                     </View>
                   );
                 })}
-              </ScrollView>
+              </View>
             )}
-
-            <TouchableOpacity
-              style={[styles.doneButton, { backgroundColor: theme.tint }]}
-              onPress={saveCustodySchedules}
-            >
-              <Text style={styles.doneButtonText}>{parents.length > 1 ? "Send Proposal" : "Save Schedule"}</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
+      </Sheet>
     </View>
   );
 }
