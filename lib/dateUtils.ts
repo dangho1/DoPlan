@@ -6,6 +6,17 @@
  * surface as "NaN years old" throughout the app.
  */
 
+/**
+ * React Query persists its cache to AsyncStorage as JSON, which turns `Date`
+ * values into ISO strings. After a cold start the cached rows therefore still
+ * look like dates to TypeScript but are strings at runtime. Accept both.
+ */
+export function toDate(value: Date | string | null | undefined): Date | null {
+  if (!value) return null;
+  const date = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
 export function parseBirthDate(value?: string | null): Date | null {
   if (!value) return null;
 

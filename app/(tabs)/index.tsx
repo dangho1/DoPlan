@@ -37,7 +37,7 @@ import { CHILD_COLOR_SWATCHES } from "../../constants/ChildColors";
 import { CoParentInvites } from "../../components/CoParentInvites";
 import { TodaySummary } from "../../components/TodaySummary";
 import { useFamilySearch } from "@/hooks/queries/useTodayFamily";
-import { ageLabel, isValidBirthDate } from "../../lib/dateUtils";
+import { ageLabel, isValidBirthDate, toDate } from "../../lib/dateUtils";
 
 interface ChildCardProps {
   child: Child;
@@ -54,10 +54,11 @@ function ChildCard({ child, index, onPress }: ChildCardProps) {
 
   const age = ageLabel(child.date_of_birth);
 
-  const nextLabel = next
-    ? `${next.startTime.toLocaleDateString(undefined, {
+  const nextStart = toDate(next?.startTime);
+  const nextLabel = nextStart
+    ? `${nextStart.toLocaleDateString(undefined, {
         weekday: "short",
-      })} · ${next.startTime.toLocaleTimeString([], {
+      })} · ${nextStart.toLocaleTimeString([], {
         hour: "numeric",
         minute: "2-digit",
       })}`

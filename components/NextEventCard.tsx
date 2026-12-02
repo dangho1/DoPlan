@@ -4,6 +4,7 @@ import { Ionicons } from "@expo/vector-icons";
 import React from "react";
 import { ActivityIndicator, ScrollView, View } from "react-native";
 import { AppText, Card } from "./ui";
+import { toDate } from "@/lib/dateUtils";
 
 interface NextEventCardProps {
   childId: string | undefined;
@@ -64,7 +65,12 @@ export default function NextEventCard({ childId, onPress }: NextEventCardProps) 
     );
   }
 
-  const events = upcomingEvents ?? [];
+  // The persisted query cache restores Dates as ISO strings (see toDate).
+  const events: UpcomingEventItem[] = (upcomingEvents ?? []).map((event) => ({
+    ...event,
+    startTime: toDate(event.startTime) ?? new Date(),
+    endTime: toDate(event.endTime) ?? new Date(),
+  }));
   const nextEvent: UpcomingEventItem | undefined = events[0];
   const rest = events.slice(1);
 

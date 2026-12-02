@@ -22,12 +22,14 @@ export async function searchProfiles(
     });
     if (error) throw error;
 
-    return (data ?? []).map((profile) => ({
-      user_id: profile.user_id,
-      display_name: profile.display_name,
-      username: null,
-      avatar_url: profile.avatar_url,
-    }));
+    return (data ?? [])
+      .filter((profile) => !!profile.user_id)
+      .map((profile) => ({
+        user_id: profile.user_id as string,
+        display_name: profile.display_name ?? "",
+        username: null,
+        avatar_url: profile.avatar_url,
+      }));
   }
 
   const { data, error } = await supabase
@@ -39,8 +41,14 @@ export async function searchProfiles(
 
   if (error) throw error;
 
-  return (data ?? []).map((profile) => ({
-    ...profile,
-    username: profile.username ?? null,
-  }));
+  // The regenerated view types are nullable; a directory row without a
+  // user id is unusable for an invite, so drop it instead of leaking nulls.
+  return (data ?? [])
+    .filter((profile) => !!profile.user_id)
+    .map((profile) => ({
+      user_id: profile.user_id as string,
+      display_name: profile.display_name ?? "",
+      username: profile.username ?? null,
+      avatar_url: profile.avatar_url,
+    }));
 }

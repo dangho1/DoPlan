@@ -65,6 +65,7 @@ export default function PaywallScreen() {
     purchase,
     restore,
     manage,
+    refresh,
   } = useSubscription();
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -78,6 +79,12 @@ export default function PaywallScreen() {
       ),
     [packages],
   );
+
+  // Re-read offerings each time the paywall opens: store products can become
+  // available (or recover from a network error) while the app stays running.
+  useEffect(() => {
+    if (billingConfigured) void refresh();
+  }, [billingConfigured, refresh]);
 
   useEffect(() => {
     if (selectedId && sortedPackages.some((pkg) => pkg.identifier === selectedId)) return;
@@ -287,6 +294,14 @@ export default function PaywallScreen() {
                     Development: set EXPO_PUBLIC_REVENUECAT_IOS_KEY or
                     EXPO_PUBLIC_BILLING_DEV_UNLOCK=true.
                   </AppText>
+                ) : null}
+                {billingConfigured ? (
+                  <Button
+                    label={t("paywall.retry")}
+                    variant="secondary"
+                    onPress={() => void refresh()}
+                    style={{ marginTop: spacing.sm }}
+                  />
                 ) : null}
               </View>
             ) : (

@@ -6,6 +6,7 @@ import {
   formatBirthDate,
   isValidBirthDate,
   parseBirthDate,
+  toDate,
 } from "../lib/dateUtils";
 
 describe("parseBirthDate", () => {
@@ -78,5 +79,19 @@ describe("labels", () => {
     const birthday = new Date(today.getFullYear(), today.getMonth(), today.getDate());
     const stored = `${birthday.getFullYear()}-${String(birthday.getMonth() + 1).padStart(2, "0")}-${String(birthday.getDate()).padStart(2, "0")}`;
     assert.equal(ageLabel(stored), "Less than a year old");
+  });
+});
+
+describe("toDate", () => {
+  test("passes Dates through and parses restored cache strings", () => {
+    const original = new Date(2026, 11, 2, 17, 30);
+    assert.equal(toDate(original), original);
+    assert.equal(toDate("2026-12-02T17:30:00.000Z")?.toISOString(), "2026-12-02T17:30:00.000Z");
+  });
+
+  test("returns null for missing or invalid values", () => {
+    assert.equal(toDate(undefined), null);
+    assert.equal(toDate(null), null);
+    assert.equal(toDate("not-a-date"), null);
   });
 });

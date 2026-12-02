@@ -177,7 +177,17 @@ export async function searchUsersByName(
       return { data: null, error }
     }
 
-    return { data, error: null }
+    return {
+      data: (data ?? [])
+        .filter((profile) => !!profile.user_id)
+        .map((profile) => ({
+          user_id: profile.user_id as string,
+          display_name: profile.display_name ?? "",
+          username: profile.username ?? "",
+          avatar_url: profile.avatar_url,
+        })),
+      error: null,
+    }
   } catch (error) {
     console.error('Unexpected error searching users:', error)
     return { data: null, error }
@@ -258,7 +268,17 @@ export async function getSearchableProfiles(
       return { data: null, error }
     }
 
-    return { data, error: null }
+    return {
+      data: (data ?? [])
+        .filter((profile) => !!profile.user_id)
+        .map((profile) => ({
+          user_id: profile.user_id as string,
+          display_name: profile.display_name ?? "",
+          username: profile.username ?? "",
+          avatar_url: profile.avatar_url,
+        })),
+      error: null,
+    }
   } catch (error) {
     console.error('Unexpected error fetching searchable profiles:', error)
     return { data: null, error }
