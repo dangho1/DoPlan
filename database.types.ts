@@ -10,7 +10,7 @@ export type Database = {
   // Allows to automatically instantiate createClient with right options
   // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
   __InternalSupabase: {
-    PostgrestVersion: "12.2.3 (519615d)"
+    PostgrestVersion: "12.2.3"
   }
   public: {
     Tables: {
@@ -27,6 +27,7 @@ export type Database = {
           start_time: string
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           activity_name?: string | null
           child_id?: string | null
@@ -68,39 +69,6 @@ export type Database = {
           },
         ]
       }
-      children: {
-        Row: {
-          avatar_url: string | null
-          color: string | null
-          created_at: string | null
-          created_by: string | null
-          currency: string | null
-          date_of_birth: string | null
-          id: string
-          name: string
-        }
-        Insert: {
-          avatar_url?: string | null
-          color?: string | null
-          created_at?: string | null
-          created_by?: string | null
-          currency?: string | null
-          date_of_birth?: string | null
-          id?: string
-          name: string
-        }
-        Update: {
-          avatar_url?: string | null
-          color?: string | null
-          created_at?: string | null
-          created_by?: string | null
-          currency?: string | null
-          date_of_birth?: string | null
-          id?: string
-          name?: string
-        }
-        Relationships: []
-      }
       child_guardian_invites: {
         Row: {
           child_id: string
@@ -112,6 +80,7 @@ export type Database = {
           responded_at: string | null
           status: string
         }
+        ComputedFields: never
         Insert: {
           child_id: string
           created_at?: string
@@ -132,7 +101,71 @@ export type Database = {
           responded_at?: string | null
           status?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "child_guardian_invites_child_id_fkey"
+            columns: ["child_id"]
+            isOneToOne: false
+            referencedRelation: "children"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "child_guardian_invites_invited_by_fkey"
+            columns: ["invited_by"]
+            isOneToOne: false
+            referencedRelation: "users_with_profiles"
+            referencedColumns: ["auth_id"]
+          },
+          {
+            foreignKeyName: "child_guardian_invites_invited_user_id_fkey"
+            columns: ["invited_user_id"]
+            isOneToOne: false
+            referencedRelation: "users_with_profiles"
+            referencedColumns: ["auth_id"]
+          },
+        ]
+      }
+      children: {
+        Row: {
+          avatar_url: string | null
+          color: string | null
+          created_at: string | null
+          created_by: string | null
+          currency: string | null
+          date_of_birth: string | null
+          id: string
+          name: string
+        }
+        ComputedFields: never
+        Insert: {
+          avatar_url?: string | null
+          color?: string | null
+          created_at?: string | null
+          created_by?: string | null
+          currency?: string | null
+          date_of_birth?: string | null
+          id?: string
+          name: string
+        }
+        Update: {
+          avatar_url?: string | null
+          color?: string | null
+          created_at?: string | null
+          created_by?: string | null
+          currency?: string | null
+          date_of_birth?: string | null
+          id?: string
+          name?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "children_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "users_with_profiles"
+            referencedColumns: ["auth_id"]
+          },
+        ]
       }
       contacts: {
         Row: {
@@ -148,6 +181,7 @@ export type Database = {
           role: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           address?: string | null
           child_id: string
@@ -198,6 +232,7 @@ export type Database = {
           joined_at: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           conversation_id: string
           id?: string
@@ -236,6 +271,7 @@ export type Database = {
           title: string | null
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           created_by: string
@@ -276,6 +312,7 @@ export type Database = {
           start_time: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           assigned_label?: string | null
           assigned_user_id?: string | null
@@ -331,16 +368,17 @@ export type Database = {
           child_id: string
           created_at: string
           id: string
-          proposed_schedules: Json
+          proposed_schedules: NonNullable<Json>
           requested_by: string | null
           reviewed_at: string | null
           status: string
         }
+        ComputedFields: never
         Insert: {
           child_id: string
           created_at?: string
           id?: string
-          proposed_schedules?: Json
+          proposed_schedules?: NonNullable<Json>
           requested_by?: string | null
           reviewed_at?: string | null
           status?: string
@@ -349,7 +387,7 @@ export type Database = {
           child_id?: string
           created_at?: string
           id?: string
-          proposed_schedules?: Json
+          proposed_schedules?: NonNullable<Json>
           requested_by?: string | null
           reviewed_at?: string | null
           status?: string
@@ -376,18 +414,19 @@ export type Database = {
           child_id: string
           color: string
           created_at: string | null
-          day_time_ranges: Json
+          day_time_ranges: NonNullable<Json>
           days_of_week: number[]
           id: string
           updated_at: string | null
           user_id: string
           week_pattern: string
         }
+        ComputedFields: never
         Insert: {
           child_id: string
           color?: string
           created_at?: string | null
-          day_time_ranges?: Json
+          day_time_ranges?: NonNullable<Json>
           days_of_week?: number[]
           id?: string
           updated_at?: string | null
@@ -398,7 +437,7 @@ export type Database = {
           child_id?: string
           color?: string
           created_at?: string | null
-          day_time_ranges?: Json
+          day_time_ranges?: NonNullable<Json>
           days_of_week?: number[]
           id?: string
           updated_at?: string | null
@@ -422,6 +461,22 @@ export type Database = {
           },
         ]
       }
+      data_migrations: {
+        Row: {
+          applied_at: string
+          name: string
+        }
+        ComputedFields: never
+        Insert: {
+          applied_at?: string
+          name: string
+        }
+        Update: {
+          applied_at?: string
+          name?: string
+        }
+        Relationships: []
+      }
       event_reminders: {
         Row: {
           activity_id: string | null
@@ -431,6 +486,7 @@ export type Database = {
           minutes_before: number
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           activity_id?: string | null
           created_at?: string
@@ -447,49 +503,29 @@ export type Database = {
           minutes_before?: number
           user_id?: string
         }
-        Relationships: []
-      }
-      recurring_activity_exceptions: {
-        Row: {
-          activity_id: string
-          activity_name: string | null
-          created_at: string
-          end_time: string | null
-          id: string
-          is_cancelled: boolean
-          location: string | null
-          notes: string | null
-          occurrence_date: string
-          start_time: string | null
-          user_id: string
-        }
-        Insert: {
-          activity_id: string
-          activity_name?: string | null
-          created_at?: string
-          end_time?: string | null
-          id?: string
-          is_cancelled?: boolean
-          location?: string | null
-          notes?: string | null
-          occurrence_date: string
-          start_time?: string | null
-          user_id: string
-        }
-        Update: {
-          activity_id?: string
-          activity_name?: string | null
-          created_at?: string
-          end_time?: string | null
-          id?: string
-          is_cancelled?: boolean
-          location?: string | null
-          notes?: string | null
-          occurrence_date?: string
-          start_time?: string | null
-          user_id?: string
-        }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "event_reminders_activity_id_fkey"
+            columns: ["activity_id"]
+            isOneToOne: false
+            referencedRelation: "recurring_activities"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "event_reminders_event_id_fkey"
+            columns: ["event_id"]
+            isOneToOne: false
+            referencedRelation: "calendar_events"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "event_reminders_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "users_with_profiles"
+            referencedColumns: ["auth_id"]
+          },
+        ]
       }
       expense_settlements: {
         Row: {
@@ -503,6 +539,7 @@ export type Database = {
           note: string | null
           to_user_id: string
         }
+        ComputedFields: never
         Insert: {
           amount: number
           child_id: string
@@ -525,52 +562,36 @@ export type Database = {
           note?: string | null
           to_user_id?: string
         }
-        Relationships: []
-      }
-      recurring_expenses: {
-        Row: {
-          amount: number
-          category: string
-          child_id: string
-          created_at: string
-          day_of_month: number
-          description: string
-          id: string
-          is_active: boolean
-          payer: string
-          payer_user_id: string | null
-          start_date: string
-          user_id: string
-        }
-        Insert: {
-          amount: number
-          category?: string
-          child_id: string
-          created_at?: string
-          day_of_month?: number
-          description: string
-          id?: string
-          is_active?: boolean
-          payer: string
-          payer_user_id?: string | null
-          start_date?: string
-          user_id: string
-        }
-        Update: {
-          amount?: number
-          category?: string
-          child_id?: string
-          created_at?: string
-          day_of_month?: number
-          description?: string
-          id?: string
-          is_active?: boolean
-          payer?: string
-          payer_user_id?: string | null
-          start_date?: string
-          user_id?: string
-        }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "expense_settlements_child_id_fkey"
+            columns: ["child_id"]
+            isOneToOne: false
+            referencedRelation: "children"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "expense_settlements_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "users_with_profiles"
+            referencedColumns: ["auth_id"]
+          },
+          {
+            foreignKeyName: "expense_settlements_from_user_id_fkey"
+            columns: ["from_user_id"]
+            isOneToOne: false
+            referencedRelation: "users_with_profiles"
+            referencedColumns: ["auth_id"]
+          },
+          {
+            foreignKeyName: "expense_settlements_to_user_id_fkey"
+            columns: ["to_user_id"]
+            isOneToOne: false
+            referencedRelation: "users_with_profiles"
+            referencedColumns: ["auth_id"]
+          },
+        ]
       }
       expenses: {
         Row: {
@@ -590,6 +611,7 @@ export type Database = {
           updated_at: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           amount: number
           category?: string
@@ -633,9 +655,71 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "expenses_payer_user_id_fkey"
+            columns: ["payer_user_id"]
+            isOneToOne: false
+            referencedRelation: "users_with_profiles"
+            referencedColumns: ["auth_id"]
+          },
+          {
+            foreignKeyName: "expenses_recurring_expense_id_fkey"
+            columns: ["recurring_expense_id"]
+            isOneToOne: false
+            referencedRelation: "recurring_expenses"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "expenses_user_id_fkey"
             columns: ["user_id"]
             isOneToOne: false
+            referencedRelation: "users_with_profiles"
+            referencedColumns: ["auth_id"]
+          },
+        ]
+      }
+      family_subscriptions: {
+        Row: {
+          entitlement: string
+          expires_at: string | null
+          original_transaction_id: string | null
+          plan: string
+          product_id: string | null
+          source: string
+          status: string
+          store: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          entitlement?: string
+          expires_at?: string | null
+          original_transaction_id?: string | null
+          plan?: string
+          product_id?: string | null
+          source?: string
+          status?: string
+          store?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          entitlement?: string
+          expires_at?: string | null
+          original_transaction_id?: string | null
+          plan?: string
+          product_id?: string | null
+          source?: string
+          status?: string
+          store?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "family_subscriptions_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: true
             referencedRelation: "users_with_profiles"
             referencedColumns: ["auth_id"]
           },
@@ -650,6 +734,7 @@ export type Database = {
           updated_at: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           friend_id: string
@@ -697,6 +782,7 @@ export type Database = {
           sender_id: string
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           attachment_name?: string | null
           attachment_type?: string | null
@@ -754,6 +840,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           event_alerts_enabled?: boolean
           push_enabled?: boolean
@@ -766,7 +853,15 @@ export type Database = {
           updated_at?: string
           user_id?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "notification_preferences_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: true
+            referencedRelation: "users_with_profiles"
+            referencedColumns: ["auth_id"]
+          },
+        ]
       }
       push_tokens: {
         Row: {
@@ -777,6 +872,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -793,7 +889,15 @@ export type Database = {
           updated_at?: string
           user_id?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "push_tokens_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "users_with_profiles"
+            referencedColumns: ["auth_id"]
+          },
+        ]
       }
       recurring_activities: {
         Row: {
@@ -812,6 +916,7 @@ export type Database = {
           updated_at: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           activity_name: string
           activity_type?: string | null
@@ -861,6 +966,132 @@ export type Database = {
           },
         ]
       }
+      recurring_activity_exceptions: {
+        Row: {
+          activity_id: string
+          activity_name: string | null
+          created_at: string
+          end_time: string | null
+          id: string
+          is_cancelled: boolean
+          location: string | null
+          notes: string | null
+          occurrence_date: string
+          start_time: string | null
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          activity_id: string
+          activity_name?: string | null
+          created_at?: string
+          end_time?: string | null
+          id?: string
+          is_cancelled?: boolean
+          location?: string | null
+          notes?: string | null
+          occurrence_date: string
+          start_time?: string | null
+          user_id: string
+        }
+        Update: {
+          activity_id?: string
+          activity_name?: string | null
+          created_at?: string
+          end_time?: string | null
+          id?: string
+          is_cancelled?: boolean
+          location?: string | null
+          notes?: string | null
+          occurrence_date?: string
+          start_time?: string | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "recurring_activity_exceptions_activity_id_fkey"
+            columns: ["activity_id"]
+            isOneToOne: false
+            referencedRelation: "recurring_activities"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "recurring_activity_exceptions_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "users_with_profiles"
+            referencedColumns: ["auth_id"]
+          },
+        ]
+      }
+      recurring_expenses: {
+        Row: {
+          amount: number
+          category: string
+          child_id: string
+          created_at: string
+          day_of_month: number
+          description: string
+          id: string
+          is_active: boolean
+          payer: string
+          payer_user_id: string | null
+          start_date: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          amount: number
+          category?: string
+          child_id: string
+          created_at?: string
+          day_of_month?: number
+          description: string
+          id?: string
+          is_active?: boolean
+          payer: string
+          payer_user_id?: string | null
+          start_date?: string
+          user_id: string
+        }
+        Update: {
+          amount?: number
+          category?: string
+          child_id?: string
+          created_at?: string
+          day_of_month?: number
+          description?: string
+          id?: string
+          is_active?: boolean
+          payer?: string
+          payer_user_id?: string | null
+          start_date?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "recurring_expenses_child_id_fkey"
+            columns: ["child_id"]
+            isOneToOne: false
+            referencedRelation: "children"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "recurring_expenses_payer_user_id_fkey"
+            columns: ["payer_user_id"]
+            isOneToOne: false
+            referencedRelation: "users_with_profiles"
+            referencedColumns: ["auth_id"]
+          },
+          {
+            foreignKeyName: "recurring_expenses_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "users_with_profiles"
+            referencedColumns: ["auth_id"]
+          },
+        ]
+      }
       user_children: {
         Row: {
           child_id: string
@@ -868,6 +1099,7 @@ export type Database = {
           id: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           child_id: string
           created_at?: string | null
@@ -917,6 +1149,7 @@ export type Database = {
           user_id: string
           username: string
         }
+        ComputedFields: never
         Insert: {
           age: number
           avatar_url?: string | null
@@ -967,18 +1200,6 @@ export type Database = {
       }
     }
     Views: {
-      profile_directory: {
-        Row: {
-          avatar_url: string | null
-          color: string | null
-          display_name: string
-          first_name: string
-          last_name: string
-          user_id: string
-          username: string
-        }
-        Relationships: []
-      }
       child_guardians: {
         Row: {
           child_id: string | null
@@ -986,6 +1207,7 @@ export type Database = {
           guardian_name: string | null
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           child_id?: string | null
           created_at?: string | null
@@ -1031,6 +1253,7 @@ export type Database = {
           sender_id: string | null
           sender_name: string | null
         }
+        ComputedFields: never
         Relationships: [
           {
             foreignKeyName: "messages_receiver_id_fkey"
@@ -1060,6 +1283,7 @@ export type Database = {
           user_display_name: string | null
           user_id: string | null
         }
+        ComputedFields: never
         Relationships: [
           {
             foreignKeyName: "friendships_friend_id_fkey"
@@ -1072,6 +1296,45 @@ export type Database = {
             foreignKeyName: "friendships_user_id_fkey"
             columns: ["user_id"]
             isOneToOne: false
+            referencedRelation: "users_with_profiles"
+            referencedColumns: ["auth_id"]
+          },
+        ]
+      }
+      profile_directory: {
+        Row: {
+          avatar_url: string | null
+          color: string | null
+          display_name: string | null
+          first_name: string | null
+          last_name: string | null
+          user_id: string | null
+          username: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          avatar_url?: string | null
+          color?: string | null
+          display_name?: string | null
+          first_name?: string | null
+          last_name?: string | null
+          user_id?: string | null
+          username?: string | null
+        }
+        Update: {
+          avatar_url?: string | null
+          color?: string | null
+          display_name?: string | null
+          first_name?: string | null
+          last_name?: string | null
+          user_id?: string | null
+          username?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "user_profiles_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: true
             referencedRelation: "users_with_profiles"
             referencedColumns: ["auth_id"]
           },
@@ -1096,6 +1359,7 @@ export type Database = {
           profile_id: string | null
           profile_updated_at: string | null
         }
+        ComputedFields: never
         Relationships: []
       }
     }
@@ -1112,8 +1376,9 @@ export type Database = {
         Args: { p_conversation_id: string; p_user_ids: string[] }
         Returns: undefined
       }
+      can_view_profile: { Args: { target_user: string }; Returns: boolean }
       conversation_overview: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           conversation_id: string
           last_message: string
@@ -1137,10 +1402,19 @@ export type Database = {
         Returns: Json
       }
       delete_child: { Args: { child_uuid: string }; Returns: undefined }
-      delete_my_account: { Args: never; Returns: undefined }
-      email_exists_for_reset: {
-        Args: { input_email: string }
-        Returns: boolean
+      delete_my_account: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
+      doplan_is_valid_birth_date: { Args: { value: string }; Returns: boolean }
+      family_pro_status: { Args: Record<PropertyKey, never>; Returns: Json }
+      find_profile_for_invite: {
+        Args: { candidate_email: string }
+        Returns: {
+          avatar_url: string
+          display_name: string
+          user_id: string
+        }[]
       }
       generate_unique_username: {
         Args: {
@@ -1152,14 +1426,6 @@ export type Database = {
           p_user_id: string
         }
         Returns: string
-      }
-      find_profile_for_invite: {
-        Args: { candidate_email: string }
-        Returns: {
-          avatar_url: string
-          display_name: string
-          user_id: string
-        }[]
       }
       get_or_create_conversation: {
         Args: { user1_uuid: string; user2_uuid: string }
@@ -1173,39 +1439,11 @@ export type Database = {
         Args: { user1_id: string; user2_id: string }
         Returns: string
       }
-      get_user_friends: {
-        Args: { current_user_id: string }
-        Returns: {
-          avatar_url: string
-          channel_id: string
-          display_name: string
-          email: string
-          friend_id: string
-        }[]
-      }
       invite_child_guardian: {
         Args: { p_child: string; p_email: string }
         Returns: Json
       }
-      mark_all_messages_read: { Args: never; Returns: number }
-      list_my_child_invites: {
-        Args: never
-        Returns: {
-          child_id: string
-          child_name: string
-          created_at: string
-          invite_id: string
-          inviter_name: string
-        }[]
-      }
-      revoke_child_guardian_invite: {
-        Args: { p_invite: string }
-        Returns: Json
-      }
-      respond_child_guardian_invite: {
-        Args: { p_accept: boolean; p_invite: string }
-        Returns: Json
-      }
+      is_child_guardian: { Args: { target_child: string }; Returns: boolean }
       is_placeholder_display_name: {
         Args: { input_text: string }
         Returns: boolean
@@ -1214,21 +1452,58 @@ export type Database = {
         Args: { p_conversation_id: string }
         Returns: undefined
       }
+      list_my_child_invites: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          child_id: string
+          child_name: string
+          created_at: string
+          invite_id: string
+          inviter_name: string
+        }[]
+      }
+      mark_all_messages_read: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
       normalize_username: { Args: { input_text: string }; Returns: string }
       remove_conversation_participant: {
         Args: { p_conversation_id: string; p_user_id: string }
         Returns: undefined
       }
-      search_users_by_email: {
-        Args: { current_user_id: string; search_email: string }
-        Returns: {
-          avatar_url: string
-          display_name: string
-          email: string
-          user_id: string
-        }[]
+      respond_child_guardian_invite: {
+        Args: { p_accept: boolean; p_invite: string }
+        Returns: Json
+      }
+      revoke_child_guardian_invite: {
+        Args: { p_invite: string }
+        Returns: Json
       }
       send_friend_request: { Args: { friend_email: string }; Returns: Json }
+      send_push_to_users: {
+        Args: {
+          push_body: string
+          push_data?: Json
+          push_title: string
+          target_user_ids: string[]
+        }
+        Returns: undefined
+      }
+      shares_child_with: { Args: { p_user: string }; Returns: boolean }
+      subscription_is_live: {
+        Args: { p_expires_at: string; p_status: string }
+        Returns: boolean
+      }
+      sync_family_subscription: {
+        Args: {
+          p_active: boolean
+          p_expires_at?: string
+          p_in_trial?: boolean
+          p_product_id?: string
+          p_store?: string
+        }
+        Returns: undefined
+      }
     }
     Enums: {
       [_ in never]: never
@@ -1247,12 +1522,12 @@ export type Tables<
   DefaultSchemaTableNameOrOptions extends
     | keyof (DefaultSchema["Tables"] & DefaultSchema["Views"])
     | { schema: keyof DatabaseWithoutInternals },
-  TableName extends DefaultSchemaTableNameOrOptions extends {
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
         DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])
-    : never = never,
+    : never) = never,
 > = DefaultSchemaTableNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -1276,11 +1551,11 @@ export type TablesInsert<
   DefaultSchemaTableNameOrOptions extends
     | keyof DefaultSchema["Tables"]
     | { schema: keyof DatabaseWithoutInternals },
-  TableName extends DefaultSchemaTableNameOrOptions extends {
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
-    : never = never,
+    : never) = never,
 > = DefaultSchemaTableNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -1301,11 +1576,11 @@ export type TablesUpdate<
   DefaultSchemaTableNameOrOptions extends
     | keyof DefaultSchema["Tables"]
     | { schema: keyof DatabaseWithoutInternals },
-  TableName extends DefaultSchemaTableNameOrOptions extends {
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
-    : never = never,
+    : never) = never,
 > = DefaultSchemaTableNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -1326,11 +1601,11 @@ export type Enums<
   DefaultSchemaEnumNameOrOptions extends
     | keyof DefaultSchema["Enums"]
     | { schema: keyof DatabaseWithoutInternals },
-  EnumName extends DefaultSchemaEnumNameOrOptions extends {
+  EnumName extends (DefaultSchemaEnumNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"]
-    : never = never,
+    : never) = never,
 > = DefaultSchemaEnumNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -1343,11 +1618,11 @@ export type CompositeTypes<
   PublicCompositeTypeNameOrOptions extends
     | keyof DefaultSchema["CompositeTypes"]
     | { schema: keyof DatabaseWithoutInternals },
-  CompositeTypeName extends PublicCompositeTypeNameOrOptions extends {
+  CompositeTypeName extends (PublicCompositeTypeNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"]
-    : never = never,
+    : never) = never,
 > = PublicCompositeTypeNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
