@@ -28,7 +28,18 @@ if (missing.length > 0) {
   );
 }
 
+// Billing is optional until the store products exist. Without a key the app
+// runs on the free plan and the paywall explains that subscriptions are not
+// available yet, instead of failing at startup like Supabase does.
+const revenueCatIosKey = process.env.EXPO_PUBLIC_REVENUECAT_IOS_KEY?.trim() || "";
+const revenueCatAndroidKey =
+  process.env.EXPO_PUBLIC_REVENUECAT_ANDROID_KEY?.trim() || "";
+
 export const env = {
   supabaseUrl: supabaseUrl as string,
   supabaseAnonKey: supabaseAnonKey as string,
+  revenueCatIosKey,
+  revenueCatAndroidKey,
+  /** Development-only escape hatch so Pro screens can be exercised locally. */
+  billingDevUnlock: process.env.EXPO_PUBLIC_BILLING_DEV_UNLOCK === "true",
 };

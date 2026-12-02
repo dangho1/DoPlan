@@ -47,6 +47,9 @@ loudly at startup instead of silently pointing at the wrong project.
 | `EXPO_PUBLIC_AUTH_REDIRECT_URL` | no | HTTPS password-reset redirect |
 | `EXPO_PUBLIC_APP_LINK_HOST` | no | Public host for universal/share links |
 | `EXPO_PUBLIC_TERMS_URL` / `EXPO_PUBLIC_PRIVACY_URL` | no | Legal pages |
+| `EXPO_PUBLIC_REVENUECAT_IOS_KEY` | no | Apple SDK key for DoPlan Pro; empty = billing disabled |
+| `EXPO_PUBLIC_REVENUECAT_ANDROID_KEY` | no | Google SDK key for DoPlan Pro |
+| `EXPO_PUBLIC_BILLING_DEV_UNLOCK` | no | `__DEV__`-only Pro unlock for local UI work |
 | `APP_LINK_HOST` | no | Build-time only: adds the iOS/Android universal-link config |
 | `SENTRY_ORG` / `SENTRY_PROJECT` | no | Enables the Sentry build plugin |
 
@@ -80,10 +83,12 @@ matters only where a file references another, e.g. invites depend on
 | 15 | `contacts_address.sql` | Contact street address |
 | 16 | `account_cleanup.sql` | Account deletion also removes stored files |
 | 17 | `demo_account.sql` | Seeds the App Store review family |
+| 18 | `family_subscriptions.sql` | DoPlan Pro entitlement + family-wide resolution |
 
-**Applied to production:** the 16 files above were executed against the live
-project on 2026-11-21 (RLS verified, data counts unchanged before/after). Any
-future change to them needs the same one-time run; every file is idempotent.
+**Applied to production:** rows 1–17 were executed against the live project on
+2026-11-21 (RLS verified, data counts unchanged before/after). Any future change
+to them needs the same one-time run; every file is idempotent. Row 18 (billing)
+has **not** been applied yet — run it before enabling DoPlan Pro.
 
 Older feature files (`guardian_view_and_policies.sql`, `custody_*`, `expenses_*`,
 `friendships_schema.sql`, `chat_schema.sql`, `recurring_activities_schema.sql`,
@@ -107,6 +112,16 @@ Other dashboard steps:
   [docs/app-store-review.md](./docs/app-store-review.md).
 - **Storage**: buckets above; upload limits are enforced in the app (8 MB).
 
+## Billing
+
+DoPlan Pro is the optional subscription for shared expenses, receipts and
+settle-up; one purchase covers every guardian a child is shared with. Without a
+RevenueCat key billing is disabled (Pro features stay open so the build works)
+and the paywall explains that subscriptions are not configured. The full setup
+checklist (RevenueCat project, store products, entitlement `pro`, webhook,
+sandbox testing and the App Store review account) is in
+[docs/billing.md](./docs/billing.md).
+
 ## Deep links
 
 - Scheme: `doplan://`
@@ -129,9 +144,9 @@ Other dashboard steps:
 ## Tests
 
 Pure helpers have unit tests in `tests/` (dates, calendar maths, auth-link
-parsing, config guards). UI verification is manual on a simulator; the
-iOS/Android checklists live in `docs/app-store-review.md` and
-`docs/android.md`.
+parsing, config guards, billing entitlement parsing). UI verification is manual
+on a simulator; the iOS/Android checklists live in `docs/app-store-review.md`
+and `docs/android.md`.
 
 ## Troubleshooting
 

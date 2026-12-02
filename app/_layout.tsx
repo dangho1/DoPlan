@@ -19,6 +19,8 @@ import { initCrashReporting, setCrashReportingUser } from "../lib/crashReporting
 import { hydrateLanguage } from "../lib/i18n";
 import { trackScreen } from "../lib/analytics";
 import { supabase } from "../lib/supabase";
+import { syncBillingUser } from "../lib/purchases";
+import { SubscriptionProvider } from "../lib/subscription";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 
 export { ErrorBoundary } from "../components/ErrorBoundary";
@@ -171,6 +173,9 @@ export default function RootLayout() {
               `[auth] SIGNED_OUT at ${new Date().toISOString()} — session removed by supabase-js`,
             );
             setIsPasswordRecovery(false);
+            // RevenueCat keeps the last customer for the process; detach it so
+            // a different account cannot inherit the previous Pro status.
+            void syncBillingUser(null);
           }
 
           setSession(session);
@@ -249,18 +254,28 @@ export default function RootLayout() {
         <GestureHandlerRootView style={styles.gestureRoot}>
           <SafeAreaProvider>
             <View style={styles.keyboardContainer}>
-              <Stack
-                screenOptions={{
-                  headerShown: false,
-                }}
-              >
-                <Stack.Screen
-                  name="(tabs)"
-                  options={{
+              <SubscriptionProvider userId={session.user.id}>
+                <Stack
+                  screenOptions={{
                     headerShown: false,
                   }}
-                />
-              </Stack>
+                >
+                  <Stack.Screen
+                    name="(tabs)"
+                    options={{
+                      headerShown: false,
+                    }}
+                  />
+                  <Stack.Screen
+                    name="paywall"
+                    options={{
+                      headerShown: false,
+                      presentation: "modal",
+                      animation: "slide_from_bottom",
+                    }}
+                  />
+                </Stack>
+              </SubscriptionProvider>
             </View>
           </SafeAreaProvider>
         </GestureHandlerRootView>

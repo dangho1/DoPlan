@@ -334,7 +334,7 @@ export default function HomeScreen() {
       >
         {!isLoading ? (
           <TodaySummary
-            children={children.map((child) => ({
+            childRefs={children.map((child) => ({
               id: child.id,
               name: child.name,
               color: child.color ?? null,

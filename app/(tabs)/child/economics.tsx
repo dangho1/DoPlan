@@ -17,6 +17,8 @@ import {
 } from "@/hooks/queries/useExpenses";
 import type { Expense } from "@/lib/types";
 import { supabase } from "@/lib/supabase";
+import { useSubscription } from "@/lib/subscription";
+import { ProUpsellCard } from "@/components/billing/ProUpsellCard";
 import { Ionicons } from "@expo/vector-icons";
 import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
 import { useLocalSearchParams, useRouter } from "expo-router";
@@ -124,6 +126,12 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
 
   const { data: currentUser } = useCurrentUser();
   const userId = currentUser?.id;
+  const { isPro, isLoading: checkingPro } = useSubscription();
+  const ensurePro = () => {
+    if (isPro) return true;
+    if (!checkingPro) router.push("/paywall");
+    return false;
+  };
   const {
     data: expenses = [],
     isLoading,
@@ -263,6 +271,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
   const settlements = computeSettlements(balances.balances);
 
   const openAdd = () => {
+    if (!ensurePro()) return;
     setEditing(null);
     setDescription("");
     setAmount("");
@@ -276,6 +285,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
   };
 
   const openEdit = (expense: Expense) => {
+    if (!ensurePro()) return;
     setEditing(expense);
     setDescription(expense.description);
     setAmount(expense.amount.toString());
@@ -297,6 +307,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
   };
 
   const handleSave = () => {
+    if (!ensurePro()) return;
     if (!description.trim()) {
       setFormError("What was this expense for?");
       return;
@@ -358,10 +369,10 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
   // Create this month's row for any due recurring template (idempotent).
   const materialisedRef = useRef(false);
   useEffect(() => {
-    if (materialisedRef.current || recurringExpenses.length === 0) return;
+    if (!isPro || materialisedRef.current || recurringExpenses.length === 0) return;
     materialisedRef.current = true;
     materialiseRecurring.mutate(recurringExpenses);
-  }, [recurringExpenses, materialiseRecurring]);
+  }, [isPro, recurringExpenses, materialiseRecurring]);
 
   const pickReceipt = async () => {
     if (!(await ensurePhotoPermission())) return;
@@ -407,6 +418,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
   };
 
   const confirmSettlement = (settlement: Settlement) => {
+    if (!ensurePro()) return;
     const from = balances.balances.find((balance) => balance.name === settlement.from);
     const to = balances.balances.find((balance) => balance.name === settlement.to);
     if (!from || !to || !userId) return;
@@ -506,7 +518,9 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
             <IconButton
               icon="repeat"
               label="Recurring expenses"
-              onPress={() => setRecurringOpen(true)}
+              onPress={() => {
+                if (ensurePro()) setRecurringOpen(true);
+              }}
             />
             <IconButton icon="add" label="Add expense" onPress={openAdd} filled />
           </View>
@@ -531,6 +545,8 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
           }}
           showsVerticalScrollIndicator={false}
         >
+          {!isPro && !checkingPro ? <ProUpsellCard /> : null}
+
           <Card style={{ marginBottom: spacing.lg }}>
             <View
               style={{

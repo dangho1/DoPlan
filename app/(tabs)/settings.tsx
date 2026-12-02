@@ -21,6 +21,7 @@ import { supabase } from "../../lib/supabase";
 import { getAuthRedirectUrl } from "../../lib/authRedirect";
 import { PRIVACY_URL, SUPPORT_EMAIL, TERMS_URL } from "../../lib/appLinks";
 import { useLanguage } from "../../lib/i18n";
+import { useSubscription } from "../../lib/subscription";
 
 const DELETE_CONFIRMATION = "DELETE";
 
@@ -28,6 +29,7 @@ export default function SettingsScreen() {
   const { colors, spacing } = useTheme();
   const { language, setLanguage, t } = useLanguage();
   const insets = useSafeAreaInsets();
+  const { isPro, coveredBy } = useSubscription();
   const [loading, setLoading] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [confirmation, setConfirmation] = useState("");
@@ -118,6 +120,39 @@ export default function SettingsScreen() {
                 disabled={loading}
               />
             </View>
+          </Card>
+        </Section>
+
+        <Section title={t("settings.pro")}>
+          <Card padded={false}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t("settings.pro")}
+              onPress={() => router.push("/paywall")}
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: spacing.md,
+                padding: spacing.lg,
+              }}
+            >
+              <Ionicons
+                name={isPro ? "checkmark-circle" : "sparkles"}
+                size={20}
+                color={isPro ? colors.primary : colors.ink}
+              />
+              <View style={{ flex: 1 }}>
+                <AppText variant="callout">
+                  {isPro ? t("settings.proActive") : t("settings.proFree")}
+                </AppText>
+                <AppText variant="caption" tone="secondary">
+                  {coveredBy
+                    ? t("settings.proShared", { name: coveredBy })
+                    : t("paywall.benefitCosts")}
+                </AppText>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={colors.inkTertiary} />
+            </Pressable>
           </Card>
         </Section>
 

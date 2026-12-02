@@ -12,10 +12,10 @@ type ChildRef = { id: string; name: string; color: string | null };
  * “Today across the family” summary (DOP-117): one card that answers what is
  * happening for each child today, including custody handovers.
  */
-export function TodaySummary({ children }: { children: ChildRef[] }) {
+export function TodaySummary({ childRefs }: { childRefs: ChildRef[] }) {
   const { colors, spacing } = useTheme();
   const { t } = useLanguage();
-  const { data: items = [] } = useTodayFamily(children);
+  const { data: items = [] } = useTodayFamily(childRefs);
 
   if (items.length === 0) return null;
 

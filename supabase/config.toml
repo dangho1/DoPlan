@@ -406,3 +406,10 @@ s3_secret_key = "env(S3_SECRET_KEY)"
 # declarative_schema_path = "./database"
 # JSON string passed through to pg-delta SQL formatting.
 # format_options = "{\"keywordCase\":\"upper\",\"indent\":2,\"maxWidth\":80,\"commaStyle\":\"trailing\"}"
+
+# RevenueCat posts subscription lifecycle events here. RevenueCat cannot send a
+# Supabase JWT, so the function verifies the Authorization header against the
+# REVENUECAT_WEBHOOK_SECRET secret instead (see docs/billing.md).
+[functions.revenuecat-webhook]
+enabled = true
+verify_jwt = false
