@@ -62,4 +62,12 @@ using (
     )
 );
 
+-- A message must say something or carry an attachment. The original
+-- `non_empty_message` check (content only) rejected photo, file and voice
+-- messages, whose text is empty. (DOP-112, DOP-150)
+alter table public.messages drop constraint if exists non_empty_message;
+alter table public.messages
+    add constraint non_empty_message
+    check (length(trim(both from content)) > 0 or attachment_url is not null);
+
 notify pgrst, 'reload schema';
