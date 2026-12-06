@@ -6,7 +6,9 @@ import {
   useLeaveConversation,
   useRemoveConversationParticipant,
   useRenameConversation,
+  useSetConversationTheme,
 } from "@/hooks/queries/useConversations";
+import { CHAT_THEMES, resolveChatTheme } from "@/constants/ChatThemes";
 import { useFriends } from "@/hooks/queries/useFriendships";
 import {
   MESSAGE_PAGE_SIZE,
@@ -48,8 +50,8 @@ import {
 } from "../../../components/ui";
 
 export default function ChatConversationScreen() {
-  const { colors, spacing, radius } = useTheme();
-  const { t } = useLanguage();
+  const { colors, spacing, radius, isDark } = useTheme();
+  const { language, t } = useLanguage();
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -68,10 +70,16 @@ export default function ChatConversationScreen() {
   const removeParticipant = useRemoveConversationParticipant(currentUserId);
   const leaveConversation = useLeaveConversation(currentUserId);
   const renameConversation = useRenameConversation(currentUserId);
+  const setTheme = useSetConversationTheme(currentUserId);
 
   const effectiveFriendId =
     conversation?.participant_ids.find((id) => id !== currentUserId) ?? friendId ?? "";
   const displayTitle = conversation?.title || title || friendName || "Chat";
+  // The chat's theme (DOP-137); `null` keeps the app's own colours.
+  const chatTheme = resolveChatTheme(conversation?.theme, isDark);
+  const chatCanvas = chatTheme?.background ?? colors.canvas;
+  const bubbleColor = chatTheme?.bubble ?? colors.primary;
+  const onBubbleColor = chatTheme?.onBubble ?? colors.onPrimary;
   const participantCount = conversation?.participant_ids.length ?? 0;
   const isGroup = participantCount > 2;
   const participantLabel =
@@ -203,6 +211,20 @@ export default function ChatConversationScreen() {
             old.filter((message) => message.id !== payload.old.id),
           );
           refreshSearch();
+        },
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "UPDATE",
+          schema: "public",
+          table: "conversations",
+          filter: `id=eq.${conversationId ?? "00000000-0000-0000-0000-000000000000"}`,
+        },
+        () => {
+          void queryClient.invalidateQueries({
+            queryKey: ["conversation", conversationId],
+          });
         },
       )
       .on(
@@ -412,7 +434,7 @@ export default function ChatConversationScreen() {
           ) : null}
           <View
             style={{
-              backgroundColor: mine ? colors.primary : colors.surface,
+              backgroundColor: mine ? bubbleColor : colors.surface,
               borderWidth: mine ? 0 : 1,
               borderColor: colors.line,
               paddingHorizontal: spacing.md,
@@ -422,11 +444,11 @@ export default function ChatConversationScreen() {
               borderBottomLeftRadius: mine ? radius.lg : 6,
             }}
           >
-            <AttachmentMessage message={item} mine={mine} />
+            <AttachmentMessage message={item} mine={mine} onBubbleColor={onBubbleColor} />
             {item.content ? (
               <AppText
                 variant="callout"
-                style={{ color: mine ? colors.onPrimary : colors.ink }}
+                style={{ color: mine ? onBubbleColor : colors.ink }}
               >
                 {item.content}
               </AppText>
@@ -446,7 +468,7 @@ export default function ChatConversationScreen() {
   };
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.canvas, paddingTop: insets.top }}>
+    <View style={{ flex: 1, backgroundColor: chatCanvas, paddingTop: insets.top }}>
       <ScreenHeader
         title={displayTitle}
         subtitle={participantLabel}
@@ -596,7 +618,7 @@ export default function ChatConversationScreen() {
             paddingHorizontal: spacing.lg,
             paddingTop: spacing.sm,
             paddingBottom: Math.max(insets.bottom, spacing.sm),
-            backgroundColor: colors.canvas,
+            backgroundColor: chatCanvas,
             borderTopWidth: 1,
             borderTopColor: colors.line,
             maxWidth: 760,
@@ -659,11 +681,11 @@ export default function ChatConversationScreen() {
               borderRadius: 22,
               alignItems: "center",
               justifyContent: "center",
-              backgroundColor: colors.primary,
+              backgroundColor: bubbleColor,
               opacity: !draft.trim() || sendMessage.isPending ? 0.4 : 1,
             }}
           >
-            <Ionicons name="arrow-up" size={22} color={colors.onPrimary} />
+            <Ionicons name="arrow-up" size={22} color={onBubbleColor} />
           </Pressable>
         </View>
       </KeyboardAvoidingView>
@@ -705,6 +727,64 @@ export default function ChatConversationScreen() {
           }}
           style={{ marginBottom: spacing.xl }}
         />
+        <AppText variant="label" tone="secondary" style={{ marginBottom: spacing.sm }}>
+          {t("chat.theme")}
+        </AppText>
+        <View
+          style={{
+            flexDirection: "row",
+            flexWrap: "wrap",
+            gap: spacing.md,
+            marginBottom: spacing.xl,
+          }}
+        >
+          {[
+            { key: null, label: t("chat.themeDefault"), swatch: colors.primary, check: colors.onPrimary },
+            ...CHAT_THEMES.map((theme) => ({
+              key: theme.key as string | null,
+              label: language === "sv" ? theme.name.sv : theme.name.en,
+              swatch: (isDark ? theme.dark : theme.light).bubble,
+              check: (isDark ? theme.dark : theme.light).onBubble,
+            })),
+          ].map((option) => {
+            const selected = (conversation?.theme ?? null) === option.key;
+            return (
+              <Pressable
+                key={option.key ?? "default"}
+                accessibilityRole="button"
+                accessibilityLabel={option.label}
+                accessibilityState={{ selected }}
+                disabled={!conversationId || setTheme.isPending}
+                onPress={() => {
+                  if (!conversationId || selected) return;
+                  setTheme.mutate(
+                    { conversationId, theme: option.key },
+                    { onError: () => Alert.alert(t("chat.themeFailed")) },
+                  );
+                }}
+                style={{ alignItems: "center", width: 64, gap: 4 }}
+              >
+                <View
+                  style={{
+                    width: 44,
+                    height: 44,
+                    borderRadius: 22,
+                    backgroundColor: option.swatch,
+                    alignItems: "center",
+                    justifyContent: "center",
+                    borderWidth: selected ? 3 : 1,
+                    borderColor: selected ? colors.ink : colors.line,
+                  }}
+                >
+                  {selected ? <Ionicons name="checkmark" size={22} color={option.check} /> : null}
+                </View>
+                <AppText variant="caption" tone={selected ? "default" : "secondary"} numberOfLines={1}>
+                  {option.label}
+                </AppText>
+              </Pressable>
+            );
+          })}
+        </View>
         <AppText variant="label" tone="secondary" style={{ marginBottom: 6 }}>
           Members
         </AppText>

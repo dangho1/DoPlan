@@ -14,9 +14,12 @@ import { supabase } from "@/lib/supabase";
 export function AttachmentMessage({
   message,
   mine,
+  onBubbleColor,
 }: {
   message: Message;
   mine: boolean;
+  /** Text colour on your own bubble when the chat has a theme (DOP-137). */
+  onBubbleColor?: string;
 }) {
   const { colors, radius, spacing } = useTheme();
   const [signedUrl, setSignedUrl] = useState<string | null>(null);
@@ -116,14 +119,14 @@ export function AttachmentMessage({
       <Ionicons
         name="document-attach-outline"
         size={20}
-        color={mine ? colors.onPrimary : colors.primary}
+        color={mine ? (onBubbleColor ?? colors.onPrimary) : colors.primary}
       />
       <AppText
         variant="footnote"
         numberOfLines={1}
         style={{
           flexShrink: 1,
-          color: mine ? colors.onPrimary : colors.ink,
+          color: mine ? (onBubbleColor ?? colors.onPrimary) : colors.ink,
           textDecorationLine: "underline",
         }}
       >

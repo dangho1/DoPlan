@@ -305,3 +305,49 @@ export function useRenameConversation(userId: string | undefined) {
     },
   })
 }
+
+/**
+ * Set (or clear, with `null`) a conversation's theme (DOP-137). Applied to the
+ * cached conversation straight away so the chat repaints at once; rolled back
+ * if the update fails.
+ */
+export function useSetConversationTheme(userId: string | undefined) {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: async ({
+      conversationId,
+      theme,
+    }: {
+      conversationId: string
+      theme: string | null
+    }) => {
+      const { error } = await supabase
+        .from('conversations')
+        .update({ theme })
+        .eq('id', conversationId)
+
+      if (error) throw error
+    },
+    onMutate: async ({ conversationId, theme }) => {
+      const queryKey = ['conversation', conversationId]
+      await queryClient.cancelQueries({ queryKey })
+      const previous = queryClient.getQueriesData<ConversationDetails>({ queryKey })
+      queryClient.setQueriesData<ConversationDetails>({ queryKey }, (old) =>
+        old ? { ...old, theme } : old,
+      )
+      return { previous }
+    },
+    onError: (_error, _variables, context) => {
+      for (const [key, data] of context?.previous ?? []) {
+        queryClient.setQueryData(key, data)
+      }
+    },
+    onSettled: (_data, _error, variables) => {
+      queryClient.invalidateQueries({
+        queryKey: ['conversation', variables.conversationId],
+      })
+      queryClient.invalidateQueries({ queryKey: ['conversations', userId] })
+    },
+  })
+}

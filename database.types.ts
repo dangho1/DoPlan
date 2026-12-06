@@ -268,6 +268,7 @@ export type Database = {
           created_by: string
           id: string
           participant_ids: string[]
+          theme: string | null
           title: string | null
           updated_at: string | null
         }
@@ -277,6 +278,7 @@ export type Database = {
           created_by: string
           id?: string
           participant_ids: string[]
+          theme?: string | null
           title?: string | null
           updated_at?: string | null
         }
@@ -285,6 +287,7 @@ export type Database = {
           created_by?: string
           id?: string
           participant_ids?: string[]
+          theme?: string | null
           title?: string | null
           updated_at?: string | null
         }

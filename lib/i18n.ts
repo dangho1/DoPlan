@@ -154,6 +154,9 @@ const en = {
   "custody.decline": "Decline",
   "custody.withdraw": "Withdraw request",
   "custody.requestFailed": "Couldn't update the request. Try again.",
+  "chat.theme": "Theme",
+  "chat.themeDefault": "Default",
+  "chat.themeFailed": "Couldn't change the theme",
 } as const;
 
 type TranslationKey = keyof typeof en;
@@ -298,6 +301,9 @@ const sv: Record<TranslationKey, string> = {
   "custody.decline": "Avslå",
   "custody.withdraw": "Dra tillbaka förfrågan",
   "custody.requestFailed": "Det gick inte att uppdatera förfrågan. Försök igen.",
+  "chat.theme": "Tema",
+  "chat.themeDefault": "Standard",
+  "chat.themeFailed": "Det gick inte att byta tema",
 };
 
 const dictionaries: Record<Language, Record<TranslationKey, string>> = { en, sv };
