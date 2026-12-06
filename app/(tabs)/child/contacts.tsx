@@ -1,6 +1,6 @@
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useTheme } from "@/hooks/useTheme";
-import { useContacts, useDeleteContact, useSaveContact } from "@/hooks/queries/useContacts";
+import { useContacts, useDeleteContact, useImportContacts, useSaveContact } from "@/hooks/queries/useContacts";
 import type { Contact } from "@/lib/types";
 import { Ionicons } from "@expo/vector-icons";
 import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
@@ -42,6 +42,7 @@ export default function Contacts({ childName, childId, onBack }: ContactsProps) 
   const { data: contacts = [], isLoading } = useContacts(resolvedChildId);
   const saveContact = useSaveContact(resolvedChildId);
   const deleteContact = useDeleteContact(resolvedChildId);
+  const importContacts = useImportContacts(resolvedChildId);
 
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Contact | null>(null);
@@ -54,6 +55,11 @@ export default function Contacts({ childName, childId, onBack }: ContactsProps) 
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [importing, setImporting] = useState(false);
+  const [syncOpen, setSyncOpen] = useState(false);
+  const [phoneContacts, setPhoneContacts] = useState<
+    { name: string; phone: string | null; email: string | null }[]
+  >([]);
+  const [selectedPhones, setSelectedPhones] = useState<Set<number>>(() => new Set());
 
   const visibleContacts = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -133,35 +139,66 @@ export default function Contacts({ childName, childId, onBack }: ContactsProps) 
       if (permission.status !== "granted") {
         Alert.alert(
           "Contacts access needed",
-          "Allow contact access in the system settings to import a person.",
+          "Allow contact access in the system settings to import people.",
         );
         return;
       }
 
-      const contact = await PhoneContacts.presentContactPickerAsync();
-      if (!contact) return;
+      const { data } = await PhoneContacts.getContactsAsync({
+        fields: [
+          PhoneContacts.Fields.Name,
+          PhoneContacts.Fields.PhoneNumbers,
+          PhoneContacts.Fields.Emails,
+        ],
+      });
 
-      const postal = contact.addresses?.[0];
-      const addressLine = postal
-        ? [postal.street, postal.postalCode, postal.city, postal.country]
-            .filter(Boolean)
-            .join(", ")
-        : "";
+      const mapped = (data ?? [])
+        .filter((contact) => contact.name?.trim())
+        .map((contact) => ({
+          name: contact.name!.trim(),
+          phone: contact.phoneNumbers?.[0]?.number ?? null,
+          email: contact.emails?.[0]?.email ?? null,
+        }));
 
-      setEditing(null);
-      setName(contact.name || "");
-      setPhone(contact.phoneNumbers?.[0]?.number || "");
-      setEmail(contact.emails?.[0]?.email || "");
-      setAddress(addressLine);
-      setRole("");
-      setNotes("");
-      setError(null);
-      setOpen(true);
+      setPhoneContacts(mapped);
+      setSelectedPhones(new Set());
+      setSyncOpen(true);
     } catch {
       Alert.alert("Couldn't open contacts", "Please try again.");
     } finally {
       setImporting(false);
     }
+  };
+
+  const togglePhone = (index: number) => {
+    setSelectedPhones((current) => {
+      const next = new Set(current);
+      if (next.has(index)) next.delete(index);
+      else next.add(index);
+      return next;
+    });
+  };
+
+  const importSelected = () => {
+    if (!userId || selectedPhones.size === 0) return;
+    const selected = phoneContacts.filter((_, index) => selectedPhones.has(index));
+    importContacts.mutate(
+      {
+        contacts: selected.map((contact) => ({
+          name: contact.name,
+          phone_number: contact.phone,
+          email: contact.email,
+          role: null,
+          notes: null,
+          address: null,
+        })),
+        userId,
+      },
+      {
+        onSuccess: () => setSyncOpen(false),
+        onError: () => Alert.alert("Couldn't import contacts", "Please try again."),
+      },
+    );
   };
 
   const confirmDelete = (contact: Contact) => {
@@ -420,6 +457,63 @@ export default function Contacts({ childName, childId, onBack }: ContactsProps) 
           placeholder="Anything worth remembering"
           multiline
         />
+      </Sheet>
+
+      <Sheet
+        visible={syncOpen}
+        onClose={() => setSyncOpen(false)}
+        title="Sync from phone"
+        subtitle={`${selectedPhones.size} selected`}
+        footer={
+          <Button
+            label={`Import ${selectedPhones.size} ${selectedPhones.size === 1 ? "contact" : "contacts"}`}
+            loading={importContacts.isPending}
+            disabled={selectedPhones.size === 0}
+            onPress={importSelected}
+          />
+        }
+      >
+        {phoneContacts.length === 0 ? (
+          <AppText variant="footnote" tone="secondary">
+            No contacts found on this device.
+          </AppText>
+        ) : (
+          <ScrollView style={{ maxHeight: 420 }} showsVerticalScrollIndicator={false}>
+            {phoneContacts.map((contact, index) => {
+              const selected = selectedPhones.has(index);
+              return (
+                <Pressable
+                  key={`${contact.name}-${index}`}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: selected }}
+                  onPress={() => togglePhone(index)}
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: spacing.md,
+                    paddingVertical: 10,
+                    borderBottomWidth: 1,
+                    borderBottomColor: colors.line,
+                  }}
+                >
+                  <View style={{ flex: 1 }}>
+                    <AppText variant="callout">{contact.name}</AppText>
+                    {contact.phone ? (
+                      <AppText variant="caption" tone="secondary">
+                        {contact.phone}
+                      </AppText>
+                    ) : null}
+                  </View>
+                  <Ionicons
+                    name={selected ? "checkmark-circle" : "ellipse-outline"}
+                    size={22}
+                    color={selected ? colors.primary : colors.inkTertiary}
+                  />
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        )}
       </Sheet>
     </View>
   );

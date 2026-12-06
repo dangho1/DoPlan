@@ -67,3 +67,28 @@ export function useDeleteContact(childId: string | undefined) {
     },
   })
 }
+
+export function useImportContacts(childId: string | undefined) {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: async ({
+      contacts,
+      userId,
+    }: {
+      contacts: Omit<ContactInsert, 'child_id' | 'created_by' | 'id' | 'created_at' | 'updated_at'>[]
+      userId: string
+    }) => {
+      const rows = contacts.map((contact) => ({
+        ...contact,
+        child_id: childId!,
+        created_by: userId,
+      }))
+      const { error } = await supabase.from('contacts').insert(rows)
+      if (error) throw error
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['contacts', childId] })
+    },
+  })
+}
