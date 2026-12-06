@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText, Button, Field, LogoMark } from "../../components/ui";
 import { useTheme } from "../../hooks/useTheme";
 import { getAuthRedirectUrl } from "../../lib/authRedirect";
+import { useLanguage } from "../../lib/i18n";
 import { supabase } from "../../lib/supabase";
 
 interface ResetPasswordProps {
@@ -14,6 +15,7 @@ interface ResetPasswordProps {
 
 export default function ResetPassword({ onBack }: ResetPasswordProps) {
   const { colors, spacing } = useTheme();
+  const { t } = useLanguage();
   const insets = useSafeAreaInsets();
   const [email, setEmail] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -24,7 +26,7 @@ export default function ResetPassword({ onBack }: ResetPasswordProps) {
     const normalizedEmail = email.trim().toLowerCase();
 
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
-      setError("Enter a valid email address.");
+      setError(t("reset.invalidEmail"));
       return;
     }
 
@@ -38,12 +40,13 @@ export default function ResetPassword({ onBack }: ResetPasswordProps) {
     setLoading(false);
 
     if (resetError) {
-      setError("Couldn't send the email right now. Try again in a moment.");
+      setError(t("reset.sendError"));
       return;
     }
 
     // Always report success, even for an unknown address: telling the visitor
-    // whether an account exists leaks who is registered.
+    // whether an account exists leaks who is registered (DOP-91). The copy
+    // below makes that behaviour clear without revealing anything.
     setSent(true);
   }
 
@@ -84,7 +87,7 @@ export default function ResetPassword({ onBack }: ResetPasswordProps) {
               <Ionicons name="paper-plane-outline" size={30} color={colors.primary} />
             </View>
             <AppText variant="title" align="center" style={{ marginTop: spacing.xl }}>
-              Email sent
+              {t("reset.sentTitle")}
             </AppText>
             <AppText
               variant="body"
@@ -92,11 +95,10 @@ export default function ResetPassword({ onBack }: ResetPasswordProps) {
               align="center"
               style={{ marginTop: spacing.sm }}
             >
-              If an account exists for {email.trim()}, a reset link is on its way. Check spam if it
-              doesn&apos;t arrive in a few minutes.
+              {t("reset.sentBody", { email: email.trim() })}
             </AppText>
             <Button
-              label="Back to sign in"
+              label={t("reset.backToSignIn")}
               onPress={onBack}
               variant="secondary"
               style={{ marginTop: spacing.xxl }}
@@ -106,15 +108,15 @@ export default function ResetPassword({ onBack }: ResetPasswordProps) {
           <>
             <LogoMark size={44} style={{ marginTop: spacing.xl }} />
             <AppText variant="title" style={{ marginTop: spacing.xl }}>
-              Reset your password
+              {t("reset.title")}
             </AppText>
             <AppText variant="body" tone="secondary" style={{ marginTop: spacing.xs }}>
-              We&apos;ll email you a link to choose a new one.
+              {t("reset.subtitle")}
             </AppText>
 
             <View style={{ marginTop: spacing.xxl }}>
               <Field
-                label="Email"
+                label={t("reset.emailLabel")}
                 value={email}
                 onChangeText={(value) => {
                   setEmail(value);
@@ -131,7 +133,7 @@ export default function ResetPassword({ onBack }: ResetPasswordProps) {
                 onSubmitEditing={handleResetPassword}
               />
 
-              <Button label="Send reset link" size="lg" loading={loading} onPress={handleResetPassword} />
+              <Button label={t("reset.sendLink")} size="lg" loading={loading} onPress={handleResetPassword} />
             </View>
           </>
         )}
