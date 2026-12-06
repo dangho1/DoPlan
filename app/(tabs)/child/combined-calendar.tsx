@@ -2,8 +2,9 @@ import { CHILD_COLOR_SWATCHES } from "@/constants/ChildColors";
 import { useTheme } from "@/hooks/useTheme";
 import { Ionicons } from "@expo/vector-icons";
 import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, View } from "react-native";
+import { useFocusEffect } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText, Chip, EmptyState, ScreenHeader } from "../../../components/ui";
 import { supabase } from "@/lib/supabase";
@@ -156,9 +157,9 @@ export default function CombinedCalendar({ onBack }: CombinedCalendarProps) {
     return map;
   }, [custodySchedules, guardians]);
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (silent = false) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const {
         data: { user },
         error: userError,
@@ -298,9 +299,17 @@ export default function CombinedCalendar({ onBack }: CombinedCalendarProps) {
     }
   }, [currentMonth]);
 
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
+  // Fetch on mount and whenever the tab regains focus, so a child added from
+  // the Home tab shows up here without the user having to tap "Today"
+  // (which used to be the only way to trigger a refetch). The first load shows
+  // the spinner; later focus refreshes are silent to avoid a flash.
+  const hasLoadedOnceRef = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      loadData(hasLoadedOnceRef.current);
+      hasLoadedOnceRef.current = true;
+    }, [loadData]),
+  );
 
   const getCombinedEventsForDate = (date: Date): CombinedEvent[] => {
     const dateKey = formatLocalDateKey(date);
