@@ -723,7 +723,7 @@ export default function CombinedCalendar({ onBack }: CombinedCalendarProps) {
                   >
                     <AppText variant="caption">🎂</AppText>
                     <AppText variant="caption" tone="secondary">
-                      {name}'s birthday
+                      {name}’s birthday
                     </AppText>
                   </View>
                 ))}
