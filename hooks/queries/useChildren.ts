@@ -1,6 +1,7 @@
 import { supabase } from '@/lib/supabase'
 import { isValidBirthDate } from '@/lib/dateUtils'
 import { track } from '@/lib/analytics'
+import { CHILD_COLOR_SWATCHES } from '@/constants/ChildColors'
 import type { Child } from '@/lib/types'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
@@ -64,7 +65,7 @@ export function useAddChild(userId: string | undefined) {
 
       const { data: existingChildren, error: existingChildrenError } = await supabase
         .from('user_children')
-        .select('children(name)')
+        .select('children(name, color)')
         .eq('user_id', userId!)
 
       if (existingChildrenError) throw existingChildrenError
@@ -78,9 +79,25 @@ export function useAddChild(userId: string | undefined) {
         throw new Error('duplicate-child-name')
       }
 
+      // Assign a color not already used by this user's other children so each
+      // child keeps a single, distinct color everywhere (DOP-143).
+      const usedColors = new Set(
+        (existingChildren ?? [])
+          .map((item) =>
+            Array.isArray(item.children) ? item.children[0] : item.children,
+          )
+          .map((child) => child?.color)
+          .filter((c): c is string => typeof c === 'string' && c.length > 0),
+      )
+      const color =
+        CHILD_COLOR_SWATCHES.find((swatch) => !usedColors.has(swatch)) ??
+        CHILD_COLOR_SWATCHES[
+          (existingChildren ?? []).length % CHILD_COLOR_SWATCHES.length
+        ]
+
       const { data: childData, error: childError } = await supabase
         .from('children')
-        .insert({ name: normalizedName, date_of_birth: dateOfBirth || null, avatar_url: null })
+        .insert({ name: normalizedName, date_of_birth: dateOfBirth || null, avatar_url: null, color })
         .select()
         .single()
 
