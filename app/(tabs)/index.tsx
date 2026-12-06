@@ -311,7 +311,6 @@ export default function HomeScreen() {
               setSearchOpen(true);
             }}
           />
-          <IconButton icon="add" label="Add a child" onPress={openAddChild} filled />
         </View>
       </View>
 
