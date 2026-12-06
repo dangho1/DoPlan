@@ -22,6 +22,7 @@ import { AttachmentMessage } from "@/components/chat/AttachmentMessage";
 import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
 import { ensurePhotoPermission } from "@/lib/photoPermission";
+import { useVoiceRecorder } from "@/hooks/useVoiceRecorder";
 import { useLanguage } from "@/lib/i18n";
 import { supabase } from "@/lib/supabase";
 import type { Message } from "@/lib/types";
@@ -33,6 +34,7 @@ import {
   Alert,
   FlatList,
   KeyboardAvoidingView,
+  Linking,
   Platform,
   Pressable,
   TextInput,
@@ -145,6 +147,7 @@ export default function ChatConversationScreen() {
 
   const [draft, setDraft] = useState("");
   const [uploadingAttachment, setUploadingAttachment] = useState(false);
+  const voice = useVoiceRecorder();
   const [manageOpen, setManageOpen] = useState(false);
   const [titleDraft, setTitleDraft] = useState("");
   const [selectedFriendIds, setSelectedFriendIds] = useState<string[]>([]);
@@ -317,6 +320,40 @@ export default function ChatConversationScreen() {
       asset.uri,
       asset.name,
       asset.mimeType || "application/octet-stream",
+    );
+  };
+
+  const startVoiceMessage = async () => {
+    if (!conversationId) {
+      Alert.alert(
+        "Voice messages need a saved chat",
+        "Send a message first, then try again.",
+      );
+      return;
+    }
+    const result = await voice.start();
+    if (result === "denied") {
+      Alert.alert(
+        "Microphone access is off",
+        "Allow the microphone for DoPlan in Settings to record voice messages.",
+        [
+          { text: "Not now", style: "cancel" },
+          { text: "Open Settings", onPress: () => Linking.openSettings() },
+        ],
+      );
+    } else if (result === "failed") {
+      Alert.alert("Couldn't start recording", "Please try again.");
+    }
+  };
+
+  const sendVoiceMessage = async () => {
+    const recording = await voice.stop();
+    // Ignore accidental taps: a clip under a second is not a message.
+    if (!recording || recording.durationMs < 1000) return;
+    await uploadAndSendAttachment(
+      recording.uri,
+      `voice-${Date.now()}.m4a`,
+      "audio/mp4",
     );
   };
 
@@ -626,6 +663,65 @@ export default function ChatConversationScreen() {
             alignSelf: "center",
           }}
         >
+          {voice.isRecording || voice.busy ? (
+            <>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Discard voice message"
+                onPress={voice.cancel}
+                hitSlop={6}
+                style={{
+                  width: 40,
+                  height: 44,
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <Ionicons name="trash-outline" size={22} color={colors.danger} />
+              </Pressable>
+              <View
+                style={{
+                  flex: 1,
+                  minHeight: 44,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: spacing.sm,
+                  paddingHorizontal: spacing.lg,
+                }}
+              >
+                <View
+                  style={{
+                    width: 10,
+                    height: 10,
+                    borderRadius: 5,
+                    backgroundColor: colors.danger,
+                  }}
+                />
+                <AppText variant="callout">
+                  {`${Math.floor(voice.durationMs / 60000)}:${String(
+                    Math.floor(voice.durationMs / 1000) % 60,
+                  ).padStart(2, "0")}`}
+                </AppText>
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Send voice message"
+                onPress={sendVoiceMessage}
+                disabled={!voice.isRecording}
+                style={{
+                  width: 44,
+                  height: 44,
+                  borderRadius: 22,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  backgroundColor: bubbleColor,
+                }}
+              >
+                <Ionicons name="arrow-up" size={22} color={onBubbleColor} />
+              </Pressable>
+            </>
+          ) : (
+            <>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Attach a photo or file"
@@ -670,6 +766,7 @@ export default function ChatConversationScreen() {
               fontSize: 16,
             }}
           />
+          {draft.trim() ? (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Send message"
@@ -687,6 +784,28 @@ export default function ChatConversationScreen() {
           >
             <Ionicons name="arrow-up" size={22} color={onBubbleColor} />
           </Pressable>
+          ) : null}
+          {draft.trim() ? null : (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Record a voice message"
+              onPress={startVoiceMessage}
+              disabled={uploadingAttachment}
+              style={{
+                width: 44,
+                height: 44,
+                borderRadius: 22,
+                alignItems: "center",
+                justifyContent: "center",
+                backgroundColor: bubbleColor,
+                opacity: uploadingAttachment ? 0.4 : 1,
+              }}
+            >
+              <Ionicons name="mic" size={22} color={onBubbleColor} />
+            </Pressable>
+          )}
+            </>
+          )}
         </View>
       </KeyboardAvoidingView>
 

@@ -72,6 +72,13 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     "expo-router",
     "expo-apple-authentication",
     [
+      "expo-audio",
+      {
+        microphonePermission:
+          "DoPlan uses the microphone to record voice messages you send in chat.",
+      },
+    ],
+    [
       "expo-contacts",
       {
         contactsPermission:

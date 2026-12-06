@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import { useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
 import React, { useEffect, useState } from "react";
 import { Image, Linking, Pressable, View } from "react-native";
 import { AppText } from "@/components/ui/AppText";
@@ -47,6 +48,18 @@ export function AttachmentMessage({
   }, [message.attachment_url]);
 
   if (!message.attachment_url) return null;
+
+  if ((message.attachment_type ?? "").startsWith("audio/")) {
+    return (
+      <VoicePlayer
+        url={signedUrl}
+        failed={failed}
+        color={mine ? (onBubbleColor ?? colors.onPrimary) : colors.primary}
+        textColor={mine ? (onBubbleColor ?? colors.onPrimary) : colors.ink}
+        hasText={!!message.content}
+      />
+    );
+  }
 
   const isImage = (message.attachment_type ?? "").startsWith("image/");
   const name = message.attachment_name || "Attachment";
@@ -132,6 +145,100 @@ export function AttachmentMessage({
       >
         {name}
       </AppText>
+    </Pressable>
+  );
+}
+
+function formatClock(seconds: number) {
+  const total = Math.max(0, Math.round(seconds));
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+}
+
+/** Play/pause with a progress bar for a voice message (DOP-150). */
+function VoicePlayer({
+  url,
+  failed,
+  color,
+  textColor,
+  hasText,
+}: {
+  url: string | null;
+  failed: boolean;
+  color: string;
+  textColor: string;
+  hasText: boolean;
+}) {
+  const { spacing } = useTheme();
+  const player = useAudioPlayer(url ? { uri: url } : null);
+  const status = useAudioPlayerStatus(player);
+  const ready = !!url && status.isLoaded;
+  const progress =
+    status.duration > 0 ? Math.min(1, status.currentTime / status.duration) : 0;
+
+  const toggle = () => {
+    if (!ready) return;
+    if (status.playing) {
+      player.pause();
+      return;
+    }
+    if (status.didJustFinish || progress >= 1) player.seekTo(0);
+    player.play();
+  };
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={status.playing ? "Pause voice message" : "Play voice message"}
+      onPress={toggle}
+      disabled={!ready}
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: spacing.sm,
+        width: 190,
+        paddingVertical: 4,
+        marginBottom: hasText ? spacing.sm : 0,
+        opacity: ready || failed ? 1 : 0.6,
+      }}
+    >
+      <Ionicons
+        name={
+          failed
+            ? "alert-circle-outline"
+            : status.playing
+              ? "pause-circle"
+              : "play-circle"
+        }
+        size={34}
+        color={color}
+      />
+      <View style={{ flex: 1, gap: 4 }}>
+        <View
+          style={{
+            height: 4,
+            borderRadius: 2,
+            backgroundColor: color,
+            opacity: 0.3,
+            overflow: "hidden",
+          }}
+        />
+        <View
+          style={{
+            position: "absolute",
+            top: 0,
+            left: 0,
+            height: 4,
+            borderRadius: 2,
+            width: `${progress * 100}%`,
+            backgroundColor: color,
+          }}
+        />
+        <AppText variant="caption" style={{ color: textColor }}>
+          {status.playing || progress > 0
+            ? formatClock(status.currentTime)
+            : formatClock(status.duration)}
+        </AppText>
+      </View>
     </Pressable>
   );
 }
