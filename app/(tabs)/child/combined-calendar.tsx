@@ -15,6 +15,7 @@ type ChildInfo = {
   id: string;
   name: string;
   color: string | null;
+  date_of_birth: string | null;
 };
 
 type CalendarEventRow = {
@@ -172,7 +173,7 @@ export default function CombinedCalendar({ onBack }: CombinedCalendarProps) {
 
       const { data: linkData, error: linkError } = await supabase
         .from("user_children")
-        .select(`child_id, children (id, name, color)`)
+        .select(`child_id, children (id, name, color, date_of_birth)`)
         .eq("user_id", user.id);
 
       if (linkError) {
@@ -424,11 +425,23 @@ export default function CombinedCalendar({ onBack }: CombinedCalendarProps) {
     return result;
   };
 
+  // Children whose birthday (month/day, any year) falls on `date`.
+  const getBirthdaysForDate = (date: Date): string[] =>
+    children
+      .filter((child) => {
+        if (!child.date_of_birth) return false;
+        const dob = new Date(child.date_of_birth);
+        return (
+          dob.getMonth() === date.getMonth() && dob.getDate() === date.getDate()
+        );
+      })
+      .map((child) => child.name);
+
   const days = getDaysInMonthGrid(currentMonth);
   const selectedEvents = getCombinedEventsForDate(selectedDate);
   const selectedCustody = getGuardiansWithCustodyForDate(selectedDate);
+  const selectedBirthdays = getBirthdaysForDate(selectedDate);
   const visibleCount = children.length - hiddenChildIds.size;
-
   const toggleChild = (childId: string) => {
     setHiddenChildIds((previous) => {
       const next = new Set(previous);
@@ -549,6 +562,7 @@ export default function CombinedCalendar({ onBack }: CombinedCalendarProps) {
                   const isToday = formatLocalDateKey(new Date()) === dateKey;
                   const childIds = getChildrenWithEventsOnDate(day);
                   const custody = getCustodyBarSegmentsForDate(day);
+                  const birthdays = getBirthdaysForDate(day);
 
                   return (
                     <View key={dateKey} style={{ width: `${100 / 7}%`, height: 46, padding: 2 }}>
@@ -590,6 +604,15 @@ export default function CombinedCalendar({ onBack }: CombinedCalendarProps) {
                                 }}
                               />
                             ))}
+                          </View>
+                        ) : null}
+
+                        {birthdays.length > 0 ? (
+                          <View
+                            pointerEvents="none"
+                            style={{ position: "absolute", top: 5, right: 3 }}
+                          >
+                            <AppText style={{ fontSize: 9, lineHeight: 11 }}>🎂</AppText>
                           </View>
                         ) : null}
 
@@ -690,6 +713,22 @@ export default function CombinedCalendar({ onBack }: CombinedCalendarProps) {
                 No custody set for this day
               </AppText>
             )}
+
+            {selectedBirthdays.length > 0 ? (
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
+                {selectedBirthdays.map((name) => (
+                  <View
+                    key={name}
+                    style={{ flexDirection: "row", alignItems: "center", gap: 5 }}
+                  >
+                    <AppText variant="caption">🎂</AppText>
+                    <AppText variant="caption" tone="secondary">
+                      {name}'s birthday
+                    </AppText>
+                  </View>
+                ))}
+              </View>
+            ) : null}
 
             <ScrollView
               style={{ flex: 1, marginTop: spacing.md }}
