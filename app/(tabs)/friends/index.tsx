@@ -97,7 +97,7 @@ export default function FriendshipsScreen() {
   const [mode, setMode] = useState<Mode>("chats");
   const [newChatOpen, setNewChatOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
-  const [selectedFriend, setSelectedFriend] = useState<FriendWithMessages | null>(null);
+  const [selectedFriendIds, setSelectedFriendIds] = useState<string[]>([]);
   const [chatTitle, setChatTitle] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<UserSearchResult[]>([]);
@@ -134,16 +134,28 @@ export default function FriendshipsScreen() {
   };
 
   const openNewChat = (friend?: FriendWithMessages) => {
-    setSelectedFriend(friend ?? friends[0] ?? null);
+    setSelectedFriendIds(friend ? [friend.user_id] : []);
     setChatTitle("");
     setNewChatOpen(true);
   };
 
+  const toggleFriendSelection = (friendId: string) => {
+    setSelectedFriendIds((current) =>
+      current.includes(friendId)
+        ? current.filter((id) => id !== friendId)
+        : [...current, friendId],
+    );
+  };
+
   const handleCreateConversation = () => {
-    if (!userId || !selectedFriend) return;
+    if (!userId || selectedFriendIds.length === 0) return;
+    const isDirect = selectedFriendIds.length === 1;
+    const otherFriend = isDirect
+      ? friends.find((friend) => friend.user_id === selectedFriendIds[0])
+      : undefined;
     createConversation.mutate(
       {
-        participantIds: [userId, selectedFriend.user_id],
+        participantIds: [userId, ...selectedFriendIds],
         title: chatTitle.trim() || undefined,
       },
       {
@@ -153,8 +165,8 @@ export default function FriendshipsScreen() {
             pathname: "/(tabs)/friends/[conversationId]",
             params: {
               conversationId,
-              friendId: selectedFriend.user_id,
-              friendName: selectedFriend.display_name,
+              friendId: isDirect ? selectedFriendIds[0] : "",
+              friendName: isDirect ? (otherFriend?.display_name ?? "") : "",
               title: chatTitle.trim() || undefined,
             },
           });
@@ -533,9 +545,9 @@ export default function FriendshipsScreen() {
         subtitle="Choose someone you already share with."
         footer={
           <Button
-            label="Start chat"
+            label={selectedFriendIds.length > 1 ? "Start group" : "Start chat"}
             loading={createConversation.isPending}
-            disabled={!selectedFriend}
+            disabled={selectedFriendIds.length === 0}
             onPress={handleCreateConversation}
           />
         }
@@ -551,13 +563,13 @@ export default function FriendshipsScreen() {
         </AppText>
         <View style={{ gap: spacing.sm }}>
           {friends.map((friend) => {
-            const selected = selectedFriend?.user_id === friend.user_id;
+            const selected = selectedFriendIds.includes(friend.user_id);
             return (
               <Pressable
                 key={friend.user_id}
-                accessibilityRole="radio"
-                accessibilityState={{ selected }}
-                onPress={() => setSelectedFriend(friend)}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: selected }}
+                onPress={() => toggleFriendSelection(friend.user_id)}
                 style={{
                   flexDirection: "row",
                   alignItems: "center",
@@ -573,9 +585,11 @@ export default function FriendshipsScreen() {
                 <AppText variant="callout" style={{ flex: 1 }}>
                   {friend.display_name}
                 </AppText>
-                {selected ? (
-                  <Ionicons name="checkmark-circle" size={20} color={colors.primary} />
-                ) : null}
+                <Ionicons
+                  name={selected ? "checkmark-circle" : "ellipse-outline"}
+                  size={22}
+                  color={selected ? colors.primary : colors.inkTertiary}
+                />
               </Pressable>
             );
           })}
