@@ -1,4 +1,11 @@
 import { supabase } from '@/lib/supabase'
+import {
+  indexOccurrenceExceptions,
+  resolveOccurrence,
+  type OccurrenceExceptions,
+} from '@/lib/calendar/exceptions'
+import { fetchOccurrenceExceptions } from '@/lib/calendar/exceptionsApi'
+import { formatLocalDateKey } from '@/lib/calendar/utils'
 import { useQuery } from '@tanstack/react-query'
 
 // How many days ahead to expand recurring activities into individual occurrences.
@@ -64,10 +71,9 @@ const parseTimeOfDay = (time: string) => {
 function expandRecurringOccurrences(
   activity: RawRecurringActivity,
   now: Date,
+  exceptions: OccurrenceExceptions,
 ): UpcomingEventItem[] {
   const occurrences: UpcomingEventItem[] = []
-  const start = parseTimeOfDay(activity.start_time)
-  const end = parseTimeOfDay(activity.end_time)
   const today = startOfDay(now)
 
   for (let offset = 0; offset <= RECURRING_LOOKAHEAD_DAYS; offset++) {
@@ -75,6 +81,21 @@ function expandRecurringOccurrences(
     const dayOfWeek = getDayOfWeekMondayIndex(candidateDay)
     if (!activity.days_of_week.includes(dayOfWeek)) continue
 
+    // Cancelled (or moved) for this date only.
+    const occurrence = resolveOccurrence(
+      activity.id,
+      formatLocalDateKey(candidateDay),
+      {
+        name: activity.activity_name,
+        start: activity.start_time.slice(0, 5),
+        end: activity.end_time.slice(0, 5),
+      },
+      exceptions,
+    )
+    if (!occurrence) continue
+
+    const start = parseTimeOfDay(occurrence.start)
+    const end = parseTimeOfDay(occurrence.end)
     const occurrenceStart = new Date(
       candidateDay.getFullYear(),
       candidateDay.getMonth(),
@@ -95,7 +116,7 @@ function expandRecurringOccurrences(
 
     occurrences.push({
       id: `recurring-${activity.id}-${candidateDay.getFullYear()}-${candidateDay.getMonth()}-${candidateDay.getDate()}`,
-      activityName: activity.activity_name,
+      activityName: occurrence.name,
       startTime: occurrenceStart,
       endTime: occurrenceEnd,
       isRecurring: true,
@@ -152,8 +173,17 @@ export function useUpcomingEvents(childId: string | undefined) {
         color: null,
       }))
 
-      const recurringEvents = ((recurringResult.data ?? []) as RawRecurringActivity[]).flatMap(
-        (activity) => expandRecurringOccurrences(activity, now),
+      const recurringActivities = (recurringResult.data ?? []) as RawRecurringActivity[]
+      const exceptions = indexOccurrenceExceptions(
+        await fetchOccurrenceExceptions(
+          recurringActivities.map((activity) => activity.id),
+          formatLocalDateKey(now),
+          formatLocalDateKey(addDays(now, RECURRING_LOOKAHEAD_DAYS)),
+        ),
+      )
+
+      const recurringEvents = recurringActivities.flatMap((activity) =>
+        expandRecurringOccurrences(activity, now, exceptions),
       )
 
       return [...dedicatedEvents, ...recurringEvents]

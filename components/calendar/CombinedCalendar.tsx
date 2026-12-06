@@ -14,6 +14,7 @@ import { useLanguage } from "@/lib/i18n";
 import { getHolidayForDate } from "@/lib/holidays";
 import { parseBirthDate } from "@/lib/dateUtils";
 import { supabase } from "@/lib/supabase";
+import { indexOccurrenceExceptions, resolveOccurrence } from "@/lib/calendar/exceptions";
 import { formatLocalDateKey, getDayOfWeekMondayIndex, getDaysInMonth, getIsoWeekNumber, getWeekPatternForDate, parseLocalDateInput, parseMinutes } from "@/lib/calendar/utils";
 
 type CombinedEvent = {
@@ -66,6 +67,10 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
   const calendar = useFamilyCalendar(user?.id, childId, currentMonth);
   const { children, events, recurringActivities, custodySchedules, guardians } =
     calendar.data ?? EMPTY_CALENDAR;
+  const exceptions = useMemo(
+    () => indexOccurrenceExceptions(calendar.data?.exceptions),
+    [calendar.data?.exceptions],
+  );
 
   const childColorMap = useMemo(() => {
     const map: Record<string, { color: string; name: string }> = {};
@@ -139,18 +144,33 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
           !hiddenChildIds.has(activity.child_id) &&
           activity.days_of_week.includes(dayOfWeek),
       )
-      .map((activity) => {
+      .flatMap((activity): CombinedEvent[] => {
+        // A weekly activity cancelled (or changed) for this date only.
+        const occurrence = resolveOccurrence(
+          activity.id,
+          dateKey,
+          {
+            name: activity.activity_name,
+            start: activity.start_time.slice(0, 5),
+            end: activity.end_time.slice(0, 5),
+          },
+          exceptions,
+        );
+        if (!occurrence) return [];
+
         const meta = childColorMap[activity.child_id];
-        return {
-          id: `rec-${activity.id}-${dateKey}`,
-          childId: activity.child_id,
-          childName: meta?.name || "Unknown child",
-          childColor: meta?.color || activity.color || colors.primary,
-          title: activity.activity_name,
-          startLabel: activity.start_time.slice(0, 5),
-          endLabel: activity.end_time.slice(0, 5),
-          isRecurring: true,
-        };
+        return [
+          {
+            id: `rec-${activity.id}-${dateKey}`,
+            childId: activity.child_id,
+            childName: meta?.name || "Unknown child",
+            childColor: meta?.color || activity.color || colors.primary,
+            title: occurrence.name,
+            startLabel: occurrence.start,
+            endLabel: occurrence.end,
+            isRecurring: true,
+          },
+        ];
       });
 
     return [...regular, ...recurring].sort((a, b) => a.startLabel.localeCompare(b.startLabel));

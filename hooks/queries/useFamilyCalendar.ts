@@ -1,5 +1,8 @@
 import { supabase } from '@/lib/supabase'
 import type { DayTimeRange, WeekPattern } from '@/lib/calendar/types'
+import type { OccurrenceExceptionRow } from '@/lib/calendar/exceptions'
+import { fetchOccurrenceExceptions } from '@/lib/calendar/exceptionsApi'
+import { formatLocalDateKey } from '@/lib/calendar/utils'
 import { useQuery } from '@tanstack/react-query'
 
 export type FamilyChild = {
@@ -43,6 +46,8 @@ export type FamilyCalendarData = {
   children: FamilyChild[]
   events: FamilyCalendarEvent[]
   recurringActivities: FamilyRecurringActivity[]
+  /** One-date cancellations/changes of weekly activities for this month. */
+  exceptions: OccurrenceExceptionRow[]
   custodySchedules: FamilyCustodySchedule[]
   guardians: FamilyGuardian[]
 }
@@ -51,6 +56,7 @@ export const EMPTY_CALENDAR: FamilyCalendarData = {
   children: [],
   events: [],
   recurringActivities: [],
+  exceptions: [],
   custodySchedules: [],
   guardians: [],
 }
@@ -125,6 +131,12 @@ export function useFamilyCalendar(
       if (eventsRes.error) throw eventsRes.error
       if (recurringRes.error) throw recurringRes.error
 
+      const exceptions = await fetchOccurrenceExceptions(
+        (recurringRes.data ?? []).map((activity) => activity.id),
+        formatLocalDateKey(firstDay),
+        formatLocalDateKey(lastDay),
+      )
+
       let { data: custodyData, error: custodyError } = await supabase
         .from('custody_schedules')
         .select('id, child_id, days_of_week, color, user_id, day_time_ranges, week_pattern')
@@ -190,6 +202,7 @@ export function useFamilyCalendar(
             event.child_id !== null && event.activity_name !== null,
         ),
         recurringActivities: recurringRes.data ?? [],
+        exceptions,
         custodySchedules,
         guardians,
       }

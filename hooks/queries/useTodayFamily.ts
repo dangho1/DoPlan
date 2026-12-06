@@ -1,4 +1,6 @@
 import { supabase } from "@/lib/supabase";
+import { indexOccurrenceExceptions, resolveOccurrence } from "@/lib/calendar/exceptions";
+import { fetchOccurrenceExceptions } from "@/lib/calendar/exceptionsApi";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 
@@ -56,6 +58,11 @@ export function useTodayFamily(children: ChildRef[]) {
         { event: "*", schema: "public", table: "custody_overrides" },
         () => queryClient.invalidateQueries({ queryKey: ["todayFamily"] }),
       )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "recurring_activity_exceptions" },
+        () => queryClient.invalidateQueries({ queryKey: ["todayFamily"] }),
+      )
       .subscribe();
 
     return () => {
@@ -100,6 +107,14 @@ export function useTodayFamily(children: ChildRef[]) {
       if (eventsResult.error) throw eventsResult.error;
       if (activitiesResult.error) throw activitiesResult.error;
 
+      const exceptions = indexOccurrenceExceptions(
+        await fetchOccurrenceExceptions(
+          (activitiesResult.data ?? []).map((activity) => activity.id),
+          dateKey,
+          dateKey,
+        ),
+      );
+
       const overrides = new Map(
         (overridesResult.data ?? []).map((row) => [
           row.child_id,
@@ -123,12 +138,21 @@ export function useTodayFamily(children: ChildRef[]) {
               activity.child_id === child.id &&
               activity.days_of_week?.includes(weekday),
           )
-          .map((activity) => ({
-            id: `recurring-${activity.id}`,
-            name: activity.activity_name,
-            start: activity.start_time.slice(0, 5),
-            end: activity.end_time.slice(0, 5),
-          }));
+          .flatMap((activity) => {
+            const occurrence = resolveOccurrence(
+              activity.id,
+              dateKey,
+              {
+                name: activity.activity_name,
+                start: activity.start_time.slice(0, 5),
+                end: activity.end_time.slice(0, 5),
+              },
+              exceptions,
+            );
+            return occurrence
+              ? [{ id: `recurring-${activity.id}`, ...occurrence }]
+              : [];
+          });
 
         return {
           childId: child.id,
