@@ -1,5 +1,4 @@
 import { Ionicons } from "@expo/vector-icons";
-import * as Linking from "expo-linking";
 import React, { useEffect, useState } from "react";
 import { Alert, Pressable, View } from "react-native";
 import { KeyboardAwareScrollView, KeyboardToolbar } from "react-native-keyboard-controller";
@@ -7,6 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText, Button, DateField, Field, LogoMark } from "../../components/ui";
 import { useTheme } from "../../hooks/useTheme";
 import { supabase } from "../../lib/supabase";
+import { getAuthRedirectUrl } from "../../lib/authRedirect";
 import { track } from "../../lib/analytics";
 import { calculateAge } from "../../lib/userProfileService";
 
@@ -65,7 +65,7 @@ export default function AuthForm({
     const { error } = await supabase.auth.resend({
       type: "signup",
       email: sentTo,
-      options: { emailRedirectTo: Linking.createURL("/") },
+      options: { emailRedirectTo: getAuthRedirectUrl() },
     });
     setResending(false);
 
@@ -162,7 +162,7 @@ export default function AuthForm({
       email: email.trim(),
       password,
       options: {
-        emailRedirectTo: Linking.createURL("/"),
+        emailRedirectTo: getAuthRedirectUrl(),
         data: {
           first_name: firstName.trim(),
           last_name: lastName.trim(),

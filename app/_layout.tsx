@@ -14,7 +14,8 @@ import { AppText, LogoMark } from "../components/ui";
 import { Colors } from "../constants/Colors";
 import { useColorScheme } from "../hooks/useColorScheme";
 import { usePushNotifications } from "../hooks/usePushNotifications";
-import { isRecoveryUrl, parseAuthLink } from "../lib/authLinking";
+import { handleAuthLink } from "../lib/authLinkHandler";
+import { isRecoveryType } from "../lib/authLinking";
 import { initCrashReporting, setCrashReportingUser } from "../lib/crashReporting";
 import { hydrateLanguage } from "../lib/i18n";
 import { trackScreen } from "../lib/analytics";
@@ -99,22 +100,12 @@ export default function RootLayout() {
   // getInitialURL() only reports the URL that originally launched the process,
   // so a live 'url' event is the sole signal available in that case.
   const handleAuthDeepLink = async (url: string) => {
-    if (!isRecoveryUrl(url)) return;
+    const { type } = await handleAuthLink(url);
 
-    console.log("Password recovery URL detected in main layout");
-    const { accessToken, refreshToken } = parseAuthLink(url);
-
-    if (accessToken && refreshToken) {
-      const { error } = await supabase.auth.setSession({
-        access_token: accessToken,
-        refresh_token: refreshToken,
-      });
-      if (error) {
-        console.error("Error applying recovery session:", error);
-      }
+    if (isRecoveryType(type)) {
+      console.log("Password recovery URL detected in main layout");
+      setIsPasswordRecovery(true);
     }
-
-    setIsPasswordRecovery(true);
   };
 
   useEffect(() => {

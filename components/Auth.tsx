@@ -4,6 +4,7 @@ import AuthForm from "../app/(auth)/login";
 import NewPassword from "../app/(auth)/new-password";
 import ResetPassword from "../app/(auth)/reset-password";
 import WelcomeScreen from "../app/(auth)/welcome";
+import { handleAuthLink } from "../lib/authLinkHandler";
 import { isRecoveryType, parseAuthLink } from "../lib/authLinking";
 import { supabase } from "../lib/supabase";
 
@@ -28,35 +29,10 @@ export default function Auth({
       setCurrentView("new-password");
     }
 
-    // Handle deep linking for password recovery
+    // Handle deep linking for password recovery and signup confirmation.
     const handleDeepLink = async (url: string) => {
       console.log("Deep link received:", url);
-      const { accessToken, refreshToken, type } = parseAuthLink(url);
-
-      // Both tokens are required: setSession with an empty refresh token
-      // creates a session that cannot refresh and dies within the hour.
-      if (!accessToken || !refreshToken) {
-        return;
-      }
-
-      console.log("Auth link detected");
-      console.log("Type:", type);
-
-      try {
-        const { data, error } = await supabase.auth.setSession({
-          access_token: accessToken,
-          refresh_token: refreshToken,
-        });
-
-        if (error) {
-          console.error("Error setting session from deep link:", error);
-        } else {
-          console.log("Session set successfully from deep link");
-          console.log("Session data:", data);
-        }
-      } catch (err) {
-        console.error("Exception setting session:", err);
-      }
+      const { type } = await handleAuthLink(url);
 
       if (isRecoveryType(type)) {
         setIsPasswordRecovery(true);

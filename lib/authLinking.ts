@@ -1,38 +1,60 @@
 /**
- * Shared parsing for Supabase auth deep links (password recovery, magic links).
- * Used by both the root layout (to catch links while the app is already
- * running) and the Auth component (to catch links on cold start).
+ * Pure parsing for Supabase auth deep links.
+ *
+ * Supabase returns three shapes depending on the flow:
+ *  - PKCE `code`            (signup confirmation, magic links, invites)
+ *  - `token_hash`           (client verifies the token directly)
+ *  - `access_token`/`refresh_token` (password recovery, implicit flow)
+ *
+ * This module stays free of Supabase/native imports so it can be unit-tested
+ * in Node. Applying the tokens lives in `lib/authLinkHandler.ts`.
  */
 
 export interface ParsedAuthLink {
   accessToken: string | null;
   refreshToken: string | null;
+  code: string | null;
+  tokenHash: string | null;
   type: string | null;
 }
 
-export const parseAuthLink = (url: string): ParsedAuthLink => {
-  let accessToken: string | null = null;
-  let refreshToken: string | null = null;
-  let type: string | null = null;
+const readParams = (source: string): URLSearchParams => new URLSearchParams(source);
 
-  if (url.includes("#")) {
-    const hashPart = url.split("#")[1];
-    const hashParams = new URLSearchParams(hashPart);
-    accessToken = hashParams.get("access_token");
-    refreshToken = hashParams.get("refresh_token");
-    type = hashParams.get("type");
-  } else if (url.includes("?")) {
-    const urlObj = new URL(url.replace("doplan://", "http://doplan/"));
-    accessToken = urlObj.searchParams.get("access_token");
-    refreshToken = urlObj.searchParams.get("refresh_token");
-    type = urlObj.searchParams.get("type");
+export const parseAuthLink = (url: string): ParsedAuthLink => {
+  const result: ParsedAuthLink = {
+    accessToken: null,
+    refreshToken: null,
+    code: null,
+    tokenHash: null,
+    type: null,
+  };
+
+  // Query string (e.g. `?code=...`, `?token_hash=...&type=signup`).
+  const queryIndex = url.indexOf("?");
+  if (queryIndex !== -1) {
+    const query = url.slice(queryIndex + 1).split("#")[0];
+    const params = readParams(query);
+    result.accessToken = params.get("access_token") ?? result.accessToken;
+    result.refreshToken = params.get("refresh_token") ?? result.refreshToken;
+    result.code = params.get("code") ?? result.code;
+    result.tokenHash = params.get("token_hash") ?? result.tokenHash;
+    result.type = params.get("type") ?? result.type;
   }
 
-  return {
-    accessToken,
-    refreshToken,
-    type: type?.toLowerCase() ?? null,
-  };
+  // Hash fragment (e.g. `#access_token=...&type=recovery`).
+  const hashIndex = url.indexOf("#");
+  if (hashIndex !== -1) {
+    const hash = url.slice(hashIndex + 1);
+    const params = readParams(hash);
+    result.accessToken = params.get("access_token") ?? result.accessToken;
+    result.refreshToken = params.get("refresh_token") ?? result.refreshToken;
+    result.code = params.get("code") ?? result.code;
+    result.tokenHash = params.get("token_hash") ?? result.tokenHash;
+    result.type = params.get("type") ?? result.type;
+  }
+
+  result.type = result.type?.toLowerCase() ?? null;
+  return result;
 };
 
 export const isRecoveryType = (type: string | null) =>

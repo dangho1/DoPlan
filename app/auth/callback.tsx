@@ -3,7 +3,7 @@ import React, { useEffect } from "react";
 import { ActivityIndicator, Platform, View } from "react-native";
 import { AppText, LogoMark } from "@/components/ui";
 import { useTheme } from "@/hooks/useTheme";
-import { parseAuthLink } from "@/lib/authLinking";
+import { handleAuthLink } from "@/lib/authLinkHandler";
 import { supabase } from "@/lib/supabase";
 
 /**
@@ -33,13 +33,7 @@ export default function AuthCallback() {
         const url = await Linking.getInitialURL();
         if (!url) return;
 
-        const { accessToken, refreshToken } = parseAuthLink(url);
-        if (!accessToken || !refreshToken) return;
-
-        await supabase.auth.setSession({
-          access_token: accessToken,
-          refresh_token: refreshToken,
-        });
+        await handleAuthLink(url);
       } catch (error) {
         console.error("Callback error:", error);
       }

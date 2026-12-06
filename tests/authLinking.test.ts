@@ -30,8 +30,30 @@ describe("parseAuthLink", () => {
     assert.deepEqual(parsed, {
       accessToken: null,
       refreshToken: null,
+      code: null,
+      tokenHash: null,
       type: null,
     });
+  });
+
+  test("reads a PKCE code from the query string", () => {
+    const parsed = parseAuthLink("doplan://auth/callback?code=pkce-abc");
+    assert.equal(parsed.code, "pkce-abc");
+    assert.equal(parsed.accessToken, null);
+    assert.equal(parsed.refreshToken, null);
+  });
+
+  test("reads a token_hash and type from the query string", () => {
+    const parsed = parseAuthLink(
+      "doplan://auth/callback?token_hash=th-abc&type=signup",
+    );
+    assert.equal(parsed.tokenHash, "th-abc");
+    assert.equal(parsed.type, "signup");
+  });
+
+  test("reads a PKCE code from a hash fragment", () => {
+    const parsed = parseAuthLink("doplan://auth/callback#code=pkce-def");
+    assert.equal(parsed.code, "pkce-def");
   });
 });
 
