@@ -20,6 +20,7 @@ import { AttachmentMessage } from "@/components/chat/AttachmentMessage";
 import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
 import { ensurePhotoPermission } from "@/lib/photoPermission";
+import { useLanguage } from "@/lib/i18n";
 import { supabase } from "@/lib/supabase";
 import type { Message } from "@/lib/types";
 import { Ionicons } from "@expo/vector-icons";
@@ -48,6 +49,7 @@ import {
 
 export default function ChatConversationScreen() {
   const { colors, spacing, radius } = useTheme();
+  const { t } = useLanguage();
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -96,12 +98,22 @@ export default function ChatConversationScreen() {
   );
 
   const [messageLimit, setMessageLimit] = useState(MESSAGE_PAGE_SIZE);
-  const { data: messages = [], isLoading } = useMessages(
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [search, setSearch] = useState("");
+  const [searchOffset, setSearchOffset] = useState(0);
+  const searchPending = searchQuery.trim() !== search;
+  const { data: messages = [], isLoading, isError, refetch } = useMessages(
     currentUserId,
     effectiveFriendId,
     conversationId,
-    messageLimit,
+    search ? MESSAGE_PAGE_SIZE + 1 : messageLimit,
+    search,
+    searchOffset,
   );
+  const visibleMessages = searchPending
+    ? []
+    : search ? messages.slice(-MESSAGE_PAGE_SIZE) : messages;
   const sendMessage = useSendMessage(
     currentUserId,
     effectiveFriendId,
@@ -131,6 +143,14 @@ export default function ChatConversationScreen() {
   const listRef = useRef<FlatList<Message>>(null);
 
   useEffect(() => {
+    const timer = setTimeout(() => {
+      setSearchOffset(0);
+      setSearch(searchQuery.trim());
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
+  useEffect(() => {
     if (!currentUserId || !effectiveFriendId) return;
 
     markMessagesRead();
@@ -140,6 +160,17 @@ export default function ChatConversationScreen() {
       effectiveFriendId,
       conversationId,
     );
+    const historyQueries = {
+      queryKey,
+      predicate: (query: { queryKey: readonly unknown[] }) =>
+        query.queryKey[queryKey.length + 1] === "",
+    };
+    const refreshSearch = () => {
+      void queryClient.invalidateQueries({
+        queryKey,
+        predicate: (query) => Boolean(query.queryKey[queryKey.length + 1]),
+      });
+    };
     const instanceId = `${Date.now()}_${Math.random().toString(36).slice(2)}`;
 
     const channel = supabase
@@ -156,10 +187,11 @@ export default function ChatConversationScreen() {
         },
         (payload) => {
           const newMsg = payload.new as Message;
-          queryClient.setQueriesData<Message[]>({ queryKey }, (old = []) => {
+          queryClient.setQueriesData<Message[]>(historyQueries, (old = []) => {
             if (old.some((message) => message.id === newMsg.id)) return old;
             return [...old, newMsg];
           });
+          refreshSearch();
           markMessagesRead();
         },
       )
@@ -167,16 +199,17 @@ export default function ChatConversationScreen() {
         "postgres_changes",
         { event: "DELETE", schema: "public", table: "messages" },
         (payload) => {
-          queryClient.setQueriesData<Message[]>({ queryKey }, (old = []) =>
+          queryClient.setQueriesData<Message[]>(historyQueries, (old = []) =>
             old.filter((message) => message.id !== payload.old.id),
           );
+          refreshSearch();
         },
       )
       .on(
         "postgres_changes",
         { event: "UPDATE", schema: "public", table: "messages" },
         (payload) => {
-          queryClient.setQueriesData<Message[]>({ queryKey }, (old = []) =>
+          queryClient.setQueriesData<Message[]>(historyQueries, (old = []) =>
             old.map((message) =>
               message.id === payload.new.id ? (payload.new as Message) : message,
             ),
@@ -419,14 +452,26 @@ export default function ChatConversationScreen() {
         subtitle={participantLabel}
         showBack
         right={
-          <IconButton
-            icon="settings-outline"
-            label="Chat details"
-            onPress={() => {
-              setTitleDraft(conversation?.title ?? "");
-              setManageOpen(true);
-            }}
-          />
+          <View style={{ flexDirection: "row", gap: spacing.sm }}>
+            <IconButton
+              icon={searchOpen ? "close-outline" : "search-outline"}
+              label={t(searchOpen ? "chat.closeSearch" : "chat.search")}
+              onPress={() => {
+                setSearchOpen((open) => !open);
+                setSearchQuery("");
+                setSearch("");
+                setSearchOffset(0);
+              }}
+            />
+            <IconButton
+              icon="settings-outline"
+              label="Chat details"
+              onPress={() => {
+                setTitleDraft(conversation?.title ?? "");
+                setManageOpen(true);
+              }}
+            />
+          </View>
         }
       />
 
@@ -434,9 +479,42 @@ export default function ChatConversationScreen() {
         style={{ flex: 1 }}
         behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
+        {searchOpen ? (
+          <View
+            style={{
+              paddingHorizontal: spacing.lg,
+              paddingBottom: spacing.sm,
+              maxWidth: 760,
+              width: "100%",
+              alignSelf: "center",
+            }}
+          >
+            <TextInput
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              accessibilityLabel={t("chat.search")}
+              placeholder={t("chat.search")}
+              autoCorrect={false}
+              placeholderTextColor={colors.inkTertiary}
+              autoFocus
+              returnKeyType="search"
+              style={{
+                minHeight: 40,
+                paddingHorizontal: spacing.md,
+                paddingVertical: 8,
+                borderRadius: 10,
+                backgroundColor: colors.surface,
+                borderWidth: 1,
+                borderColor: colors.line,
+                color: colors.ink,
+                fontSize: 15,
+              }}
+            />
+          </View>
+        ) : null}
         <FlatList
           ref={listRef}
-          data={messages}
+          data={visibleMessages}
           renderItem={renderMessage}
           keyExtractor={(item) => item.id}
           contentContainerStyle={{
@@ -454,7 +532,7 @@ export default function ChatConversationScreen() {
           showsVerticalScrollIndicator={false}
           onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: false })}
           ListHeaderComponent={
-            messages.length >= messageLimit && messageLimit < 400 ? (
+            !search && !searchPending && messages.length >= messageLimit && messageLimit < 400 ? (
               <Pressable
                 accessibilityRole="button"
                 onPress={() => setMessageLimit((limit) => limit + MESSAGE_PAGE_SIZE)}
@@ -467,15 +545,40 @@ export default function ChatConversationScreen() {
             ) : null
           }
           ListEmptyComponent={
-            !isLoading ? (
+            searchPending || isLoading ? (
+              searchOpen ? <AppText tone="secondary">{t("chat.searching")}</AppText> : null
+            ) : isError && search ? (
+              <Button label={t("chat.retrySearch")} onPress={() => void refetch()} />
+            ) : (
               <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
                 <AppText variant="callout" tone="secondary">
-                  No messages yet. Say hello.
+                  {search
+                    ? t("chat.noMatches")
+                    : "No messages yet. Say hello."}
                 </AppText>
               </View>
-            ) : null
+            )
           }
         />
+
+        {search && !searchPending ? (
+          <View style={{ flexDirection: "row", justifyContent: "center", gap: spacing.sm }}>
+            {messages.length > MESSAGE_PAGE_SIZE ? (
+              <Button
+                label={t("chat.olderMatches")}
+                variant="ghost"
+                onPress={() => setSearchOffset((offset) => offset + MESSAGE_PAGE_SIZE)}
+              />
+            ) : null}
+            {searchOffset > 0 ? (
+              <Button
+                label={t("chat.newerMatches")}
+                variant="ghost"
+                onPress={() => setSearchOffset((offset) => offset - MESSAGE_PAGE_SIZE)}
+              />
+            ) : null}
+          </View>
+        ) : null}
 
         {typingLabel ? (
           <View style={{ paddingHorizontal: spacing.lg, paddingTop: 4 }}>

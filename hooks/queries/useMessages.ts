@@ -18,11 +18,15 @@ export function useMessages(
   conversationId?: string | null,
   /** Number of newest messages to fetch; the screen grows this to page back. */
   limit = MESSAGE_PAGE_SIZE,
+  search = '',
+  searchOffset = 0,
 ) {
   return useQuery({
     queryKey: [
       ...messageQueryKeyBase(currentUserId, friendId, conversationId),
       limit,
+      search,
+      searchOffset,
     ],
     queryFn: async () => {
       let query = supabase.from('messages').select('*')
@@ -35,16 +39,24 @@ export function useMessages(
         )
       }
 
+      if (search) {
+        // Escape the literal for PostgreSQL, then quote it for PostgREST's OR grammar.
+        const pattern = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const filter = '"' + pattern.replace(/["\\]/g, '\\$&') + '"';
+        query = query.or(`content.imatch.${filter},attachment_name.imatch.${filter}`);
+      }
+
       const { data, error } = await query
         .order('created_at', { ascending: false })
-        .limit(limit)
+        .order('id', { ascending: false })
+        .range(searchOffset, searchOffset + limit - 1)
 
       if (error) throw error
 
       // Newest first from the database, oldest first for the list.
       return (data ?? []).reverse() as Message[]
     },
-    enabled: !!(conversationId || (currentUserId && friendId)),
+    enabled: !!(currentUserId && (conversationId || friendId)),
     staleTime: 0,
   })
 }
@@ -67,9 +79,10 @@ export function useSendMessage(
   const updateCachedMessages = (
     updater: (messages: Message[]) => Message[],
   ) => {
-    queryClient.setQueriesData<Message[]>({ queryKey: baseKey }, (old = []) =>
-      updater(old),
-    )
+    queryClient.setQueriesData<Message[]>({
+      queryKey: baseKey,
+      predicate: (query) => query.queryKey[baseKey.length + 1] === '',
+    }, (old = []) => updater(old))
   }
 
   return useMutation({
@@ -119,6 +132,10 @@ export function useSendMessage(
         const filtered = old.filter((m) => m.id !== context?.optimisticId)
         if (filtered.some((m) => m.id === data.id)) return filtered
         return [...filtered, data]
+      })
+      queryClient.invalidateQueries({
+        queryKey: baseKey,
+        predicate: (query) => Boolean(query.queryKey[baseKey.length + 1]),
       })
     },
     onError: (_err, _vars, context) => {
