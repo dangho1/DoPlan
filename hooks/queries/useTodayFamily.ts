@@ -1,5 +1,6 @@
 import { supabase } from "@/lib/supabase";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
 
 export type TodayItem = {
   childId: string;
@@ -26,12 +27,44 @@ const timeOf = (value: string) =>
 
 /** Today across every child: calendar events, weekly activities, custody. */
 export function useTodayFamily(children: ChildRef[]) {
+  const queryClient = useQueryClient();
   const childIds = children.map((child) => child.id);
+  const childKey = [...childIds].sort().join(",");
   const today = new Date();
   const dateKey = dayKey(today);
 
+  // Refetch the Today summary the moment any of its source tables change, so a
+  // co-parent's update appears immediately instead of after the 60s stale
+  // window. Requires the tables in supabase/realtime_today.sql.
+  useEffect(() => {
+    if (!childKey) return;
+    const instanceId = `${Date.now()}_${Math.random().toString(36).slice(2)}`;
+    const channel = supabase
+      .channel(`today_family_${instanceId}`)
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "calendar_events" },
+        () => queryClient.invalidateQueries({ queryKey: ["todayFamily"] }),
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "recurring_activities" },
+        () => queryClient.invalidateQueries({ queryKey: ["todayFamily"] }),
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "custody_overrides" },
+        () => queryClient.invalidateQueries({ queryKey: ["todayFamily"] }),
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [queryClient, childKey]);
+
   return useQuery({
-    queryKey: ["todayFamily", [...childIds].sort().join(","), dateKey],
+    queryKey: ["todayFamily", childKey, dateKey],
     queryFn: async () => {
       const start = new Date(
         today.getFullYear(),
