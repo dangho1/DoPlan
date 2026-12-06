@@ -1,4 +1,4 @@
-import CombinedCalendar from "@/app/(tabs)/child/combined-calendar";
+import CombinedCalendar from "@/components/calendar/CombinedCalendar";
 import React from "react";
 
 export default function CombinedCalendarTabScreen() {

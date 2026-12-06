@@ -145,19 +145,20 @@ export const getMinuteOfDayForCustody = (date: Date) =>
     ? 12 * 60
     : date.getHours() * 60 + date.getMinutes();
 
-export const getWeekPatternForDate = (date: Date): WeekPattern => {
+export const getIsoWeekNumber = (date: Date): number => {
   const utcDate = new Date(
     Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()),
   );
   const dayNum = utcDate.getUTCDay() || 7;
   utcDate.setUTCDate(utcDate.getUTCDate() + 4 - dayNum);
   const yearStart = new Date(Date.UTC(utcDate.getUTCFullYear(), 0, 1));
-  const weekNo = Math.ceil(
+  return Math.ceil(
     ((utcDate.getTime() - yearStart.getTime()) / 86400000 + 1) / 7,
   );
-
-  return weekNo % 2 === 0 ? "even" : "odd";
 };
+
+export const getWeekPatternForDate = (date: Date): WeekPattern =>
+  getIsoWeekNumber(date) % 2 === 0 ? "even" : "odd";
 
 export const getShiftedDate = (baseDate: Date, direction: "prev" | "next") => {
   const nextDate = new Date(baseDate);

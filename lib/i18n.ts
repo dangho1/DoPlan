@@ -134,6 +134,16 @@ const en = {
   "paywall.close": "Close",
   "paywall.errorTitle": "Couldn't complete that",
   "paywall.retry": "Try again",
+  "calendar.family": "Family calendar",
+  "calendar.count": "{visible} of {total} calendars",
+  "calendar.loadError": "Couldn't load the calendar",
+  "calendar.retryHint": "Check your connection and try again.",
+  "calendar.retry": "Try again",
+  "calendar.weekShort": "Wk",
+  "calendar.openDay": "Open day view",
+  "calendar.openWeek": "Open week view",
+  "calendar.add": "Add event",
+  "calendar.chooseChild": "Which child?",
 } as const;
 
 type TranslationKey = keyof typeof en;
@@ -258,6 +268,16 @@ const sv: Record<TranslationKey, string> = {
   "paywall.close": "Stäng",
   "paywall.errorTitle": "Det gick inte",
   "paywall.retry": "Försök igen",
+  "calendar.family": "Familjekalender",
+  "calendar.count": "{visible} av {total} kalendrar",
+  "calendar.loadError": "Det gick inte att ladda kalendern",
+  "calendar.retryHint": "Kontrollera anslutningen och försök igen.",
+  "calendar.retry": "Försök igen",
+  "calendar.weekShort": "V",
+  "calendar.openDay": "Öppna dagsvy",
+  "calendar.openWeek": "Öppna veckovy",
+  "calendar.add": "Lägg till händelse",
+  "calendar.chooseChild": "Vilket barn?",
 };
 
 const dictionaries: Record<Language, Record<TranslationKey, string>> = { en, sv };

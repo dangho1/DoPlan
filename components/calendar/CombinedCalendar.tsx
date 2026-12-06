@@ -2,39 +2,19 @@ import { CHILD_COLOR_SWATCHES } from "@/constants/ChildColors";
 import { useTheme } from "@/hooks/useTheme";
 import { Ionicons } from "@expo/vector-icons";
 import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
-import React, { useCallback, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, View } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { AppText, Chip, EmptyState, ScreenHeader } from "../../../components/ui";
+import { AppText, Button, Chip, EmptyState, IconButton, ScreenHeader, Sheet } from "@/components/ui";
+import { useRouter } from "expo-router";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { EMPTY_CALENDAR, useFamilyCalendar } from "@/hooks/queries/useFamilyCalendar";
+import { useLanguage } from "@/lib/i18n";
+import { getHolidayForDate } from "@/lib/holidays";
+import { parseBirthDate } from "@/lib/dateUtils";
 import { supabase } from "@/lib/supabase";
-import type { DayTimeRange, WeekPattern } from "@/lib/calendar/types";
-import { getDayOfWeekMondayIndex, getWeekPatternForDate, parseMinutes } from "@/lib/calendar/utils";
-
-type ChildInfo = {
-  id: string;
-  name: string;
-  color: string | null;
-  date_of_birth: string | null;
-};
-
-type CalendarEventRow = {
-  id: string;
-  child_id: string;
-  activity_name: string;
-  start_time: string;
-  end_time: string;
-};
-
-type RecurringActivityRow = {
-  id: string;
-  child_id: string;
-  activity_name: string;
-  days_of_week: number[];
-  start_time: string;
-  end_time: string;
-  color?: string | null;
-};
+import { formatLocalDateKey, getDayOfWeekMondayIndex, getDaysInMonth, getIsoWeekNumber, getWeekPatternForDate, parseLocalDateInput, parseMinutes } from "@/lib/calendar/utils";
 
 type CombinedEvent = {
   id: string;
@@ -47,18 +27,6 @@ type CombinedEvent = {
   isRecurring?: boolean;
 };
 
-type CustodyScheduleRow = {
-  id: string;
-  child_id: string;
-  days_of_week: number[];
-  color: string;
-  user_id: string;
-  day_time_ranges: Record<number, DayTimeRange>;
-  week_pattern: WeekPattern;
-};
-
-type GuardianInfo = { id: string; name: string };
-
 type CustodyBarSegment = {
   id: string;
   userId: string;
@@ -70,66 +38,34 @@ type CustodyBarSegment = {
 
 interface CombinedCalendarProps {
   onBack?: () => void;
+  childId?: string;
+  date?: string;
 }
 
 const PARENT_FALLBACK_COLORS = ["#1D3557", "#E76F51", "#2A9D8F", "#6A4C93"];
-const MONTHS = [
-  "January",
-  "February",
-  "March",
-  "April",
-  "May",
-  "June",
-  "July",
-  "August",
-  "September",
-  "October",
-  "November",
-  "December",
-];
 const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
-const formatLocalDateKey = (date: Date) => {
-  const year = date.getFullYear();
-  const month = `${date.getMonth() + 1}`.padStart(2, "0");
-  const day = `${date.getDate()}`.padStart(2, "0");
-  return `${year}-${month}-${day}`;
-};
+type CalendarAction = "add" | "day" | "week";
 
-const getDaysInMonthGrid = (date: Date) => {
-  const year = date.getFullYear();
-  const month = date.getMonth();
-  const firstDay = new Date(year, month, 1);
-  const daysInMonth = new Date(year, month + 1, 0).getDate();
-  const startOffset = getDayOfWeekMondayIndex(firstDay);
-
-  const days: (Date | null)[] = [];
-  for (let i = 0; i < startOffset; i += 1) days.push(null);
-  for (let day = 1; day <= daysInMonth; day += 1) days.push(new Date(year, month, day));
-  while (days.length % 7 !== 0) days.push(null);
-  return days;
-};
-
-const isMissingWeekPatternColumnError = (error: unknown) => {
-  if (!error || typeof error !== "object") return false;
-  const message = (error as { message?: string }).message || "";
-  return message.includes("week_pattern") && message.includes("schema cache");
-};
-
-export default function CombinedCalendar({ onBack }: CombinedCalendarProps) {
-  const { colors, spacing, radius, isDark } = useTheme();
+export default function CombinedCalendar({ onBack, childId, date }: CombinedCalendarProps) {
+  const { colors, spacing, radius } = useTheme();
+  const { language, t } = useLanguage();
+  const locale = language === "sv" ? "sv-SE" : "en-GB";
   const insets = useSafeAreaInsets();
   const tabBarHeight = useBottomTabBarHeight();
 
-  const [loading, setLoading] = useState(true);
-  const [currentMonth, setCurrentMonth] = useState(new Date());
-  const [selectedDate, setSelectedDate] = useState(new Date());
-  const [children, setChildren] = useState<ChildInfo[]>([]);
+  const router = useRouter();
+  const { data: user } = useCurrentUser();
+  const [initialDate] = useState(() => parseLocalDateInput(date ?? "") ?? new Date());
+  const [currentMonth, setCurrentMonth] = useState(initialDate);
+  const [selectedDate, setSelectedDate] = useState(initialDate);
   const [hiddenChildIds, setHiddenChildIds] = useState<Set<string>>(() => new Set());
-  const [events, setEvents] = useState<CalendarEventRow[]>([]);
-  const [recurringActivities, setRecurringActivities] = useState<RecurringActivityRow[]>([]);
-  const [custodySchedules, setCustodySchedules] = useState<CustodyScheduleRow[]>([]);
-  const [guardians, setGuardians] = useState<GuardianInfo[]>([]);
+  const [childPicker, setChildPicker] = useState<CalendarAction | null>(null);
+  const touchStart = useRef<{ x: number; y: number } | null>(null);
+  const channelId = useRef(Math.random().toString(36).slice(2));
+  const calendar = useFamilyCalendar(user?.id, childId, currentMonth);
+  const { children, events, recurringActivities, custodySchedules, guardians } =
+    calendar.data ?? EMPTY_CALENDAR;
 
   const childColorMap = useMemo(() => {
     const map: Record<string, { color: string; name: string }> = {};
@@ -158,159 +94,21 @@ export default function CombinedCalendar({ onBack }: CombinedCalendarProps) {
     return map;
   }, [custodySchedules, guardians]);
 
-  const loadData = useCallback(async (silent = false) => {
-    try {
-      if (!silent) setLoading(true);
-      const {
-        data: { user },
-        error: userError,
-      } = await supabase.auth.getUser();
+  const { refetch } = calendar;
+  useFocusEffect(useCallback(() => {
+    void refetch();
+  }, [refetch]));
 
-      if (userError || !user?.id) {
-        setChildren([]);
-        return;
-      }
-
-      const { data: linkData, error: linkError } = await supabase
-        .from("user_children")
-        .select(`child_id, children (id, name, color, date_of_birth)`)
-        .eq("user_id", user.id);
-
-      if (linkError) {
-        setChildren([]);
-        return;
-      }
-
-      const childRows =
-        linkData
-          ?.map((item) => item.children)
-          .filter((child) => child !== null)
-          .flat() || [];
-
-      const dedupedChildren = Array.from(
-        new Map(childRows.map((child: any) => [child.id, child])).values(),
-      ) as ChildInfo[];
-
-      setChildren(dedupedChildren);
-      const childIds = dedupedChildren.map((child) => child.id);
-
-      setHiddenChildIds((previous) => {
-        const available = new Set(childIds);
-        return new Set(Array.from(previous).filter((id) => available.has(id)));
-      });
-
-      if (dedupedChildren.length === 0) {
-        setEvents([]);
-        setRecurringActivities([]);
-        setCustodySchedules([]);
-        setGuardians([]);
-        return;
-      }
-
-      const year = currentMonth.getFullYear();
-      const month = currentMonth.getMonth();
-      const firstDay = new Date(year, month, 1);
-      const lastDay = new Date(year, month + 1, 0, 23, 59, 59);
-
-      const [eventsRes, recurringRes] = await Promise.all([
-        supabase
-          .from("calendar_events")
-          .select("id, child_id, activity_name, start_time, end_time")
-          .in("child_id", childIds)
-          .gte("start_time", firstDay.toISOString())
-          .lte("start_time", lastDay.toISOString()),
-        supabase
-          .from("recurring_activities")
-          .select("id, child_id, activity_name, days_of_week, start_time, end_time, color")
-          .in("child_id", childIds)
-          .eq("is_active", true),
-      ]);
-
-      setEvents(
-        (eventsRes.data || []).filter(
-          (event): event is CalendarEventRow =>
-            event.child_id !== null && event.activity_name !== null,
-        ),
-      );
-      setRecurringActivities(recurringRes.data || []);
-
-      let { data: custodyData, error: custodyError } = await supabase
-        .from("custody_schedules")
-        .select("id, child_id, days_of_week, color, user_id, day_time_ranges, week_pattern")
-        .in("child_id", childIds);
-
-      if (custodyError && isMissingWeekPatternColumnError(custodyError)) {
-        const fallback = await supabase
-          .from("custody_schedules")
-          .select("id, child_id, days_of_week, color, user_id, day_time_ranges")
-          .in("child_id", childIds);
-        custodyData = fallback.data as typeof custodyData;
-        custodyError = fallback.error;
-      }
-
-      setCustodySchedules(
-        custodyError
-          ? []
-          : (custodyData || []).map((schedule) => ({
-              ...schedule,
-              day_time_ranges:
-                schedule.day_time_ranges &&
-                typeof schedule.day_time_ranges === "object" &&
-                !Array.isArray(schedule.day_time_ranges)
-                  ? (schedule.day_time_ranges as unknown as Record<number, DayTimeRange>)
-                  : {},
-              week_pattern: (schedule.week_pattern === "odd" || schedule.week_pattern === "even"
-                ? schedule.week_pattern
-                : "all") as WeekPattern,
-            })),
-      );
-
-      const { data: userChildrenData } = await supabase
-        .from("user_children")
-        .select("user_id")
-        .in("child_id", childIds);
-
-      const guardianIds = Array.from(
-        new Set((userChildrenData || []).map((row) => row.user_id)),
-      );
-
-      if (guardianIds.length === 0) {
-        setGuardians([]);
-        return;
-      }
-
-      const { data: profilesData } = await supabase
-        .from("user_profiles")
-        .select("user_id, email, display_name, first_name, last_name")
-        .in("user_id", guardianIds);
-
-      setGuardians(
-        (profilesData || []).map((profile) => {
-          let name =
-            profile.display_name ||
-            [profile.first_name, profile.last_name].filter(Boolean).join(" ") ||
-            profile.email ||
-            "Guardian";
-          if (profile.user_id === user.id) name = `${name} (you)`;
-          return { id: profile.user_id, name };
-        }),
-      );
-    } finally {
-      setLoading(false);
+  useEffect(() => {
+    if (!user?.id) return;
+    const channel = supabase.channel(`calendar-${user.id}-${channelId.current}`);
+    const refresh = () => { void refetch(); };
+    for (const table of ["calendar_events", "recurring_activities", "custody_schedules", "custody_overrides", "recurring_activity_exceptions"]) {
+      channel.on("postgres_changes", { event: "*", schema: "public", table }, refresh);
     }
-  }, [currentMonth]);
-
-  // Fetch on mount and whenever the tab regains focus, so a child added from
-  // the Home tab shows up here without the user having to tap "Today"
-  // (which used to be the only way to trigger a refetch). The first load shows
-  // the spinner; later focus refreshes are silent to avoid a flash.
-  const hasLoadedOnceRef = useRef(false);
-  useFocusEffect(
-    useCallback(() => {
-      loadData(hasLoadedOnceRef.current);
-      hasLoadedOnceRef.current = true;
-    }, [loadData]),
-  );
+    channel.subscribe();
+    return () => { void supabase.removeChannel(channel); };
+  }, [user?.id, refetch]);
 
   const getCombinedEventsForDate = (date: Date): CombinedEvent[] => {
     const dateKey = formatLocalDateKey(date);
@@ -367,7 +165,7 @@ export default function CombinedCalendar({ onBack }: CombinedCalendarProps) {
     const rawSegments: { startMinutes: number; endMinutes: number; userId: string }[] = [];
 
     custodySchedules.forEach((schedule) => {
-      if (!schedule.days_of_week.includes(dayOfWeek)) return;
+      if (hiddenChildIds.has(schedule.child_id) || !schedule.days_of_week.includes(dayOfWeek)) return;
       const scheduleWeekPattern = schedule.week_pattern || "all";
       if (scheduleWeekPattern !== "all" && scheduleWeekPattern !== weekPattern) return;
 
@@ -429,19 +227,21 @@ export default function CombinedCalendar({ onBack }: CombinedCalendarProps) {
   const getBirthdaysForDate = (date: Date): string[] =>
     children
       .filter((child) => {
-        if (!child.date_of_birth) return false;
-        const dob = new Date(child.date_of_birth);
+        if (hiddenChildIds.has(child.id)) return false;
+        const dob = parseBirthDate(child.date_of_birth);
+        if (!dob) return false;
         return (
           dob.getMonth() === date.getMonth() && dob.getDate() === date.getDate()
         );
       })
       .map((child) => child.name);
 
-  const days = getDaysInMonthGrid(currentMonth);
+  const dayCells = getDaysInMonth(currentMonth);
+  const weeks = Array.from({ length: 6 }, (_, index) => dayCells.slice(index * 7, index * 7 + 7));
   const selectedEvents = getCombinedEventsForDate(selectedDate);
   const selectedCustody = getGuardiansWithCustodyForDate(selectedDate);
   const selectedBirthdays = getBirthdaysForDate(selectedDate);
-  const visibleCount = children.length - hiddenChildIds.size;
+  const visibleCount = children.filter((child) => !hiddenChildIds.has(child.id)).length;
   const toggleChild = (childId: string) => {
     setHiddenChildIds((previous) => {
       const next = new Set(previous);
@@ -452,22 +252,47 @@ export default function CombinedCalendar({ onBack }: CombinedCalendarProps) {
   };
 
   const goToMonth = (offset: number) => {
-    setCurrentMonth((previous) => new Date(previous.getFullYear(), previous.getMonth() + offset, 1));
+    const nextMonth = new Date(currentMonth.getFullYear(), currentMonth.getMonth() + offset, 1);
+    setCurrentMonth(nextMonth);
+    setSelectedDate(nextMonth);
   };
+
+  const openCalendarAction = (action: CalendarAction, child: { id: string; name: string }) => {
+    setChildPicker(null);
+    router.push({
+      pathname: "/child/calendar-details",
+      params: {
+        childId: child.id,
+        childName: child.name,
+        date: formatLocalDateKey(selectedDate),
+        mode: action,
+      },
+    });
+  };
+
+  const selectCalendarAction = (action: CalendarAction) => {
+    if (children.length === 1) openCalendarAction(action, children[0]);
+    else setChildPicker(action);
+  };
+
+  const holiday = getHolidayForDate(selectedDate);
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.canvas }}>
       <View style={{ paddingTop: insets.top }}>
         <ScreenHeader
-          title="Family calendar"
-          subtitle={`${visibleCount} of ${children.length} calendars`}
+          title={childId && children[0] ? children[0].name : t("calendar.family")}
+          subtitle={childId ? t("tab.calendar") : t("calendar.count", {
+            visible: String(visibleCount),
+            total: String(children.length),
+          })}
           showBack={!!onBack}
           onBack={onBack}
           large
           right={
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Jump to today"
+              accessibilityLabel={t("home.today")}
               onPress={() => {
                 const today = new Date();
                 setCurrentMonth(today);
@@ -481,17 +306,25 @@ export default function CombinedCalendar({ onBack }: CombinedCalendarProps) {
               }}
             >
               <AppText variant="caption" tone="primary">
-                Today
+                {t("home.today")}
               </AppText>
             </Pressable>
           }
         />
       </View>
 
-      {loading ? (
+      {calendar.isPending ? (
         <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
           <ActivityIndicator color={colors.primary} />
         </View>
+      ) : calendar.isError && !calendar.data ? (
+        <EmptyState
+          icon="alert-circle-outline"
+          title={t("calendar.loadError")}
+          message={t("calendar.retryHint")}
+          actionLabel={t("calendar.retry")}
+          onAction={() => void refetch()}
+        />
       ) : children.length === 0 ? (
         <EmptyState
           icon="people-outline"
@@ -502,6 +335,21 @@ export default function CombinedCalendar({ onBack }: CombinedCalendarProps) {
         <>
           <View style={{ paddingHorizontal: spacing.xl }}>
             <View
+              onTouchStart={(event) => {
+                const { pageX, pageY } = event.nativeEvent;
+                touchStart.current = { x: pageX, y: pageY };
+              }}
+              onTouchEnd={(event) => {
+                const start = touchStart.current;
+                touchStart.current = null;
+                if (!start) return;
+                const dx = event.nativeEvent.pageX - start.x;
+                const dy = event.nativeEvent.pageY - start.y;
+                if (Math.abs(dy) > 40 && Math.abs(dy) > Math.abs(dx)) {
+                  goToMonth(dy > 0 ? -1 : 1);
+                }
+              }}
+              onTouchCancel={() => { touchStart.current = null; }}
               style={{
                 backgroundColor: colors.surface,
                 borderRadius: radius.lg,
@@ -528,7 +376,7 @@ export default function CombinedCalendar({ onBack }: CombinedCalendarProps) {
                   <Ionicons name="chevron-back" size={20} color={colors.ink} />
                 </Pressable>
                 <AppText variant="subhead">
-                  {MONTHS[currentMonth.getMonth()]} {currentMonth.getFullYear()}
+                  {currentMonth.toLocaleDateString(locale, { month: "long", year: "numeric" })}
                 </AppText>
                 <Pressable
                   accessibilityRole="button"
@@ -542,20 +390,27 @@ export default function CombinedCalendar({ onBack }: CombinedCalendarProps) {
               </View>
 
               <View style={{ flexDirection: "row", marginBottom: 4 }}>
+                <View style={{ width: 26, alignItems: "center" }}>
+                  <AppText variant="caption" tone="muted">{t("calendar.weekShort")}</AppText>
+                </View>
                 {DAY_NAMES.map((day, index) => (
                   <View key={`${day}-${index}`} style={{ flex: 1, alignItems: "center" }}>
                     <AppText variant="caption" tone="muted">
-                      {day}
+                      {new Date(2026, 0, index + 5).toLocaleDateString(locale, { weekday: "short" })}
                     </AppText>
                   </View>
                 ))}
               </View>
 
-              <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
-                {days.map((day, index) => {
-                  if (!day) {
-                    return <View key={`empty-${index}`} style={{ width: `${100 / 7}%`, height: 46 }} />;
-                  }
+              {weeks.map((week) => (
+                <View key={formatLocalDateKey(week[0].date)} style={{ flexDirection: "row" }}>
+                  <View style={{ width: 26, alignItems: "center", justifyContent: "center" }}>
+                    <AppText variant="caption" tone="muted">{getIsoWeekNumber(week[0].date)}</AppText>
+                  </View>
+                  {week.map(({ date: day, isCurrentMonth }) => {
+                    if (!isCurrentMonth) {
+                      return <View key={formatLocalDateKey(day)} style={{ flex: 1, height: 46 }} />;
+                    }
 
                   const dateKey = formatLocalDateKey(day);
                   const isSelected = formatLocalDateKey(selectedDate) === dateKey;
@@ -565,10 +420,13 @@ export default function CombinedCalendar({ onBack }: CombinedCalendarProps) {
                   const birthdays = getBirthdaysForDate(day);
 
                   return (
-                    <View key={dateKey} style={{ width: `${100 / 7}%`, height: 46, padding: 2 }}>
+                    <View key={dateKey} style={{ flex: 1, height: 46, padding: 2 }}>
                       <Pressable
                         accessibilityRole="button"
-                        accessibilityLabel={day.toDateString()}
+                        accessibilityLabel={[
+                          day.toLocaleDateString(locale, { dateStyle: "full" }),
+                          getHolidayForDate(day),
+                        ].filter(Boolean).join(", ")}
                         accessibilityState={{ selected: isSelected }}
                         onPress={() => setSelectedDate(day)}
                         style={{
@@ -619,7 +477,10 @@ export default function CombinedCalendar({ onBack }: CombinedCalendarProps) {
                         <AppText
                           variant="caption"
                           weight={isSelected || isToday ? "700" : "500"}
-                          style={{ color: isSelected ? colors.onPrimary : colors.ink }}
+                          style={{
+                            color: isSelected ? colors.onPrimary
+                              : day.getDay() === 0 || getHolidayForDate(day) ? colors.danger : colors.ink,
+                          }}
                         >
                           {day.getDate()}
                         </AppText>
@@ -642,12 +503,13 @@ export default function CombinedCalendar({ onBack }: CombinedCalendarProps) {
                       </Pressable>
                     </View>
                   );
-                })}
-              </View>
+                  })}
+                </View>
+              ))}
             </View>
           </View>
 
-          <ScrollView
+          {!childId ? <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
             style={{ flexGrow: 0, marginTop: spacing.md }}
@@ -676,16 +538,22 @@ export default function CombinedCalendar({ onBack }: CombinedCalendarProps) {
                 />
               );
             })}
-          </ScrollView>
+          </ScrollView> : null}
 
           <View style={{ paddingHorizontal: spacing.xl, paddingTop: spacing.lg, flex: 1 }}>
-            <AppText variant="subhead">
-              {selectedDate.toLocaleDateString(undefined, {
-                weekday: "long",
-                month: "long",
-                day: "numeric",
-              })}
-            </AppText>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
+              <AppText variant="subhead" style={{ flex: 1 }}>
+                {selectedDate.toLocaleDateString(locale, {
+                  weekday: "long",
+                  month: "long",
+                  day: "numeric",
+                })}
+              </AppText>
+              <IconButton icon="time-outline" label={t("calendar.openDay")} onPress={() => selectCalendarAction("day")} />
+              <IconButton icon="calendar-outline" label={t("calendar.openWeek")} onPress={() => selectCalendarAction("week")} />
+              <IconButton icon="add" label={t("calendar.add")} onPress={() => selectCalendarAction("add")} />
+            </View>
+            {holiday ? <AppText variant="caption" tone="danger">{holiday}</AppText> : null}
 
             {selectedCustody.length > 0 ? (
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
@@ -743,8 +611,10 @@ export default function CombinedCalendar({ onBack }: CombinedCalendarProps) {
                 </View>
               ) : (
                 selectedEvents.map((event) => (
-                  <View
+                  <Pressable
                     key={event.id}
+                    accessibilityRole="button"
+                    onPress={() => openCalendarAction("day", { id: event.childId, name: event.childName })}
                     style={{
                       flexDirection: "row",
                       alignItems: "center",
@@ -783,13 +653,28 @@ export default function CombinedCalendar({ onBack }: CombinedCalendarProps) {
                         {event.isRecurring ? " · repeats" : ""}
                       </AppText>
                     </View>
-                  </View>
+                  </Pressable>
                 ))
               )}
             </ScrollView>
           </View>
         </>
       )}
+
+      <Sheet
+        visible={childPicker !== null}
+        title={t("calendar.chooseChild")}
+        onClose={() => setChildPicker(null)}
+      >
+        {children.map((child) => (
+          <Button
+            key={child.id}
+            label={child.name}
+            variant="secondary"
+            onPress={() => childPicker && openCalendarAction(childPicker, child)}
+          />
+        ))}
+      </Sheet>
     </View>
   );
 }
