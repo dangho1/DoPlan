@@ -80,6 +80,13 @@ export default function ChatConversationScreen() {
       ),
     [conversation?.members],
   );
+  const memberAvatars = useMemo(
+    () =>
+      new Map(
+        conversation?.members.map((member) => [member.user_id, member.avatar_url]) ?? [],
+      ),
+    [conversation?.members],
+  );
   const availableFriends = useMemo(
     () => friends.filter((friend) => !conversation?.participant_ids.includes(friend.user_id)),
     [conversation?.participant_ids, friends],
@@ -332,6 +339,7 @@ export default function ChatConversationScreen() {
   const renderMessage = ({ item }: { item: Message }) => {
     const mine = item.sender_id === currentUserId;
     const sender = mine ? "You" : memberNames.get(item.sender_id) || friendName || "Unknown";
+    const senderAvatar = memberAvatars.get(item.sender_id) ?? null;
     const sentAt = new Date(item.created_at ?? "").toLocaleTimeString([], {
       hour: "numeric",
       minute: "2-digit",
@@ -340,46 +348,62 @@ export default function ChatConversationScreen() {
     return (
       <View
         style={{
-          alignSelf: mine ? "flex-end" : "flex-start",
-          maxWidth: "80%",
+          flexDirection: "row",
+          alignItems: "flex-end",
           marginBottom: spacing.sm,
         }}
       >
-        {isGroup && !mine ? (
-          <AppText variant="caption" tone="secondary" style={{ marginBottom: 3, marginLeft: 4 }}>
-            {sender}
-          </AppText>
+        {!mine ? (
+          <Avatar
+            uri={senderAvatar}
+            name={sender}
+            size={28}
+            style={{ marginRight: spacing.sm, marginBottom: 22 }}
+          />
         ) : null}
         <View
           style={{
-            backgroundColor: mine ? colors.primary : colors.surface,
-            borderWidth: mine ? 0 : 1,
-            borderColor: colors.line,
-            paddingHorizontal: spacing.md,
-            paddingVertical: 10,
-            borderRadius: radius.lg,
-            borderBottomRightRadius: mine ? 6 : radius.lg,
-            borderBottomLeftRadius: mine ? radius.lg : 6,
+            alignSelf: mine ? "flex-end" : "flex-start",
+            maxWidth: "80%",
+            marginLeft: mine ? "auto" : 0,
           }}
         >
-          <AttachmentMessage message={item} mine={mine} />
-          {item.content ? (
-            <AppText
-              variant="callout"
-              style={{ color: mine ? colors.onPrimary : colors.ink }}
-            >
-              {item.content}
+          {isGroup && !mine ? (
+            <AppText variant="caption" tone="secondary" style={{ marginBottom: 3, marginLeft: 4 }}>
+              {sender}
             </AppText>
           ) : null}
+          <View
+            style={{
+              backgroundColor: mine ? colors.primary : colors.surface,
+              borderWidth: mine ? 0 : 1,
+              borderColor: colors.line,
+              paddingHorizontal: spacing.md,
+              paddingVertical: 10,
+              borderRadius: radius.lg,
+              borderBottomRightRadius: mine ? 6 : radius.lg,
+              borderBottomLeftRadius: mine ? radius.lg : 6,
+            }}
+          >
+            <AttachmentMessage message={item} mine={mine} />
+            {item.content ? (
+              <AppText
+                variant="callout"
+                style={{ color: mine ? colors.onPrimary : colors.ink }}
+              >
+                {item.content}
+              </AppText>
+            ) : null}
+          </View>
+          <AppText
+            variant="caption"
+            tone="muted"
+            style={{ marginTop: 3, alignSelf: mine ? "flex-end" : "flex-start", paddingHorizontal: 4 }}
+          >
+            {sentAt}
+            {mine ? (item.read ? " · Read" : " · Sent") : ""}
+          </AppText>
         </View>
-        <AppText
-          variant="caption"
-          tone="muted"
-          style={{ marginTop: 3, alignSelf: mine ? "flex-end" : "flex-start", paddingHorizontal: 4 }}
-        >
-          {sentAt}
-          {mine ? (item.read ? " · Read" : " · Sent") : ""}
-        </AppText>
       </View>
     );
   };
