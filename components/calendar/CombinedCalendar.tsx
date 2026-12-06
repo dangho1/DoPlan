@@ -1,14 +1,13 @@
-import { CHILD_COLOR_SWATCHES } from "@/constants/ChildColors";
+import { getChildCalendarColor } from "@/constants/ChildColors";
 import { useTheme } from "@/hooks/useTheme";
 import { Ionicons } from "@expo/vector-icons";
 import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Alert, Pressable, ScrollView, View } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText, Button, Chip, EmptyState, IconButton, ScreenHeader, Sheet } from "@/components/ui";
 import { useRouter } from "expo-router";
-import { useQueryClient } from "@tanstack/react-query";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import {
   useCustodyOverrideRequests,
@@ -31,7 +30,6 @@ import { EMPTY_CALENDAR, useFamilyCalendar } from "@/hooks/queries/useFamilyCale
 import { useLanguage } from "@/lib/i18n";
 import { getHolidayForDate } from "@/lib/holidays";
 import { parseBirthDate } from "@/lib/dateUtils";
-import { supabase } from "@/lib/supabase";
 import { indexOccurrenceExceptions, resolveOccurrence } from "@/lib/calendar/exceptions";
 import { formatLocalDateKey, getDayOfWeekMondayIndex, getDaysInMonth, getIsoWeekNumber, getWeekPatternForDate, parseLocalDateInput, parseMinutes } from "@/lib/calendar/utils";
 
@@ -81,11 +79,9 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
   const [hiddenChildIds, setHiddenChildIds] = useState<Set<string>>(() => new Set());
   const [childPicker, setChildPicker] = useState<CalendarAction | null>(null);
   const touchStart = useRef<{ x: number; y: number } | null>(null);
-  const channelId = useRef(Math.random().toString(36).slice(2));
   const calendar = useFamilyCalendar(user?.id, childId, currentMonth);
   const { children, events, recurringActivities, custodySchedules, guardians, overrides } =
     calendar.data ?? EMPTY_CALENDAR;
-  const queryClient = useQueryClient();
   const requestsQuery = useCustodyOverrideRequests(children.map((child) => child.id));
   const { decide: decideRequest, cancel: cancelRequest } = useOverrideRequestActions();
   const exceptions = useMemo(
@@ -95,9 +91,9 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
 
   const childColorMap = useMemo(() => {
     const map: Record<string, { color: string; name: string }> = {};
-    children.forEach((child, index) => {
+    children.forEach((child) => {
       map[child.id] = {
-        color: child.color || CHILD_COLOR_SWATCHES[index % CHILD_COLOR_SWATCHES.length],
+        color: getChildCalendarColor(child.id, child.color),
         name: child.name,
       };
     });
@@ -125,19 +121,6 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
     void refetch();
   }, [refetch]));
 
-  useEffect(() => {
-    if (!user?.id) return;
-    const channel = supabase.channel(`calendar-${user.id}-${channelId.current}`);
-    const refresh = () => {
-      void refetch();
-      void queryClient.invalidateQueries({ queryKey: ["custodyOverrideRequests"] });
-    };
-    for (const table of ["calendar_events", "recurring_activities", "custody_schedules", "custody_overrides", "recurring_activity_exceptions", "custody_override_requests"]) {
-      channel.on("postgres_changes", { event: "*", schema: "public", table }, refresh);
-    }
-    channel.subscribe();
-    return () => { void supabase.removeChannel(channel); };
-  }, [user?.id, refetch, queryClient]);
 
   const getCombinedEventsForDate = (date: Date): CombinedEvent[] => {
     const dateKey = formatLocalDateKey(date);
@@ -425,11 +408,10 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
           actionLabel={t("calendar.retry")}
           onAction={() => void refetch()}
         />
-      ) : children.length === 0 ? (
+      ) : childId && children.length === 0 ? (
         <EmptyState
           icon="people-outline"
-          title="No family calendars yet"
-          message="Add a child from the Home tab to see their calendar here."
+          title={t("calendar.loadError")}
         />
       ) : (
         <>
@@ -445,7 +427,9 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
                 if (!start) return;
                 const dx = event.nativeEvent.pageX - start.x;
                 const dy = event.nativeEvent.pageY - start.y;
-                if (Math.abs(dy) > 40 && Math.abs(dy) > Math.abs(dx)) {
+                if (childId && Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) {
+                  goToMonth(dx > 0 ? -1 : 1);
+                } else if (Math.abs(dy) > 40 && Math.abs(dy) > Math.abs(dx)) {
                   goToMonth(dy > 0 ? -1 : 1);
                 }
               }}
@@ -609,7 +593,7 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
             </View>
           </View>
 
-          {!childId ? <ScrollView
+          {!childId && children.length > 0 ? <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
             style={{ flexGrow: 0, marginTop: spacing.md }}
@@ -649,9 +633,13 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
                   day: "numeric",
                 })}
               </AppText>
-              <IconButton icon="time-outline" label={t("calendar.openDay")} onPress={() => selectCalendarAction("day")} />
-              <IconButton icon="calendar-outline" label={t("calendar.openWeek")} onPress={() => selectCalendarAction("week")} />
-              <IconButton icon="add" label={t("calendar.add")} onPress={() => selectCalendarAction("add")} />
+              {children.length > 0 ? (
+                <>
+                  <IconButton icon="time-outline" label={t("calendar.openDay")} onPress={() => selectCalendarAction("day")} />
+                  <IconButton icon="calendar-outline" label={t("calendar.openWeek")} onPress={() => selectCalendarAction("week")} />
+                  <IconButton icon="add" label={t("calendar.add")} onPress={() => selectCalendarAction("add")} />
+                </>
+              ) : null}
             </View>
             {holiday ? <AppText variant="caption" tone="danger">{holiday}</AppText> : null}
 
@@ -676,11 +664,11 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
                   </View>
                 ))}
               </View>
-            ) : (
+            ) : children.length > 0 ? (
               <AppText variant="caption" tone="muted" style={{ marginTop: 4 }}>
                 No custody set for this day
               </AppText>
-            )}
+            ) : null}
 
             {selectedBirthdays.length > 0 ? (
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
@@ -742,7 +730,7 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
               {selectedEvents.length === 0 ? (
                 <View style={{ paddingVertical: spacing.xl, alignItems: "center" }}>
                   <AppText variant="callout" tone="secondary">
-                    Nothing scheduled
+                    {children.length === 0 ? t("calendar.addChildHint") : t("home.nothingScheduled")}
                   </AppText>
                 </View>
               ) : (

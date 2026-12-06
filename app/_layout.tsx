@@ -6,7 +6,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Linking from "expo-linking";
 import { Stack, usePathname } from "expo-router";
 import { useEffect, useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { Alert, Platform, StyleSheet, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import Auth from "../components/Auth";
@@ -15,9 +15,9 @@ import { Colors } from "../constants/Colors";
 import { useColorScheme } from "../hooks/useColorScheme";
 import { usePushNotifications } from "../hooks/usePushNotifications";
 import { handleAuthLink } from "../lib/authLinkHandler";
-import { isRecoveryType } from "../lib/authLinking";
+import { isRecoveryType, parseAuthLink } from "../lib/authLinking";
 import { initCrashReporting, setCrashReportingUser } from "../lib/crashReporting";
-import { hydrateLanguage } from "../lib/i18n";
+import { hydrateLanguage, translate } from "../lib/i18n";
 import { trackScreen } from "../lib/analytics";
 import { supabase } from "../lib/supabase";
 import { syncBillingUser } from "../lib/purchases";
@@ -94,32 +94,34 @@ export default function RootLayout() {
     trackScreen(coarse);
   }, [pathname]);
 
-  // Applies the recovery tokens from a deep link and flips into recovery mode.
-  // This is the ONLY path that works when the link is tapped while the app is
-  // already running (foreground or resumed from background) — Linking's
-  // getInitialURL() only reports the URL that originally launched the process,
-  // so a live 'url' event is the sole signal available in that case.
-  const handleAuthDeepLink = async (url: string) => {
-    const { type } = await handleAuthLink(url);
-
-    if (isRecoveryType(type)) {
-      console.log("Password recovery URL detected in main layout");
-      setIsPasswordRecovery(true);
-    }
-  };
-
   useEffect(() => {
-    // Cold start: the link that launched the app.
-    Linking.getInitialURL().then((url) => {
-      if (url) handleAuthDeepLink(url);
-    });
-
-    // Warm start: the link was tapped while the app was already running.
-    const linkSubscription = Linking.addEventListener("url", ({ url }) => {
-      handleAuthDeepLink(url);
-    });
-
     let cancelled = false;
+    let lastAuthUrl: string | null = null;
+    const handleAuthDeepLink = async (url: string) => {
+      const { accessToken, refreshToken, code, tokenHash, type } = parseAuthLink(url);
+      const hasCredentials = !!(code || tokenHash || (accessToken && refreshToken));
+      const isCallback = /(?:^|\/)auth\/callback\/?(?:[?#]|$)/i.test(url);
+      if ((!isCallback && !hasCredentials) || url === lastAuthUrl) return;
+      lastAuthUrl = url;
+
+      const recovery = hasCredentials && isRecoveryType(type);
+      if (recovery) setIsPasswordRecovery(true);
+      try {
+        if (!hasCredentials) throw new Error("Missing auth link credentials");
+        const { type: resultType, error } = await handleAuthLink(url);
+        if (error) throw error;
+        if (!cancelled && isRecoveryType(resultType)) setIsPasswordRecovery(true);
+      } catch {
+        if (cancelled) return;
+        if (lastAuthUrl === url) lastAuthUrl = null;
+        if (recovery) setIsPasswordRecovery(false);
+        Alert.alert(translate("auth.linkFailed"), translate("auth.requestNewLink"));
+      }
+    };
+
+    const linkSubscription = Linking.addEventListener("url", ({ url }) => {
+      void handleAuthDeepLink(url);
+    });
 
     const loadSession = async () => {
       for (let attempt = 0; attempt <= SESSION_LOAD_MAX_RETRIES; attempt++) {
@@ -165,7 +167,14 @@ export default function RootLayout() {
       }
     };
 
-    loadSession();
+    const initialUrl =
+      Platform.OS === "web" && typeof window !== "undefined"
+        ? Promise.resolve(window.location.href)
+        : Linking.getInitialURL();
+    void initialUrl
+      .then((url) => (url && !cancelled ? handleAuthDeepLink(url) : undefined))
+      .catch(() => undefined)
+      .finally(loadSession);
 
     try {
       const { data: subscription } = supabase.auth.onAuthStateChange(
@@ -184,6 +193,9 @@ export default function RootLayout() {
             void syncBillingUser(null);
             // Drop the previous account's cached data so it can never leak
             // into the next sign-in (DOP-135).
+            void clearPersistedQueryCache();
+          } else if (event === "PASSWORD_RECOVERY") {
+            setIsPasswordRecovery(true);
             void clearPersistedQueryCache();
           } else if (event === "SIGNED_IN") {
             // Explicit sign-in (supabase-js fires INITIAL_SESSION, not

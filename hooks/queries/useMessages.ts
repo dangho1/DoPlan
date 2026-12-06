@@ -137,6 +137,7 @@ export function useSendMessage(
         queryKey: baseKey,
         predicate: (query) => Boolean(query.queryKey[baseKey.length + 1]),
       })
+      queryClient.invalidateQueries({ queryKey: ['conversations', currentUserId] })
     },
     onError: (_err, _vars, context) => {
       updateCachedMessages((old) =>

@@ -33,7 +33,7 @@ import {
   Sheet,
   SkeletonRow,
 } from "../../components/ui";
-import { CHILD_COLOR_SWATCHES } from "../../constants/ChildColors";
+import { getChildCalendarColor } from "../../constants/ChildColors";
 import { CoParentInvites } from "../../components/CoParentInvites";
 import { TodaySummary } from "../../components/TodaySummary";
 import { useFamilySearch } from "@/hooks/queries/useTodayFamily";
@@ -41,16 +41,15 @@ import { ageLabel, isValidBirthDate, toDate } from "../../lib/dateUtils";
 
 interface ChildCardProps {
   child: Child;
-  index: number;
   onPress: () => void;
 }
 
-function ChildCard({ child, index, onPress }: ChildCardProps) {
+function ChildCard({ child, onPress }: ChildCardProps) {
   const { colors, radius, spacing } = useTheme();
   const { t } = useLanguage();
   const { data: upcoming } = useUpcomingEvents(child.id);
   const next = upcoming?.[0];
-  const color = child.color || CHILD_COLOR_SWATCHES[index % CHILD_COLOR_SWATCHES.length];
+  const color = getChildCalendarColor(child.id, child.color);
 
   const age = ageLabel(child.date_of_birth);
 
@@ -403,11 +402,10 @@ export default function HomeScreen() {
               {children.length === 1 ? t("home.child") : t("home.children")}
             </AppText>
 
-            {children.map((child, index) => (
+            {children.map((child) => (
               <ChildCard
                 key={child.id}
                 child={child}
-                index={index}
                 onPress={() =>
                   router.push({
                     pathname: "/child/menu",

@@ -13,15 +13,13 @@ already in place.
 | `EXPO_PUBLIC_AUTH_REDIRECT_URL` is set (production) | that exact URL, e.g. `https://www.doplan.se/auth/callback` |
 | Not set (local/dev builds) | `doplan://auth/callback` from `Linking.createURL` |
 
-Both reset flows use it: the signed-out “Reset your password” screen and
-Settings → “Send reset email”.
+Signup confirmation and both reset flows use it, including the signed-out
+“Reset your password” screen and Settings → “Send reset email”.
 
-The app handles the callback twice on purpose:
-
-- `app/_layout.tsx` reacts to live `url` events, so a link tapped while the app
-  is running works.
-- `app/auth/callback.tsx` is the route the link opens and applies the session on
-  cold start.
+The browser fallback in `doplan-web` passes the query string and fragment back
+to the app. `app/_layout.tsx` applies the session on cold starts and live URL
+events. When the auth callback opens after a successful sign-in, it routes to
+the app tabs.
 
 ## 1. Supabase → Authentication → URL Configuration
 

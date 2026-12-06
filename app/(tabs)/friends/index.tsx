@@ -1,5 +1,8 @@
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useTheme } from "@/hooks/useTheme";
+import { useLanguage } from "@/lib/i18n";
+import { ChatAvatar } from "@/components/chat/ChatAvatar";
+import { resolveChatTheme } from "@/constants/ChatThemes";
 import {
   useAcceptFriendRequest,
   useCancelSentRequest,
@@ -58,7 +61,8 @@ const formatWhen = (iso?: string | null) => {
 };
 
 export default function FriendshipsScreen() {
-  const { colors, spacing, radius } = useTheme();
+  const { colors, spacing, radius, isDark } = useTheme();
+  const { t } = useLanguage();
   const insets = useSafeAreaInsets();
   const tabBarHeight = useBottomTabBarHeight();
   const router = useRouter();
@@ -121,6 +125,9 @@ export default function FriendshipsScreen() {
       .on("postgres_changes", { event: "*", schema: "public", table: "messages" }, () => {
         queryClient.invalidateQueries({ queryKey: ["conversations", userId] });
         queryClient.invalidateQueries({ queryKey: ["friends", userId] });
+      })
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "conversations" }, () => {
+        void queryClient.invalidateQueries({ queryKey: ["conversations", userId] });
       })
       .subscribe();
 
@@ -333,10 +340,12 @@ export default function FriendshipsScreen() {
                     opacity: pressed ? 0.9 : 1,
                   })}
                 >
-                  <Avatar
-                    uri={conversation.other_participant_avatar}
+                  <ChatAvatar
+                    path={conversation.avatar_path}
+                    fallbackUri={conversation.other_participant_avatar}
                     name={name}
                     size={48}
+                    color={resolveChatTheme(conversation.theme, isDark)?.bubble}
                   />
                   <View style={{ flex: 1 }}>
                     <View
@@ -365,7 +374,8 @@ export default function FriendshipsScreen() {
                       numberOfLines={1}
                       style={{ marginTop: 2 }}
                     >
-                      {conversation.last_message || "No messages yet"}
+                      {conversation.last_message?.trim() ||
+                        t(conversation.last_message_id ? "chat.attachment" : "chat.noMessages")}
                     </AppText>
                   </View>
                   {unread > 0 ? (

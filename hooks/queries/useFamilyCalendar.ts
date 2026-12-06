@@ -2,7 +2,7 @@ import { supabase } from '@/lib/supabase'
 import type { CustodyOverride, DayTimeRange, WeekPattern } from '@/lib/calendar/types'
 import type { OccurrenceExceptionRow } from '@/lib/calendar/exceptions'
 import { fetchOccurrenceExceptions } from '@/lib/calendar/exceptionsApi'
-import { formatLocalDateKey } from '@/lib/calendar/utils'
+import { formatLocalDateKey, getDaysInMonth } from '@/lib/calendar/utils'
 import { useQuery } from '@tanstack/react-query'
 
 export type FamilyChild = {
@@ -108,15 +108,11 @@ export function useFamilyCalendar(
       if (children.length === 0) return EMPTY_CALENDAR
       const childIds = children.map((child) => child.id)
 
-      const firstDay = new Date(month.getFullYear(), month.getMonth(), 1)
-      const lastDay = new Date(
-        month.getFullYear(),
-        month.getMonth() + 1,
-        0,
-        23,
-        59,
-        59,
-      )
+      const days = getDaysInMonth(month)
+      const firstDay = days[0].date
+      const lastDay = days[days.length - 1].date
+      const endExclusive = new Date(lastDay)
+      endExclusive.setDate(endExclusive.getDate() + 1)
 
       const [eventsRes, recurringRes] = await Promise.all([
         supabase
@@ -124,7 +120,7 @@ export function useFamilyCalendar(
           .select('id, child_id, activity_name, start_time, end_time')
           .in('child_id', childIds)
           .gte('start_time', firstDay.toISOString())
-          .lte('start_time', lastDay.toISOString()),
+          .lt('start_time', endExclusive.toISOString()),
         supabase
           .from('recurring_activities')
           .select('id, child_id, activity_name, days_of_week, start_time, end_time, color')

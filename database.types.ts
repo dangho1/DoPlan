@@ -264,6 +264,7 @@ export type Database = {
       }
       conversations: {
         Row: {
+          avatar_path: string | null
           created_at: string | null
           created_by: string
           id: string
@@ -274,6 +275,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          avatar_path?: string | null
           created_at?: string | null
           created_by: string
           id?: string
@@ -283,6 +285,7 @@ export type Database = {
           updated_at?: string | null
         }
         Update: {
+          avatar_path?: string | null
           created_at?: string | null
           created_by?: string
           id?: string

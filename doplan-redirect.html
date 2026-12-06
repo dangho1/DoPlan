@@ -170,19 +170,6 @@
     </div>
 
     <script>
-      // Extract hash parameters
-      function getHashParams() {
-        const hash = window.location.hash.substring(1);
-        const params = new URLSearchParams(hash);
-        return {
-          access_token: params.get("access_token"),
-          refresh_token: params.get("refresh_token"),
-          type: params.get("type"),
-          error: params.get("error"),
-          error_description: params.get("error_description"),
-        };
-      }
-
       // Check if user is on mobile
       function isMobile() {
         return /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(
@@ -192,23 +179,27 @@
 
       // Main function
       function handleCallback() {
-        const params = getHashParams();
-
-        console.log("Callback params:", params);
+        const query = new URLSearchParams(window.location.search);
+        const fragment = new URLSearchParams(window.location.hash.slice(1));
+        const getParam = (key) => fragment.get(key) ?? query.get(key);
 
         // Hide loading
         document.getElementById("loading").classList.add("hidden");
 
         // Check for errors
-        if (params.error) {
+        if (getParam("error")) {
           document.getElementById("error").classList.remove("hidden");
           document.getElementById("errorMessage").textContent =
-            params.error_description || "An error occurred. Please try again.";
+            getParam("error_description") || "An error occurred. Please try again.";
           return;
         }
 
         // Check if we have the required tokens
-        if (!params.access_token || params.type !== "recovery") {
+        if (
+          !getParam("code") &&
+          !getParam("token_hash") &&
+          !(getParam("access_token") && getParam("refresh_token"))
+        ) {
           document.getElementById("error").classList.remove("hidden");
           document.getElementById("errorMessage").textContent =
             "Missing authentication tokens. Please request a new reset link.";
@@ -219,7 +210,7 @@
         document.getElementById("success").classList.remove("hidden");
 
         // Build the deep link URL with all parameters
-        const deepLinkUrl = `doplan://auth/callback${window.location.hash}`;
+        const deepLinkUrl = `doplan://auth/callback${window.location.search}${window.location.hash}`;
 
         // Set the app link
         const appLink = document.getElementById("openAppLink");

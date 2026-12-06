@@ -1,4 +1,4 @@
-import { CHILD_COLOR_SWATCHES } from "@/constants/ChildColors";
+import { getChildCalendarColor } from "@/constants/ChildColors";
 import { ageLabel } from "@/lib/dateUtils";
 import { useTheme } from "@/hooks/useTheme";
 import type { Child } from "@/lib/types";
@@ -42,8 +42,7 @@ export default function ChildMenu({
   const { colors, radius, spacing } = useTheme();
   const insets = useSafeAreaInsets();
   const tabBarHeight = useBottomTabBarHeight();
-  const color =
-    child.color ?? CHILD_COLOR_SWATCHES[0];
+  const color = getChildCalendarColor(child.id, child.color);
 
   const menuOptions: MenuOption[] = [
     {

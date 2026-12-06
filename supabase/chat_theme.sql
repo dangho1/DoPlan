@@ -9,7 +9,8 @@
 -- policy change is needed. Idempotent.
 
 alter table public.conversations
-    add column if not exists theme text;
+    add column if not exists theme text,
+    add column if not exists avatar_path text;
 
 alter table public.conversations
     drop constraint if exists conversations_theme_format;
@@ -17,5 +18,19 @@ alter table public.conversations
 alter table public.conversations
     add constraint conversations_theme_format
     check (theme is null or theme ~ '^[a-z0-9_-]{1,32}$');
+
+alter table public.conversations
+    drop constraint if exists conversations_avatar_path_format;
+
+-- Reuse private chat storage and its conversation membership policies.
+alter table public.conversations
+    add constraint conversations_avatar_path_format
+    check (
+        avatar_path is null or (
+            split_part(avatar_path, '/', 1) = id::text
+            and split_part(avatar_path, '/', 2) ~ '^avatar-[a-zA-Z0-9._-]+$'
+            and array_length(string_to_array(avatar_path, '/'), 1) = 2
+        )
+    );
 
 notify pgrst, 'reload schema';

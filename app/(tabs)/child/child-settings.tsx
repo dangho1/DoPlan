@@ -97,6 +97,7 @@ export default function ChildSettings({
       current ? { ...current, ...updates } : current,
     );
     queryClient.invalidateQueries({ queryKey: ["children", currentUser?.id] });
+    queryClient.invalidateQueries({ queryKey: ["familyCalendar"] });
   };
 
   useEffect(() => {

@@ -1,10 +1,12 @@
 import { TabBarIcon } from "@/components/navigation/TabBarIcon";
+import { useCalendarRealtime } from "@/hooks/useCalendarRealtime";
 import { useTheme } from "@/hooks/useTheme";
 import { useLanguage } from "@/lib/i18n";
 import { Tabs } from "expo-router";
 import React from "react";
 
 export default function TabLayout() {
+  useCalendarRealtime();
   const { colors } = useTheme();
   const { t } = useLanguage();
 

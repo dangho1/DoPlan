@@ -1,4 +1,7 @@
 import { Colors } from "@/constants/Colors";
+import { getChildCalendarColor } from "@/constants/ChildColors";
+import { useChild } from "@/hooks/queries/useChildren";
+import { useQueryClient } from "@tanstack/react-query";
 import { useColorScheme } from "@/hooks/useColorScheme";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useEffect, useRef, useState } from "react";
@@ -58,6 +61,7 @@ import { spacing } from "@/constants/theme";
 import { DayTimeline } from "@/components/calendar/DayTimeline";
 import { OverrideRequestCard } from "@/components/calendar/OverrideRequestCard";
 import { needsOverrideApproval } from "@/lib/calendar/custodyRequests";
+import { indexOccurrenceExceptions, resolveOccurrence } from "@/lib/calendar/exceptions";
 import {
   cancelOverrideRequest,
   createOverrideRequest,
@@ -104,16 +108,22 @@ type RecurringActivityException = {
 };
 
 /** Monday-indexed weekday of the next occurrence at `time`, or null. */
-const nextOccurrence = (daysOfWeek: number[], time: string) => {
+const nextOccurrence = (
+  daysOfWeek: number[],
+  timeForDate: (date: Date) => string | null,
+) => {
   const now = new Date();
 
-  for (let offset = 0; offset < 7; offset++) {
+  for (let offset = 0; offset <= 21; offset++) {
     const candidate = new Date(
       now.getFullYear(),
       now.getMonth(),
       now.getDate() + offset,
     );
     if (!daysOfWeek.includes(getDayOfWeekMondayIndex(candidate))) continue;
+
+    const time = timeForDate(candidate);
+    if (!time) continue;
 
     const [hour, minute] = time.split(":").map(Number);
     candidate.setHours(hour || 0, minute || 0, 0, 0);
@@ -186,6 +196,9 @@ export default function Calendar({
     childName ?? (typeof params.childName === "string" ? params.childName : "");
   const resolvedChildId =
     childId ?? (typeof params.childId === "string" ? params.childId : "");
+  const { data: child } = useChild(resolvedChildId || undefined);
+  const childColor = getChildCalendarColor(resolvedChildId, child?.color);
+  const queryClient = useQueryClient();
   const handleCancel = onCancel ?? (() => router.back());
   const colorScheme = useColorScheme();
   const theme = Colors[colorScheme ?? "light"];
@@ -630,21 +643,27 @@ export default function Calendar({
         (exceptionRows ?? []) as RecurringActivityException[],
       );
 
-      // Re-arm persisted alerts for the upcoming occurrence of each series.
+      // Re-arm persisted alerts for the next occurrence that still takes place.
+      const exceptions = indexOccurrenceExceptions(exceptionRows);
       const reminders = await getPersistedReminders();
       for (const activity of activities) {
         const minutesBefore = reminders.activities[activity.id];
         if (minutesBefore === undefined) continue;
 
-        const occurrence = nextOccurrence(
-          activity.days_of_week,
-          activity.start_time,
-        );
-        if (!occurrence) continue;
+        const forDate = (date: Date) => resolveOccurrence(activity.id, formatLocalDateKey(date), {
+          name: activity.activity_name,
+          start: activity.start_time,
+          end: activity.end_time,
+        }, exceptions);
+        const occurrence = nextOccurrence(activity.days_of_week, (date) => forDate(date)?.start ?? null);
+        if (!occurrence) {
+          await cancelEventAlert(`activity:${activity.id}`);
+          continue;
+        }
 
         await scheduleActivityAlert({
           activityId: activity.id,
-          title: activity.activity_name,
+          title: forDate(occurrence)?.name ?? activity.activity_name,
           startTimeISO: occurrence.toISOString(),
           childName: resolvedChildName,
           minutesBefore,
@@ -712,7 +731,10 @@ export default function Calendar({
         ]
       : [];
 
-    return [...regularEvents, ...recurringEvents, ...holidayEvents];
+    return [
+      ...[...regularEvents, ...recurringEvents].map((event) => ({ ...event, color: childColor })),
+      ...holidayEvents,
+    ];
   };
 
   const getParentColorForUser = (userId: string | null) =>
@@ -1810,8 +1832,15 @@ export default function Calendar({
       return;
     }
 
+    refreshOccurrences();
+  };
+
+  const refreshOccurrences = () => {
     setOccurrenceDraft(null);
-    fetchRecurringActivities();
+    void fetchRecurringActivities();
+    void queryClient.invalidateQueries({ queryKey: ["todayFamily"] });
+    void queryClient.invalidateQueries({ queryKey: ["upcomingEvents", resolvedChildId] });
+    void queryClient.invalidateQueries({ queryKey: ["familyCalendar"] });
   };
 
   const resetOccurrence = async () => {
@@ -1828,8 +1857,7 @@ export default function Calendar({
       return;
     }
 
-    setOccurrenceDraft(null);
-    fetchRecurringActivities();
+    refreshOccurrences();
   };
 
   const resetAddEventForm = () => {
@@ -1995,7 +2023,7 @@ export default function Calendar({
             days_of_week: [repeatingDayIndex],
             start_time: recurringStartTime,
             end_time: recurringEndTime,
-            color: theme.tint,
+            color: childColor,
             is_active: true,
           })
           .select("id, activity_name, start_time")
@@ -2005,7 +2033,7 @@ export default function Calendar({
         if (!error && insertResult.data?.id) {
           const occurrence = nextOccurrence(
             [repeatingDayIndex],
-            recurringStartTime,
+            () => recurringStartTime,
           );
 
           if (occurrence) {
@@ -2784,12 +2812,7 @@ export default function Calendar({
                   </AppText>
                 ) : (
                   dayEvents.slice(0, 3).map((event) => {
-                    const isRecurring =
-                      "isRecurring" in event && event.isRecurring;
-                    const eventColor =
-                      isRecurring && "color" in event && event.color
-                        ? event.color
-                        : theme.tint;
+                    const eventColor = event.color;
                     const time = getTimeFromEventValue(event.start_time);
 
                     return (
@@ -3174,12 +3197,7 @@ export default function Calendar({
                         {/* Events */}
                         <View style={styles.eventsContainer}>
                           {dayEvents.slice(0, 3).map((event) => {
-                            const isRecurring =
-                              "isRecurring" in event && event.isRecurring;
-                            const eventColor =
-                              isRecurring && "color" in event && event.color
-                                ? event.color
-                                : Colors[colorScheme ?? "light"].tint;
+                            const eventColor = event.color;
 
                             return (
                               <View

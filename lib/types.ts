@@ -48,6 +48,8 @@ export type ConversationListItem = Tables<'conversation_list'>
 // Composed types derived from joined queries
 export type ConversationWithDetails = {
   conversation_id: string
+  avatar_path?: string | null
+  theme?: string | null
   title: string | null
   created_by: string
   participant_ids: string[]

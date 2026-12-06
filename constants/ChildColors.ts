@@ -5,7 +5,7 @@
  * Colors are drawn from the Okabe-Ito colorblind-safe palette and extended
  * with a few extra, well-separated hues so families with more than 8
  * children still get unique automatic colors. Used both as:
- *  - the default palette children are auto-assigned from (by index), and
+ *  - the default palette for auto-assigned and legacy child colors, and
  *  - the swatch choices offered in the "Calendar Color" picker in
  *    child-settings.tsx so a guardian can pick a specific color instead.
  */
@@ -23,3 +23,13 @@ export const CHILD_COLOR_SWATCHES = [
   "#8B5E3C", // brown
   "#4A5568", // slate gray
 ];
+
+export function getChildCalendarColor(childId: string, color?: string | null) {
+  if (color?.trim()) return color.trim();
+
+  let index = 0;
+  for (const character of childId) {
+    index = (index * 31 + character.charCodeAt(0)) % CHILD_COLOR_SWATCHES.length;
+  }
+  return CHILD_COLOR_SWATCHES[index];
+}

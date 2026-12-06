@@ -65,6 +65,8 @@ export function useConversations(userId: string | undefined) {
 
         return {
           conversation_id: conversation.id,
+          avatar_path: conversation.avatar_path,
+          theme: conversation.theme,
           title: conversation.title,
           created_by: conversation.created_by,
           participant_ids: conversation.participant_ids,
@@ -93,6 +95,38 @@ export function useConversations(userId: string | undefined) {
     },
     enabled: !!userId,
     staleTime: 30 * 1000,
+  })
+}
+
+export function useSetConversationPhoto(userId: string | undefined) {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: async ({
+      conversationId,
+      avatarPath,
+      previousPath,
+    }: {
+      conversationId: string
+      avatarPath: string | null
+      previousPath?: string | null
+    }) => {
+      const { error } = await supabase
+        .from('conversations')
+        .update({ avatar_path: avatarPath })
+        .eq('id', conversationId)
+        .select('id')
+        .single()
+
+      if (error) throw error
+      if (previousPath && previousPath !== avatarPath) {
+        void supabase.storage.from('chat-attachments').remove([previousPath])
+      }
+    },
+    onSuccess: (_data, { conversationId }) => {
+      void queryClient.invalidateQueries({ queryKey: ['conversation', conversationId] })
+      void queryClient.invalidateQueries({ queryKey: ['conversations', userId] })
+    },
   })
 }
 

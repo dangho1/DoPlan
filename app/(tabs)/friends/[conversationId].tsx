@@ -6,6 +6,7 @@ import {
   useLeaveConversation,
   useRemoveConversationParticipant,
   useRenameConversation,
+  useSetConversationPhoto,
   useSetConversationTheme,
 } from "@/hooks/queries/useConversations";
 import { CHAT_THEMES, resolveChatTheme } from "@/constants/ChatThemes";
@@ -19,6 +20,7 @@ import {
 } from "@/hooks/queries/useMessages";
 import { useTypingIndicator } from "@/hooks/useTypingIndicator";
 import { AttachmentMessage } from "@/components/chat/AttachmentMessage";
+import { ChatAvatar } from "@/components/chat/ChatAvatar";
 import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
 import { ensurePhotoPermission } from "@/lib/photoPermission";
@@ -73,6 +75,7 @@ export default function ChatConversationScreen() {
   const leaveConversation = useLeaveConversation(currentUserId);
   const renameConversation = useRenameConversation(currentUserId);
   const setTheme = useSetConversationTheme(currentUserId);
+  const setPhoto = useSetConversationPhoto(currentUserId);
 
   const effectiveFriendId =
     conversation?.participant_ids.find((id) => id !== currentUserId) ?? friendId ?? "";
@@ -147,6 +150,7 @@ export default function ChatConversationScreen() {
 
   const [draft, setDraft] = useState("");
   const [uploadingAttachment, setUploadingAttachment] = useState(false);
+  const [choosingPhoto, setChoosingPhoto] = useState(false);
   const voice = useVoiceRecorder();
   const [manageOpen, setManageOpen] = useState(false);
   const [titleDraft, setTitleDraft] = useState("");
@@ -281,12 +285,12 @@ export default function ChatConversationScreen() {
 
       if (error) throw error;
 
-      sendMessage.mutate({
+      await sendMessage.mutateAsync({
         content: "",
         attachment: { path, type: contentType, name },
       });
     } catch {
-      Alert.alert("Couldn't send the attachment", "Please try again.");
+      Alert.alert(t("chat.attachmentFailed"), t("chat.tryAgain"));
     } finally {
       setUploadingAttachment(false);
     }
@@ -307,6 +311,42 @@ export default function ChatConversationScreen() {
       asset.fileName || `photo-${Date.now()}.jpg`,
       asset.mimeType || "image/jpeg",
     );
+  };
+
+  const chooseChatPhoto = async () => {
+    if (!conversationId || choosingPhoto || setPhoto.isPending) return;
+    setChoosingPhoto(true);
+    try {
+      if (!(await ensurePhotoPermission())) return;
+      const { canceled, assets } = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ["images"],
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.6,
+      });
+      if (canceled) return;
+
+      const asset = assets[0];
+      const avatarPath = `${conversationId}/avatar-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      const response = await fetch(asset.uri);
+      const { error } = await supabase.storage
+        .from("chat-attachments")
+        .upload(avatarPath, await response.arrayBuffer(), {
+          contentType: asset.mimeType || "image/jpeg",
+          upsert: false,
+        });
+      if (error) throw error;
+
+      await setPhoto.mutateAsync({
+        conversationId,
+        avatarPath,
+        previousPath: conversation?.avatar_path,
+      });
+    } catch {
+      Alert.alert(t("chat.photoFailed"), t("chat.tryAgain"));
+    } finally {
+      setChoosingPhoto(false);
+    }
   };
 
   const pickFile = async () => {
@@ -846,6 +886,35 @@ export default function ChatConversationScreen() {
           }}
           style={{ marginBottom: spacing.xl }}
         />
+        <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.md, marginBottom: spacing.xl }}>
+          <ChatAvatar
+            path={conversation?.avatar_path}
+            fallbackUri={isGroup ? null : memberAvatars.get(effectiveFriendId)}
+            name={displayTitle}
+            size={44}
+            color={chatTheme?.bubble}
+          />
+          <View style={{ flex: 1, gap: spacing.sm }}>
+            <Button
+              label={t("chat.choosePhoto")}
+              variant="secondary"
+              loading={choosingPhoto}
+              disabled={!conversationId || setPhoto.isPending}
+              onPress={chooseChatPhoto}
+            />
+            {conversationId && conversation?.avatar_path ? (
+              <Button
+                label={t("chat.removePhoto")}
+                variant="ghost"
+                disabled={choosingPhoto || setPhoto.isPending}
+                onPress={() => setPhoto.mutate(
+                  { conversationId, avatarPath: null, previousPath: conversation.avatar_path },
+                  { onError: () => Alert.alert(t("chat.photoFailed"), t("chat.tryAgain")) },
+                )}
+              />
+            ) : null}
+          </View>
+        </View>
         <AppText variant="label" tone="secondary" style={{ marginBottom: spacing.sm }}>
           {t("chat.theme")}
         </AppText>

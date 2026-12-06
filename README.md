@@ -84,11 +84,23 @@ matters only where a file references another, e.g. invites depend on
 | 16 | `account_cleanup.sql` | Account deletion also removes stored files |
 | 17 | `demo_account.sql` | Seeds the App Store review family |
 | 18 | `family_subscriptions.sql` | DoPlan Pro entitlement + family-wide resolution |
+| 19 | `children_color_backfill.sql` | Assign child colors where none is configured |
+| 20 | `chat_group_message_insert.sql`, then re-run `chat_attachments.sql` | Allow group messages and attachment-only photo, file and voice messages |
+| 21 | `chat_theme.sql` | Shared chat themes and private chat photos, after chat attachments |
+| 22 | `realtime_today.sql`, then `realtime_calendar.sql` | Publish calendar changes and one-date cancellations to Home and Calendar |
+| 23 | `custody_override_requests.sql` | Request and approve a shared custody change, after `custody_overrides_schema.sql` |
 
 **Applied to production:** rows 1–17 were executed against the live project on
 2026-11-21 (RLS verified, data counts unchanged before/after). Any future change
 to them needs the same one-time run; every file is idempotent. Row 18 (billing)
-has **not** been applied yet — run it before enabling DoPlan Pro.
+was pending when this list was last verified.
+
+On 2026-12-06, a read-only check of the linked production project confirmed the
+group-message policy, attachment constraint and private bucket, calendar
+Realtime publication, and custody approval schema. The Supabase CLI applied the
+chat-photo schema and child-color backfill to that project the same day. A
+follow-up query confirmed the chat-photo column and its validated constraint,
+with zero children missing a stored color.
 
 Older feature files (`guardian_view_and_policies.sql`, `custody_*`, `expenses_*`,
 `friendships_schema.sql`, `chat_schema.sql`, `recurring_activities_schema.sql`,

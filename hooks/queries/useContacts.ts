@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabase'
+import { newPhoneContacts } from '@/lib/contactImport'
 import type { Contact, ContactInsert } from '@/lib/types'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
@@ -72,6 +73,7 @@ export function useImportContacts(childId: string | undefined) {
   const queryClient = useQueryClient()
 
   return useMutation({
+    scope: { id: `import-contacts-${childId}` },
     mutationFn: async ({
       contacts,
       userId,
@@ -79,13 +81,21 @@ export function useImportContacts(childId: string | undefined) {
       contacts: Omit<ContactInsert, 'child_id' | 'created_by' | 'id' | 'created_at' | 'updated_at'>[]
       userId: string
     }) => {
-      const rows = contacts.map((contact) => ({
+      const { data: existing, error: existingError } = await supabase
+        .from('contacts')
+        .select('name, phone_number, email')
+        .eq('child_id', childId!)
+      if (existingError) throw existingError
+
+      const rows = newPhoneContacts(contacts, existing ?? []).map((contact) => ({
         ...contact,
         child_id: childId!,
         created_by: userId,
       }))
+      if (rows.length === 0) return 0
       const { error } = await supabase.from('contacts').insert(rows)
       if (error) throw error
+      return rows.length
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['contacts', childId] })

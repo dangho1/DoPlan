@@ -1,14 +1,15 @@
 # Auth email branding
 
-Supabase sends the "Confirm signup" and "Reset password" e-mails from a
-generic address (`Admin` / `no-reply@…`) with an unbranded template, which is
-why the reset e-mail doesn't clearly come from DoPlan (DOP-127). This is
-dashboard configuration — there is no repo-side code for it.
+DoPlan's signup and password-reset templates can show DoPlan branding while the
+sender still appears as **Supabase Auth** (DOP-127). The From name and address
+are set by the SMTP configuration.
 
 ## 1. Sender name and address
 
-Supabase → Authentication → Email Templates (or, if using a custom SMTP server,
-`[auth.email.smtp]` in `supabase/config.toml`).
+Enable custom SMTP under Supabase → Authentication → SMTP Settings. Verify
+`doplan.se` with the SMTP provider and enter the provider's credentials there.
+For local development, the equivalent settings live under `[auth.email.smtp]`
+in `supabase/config.toml`.
 
 Set:
 
@@ -17,8 +18,8 @@ Set:
 | Sender name | `DoPlan` |
 | Sender e-mail | `no-reply@doplan.se` (requires custom SMTP / domain verification) |
 
-Until a custom domain is wired up, keep the sender name as `DoPlan` on the
-default Supabase transport so the display name at least reads correctly.
+Supabase's default transport is intended for team testing. Test delivery and the
+From header with a fresh message to an address outside the Supabase project team.
 
 ## 2. Branded templates
 
@@ -47,9 +48,7 @@ The link itself resolves through Supabase's `/auth/v1/verify` endpoint and
 redirects into the app via the configured `redirectTo` (`doplan://auth/callback`
 or the HTTPS universal link); see `docs/auth-redirects.md`.
 
-## 3. Custom SMTP (recommended for deliverability)
-
-In Supabase → Authentication → SMTP Settings, add an SMTP provider (Postmark,
-SendGrid, etc.) and verify `doplan.se` so the from address is not
-`*.supabase.co`. The same `sender_name`/`admin_email` fields apply in
-`supabase/config.toml` for local development.
+Verify both flows on an installed build. A fresh signup confirmation should
+complete sign-in, and a fresh reset link should open the new-password screen.
+When the browser landing page appears, use **Open in DoPlan** to verify the
+fallback on the same device.

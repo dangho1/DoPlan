@@ -180,7 +180,7 @@ export default function Contacts({ childName, childId, onBack }: ContactsProps) 
   };
 
   const importSelected = () => {
-    if (!userId || selectedPhones.size === 0) return;
+    if (!userId || selectedPhones.size === 0 || importContacts.isPending) return;
     const selected = phoneContacts.filter((_, index) => selectedPhones.has(index));
     importContacts.mutate(
       {
@@ -195,7 +195,10 @@ export default function Contacts({ childName, childId, onBack }: ContactsProps) 
         userId,
       },
       {
-        onSuccess: () => setSyncOpen(false),
+        onSuccess: (imported) => {
+          setSyncOpen(false);
+          if (imported === 0) Alert.alert("These contacts are already saved.");
+        },
         onError: () => Alert.alert("Couldn't import contacts", "Please try again."),
       },
     );
@@ -462,7 +465,7 @@ export default function Contacts({ childName, childId, onBack }: ContactsProps) 
       <Sheet
         visible={syncOpen}
         onClose={() => setSyncOpen(false)}
-        title="Sync from phone"
+        title="Import from phone"
         subtitle={`${selectedPhones.size} selected`}
         footer={
           <Button

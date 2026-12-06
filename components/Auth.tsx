@@ -1,12 +1,8 @@
-import React, { useEffect, useState } from "react";
-import { Linking } from "react-native";
+import React, { useState } from "react";
 import AuthForm from "../app/(auth)/login";
 import NewPassword from "../app/(auth)/new-password";
 import ResetPassword from "../app/(auth)/reset-password";
 import WelcomeScreen from "../app/(auth)/welcome";
-import { handleAuthLink } from "../lib/authLinkHandler";
-import { isRecoveryType, parseAuthLink } from "../lib/authLinking";
-import { supabase } from "../lib/supabase";
 
 interface AuthProps {
   forceShow?: boolean;
@@ -18,79 +14,8 @@ export default function Auth({
   onPasswordRecoveryComplete,
 }: AuthProps) {
   const [currentView, setCurrentView] = useState<
-    "welcome" | "login" | "signup" | "reset-password" | "new-password"
+    "welcome" | "login" | "signup" | "reset-password"
   >("welcome");
-  const [isPasswordRecovery, setIsPasswordRecovery] = useState(false);
-
-  useEffect(() => {
-    // If forceShow is true, we're being shown for password recovery
-    if (forceShow && !isPasswordRecovery) {
-      setIsPasswordRecovery(true);
-      setCurrentView("new-password");
-    }
-
-    // Handle deep linking for password recovery and signup confirmation.
-    const handleDeepLink = async (url: string) => {
-      console.log("Deep link received:", url);
-      const { type } = await handleAuthLink(url);
-
-      if (isRecoveryType(type)) {
-        setIsPasswordRecovery(true);
-        setCurrentView("new-password");
-      }
-    };
-
-    // Check initial URL
-    Linking.getInitialURL().then((url) => {
-      if (url) {
-        handleDeepLink(url);
-      }
-    });
-
-    // Listen for incoming URLs
-    const subscription = Linking.addEventListener("url", ({ url }) => {
-      handleDeepLink(url);
-    });
-
-    // Check initial session and handle password recovery
-    const checkPasswordRecovery = async () => {
-      try {
-        const {
-          data: { session },
-        } = await supabase.auth.getSession();
-        // Don't automatically set to new-password here unless we're sure it's recovery
-        // Let the auth state change handle it
-      } catch (error) {
-        // Handle error silently
-      }
-    };
-
-    // Small delay to ensure auth is initialized
-    const timer = setTimeout(checkPasswordRecovery, 100);
-
-    // Listen for auth state changes to detect password recovery
-    const {
-      data: { subscription: authSubscription },
-    } = supabase.auth.onAuthStateChange(async (event, session) => {
-      if (event === "PASSWORD_RECOVERY") {
-        setIsPasswordRecovery(true);
-        setCurrentView("new-password");
-      } else if (event === "SIGNED_IN" && session?.user) {
-        // Check if this sign in is from a recovery email
-        const currentUrl = await Linking.getInitialURL();
-        if (currentUrl && isRecoveryType(parseAuthLink(currentUrl).type)) {
-          setIsPasswordRecovery(true);
-          setCurrentView("new-password");
-        }
-      }
-    });
-
-    return () => {
-      clearTimeout(timer);
-      subscription?.remove();
-      authSubscription.unsubscribe();
-    };
-  }, [forceShow]);
 
   function handleEmailSignUp() {
     setCurrentView("signup");
@@ -112,20 +37,18 @@ export default function Auth({
     setCurrentView("login");
   }
 
-  function handlePasswordUpdateSuccess() {
-    // After successful password update, clear recovery mode and go back to welcome
-    setIsPasswordRecovery(false);
+  function finishPasswordRecovery() {
     setCurrentView("welcome");
-    // Notify parent component that password recovery is complete
     onPasswordRecoveryComplete?.();
   }
 
-  function handleCancelPasswordUpdate() {
-    // If user cancels password update, clear recovery mode and go back to welcome
-    setIsPasswordRecovery(false);
-    setCurrentView("welcome");
-    // Notify parent component that password recovery is complete
-    onPasswordRecoveryComplete?.();
+  if (forceShow) {
+    return (
+      <NewPassword
+        onSuccess={finishPasswordRecovery}
+        onBack={finishPasswordRecovery}
+      />
+    );
   }
 
   if (currentView === "welcome") {
@@ -136,15 +59,6 @@ export default function Auth({
 
   if (currentView === "reset-password") {
     return <ResetPassword onBack={handleBackToLogin} />;
-  }
-
-  if (currentView === "new-password") {
-    return (
-      <NewPassword
-        onSuccess={handlePasswordUpdateSuccess}
-        onBack={handleCancelPasswordUpdate}
-      />
-    );
   }
 
   return (
