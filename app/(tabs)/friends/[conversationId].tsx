@@ -5,6 +5,7 @@ import {
   useConversation,
   useLeaveConversation,
   useRemoveConversationParticipant,
+  useRenameConversation,
 } from "@/hooks/queries/useConversations";
 import { useFriends } from "@/hooks/queries/useFriendships";
 import {
@@ -39,6 +40,7 @@ import {
   AppText,
   Avatar,
   Button,
+  Field,
   IconButton,
   ScreenHeader,
   Sheet,
@@ -63,6 +65,7 @@ export default function ChatConversationScreen() {
   const addParticipants = useAddConversationParticipants(currentUserId);
   const removeParticipant = useRemoveConversationParticipant(currentUserId);
   const leaveConversation = useLeaveConversation(currentUserId);
+  const renameConversation = useRenameConversation(currentUserId);
 
   const effectiveFriendId =
     conversation?.participant_ids.find((id) => id !== currentUserId) ?? friendId ?? "";
@@ -123,6 +126,7 @@ export default function ChatConversationScreen() {
   const [draft, setDraft] = useState("");
   const [uploadingAttachment, setUploadingAttachment] = useState(false);
   const [manageOpen, setManageOpen] = useState(false);
+  const [titleDraft, setTitleDraft] = useState("");
   const [selectedFriendIds, setSelectedFriendIds] = useState<string[]>([]);
   const listRef = useRef<FlatList<Message>>(null);
 
@@ -418,7 +422,10 @@ export default function ChatConversationScreen() {
           <IconButton
             icon="settings-outline"
             label="Chat details"
-            onPress={() => setManageOpen(true)}
+            onPress={() => {
+              setTitleDraft(conversation?.title ?? "");
+              setManageOpen(true);
+            }}
           />
         }
       />
@@ -572,6 +579,29 @@ export default function ChatConversationScreen() {
           />
         }
       >
+        <Field
+          label="Chat name"
+          value={titleDraft}
+          onChangeText={setTitleDraft}
+          placeholder="e.g. Family plans"
+        />
+        <Button
+          label="Save name"
+          variant="secondary"
+          loading={renameConversation.isPending}
+          disabled={!conversationId || titleDraft === (conversation?.title ?? "")}
+          onPress={() => {
+            if (!conversationId) return;
+            renameConversation.mutate(
+              { conversationId, title: titleDraft },
+              {
+                onError: () =>
+                  Alert.alert("Couldn't rename the chat", "Please try again."),
+              },
+            );
+          }}
+          style={{ marginBottom: spacing.xl }}
+        />
         <AppText variant="label" tone="secondary" style={{ marginBottom: 6 }}>
           Members
         </AppText>

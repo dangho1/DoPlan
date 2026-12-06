@@ -278,3 +278,30 @@ export function useDeleteConversation(userId: string | undefined) {
     },
   })
 }
+
+export function useRenameConversation(userId: string | undefined) {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: async ({
+      conversationId,
+      title,
+    }: {
+      conversationId: string
+      title: string
+    }) => {
+      const { error } = await supabase
+        .from('conversations')
+        .update({ title: title.trim() || null })
+        .eq('id', conversationId)
+
+      if (error) throw error
+    },
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({
+        queryKey: ['conversation', variables.conversationId],
+      })
+      queryClient.invalidateQueries({ queryKey: ['conversations', userId] })
+    },
+  })
+}
