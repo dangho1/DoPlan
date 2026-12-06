@@ -1,5 +1,5 @@
 import { supabase } from '@/lib/supabase'
-import type { DayTimeRange, WeekPattern } from '@/lib/calendar/types'
+import type { CustodyOverride, DayTimeRange, WeekPattern } from '@/lib/calendar/types'
 import type { OccurrenceExceptionRow } from '@/lib/calendar/exceptions'
 import { fetchOccurrenceExceptions } from '@/lib/calendar/exceptionsApi'
 import { formatLocalDateKey } from '@/lib/calendar/utils'
@@ -48,6 +48,8 @@ export type FamilyCalendarData = {
   recurringActivities: FamilyRecurringActivity[]
   /** One-date cancellations/changes of weekly activities for this month. */
   exceptions: OccurrenceExceptionRow[]
+  /** Approved one-off custody changes for this month. */
+  overrides: CustodyOverride[]
   custodySchedules: FamilyCustodySchedule[]
   guardians: FamilyGuardian[]
 }
@@ -57,6 +59,7 @@ export const EMPTY_CALENDAR: FamilyCalendarData = {
   events: [],
   recurringActivities: [],
   exceptions: [],
+  overrides: [],
   custodySchedules: [],
   guardians: [],
 }
@@ -137,6 +140,15 @@ export function useFamilyCalendar(
         formatLocalDateKey(lastDay),
       )
 
+      // One-off custody changes. A missing table (migration not applied) just
+      // means there are none.
+      const { data: overrideRows } = await supabase
+        .from('custody_overrides')
+        .select('id, child_id, date, assigned_user_id, assigned_label, start_time, end_time, note')
+        .in('child_id', childIds)
+        .gte('date', formatLocalDateKey(firstDay))
+        .lte('date', formatLocalDateKey(lastDay))
+
       let { data: custodyData, error: custodyError } = await supabase
         .from('custody_schedules')
         .select('id, child_id, days_of_week, color, user_id, day_time_ranges, week_pattern')
@@ -203,6 +215,7 @@ export function useFamilyCalendar(
         ),
         recurringActivities: recurringRes.data ?? [],
         exceptions,
+        overrides: (overrideRows ?? []) as CustodyOverride[],
         custodySchedules,
         guardians,
       }

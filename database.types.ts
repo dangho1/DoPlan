@@ -298,6 +298,87 @@ export type Database = {
           },
         ]
       }
+      custody_override_requests: {
+        Row: {
+          assigned_label: string | null
+          assigned_user_id: string | null
+          child_id: string
+          created_at: string
+          date: string
+          end_time: string | null
+          id: string
+          is_removal: boolean
+          note: string | null
+          requested_by: string | null
+          reviewed_at: string | null
+          reviewed_by: string | null
+          start_time: string | null
+          status: string
+        }
+        ComputedFields: never
+        Insert: {
+          assigned_label?: string | null
+          assigned_user_id?: string | null
+          child_id: string
+          created_at?: string
+          date: string
+          end_time?: string | null
+          id?: string
+          is_removal?: boolean
+          note?: string | null
+          requested_by?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          start_time?: string | null
+          status?: string
+        }
+        Update: {
+          assigned_label?: string | null
+          assigned_user_id?: string | null
+          child_id?: string
+          created_at?: string
+          date?: string
+          end_time?: string | null
+          id?: string
+          is_removal?: boolean
+          note?: string | null
+          requested_by?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          start_time?: string | null
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "custody_override_requests_assigned_user_id_fkey"
+            columns: ["assigned_user_id"]
+            isOneToOne: false
+            referencedRelation: "users_with_profiles"
+            referencedColumns: ["auth_id"]
+          },
+          {
+            foreignKeyName: "custody_override_requests_child_id_fkey"
+            columns: ["child_id"]
+            isOneToOne: false
+            referencedRelation: "children"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "custody_override_requests_requested_by_fkey"
+            columns: ["requested_by"]
+            isOneToOne: false
+            referencedRelation: "users_with_profiles"
+            referencedColumns: ["auth_id"]
+          },
+          {
+            foreignKeyName: "custody_override_requests_reviewed_by_fkey"
+            columns: ["reviewed_by"]
+            isOneToOne: false
+            referencedRelation: "users_with_profiles"
+            referencedColumns: ["auth_id"]
+          },
+        ]
+      }
       custody_overrides: {
         Row: {
           assigned_label: string | null
@@ -1377,6 +1458,7 @@ export type Database = {
         Returns: undefined
       }
       can_view_profile: { Args: { target_user: string }; Returns: boolean }
+      child_guardian_count: { Args: { target_child: string }; Returns: number }
       conversation_overview: {
         Args: Record<PropertyKey, never>
         Returns: {

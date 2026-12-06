@@ -56,12 +56,21 @@ import {
 } from "../../../components/ui";
 import { spacing } from "@/constants/theme";
 import { DayTimeline } from "@/components/calendar/DayTimeline";
+import { OverrideRequestCard } from "@/components/calendar/OverrideRequestCard";
+import { needsOverrideApproval } from "@/lib/calendar/custodyRequests";
+import {
+  cancelOverrideRequest,
+  createOverrideRequest,
+  decideOverrideRequest,
+  fetchPendingOverrideRequests,
+} from "@/lib/calendar/custodyRequestsApi";
 import type {
   CalendarEvent,
   CustodyDraft,
   CustodyOverride,
   CustodyOverrideAssignment,
   CustodyOverrideDraft,
+  CustodyOverrideRequest,
   CustodySchedule,
   CustodyScheduleChangeRequest,
   CustodyTemplate,
@@ -244,6 +253,12 @@ export default function Calendar({
   const [custodyOverrides, setCustodyOverrides] = useState<CustodyOverride[]>(
     [],
   );
+  // Day changes waiting for the other guardian (DOP-139).
+  const [overrideRequests, setOverrideRequests] = useState<
+    CustodyOverrideRequest[]
+  >([]);
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
+  const [overrideRequestBusy, setOverrideRequestBusy] = useState(false);
   const [custodyOverridesUnavailable, setCustodyOverridesUnavailable] =
     useState(false);
   const [overrideModalVisible, setOverrideModalVisible] = useState(false);
@@ -281,6 +296,7 @@ export default function Calendar({
       fetchRecurringActivities(),
       fetchParents(),
       fetchCustodyChangeRequests(),
+      fetchOverrideRequests(),
     ]);
     setLoading(false);
   };
@@ -1276,6 +1292,54 @@ export default function Calendar({
     }
   };
 
+  const fetchOverrideRequests = async () => {
+    try {
+      const { data: userData } = await supabase.auth.getUser();
+      setCurrentUserId(userData?.user?.id ?? null);
+      setOverrideRequests(await fetchPendingOverrideRequests([resolvedChildId]));
+    } catch (error) {
+      console.error("Error fetching custody override requests:", error);
+    }
+  };
+
+  const getPendingRequestForDate = (date: Date | null) => {
+    if (!date) return null;
+    const dateKey = formatLocalDateKey(date);
+    return (
+      overrideRequests.find(
+        (request) => request.date.slice(0, 10) === dateKey,
+      ) ?? null
+    );
+  };
+
+  const approvalNeeded = needsOverrideApproval(parents.length);
+
+  const otherGuardianNames = () =>
+    parents
+      .filter((parent) => parent.id !== currentUserId)
+      .map((parent) => parent.name)
+      .join(", ") || "The other guardian";
+
+  const runOverrideRequestAction = async (action: () => Promise<void>) => {
+    setOverrideRequestBusy(true);
+    try {
+      await action();
+      await Promise.all([
+        fetchCustodyOverrides(),
+        fetchOverrideRequests(),
+        fetchCustodySchedules(),
+      ]);
+    } catch (error) {
+      console.error("Error updating custody override request:", error);
+      Alert.alert(
+        "Error",
+        error instanceof Error ? error.message : "Failed to update the request.",
+      );
+    } finally {
+      setOverrideRequestBusy(false);
+    }
+  };
+
   const openCustodyOverrideModal = () => {
     const date = transitionDate ?? selectedDate;
     if (!date) return;
@@ -1357,32 +1421,68 @@ export default function Calendar({
         return;
       }
 
-      const { error } = await supabase.from("custody_overrides").upsert(
-        {
-          child_id: resolvedChildId,
-          date: formatLocalDateKey(date),
-          assigned_user_id:
-            overrideDraft.assignment === "parent"
-              ? overrideDraft.parentId
-              : null,
-          assigned_label:
-            overrideDraft.assignment === "other"
-              ? overrideDraft.label.trim()
-              : null,
-          start_time: overrideDraft.allDay ? null : overrideDraft.startTime,
-          end_time: overrideDraft.allDay ? null : overrideDraft.endTime,
-          note: overrideDraft.note.trim() ? overrideDraft.note.trim() : null,
-          created_by: currentUserId,
-        },
-        { onConflict: "child_id,date" },
-      );
+      const proposal = {
+        child_id: resolvedChildId,
+        date: formatLocalDateKey(date),
+        assigned_user_id:
+          overrideDraft.assignment === "parent" ? overrideDraft.parentId : null,
+        assigned_label:
+          overrideDraft.assignment === "other"
+            ? overrideDraft.label.trim()
+            : null,
+        start_time: overrideDraft.allDay ? null : overrideDraft.startTime,
+        end_time: overrideDraft.allDay ? null : overrideDraft.endTime,
+        note: overrideDraft.note.trim() ? overrideDraft.note.trim() : null,
+      };
 
-      if (error) throw error;
+      // With another guardian involved the change is a request they approve
+      // (DOP-139); it only takes effect once they do.
+      const sendRequest = async () => {
+        await createOverrideRequest(
+          { ...proposal, is_removal: false },
+          currentUserId,
+        );
+        await fetchOverrideRequests();
+        setOverrideModalVisible(false);
+        Alert.alert(
+          "Request sent",
+          `${otherGuardianNames()} needs to approve this change before it takes effect.`,
+        );
+      };
+
+      if (approvalNeeded) {
+        await sendRequest();
+        return;
+      }
+
+      const { error } = await supabase
+        .from("custody_overrides")
+        .upsert(
+          { ...proposal, created_by: currentUserId },
+          { onConflict: "child_id,date" },
+        );
+
+      if (error) {
+        // 42501: the database knows of another guardian we haven't listed, so
+        // direct changes are closed for this child. Ask for approval instead.
+        if ((error as { code?: string }).code === "42501") {
+          await sendRequest();
+          return;
+        }
+        throw error;
+      }
 
       await fetchCustodyOverrides();
       setOverrideModalVisible(false);
     } catch (error) {
       console.error("Error saving custody override:", error);
+      if ((error as { code?: string })?.code === "23505") {
+        Alert.alert(
+          "Already waiting",
+          "A change for this day is already waiting for approval. Decide on it first.",
+        );
+        return;
+      }
       if (isMissingCustodyOverridesTableError(error)) {
         Alert.alert(
           "Database update needed",
@@ -1407,16 +1507,60 @@ export default function Calendar({
     }
 
     try {
+      const requestRemoval = async () => {
+        const { data: userData } = await supabase.auth.getUser();
+        const userId = userData?.user?.id;
+        if (!userId) throw new Error("You must be signed in to change a day.");
+
+        await createOverrideRequest(
+          {
+            child_id: resolvedChildId,
+            date: formatLocalDateKey(date),
+            is_removal: true,
+            assigned_user_id: null,
+            assigned_label: null,
+            start_time: null,
+            end_time: null,
+            note: null,
+          },
+          userId,
+        );
+        await fetchOverrideRequests();
+        setOverrideModalVisible(false);
+        Alert.alert(
+          "Request sent",
+          `${otherGuardianNames()} needs to approve going back to the regular schedule.`,
+        );
+      };
+
+      if (approvalNeeded) {
+        await requestRemoval();
+        return;
+      }
+
       const { error } = await supabase
         .from("custody_overrides")
         .delete()
         .eq("id", existing.id);
-      if (error) throw error;
+      if (error) {
+        if ((error as { code?: string }).code === "42501") {
+          await requestRemoval();
+          return;
+        }
+        throw error;
+      }
 
       await fetchCustodyOverrides();
       setOverrideModalVisible(false);
     } catch (error) {
       console.error("Error removing custody override:", error);
+      if ((error as { code?: string })?.code === "23505") {
+        Alert.alert(
+          "Already waiting",
+          "A change for this day is already waiting for approval. Decide on it first.",
+        );
+        return;
+      }
       Alert.alert("Error", "Failed to remove the change for this day.");
     }
   };
@@ -2154,6 +2298,7 @@ export default function Calendar({
     if (!date) return null;
 
     const override = getCustodyOverrideForDate(date);
+    const pendingRequest = getPendingRequestForDate(date);
     const recurringNames = getRecurringCustodySchedulesForDate(date).map(
       (schedule) => getParentNameForUser(schedule.user_id),
     );
@@ -2209,7 +2354,11 @@ export default function Calendar({
             onPress={openCustodyOverrideModal}
             accessibilityRole="button"
             accessibilityLabel={
-              override ? "Edit this day's change" : "Override this day"
+              override
+                ? "Edit this day's change"
+                : approvalNeeded
+                  ? "Request a change for this day"
+                  : "Override this day"
             }
           >
             <Text
@@ -2218,7 +2367,7 @@ export default function Calendar({
                 { color: theme.tint },
               ]}
             >
-              {override ? "Edit day" : "Override day"}
+              {override ? "Edit day" : approvalNeeded ? "Request change" : "Override day"}
             </Text>
           </TouchableOpacity>
         </View>
@@ -2248,6 +2397,12 @@ export default function Calendar({
             <Text style={[styles.dayCustodyNoteText, { color: theme.text }]}>
               {override.note.trim()}
             </Text>
+          </View>
+        ) : null}
+
+        {pendingRequest ? (
+          <View style={{ marginTop: spacing.sm }}>
+            {renderPendingRequestCard(pendingRequest)}
           </View>
         ) : null}
       </View>
@@ -2333,9 +2488,45 @@ export default function Calendar({
     );
   };
 
+  const renderPendingRequestCard = (request: CustodyOverrideRequest) => {
+    const mine = request.requested_by === currentUserId;
+    return (
+      <OverrideRequestCard
+        request={request}
+        mode={mine ? "outgoing" : "incoming"}
+        childName={resolvedChildName}
+        requesterName={
+          request.requested_by
+            ? getParentNameForUser(request.requested_by)
+            : "Guardian"
+        }
+        nameOf={(userId) => parents.find((parent) => parent.id === userId)?.name}
+        busy={overrideRequestBusy}
+        onApprove={() =>
+          runOverrideRequestAction(() =>
+            decideOverrideRequest(request.id, "approved"),
+          )
+        }
+        onDecline={() =>
+          runOverrideRequestAction(() =>
+            decideOverrideRequest(request.id, "rejected"),
+          )
+        }
+        onWithdraw={() =>
+          runOverrideRequestAction(() => cancelOverrideRequest(request.id))
+        }
+      />
+    );
+  };
+
   const renderCustodyOverrideOverlay = () => {
     const date = transitionDate ?? selectedDate;
     const existingOverride = getCustodyOverrideForDate(date);
+    const pendingRequest = getPendingRequestForDate(date);
+    // The other guardian already proposed something for this day: decide on it
+    // before sending a competing one.
+    const blockedByOtherRequest =
+      !!pendingRequest && pendingRequest.requested_by !== currentUserId;
 
     const assignmentOptions: {
       value: CustodyOverrideAssignment;
@@ -2350,7 +2541,7 @@ export default function Calendar({
       <Sheet
         visible={overrideModalVisible}
         onClose={() => setOverrideModalVisible(false)}
-        title="Change this day"
+        title={approvalNeeded ? "Request a change" : "Change this day"}
         subtitle={
           date
             ? `${date.toLocaleDateString(undefined, {
@@ -2368,6 +2559,7 @@ export default function Calendar({
                 variant="danger"
                 style={{ flex: 1 }}
                 loading={overrideSaving}
+                disabled={blockedByOtherRequest}
                 onPress={removeCustodyOverride}
               />
             ) : null}
@@ -2379,14 +2571,25 @@ export default function Calendar({
               onPress={() => setOverrideModalVisible(false)}
             />
             <Button
-              label="Save"
+              label={approvalNeeded ? "Send request" : "Save"}
               style={{ flex: 2 }}
               loading={overrideSaving}
+              disabled={blockedByOtherRequest}
               onPress={saveCustodyOverride}
             />
           </View>
         }
       >
+        {approvalNeeded ? (
+          <AppText variant="footnote" tone="secondary" style={{ marginBottom: spacing.md }}>
+            {otherGuardianNames()} has to approve this before it takes effect.
+          </AppText>
+        ) : null}
+        {pendingRequest ? (
+          <View style={{ marginBottom: spacing.md }}>
+            {renderPendingRequestCard(pendingRequest)}
+          </View>
+        ) : null}
         <AppText variant="label" tone="secondary" style={{ marginBottom: 6 }}>
           Who has the child?
         </AppText>

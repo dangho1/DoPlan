@@ -144,6 +144,16 @@ const en = {
   "calendar.openWeek": "Open week view",
   "calendar.add": "Add event",
   "calendar.chooseChild": "Which child?",
+  "custody.requestsHeading": "Day changes waiting",
+  "custody.requestIncoming": "{name} asks to change {child} on {date}",
+  "custody.requestOutgoing": "Waiting for approval: {child}, {date}",
+  "custody.requestAssignee": "{child} would be with {who}",
+  "custody.requestRemoval": "Go back to the usual schedule for {child}",
+  "custody.noOne": "no one",
+  "custody.approve": "Approve",
+  "custody.decline": "Decline",
+  "custody.withdraw": "Withdraw request",
+  "custody.requestFailed": "Couldn't update the request. Try again.",
 } as const;
 
 type TranslationKey = keyof typeof en;
@@ -278,6 +288,16 @@ const sv: Record<TranslationKey, string> = {
   "calendar.openWeek": "Öppna veckovy",
   "calendar.add": "Lägg till händelse",
   "calendar.chooseChild": "Vilket barn?",
+  "custody.requestsHeading": "Dagändringar som väntar",
+  "custody.requestIncoming": "{name} vill ändra för {child} den {date}",
+  "custody.requestOutgoing": "Väntar på godkännande: {child}, {date}",
+  "custody.requestAssignee": "{child} skulle vara hos {who}",
+  "custody.requestRemoval": "Gå tillbaka till det vanliga schemat för {child}",
+  "custody.noOne": "ingen",
+  "custody.approve": "Godkänn",
+  "custody.decline": "Avslå",
+  "custody.withdraw": "Dra tillbaka förfrågan",
+  "custody.requestFailed": "Det gick inte att uppdatera förfrågan. Försök igen.",
 };
 
 const dictionaries: Record<Language, Record<TranslationKey, string>> = { en, sv };

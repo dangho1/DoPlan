@@ -47,6 +47,27 @@ export interface CustodyOverride {
   note: string | null;
 }
 
+/**
+ * A guardian's proposal to change (or remove) the one-off override for a day.
+ * It only takes effect once another guardian approves it (DOP-139); approval
+ * is applied to `custody_overrides` by a database trigger.
+ */
+export interface CustodyOverrideRequest {
+  id: string;
+  child_id: string;
+  date: string;
+  /** true: ask to remove the existing override for `date`. */
+  is_removal: boolean;
+  assigned_user_id: string | null;
+  assigned_label: string | null;
+  start_time: string | null;
+  end_time: string | null;
+  note: string | null;
+  requested_by: string | null;
+  status: "pending" | "approved" | "rejected";
+  created_at: string | null;
+}
+
 export type CustodyOverrideAssignment = "parent" | "none" | "other";
 
 export interface CustodyOverrideDraft {

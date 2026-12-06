@@ -3,12 +3,30 @@ import { useTheme } from "@/hooks/useTheme";
 import { Ionicons } from "@expo/vector-icons";
 import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, View } from "react-native";
+import { ActivityIndicator, Alert, Pressable, ScrollView, View } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText, Button, Chip, EmptyState, IconButton, ScreenHeader, Sheet } from "@/components/ui";
 import { useRouter } from "expo-router";
+import { useQueryClient } from "@tanstack/react-query";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import {
+  useCustodyOverrideRequests,
+  useOverrideRequestActions,
+} from "@/hooks/queries/useCustodyOverrideRequests";
+import { OverrideRequestCard } from "@/components/calendar/OverrideRequestCard";
+import {
+  applyOverrideToSpans,
+  getOverrideAssignee,
+  getOverrideSpans,
+  requestsAwaitingMe,
+  requestsSentByMe,
+  type OwnedSpan,
+} from "@/lib/calendar/custodyRequests";
+import {
+  CUSTODY_OVERRIDE_NO_ONE_COLOR,
+  CUSTODY_OVERRIDE_THIRD_PARTY_COLOR,
+} from "@/constants/ParentColors";
 import { EMPTY_CALENDAR, useFamilyCalendar } from "@/hooks/queries/useFamilyCalendar";
 import { useLanguage } from "@/lib/i18n";
 import { getHolidayForDate } from "@/lib/holidays";
@@ -65,8 +83,11 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
   const touchStart = useRef<{ x: number; y: number } | null>(null);
   const channelId = useRef(Math.random().toString(36).slice(2));
   const calendar = useFamilyCalendar(user?.id, childId, currentMonth);
-  const { children, events, recurringActivities, custodySchedules, guardians } =
+  const { children, events, recurringActivities, custodySchedules, guardians, overrides } =
     calendar.data ?? EMPTY_CALENDAR;
+  const queryClient = useQueryClient();
+  const requestsQuery = useCustodyOverrideRequests(children.map((child) => child.id));
+  const { decide: decideRequest, cancel: cancelRequest } = useOverrideRequestActions();
   const exceptions = useMemo(
     () => indexOccurrenceExceptions(calendar.data?.exceptions),
     [calendar.data?.exceptions],
@@ -107,13 +128,16 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
   useEffect(() => {
     if (!user?.id) return;
     const channel = supabase.channel(`calendar-${user.id}-${channelId.current}`);
-    const refresh = () => { void refetch(); };
-    for (const table of ["calendar_events", "recurring_activities", "custody_schedules", "custody_overrides", "recurring_activity_exceptions"]) {
+    const refresh = () => {
+      void refetch();
+      void queryClient.invalidateQueries({ queryKey: ["custodyOverrideRequests"] });
+    };
+    for (const table of ["calendar_events", "recurring_activities", "custody_schedules", "custody_overrides", "recurring_activity_exceptions", "custody_override_requests"]) {
       channel.on("postgres_changes", { event: "*", schema: "public", table }, refresh);
     }
     channel.subscribe();
     return () => { void supabase.removeChannel(channel); };
-  }, [user?.id, refetch]);
+  }, [user?.id, refetch, queryClient]);
 
   const getCombinedEventsForDate = (date: Date): CombinedEvent[] => {
     const dateKey = formatLocalDateKey(date);
@@ -179,35 +203,82 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
   const getChildrenWithEventsOnDate = (date: Date) =>
     Array.from(new Set(getCombinedEventsForDate(date).map((event) => event.childId)));
 
+  // Synthetic "owners" for overrides that hand the child to someone who is not
+  // a guardian in the app, or to no one.
+  const NO_ONE_ID = "override:no-one";
+  const OTHER_PREFIX = "override:label:";
+
+  const custodyOwner = (userId: string) => {
+    if (userId === NO_ONE_ID) {
+      const label = t("custody.noOne");
+      return { name: label.charAt(0).toUpperCase() + label.slice(1), color: CUSTODY_OVERRIDE_NO_ONE_COLOR };
+    }
+    if (userId.startsWith(OTHER_PREFIX)) {
+      return { name: userId.slice(OTHER_PREFIX.length), color: CUSTODY_OVERRIDE_THIRD_PARTY_COLOR };
+    }
+    return {
+      name: guardianColorMap[userId]?.name || "Guardian",
+      color: guardianColorMap[userId]?.color || colors.primary,
+    };
+  };
+
   const getCustodyBarSegmentsForDate = (date: Date): CustodyBarSegment[] => {
+    const dateKey = formatLocalDateKey(date);
     const dayOfWeek = getDayOfWeekMondayIndex(date);
     const weekPattern = getWeekPatternForDate(date);
-    const rawSegments: { startMinutes: number; endMinutes: number; userId: string }[] = [];
+    // Weekly schedule spans per child, so a one-off override can take over
+    // just the child it belongs to.
+    const spansByChild = new Map<string, OwnedSpan[]>();
+    const addSpan = (childId: string, span: OwnedSpan) => {
+      spansByChild.set(childId, [...(spansByChild.get(childId) ?? []), span]);
+    };
 
     custodySchedules.forEach((schedule) => {
       if (hiddenChildIds.has(schedule.child_id) || !schedule.days_of_week.includes(dayOfWeek)) return;
       const scheduleWeekPattern = schedule.week_pattern || "all";
       if (scheduleWeekPattern !== "all" && scheduleWeekPattern !== weekPattern) return;
 
+      const add = (startMinutes: number, endMinutes: number) =>
+        addSpan(schedule.child_id, { startMinutes, endMinutes, userId: schedule.user_id });
+
       const dayRange = (schedule.day_time_ranges || {})[dayOfWeek];
       if (!dayRange?.start || !dayRange?.end) {
-        rawSegments.push({ startMinutes: 0, endMinutes: 24 * 60, userId: schedule.user_id });
+        add(0, 24 * 60);
         return;
       }
 
       const startMinutes = parseMinutes(dayRange.start);
       const endMinutes = parseMinutes(dayRange.end);
       if (startMinutes === null || endMinutes === null || startMinutes === endMinutes) {
-        rawSegments.push({ startMinutes: 0, endMinutes: 24 * 60, userId: schedule.user_id });
+        add(0, 24 * 60);
         return;
       }
       if (endMinutes > startMinutes) {
-        rawSegments.push({ startMinutes, endMinutes, userId: schedule.user_id });
+        add(startMinutes, endMinutes);
         return;
       }
-      rawSegments.push({ startMinutes: 0, endMinutes, userId: schedule.user_id });
-      rawSegments.push({ startMinutes, endMinutes: 24 * 60, userId: schedule.user_id });
+      add(0, endMinutes);
+      add(startMinutes, 24 * 60);
     });
+
+    // Approved one-off changes win inside their window (DOP-139).
+    overrides
+      .filter((override) => override.date.slice(0, 10) === dateKey && !hiddenChildIds.has(override.child_id))
+      .forEach((override) => {
+        const assignee = getOverrideAssignee(override, (id) => guardianColorMap[id]?.name);
+        const ownerId =
+          assignee.kind === "parent"
+            ? assignee.userId
+            : assignee.kind === "other"
+              ? `${OTHER_PREFIX}${assignee.name}`
+              : NO_ONE_ID;
+        spansByChild.set(
+          override.child_id,
+          applyOverrideToSpans(spansByChild.get(override.child_id) ?? [], getOverrideSpans(override), ownerId),
+        );
+      });
+
+    const rawSegments = Array.from(spansByChild.values()).flat();
 
     const deduped = Array.from(
       new Map(
@@ -223,7 +294,7 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
       userId: segment.userId,
       leftPercent: (segment.startMinutes / (24 * 60)) * 100,
       widthPercent: Math.max(1, ((segment.endMinutes - segment.startMinutes) / (24 * 60)) * 100),
-      color: guardianColorMap[segment.userId]?.color || colors.primary,
+      color: custodyOwner(segment.userId).color,
       rowIndex: index,
     }));
   };
@@ -236,7 +307,7 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
       seen.add(segment.userId);
       result.push({
         userId: segment.userId,
-        name: guardianColorMap[segment.userId]?.name || "Guardian",
+        name: custodyOwner(segment.userId).name,
         color: segment.color,
       });
     });
@@ -296,6 +367,15 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
   };
 
   const holiday = getHolidayForDate(selectedDate);
+
+  const pendingRequests = (requestsQuery.data ?? []).filter(
+    (request) => !hiddenChildIds.has(request.child_id),
+  );
+  const incomingRequests = requestsAwaitingMe(pendingRequests, user?.id);
+  const outgoingRequests = requestsSentByMe(pendingRequests, user?.id);
+  const requestActionsBusy = decideRequest.isPending || cancelRequest.isPending;
+  const guardianName = (userId: string) => guardianColorMap[userId]?.name;
+  const requestFailed = () => Alert.alert(t("custody.requestFailed"));
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.canvas }}>
@@ -623,6 +703,42 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
               contentContainerStyle={{ gap: spacing.sm, paddingBottom: tabBarHeight + 24 }}
               showsVerticalScrollIndicator={false}
             >
+              {incomingRequests.length + outgoingRequests.length > 0 ? (
+                <View style={{ gap: spacing.sm, marginBottom: spacing.sm }}>
+                  <AppText variant="footnote" weight="600" tone="secondary">
+                    {t("custody.requestsHeading")}
+                  </AppText>
+                  {incomingRequests.map((request) => (
+                    <OverrideRequestCard
+                      key={request.id}
+                      request={request}
+                      mode="incoming"
+                      childName={childColorMap[request.child_id]?.name ?? ""}
+                      requesterName={(request.requested_by && guardianName(request.requested_by)) || "Guardian"}
+                      nameOf={guardianName}
+                      busy={requestActionsBusy}
+                      onApprove={() =>
+                        decideRequest.mutate({ id: request.id, decision: "approved" }, { onError: requestFailed })
+                      }
+                      onDecline={() =>
+                        decideRequest.mutate({ id: request.id, decision: "rejected" }, { onError: requestFailed })
+                      }
+                    />
+                  ))}
+                  {outgoingRequests.map((request) => (
+                    <OverrideRequestCard
+                      key={request.id}
+                      request={request}
+                      mode="outgoing"
+                      childName={childColorMap[request.child_id]?.name ?? ""}
+                      requesterName=""
+                      nameOf={guardianName}
+                      busy={requestActionsBusy}
+                      onWithdraw={() => cancelRequest.mutate(request.id, { onError: requestFailed })}
+                    />
+                  ))}
+                </View>
+              ) : null}
               {selectedEvents.length === 0 ? (
                 <View style={{ paddingVertical: spacing.xl, alignItems: "center" }}>
                   <AppText variant="callout" tone="secondary">
