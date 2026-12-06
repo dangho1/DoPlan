@@ -1,10 +1,11 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Pressable, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "@/hooks/useTheme";
 import { AppText } from "./AppText";
 import { Button } from "./Button";
 import { Sheet } from "./Sheet";
+import { Wheel } from "./Wheel";
 
 const MONTHS = [
   "January",
@@ -44,6 +45,9 @@ const sameDay = (a: Date, b: Date) =>
   a.getMonth() === b.getMonth() &&
   a.getDate() === b.getDate();
 
+const daysInMonth = (year: number, month: number) =>
+  new Date(year, month + 1, 0).getDate();
+
 interface DateFieldProps {
   label?: string;
   value: string;
@@ -54,6 +58,8 @@ interface DateFieldProps {
   maximumDate?: Date;
   minimumDate?: Date;
   hint?: string;
+  /** Calendar grid (default) or day/month/year scroll wheels. */
+  mode?: "calendar" | "wheels";
 }
 
 /** A date input that opens a real calendar instead of asking for YYYY-MM-DD. */
@@ -67,15 +73,50 @@ export function DateField({
   maximumDate,
   minimumDate,
   hint,
+  mode = "calendar",
 }: DateFieldProps) {
   const { colors, radius, spacing } = useTheme();
   const [open, setOpen] = useState(false);
   const selected = parseDateInput(value);
   const [visibleMonth, setVisibleMonth] = useState<Date>(selected ?? new Date());
+  const [draftYear, setDraftYear] = useState(0);
+  const [draftMonth, setDraftMonth] = useState(0);
+  const [draftDay, setDraftDay] = useState(1);
 
   const openPicker = () => {
-    setVisibleMonth(selected ?? new Date());
+    const base = selected ?? new Date();
+    setVisibleMonth(base);
+    setDraftYear(base.getFullYear());
+    setDraftMonth(base.getMonth());
+    setDraftDay(base.getDate());
     setOpen(true);
+  };
+
+  // Wheel mode (DOP-132): spin to any year instead of tapping "previous year"
+  // dozens of times. Years run newest-first from the max date down to the min.
+  const today = new Date();
+  const maxYear = maximumDate?.getFullYear() ?? today.getFullYear() + 5;
+  const minYear = minimumDate?.getFullYear() ?? today.getFullYear() - 120;
+  const yearItems = useMemo(
+    () => Array.from({ length: maxYear - minYear + 1 }, (_, i) => `${maxYear - i}`),
+    [maxYear, minYear],
+  );
+  const dayCount = daysInMonth(draftYear, draftMonth);
+  const dayItems = useMemo(
+    () => Array.from({ length: dayCount }, (_, i) => pad(i + 1)),
+    [dayCount],
+  );
+
+  useEffect(() => {
+    if (draftDay > dayCount) setDraftDay(dayCount);
+  }, [draftDay, dayCount]);
+
+  const confirmWheels = () => {
+    let composed = new Date(draftYear, draftMonth, draftDay);
+    if (maximumDate && composed > maximumDate) composed = maximumDate;
+    if (minimumDate && composed < minimumDate) composed = minimumDate;
+    onChange(formatDateInput(composed));
+    setOpen(false);
   };
 
   const days = useMemo(() => {
@@ -146,32 +187,59 @@ export function DateField({
         title={label ?? "Choose a date"}
         scroll={false}
         footer={
-          <View style={{ flexDirection: "row", gap: spacing.sm }}>
-            {allowClear ? (
+          mode === "wheels" ? (
+            <Button label="Done" onPress={confirmWheels} />
+          ) : (
+            <View style={{ flexDirection: "row", gap: spacing.sm }}>
+              {allowClear ? (
+                <Button
+                  label="Clear"
+                  variant="ghost"
+                  onPress={() => {
+                    onChange("");
+                    setOpen(false);
+                  }}
+                  style={{ flex: 1 }}
+                />
+              ) : null}
               <Button
-                label="Clear"
-                variant="ghost"
+                label="Today"
+                variant="secondary"
                 onPress={() => {
-                  onChange("");
-                  setOpen(false);
+                  const now = new Date();
+                  onChange(formatDateInput(now));
+                  setVisibleMonth(now);
                 }}
                 style={{ flex: 1 }}
               />
-            ) : null}
-            <Button
-              label="Today"
-              variant="secondary"
-              onPress={() => {
-                const now = new Date();
-                onChange(formatDateInput(now));
-                setVisibleMonth(now);
-              }}
-              style={{ flex: 1 }}
-            />
-            <Button label="Done" onPress={() => setOpen(false)} style={{ flex: 1 }} />
-          </View>
+              <Button label="Done" onPress={() => setOpen(false)} style={{ flex: 1 }} />
+            </View>
+          )
         }
       >
+        {mode === "wheels" ? (
+          <View style={{ flexDirection: "row", gap: spacing.lg }}>
+            <Wheel
+              items={dayItems}
+              selected={pad(draftDay)}
+              onChange={(item) => setDraftDay(Number(item))}
+              label="Day"
+            />
+            <Wheel
+              items={MONTHS}
+              selected={MONTHS[draftMonth]}
+              onChange={(item) => setDraftMonth(MONTHS.indexOf(item))}
+              label="Month"
+            />
+            <Wheel
+              items={yearItems}
+              selected={`${draftYear}`}
+              onChange={(item) => setDraftYear(Number(item))}
+              label="Year"
+            />
+          </View>
+        ) : (
+          <>
         <View
           style={{
             flexDirection: "row",
@@ -295,6 +363,8 @@ export function DateField({
             );
           })}
         </View>
+          </>
+        )}
       </Sheet>
     </View>
   );

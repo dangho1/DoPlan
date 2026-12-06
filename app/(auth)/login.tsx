@@ -373,6 +373,7 @@ export default function AuthForm({
                 error={errors.birthDate}
                 maximumDate={new Date()}
                 hint="Used to personalise the app. Never shown to other families."
+                mode="wheels"
               />
 
               <Field

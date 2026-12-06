@@ -1,14 +1,11 @@
-import React, { useEffect, useRef, useState } from "react";
-import { Pressable, ScrollView, View } from "react-native";
+import React, { useState } from "react";
+import { Pressable, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "@/hooks/useTheme";
 import { AppText } from "./AppText";
 import { Button } from "./Button";
 import { Sheet } from "./Sheet";
-
-const ITEM_HEIGHT = 40;
-const VISIBLE_ITEMS = 5;
-const WHEEL_HEIGHT = ITEM_HEIGHT * VISIBLE_ITEMS;
+import { Wheel } from "./Wheel";
 
 const pad = (value: number) => `${value}`.padStart(2, "0");
 
@@ -26,77 +23,6 @@ export const formatTimeLabel = (value?: string | null) => {
   const display = hour % 12 || 12;
   return `${display}:${pad(minute)} ${suffix}`;
 };
-
-function Wheel({
-  values,
-  selected,
-  onChange,
-  label,
-}: {
-  values: number[];
-  selected: number;
-  onChange: (value: number) => void;
-  label: string;
-}) {
-  const { colors } = useTheme();
-  const ref = useRef<ScrollView | null>(null);
-
-  useEffect(() => {
-    ref.current?.scrollTo({ y: values.indexOf(selected) * ITEM_HEIGHT, animated: false });
-  }, [selected, values]);
-
-  const settle = (offsetY: number) => {
-    const index = Math.min(Math.max(Math.round(offsetY / ITEM_HEIGHT), 0), values.length - 1);
-    if (values[index] !== selected) onChange(values[index]);
-  };
-
-  return (
-    <View style={{ flex: 1 }}>
-      <AppText variant="caption" tone="muted" align="center" style={{ marginBottom: 6 }}>
-        {label}
-      </AppText>
-      <View style={{ height: WHEEL_HEIGHT, overflow: "hidden" }}>
-        <View
-          pointerEvents="none"
-          style={{
-            position: "absolute",
-            top: ITEM_HEIGHT * 2,
-            left: 0,
-            right: 0,
-            height: ITEM_HEIGHT,
-            borderRadius: 10,
-            backgroundColor: colors.surfaceSunken,
-          }}
-        />
-        <ScrollView
-          ref={ref}
-          showsVerticalScrollIndicator={false}
-          snapToInterval={ITEM_HEIGHT}
-          decelerationRate="fast"
-          bounces={false}
-          contentContainerStyle={{ paddingVertical: ITEM_HEIGHT * 2 }}
-          onMomentumScrollEnd={(event) => settle(event.nativeEvent.contentOffset.y)}
-          onScrollEndDrag={(event) => settle(event.nativeEvent.contentOffset.y)}
-        >
-          {values.map((value) => {
-            const isSelected = value === selected;
-            return (
-              <View key={value} style={{ height: ITEM_HEIGHT, alignItems: "center", justifyContent: "center" }}>
-                <AppText
-                  variant={isSelected ? "headline" : "body"}
-                  tone={isSelected ? "default" : "muted"}
-                  weight={isSelected ? "700" : "400"}
-                >
-                  {pad(value)}
-                </AppText>
-              </View>
-            );
-          })}
-        </ScrollView>
-      </View>
-    </View>
-  );
-}
 
 interface TimeFieldProps {
   label?: string;
@@ -179,8 +105,18 @@ export function TimeField({ label, value, onChange, error, hint }: TimeFieldProp
         }
       >
         <View style={{ flexDirection: "row", gap: spacing.lg }}>
-          <Wheel values={hours} selected={draftHour} onChange={setDraftHour} label="Hour" />
-          <Wheel values={minutes} selected={draftMinute} onChange={setDraftMinute} label="Minute" />
+          <Wheel
+            items={hours.map((value) => pad(value))}
+            selected={pad(draftHour)}
+            onChange={(value) => setDraftHour(Number(value))}
+            label="Hour"
+          />
+          <Wheel
+            items={minutes.map((value) => pad(value))}
+            selected={pad(draftMinute)}
+            onChange={(value) => setDraftMinute(Number(value))}
+            label="Minute"
+          />
         </View>
       </Sheet>
     </View>
