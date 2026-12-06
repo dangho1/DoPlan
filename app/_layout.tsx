@@ -54,6 +54,21 @@ const persistOptions = {
   maxAge: 7 * 24 * 60 * 60 * 1000,
 };
 
+// The persisted React Query cache is shared across accounts: without an
+// explicit wipe, the second account that signs in on the same device is served
+// the first account's children, conversations, messages and profile (DOP-135).
+// Cleared in-memory and on disk whenever the authenticated user changes.
+const QUERY_CACHE_STORAGE_KEY = "doplan-query-cache-v1";
+
+async function clearPersistedQueryCache() {
+  queryClient.clear();
+  try {
+    await AsyncStorage.removeItem(QUERY_CACHE_STORAGE_KEY);
+  } catch (error) {
+    console.error("Failed to clear persisted query cache:", error);
+  }
+}
+
 // A refresh attempted right after the access token expires (e.g. opening the
 // app after it sat backgrounded overnight) can hit a transient network/server
 // error even though the persisted refresh token is still perfectly valid.
@@ -176,6 +191,15 @@ export default function RootLayout() {
             // RevenueCat keeps the last customer for the process; detach it so
             // a different account cannot inherit the previous Pro status.
             void syncBillingUser(null);
+            // Drop the previous account's cached data so it can never leak
+            // into the next sign-in (DOP-135).
+            void clearPersistedQueryCache();
+          } else if (event === "SIGNED_IN") {
+            // Explicit sign-in (supabase-js fires INITIAL_SESSION, not
+            // SIGNED_IN, on cold start, so this does not discard the offline
+            // cache on a normal launch). Wipe anything cached for a prior
+            // account before the new user's data starts loading.
+            void clearPersistedQueryCache();
           }
 
           setSession(session);
