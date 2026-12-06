@@ -765,11 +765,21 @@ export default function CombinedCalendar({ onBack }: CombinedCalendarProps) {
                       }}
                     />
                     <View style={{ flex: 1 }}>
-                      <AppText variant="callout" weight="600" numberOfLines={1}>
-                        {event.title}
-                      </AppText>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
+                        <AppText variant="callout" weight="600" numberOfLines={1} style={{ flexShrink: 1 }}>
+                          {event.title}
+                        </AppText>
+                        <AppText
+                          variant="caption"
+                          weight="600"
+                          numberOfLines={1}
+                          style={{ color: event.childColor }}
+                        >
+                          {event.childName}
+                        </AppText>
+                      </View>
                       <AppText variant="caption" tone="secondary">
-                        {event.startLabel}–{event.endLabel} · {event.childName}
+                        {event.startLabel}–{event.endLabel}
                         {event.isRecurring ? " · repeats" : ""}
                       </AppText>
                     </View>
