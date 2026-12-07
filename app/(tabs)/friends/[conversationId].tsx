@@ -14,13 +14,21 @@ import { useFriends } from "@/hooks/queries/useFriendships";
 import {
   MESSAGE_PAGE_SIZE,
   messageQueryKeyBase,
+  useDeleteMessage,
   useMarkMessagesRead,
   useMessages,
   useSendMessage,
+  useSetMessageReaction,
 } from "@/hooks/queries/useMessages";
 import { useTypingIndicator } from "@/hooks/useTypingIndicator";
 import { AttachmentMessage } from "@/components/chat/AttachmentMessage";
 import { ChatAvatar } from "@/components/chat/ChatAvatar";
+import { QuotedMessage } from "@/components/chat/QuotedMessage";
+import {
+  REACTION_EMOJIS,
+  reactionForUser,
+  summarizeReactions,
+} from "@/lib/chat/reactions";
 import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
 import { ensurePhotoPermission } from "@/lib/photoPermission";
@@ -34,6 +42,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
+  Clipboard,
   FlatList,
   KeyboardAvoidingView,
   Linking,
@@ -133,6 +142,16 @@ export default function ChatConversationScreen() {
     conversationId,
     !isGroup,
   );
+  const setMessageReaction = useSetMessageReaction(
+    currentUserId,
+    effectiveFriendId,
+    conversationId,
+  );
+  const deleteMessage = useDeleteMessage(
+    currentUserId,
+    effectiveFriendId,
+    conversationId,
+  );
   const { mutate: markMessagesRead } = useMarkMessagesRead(
     currentUserId,
     effectiveFriendId,
@@ -155,7 +174,126 @@ export default function ChatConversationScreen() {
   const [manageOpen, setManageOpen] = useState(false);
   const [titleDraft, setTitleDraft] = useState("");
   const [selectedFriendIds, setSelectedFriendIds] = useState<string[]>([]);
+  const [actionMessage, setActionMessage] = useState<Message | null>(null);
+  const [replyingTo, setReplyingTo] = useState<Message | null>(null);
+  const [pendingJumpId, setPendingJumpId] = useState<string | null>(null);
+  const [highlightedId, setHighlightedId] = useState<string | null>(null);
+  const jumpInProgressRef = useRef(false);
+  const composerRef = useRef<TextInput>(null);
   const listRef = useRef<FlatList<Message>>(null);
+
+  const messagesById = useMemo(
+    () => new Map(messages.map((message) => [message.id, message])),
+    [messages],
+  );
+
+  const senderLabel = (message: Message) =>
+    message.sender_id === currentUserId
+      ? t("chat.you")
+      : memberNames.get(message.sender_id) || friendName || "Unknown";
+
+  const messagePreview = (message: Message) =>
+    message.content.trim() ||
+    message.attachment_name ||
+    t("chat.attachmentPreview");
+
+  const toggleReaction = (message: Message, emoji: string) => {
+    const active = reactionForUser(message.reactions, currentUserId) === emoji;
+    setMessageReaction.mutate(
+      { messageId: message.id, emoji: active ? null : emoji },
+      { onError: () => Alert.alert(t("chat.reactionFailed")) },
+    );
+    setActionMessage(null);
+  };
+
+  const handleDeleteMessage = (message: Message) => {
+    Alert.alert(t("chat.deleteMessage"), t("chat.deleteConfirm"), [
+      { text: t("common.cancel"), style: "cancel" },
+      {
+        text: t("chat.deleteMessage"),
+        style: "destructive",
+        onPress: () => {
+          setActionMessage(null);
+          deleteMessage.mutate(message.id, {
+            onError: () => Alert.alert(t("chat.deleteFailed")),
+          });
+          if (replyingTo?.id === message.id) setReplyingTo(null);
+        },
+      },
+    ]);
+  };
+
+  // Search results live in a small page. Find out how many messages arrived
+  // after the hit, grow the history window to include it, then scroll to it in
+  // context (DOP-155).
+  const jumpToMessage = async (message: Message) => {
+    if (!currentUserId) return;
+    try {
+      let newerQuery = supabase
+        .from("messages")
+        .select("id", { count: "exact", head: true });
+
+      if (conversationId) {
+        newerQuery = newerQuery.eq("conversation_id", conversationId);
+      } else if (effectiveFriendId) {
+        newerQuery = newerQuery.or(
+          `and(sender_id.eq.${currentUserId},receiver_id.eq.${effectiveFriendId}),and(sender_id.eq.${effectiveFriendId},receiver_id.eq.${currentUserId})`,
+        );
+      } else {
+        return;
+      }
+
+      if (message.created_at) {
+        newerQuery = newerQuery.gt("created_at", message.created_at);
+      }
+
+      const { count } = await newerQuery;
+      const needed = Math.max(
+        messageLimit,
+        Math.min(600, (count ?? 0) + MESSAGE_PAGE_SIZE),
+      );
+
+      jumpInProgressRef.current = true;
+      setPendingJumpId(message.id);
+      setMessageLimit(needed);
+      setSearchOpen(false);
+      setSearchQuery("");
+      setSearch("");
+      setSearchOffset(0);
+    } catch {
+      jumpInProgressRef.current = false;
+      Alert.alert(t("chat.jumpFailed"));
+    }
+  };
+
+  useEffect(() => {
+    if (!pendingJumpId) return;
+    const target = messages.find((message) => message.id === pendingJumpId);
+    if (!target) {
+      const timeout = setTimeout(() => {
+        setPendingJumpId(null);
+        jumpInProgressRef.current = false;
+        Alert.alert(t("chat.jumpFailed"));
+      }, 5000);
+      return () => clearTimeout(timeout);
+    }
+
+    const timer = setTimeout(() => {
+      listRef.current?.scrollToItem({
+        item: target,
+        animated: true,
+        viewPosition: 0.4,
+      });
+      setHighlightedId(target.id);
+      setPendingJumpId(null);
+      setTimeout(() => {
+        jumpInProgressRef.current = false;
+      }, 700);
+      setTimeout(() => setHighlightedId(null), 3200);
+    }, 150);
+
+    return () => clearTimeout(timer);
+  }, [messages, pendingJumpId, t]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -408,10 +546,18 @@ export default function ChatConversationScreen() {
   const handleSend = () => {
     const content = draft.trim();
     if (!content || sendMessage.isPending || !effectiveFriendId) return;
+    const replyTarget = replyingTo;
     setDraft("");
-    sendMessage.mutate(content, {
-      onError: () => setDraft(content),
-    });
+    setReplyingTo(null);
+    sendMessage.mutate(
+      { content, replyToId: replyTarget?.id ?? null },
+      {
+        onError: () => {
+          setDraft(content);
+          if (replyTarget) setReplyingTo(replyTarget);
+        },
+      },
+    );
   };
 
   const toggleFriend = (id: string) => {
@@ -474,12 +620,18 @@ export default function ChatConversationScreen() {
 
   const renderMessage = ({ item }: { item: Message }) => {
     const mine = item.sender_id === currentUserId;
-    const sender = mine ? "You" : memberNames.get(item.sender_id) || friendName || "Unknown";
+    const sender = senderLabel(item);
     const senderAvatar = memberAvatars.get(item.sender_id) ?? null;
     const sentAt = new Date(item.created_at ?? "").toLocaleTimeString([], {
       hour: "numeric",
       minute: "2-digit",
     });
+    const quoted = item.reply_to_id
+      ? messagesById.get(item.reply_to_id)
+      : undefined;
+    const reactionSummary = summarizeReactions(item.reactions);
+    const highlighted = highlightedId === item.id;
+    const canJump = Boolean(search) && !searchPending;
 
     return (
       <View
@@ -487,6 +639,9 @@ export default function ChatConversationScreen() {
           flexDirection: "row",
           alignItems: "flex-end",
           marginBottom: spacing.sm,
+          padding: highlighted ? 6 : 0,
+          borderRadius: radius.md,
+          backgroundColor: highlighted ? colors.primarySoft : "transparent",
         }}
       >
         {!mine ? (
@@ -509,7 +664,14 @@ export default function ChatConversationScreen() {
               {sender}
             </AppText>
           ) : null}
-          <View
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t("chat.messageActions")}
+            delayLongPress={280}
+            onLongPress={() => {
+              if (!item.id.startsWith("optimistic-")) setActionMessage(item);
+            }}
+            onPress={canJump ? () => void jumpToMessage(item) : undefined}
             style={{
               backgroundColor: mine ? bubbleColor : colors.surface,
               borderWidth: mine ? 0 : 1,
@@ -521,6 +683,15 @@ export default function ChatConversationScreen() {
               borderBottomLeftRadius: mine ? radius.lg : 6,
             }}
           >
+            {item.reply_to_id ? (
+              <QuotedMessage
+                label={quoted ? senderLabel(quoted) : "Message"}
+                text={quoted ? messagePreview(quoted) : t("chat.attachmentPreview")}
+                mine={mine}
+                onBubbleColor={onBubbleColor}
+                missing={!quoted}
+              />
+            ) : null}
             <AttachmentMessage message={item} mine={mine} onBubbleColor={onBubbleColor} />
             {item.content ? (
               <AppText
@@ -530,7 +701,56 @@ export default function ChatConversationScreen() {
                 {item.content}
               </AppText>
             ) : null}
-          </View>
+          </Pressable>
+          {reactionSummary.length > 0 ? (
+            <View
+              style={{
+                flexDirection: "row",
+                flexWrap: "wrap",
+                gap: 4,
+                marginTop: 4,
+                alignSelf: mine ? "flex-end" : "flex-start",
+              }}
+            >
+              {reactionSummary.map(({ emoji, count, userIds }) => {
+                const active = Boolean(
+                  currentUserId && userIds.includes(currentUserId),
+                );
+                return (
+                  <Pressable
+                    key={emoji}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${emoji} ${count}`}
+                    accessibilityState={{ selected: active }}
+                    onPress={() => toggleReaction(item, emoji)}
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 3,
+                      paddingHorizontal: 7,
+                      paddingVertical: 2,
+                      borderRadius: 999,
+                      backgroundColor: active
+                        ? colors.primarySoft
+                        : colors.surface,
+                      borderWidth: 1,
+                      borderColor: active ? colors.primary : colors.line,
+                    }}
+                  >
+                    <AppText style={{ fontSize: 13, lineHeight: 17 }}>{emoji}</AppText>
+                    {count > 1 ? (
+                      <AppText
+                        variant="caption"
+                        tone={active ? "primary" : "secondary"}
+                      >
+                        {count}
+                      </AppText>
+                    ) : null}
+                  </Pressable>
+                );
+              })}
+            </View>
+          ) : null}
           <AppText
             variant="caption"
             tone="muted"
@@ -629,7 +849,24 @@ export default function ChatConversationScreen() {
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="interactive"
           showsVerticalScrollIndicator={false}
-          onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: false })}
+          extraData={`${highlightedId ?? ""}:${search}:${currentUserId ?? ""}`}
+          onContentSizeChange={() => {
+            if (jumpInProgressRef.current || pendingJumpId || highlightedId) return;
+            listRef.current?.scrollToEnd({ animated: false });
+          }}
+          onScrollToIndexFailed={(info) => {
+            listRef.current?.scrollToOffset({
+              offset: info.averageItemLength * info.index,
+              animated: false,
+            });
+            setTimeout(() => {
+              listRef.current?.scrollToIndex({
+                index: info.index,
+                animated: true,
+                viewPosition: 0.4,
+              });
+            }, 120);
+          }}
           ListHeaderComponent={
             !search && !searchPending && messages.length >= messageLimit && messageLimit < 400 ? (
               <Pressable
@@ -684,6 +921,52 @@ export default function ChatConversationScreen() {
             <AppText variant="caption" tone="secondary">
               {typingLabel} is typing…
             </AppText>
+          </View>
+        ) : null}
+
+        {replyingTo ? (
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: spacing.sm,
+              marginHorizontal: spacing.lg,
+              marginBottom: 4,
+              paddingVertical: 6,
+              paddingHorizontal: spacing.md,
+              borderRadius: radius.md,
+              backgroundColor: colors.surface,
+              borderWidth: 1,
+              borderColor: colors.line,
+              maxWidth: 760,
+              width: "100%",
+              alignSelf: "center",
+            }}
+          >
+            <View
+              style={{
+                width: 3,
+                alignSelf: "stretch",
+                borderRadius: 2,
+                backgroundColor: colors.primary,
+              }}
+            />
+            <View style={{ flex: 1 }}>
+              <AppText variant="caption" weight="600" tone="primary" numberOfLines={1}>
+                {t("chat.replyingTo", { name: senderLabel(replyingTo) })}
+              </AppText>
+              <AppText variant="caption" tone="secondary" numberOfLines={1}>
+                {messagePreview(replyingTo)}
+              </AppText>
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t("chat.cancelReply")}
+              onPress={() => setReplyingTo(null)}
+              hitSlop={8}
+            >
+              <Ionicons name="close-circle" size={20} color={colors.inkTertiary} />
+            </Pressable>
           </View>
         ) : null}
 
@@ -783,6 +1066,7 @@ export default function ChatConversationScreen() {
           </Pressable>
 
           <TextInput
+            ref={composerRef}
             value={draft}
             onChangeText={(value) => {
               setDraft(value);
@@ -848,6 +1132,80 @@ export default function ChatConversationScreen() {
           )}
         </View>
       </KeyboardAvoidingView>
+
+      <Sheet
+        visible={Boolean(actionMessage)}
+        onClose={() => setActionMessage(null)}
+        title={t("chat.messageActions")}
+        scroll={false}
+      >
+        <View
+          style={{
+            flexDirection: "row",
+            justifyContent: "space-between",
+            paddingVertical: spacing.md,
+            paddingHorizontal: spacing.sm,
+          }}
+        >
+          {REACTION_EMOJIS.map((emoji) => {
+            const active =
+              reactionForUser(actionMessage?.reactions, currentUserId) === emoji;
+            return (
+              <Pressable
+                key={emoji}
+                accessibilityRole="button"
+                accessibilityLabel={t("chat.reactWith", { emoji })}
+                accessibilityState={{ selected: active }}
+                onPress={() => actionMessage && toggleReaction(actionMessage, emoji)}
+                style={{
+                  width: 46,
+                  height: 46,
+                  borderRadius: 23,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  backgroundColor: active ? colors.primarySoft : colors.surface,
+                  borderWidth: 1,
+                  borderColor: active ? colors.primary : colors.line,
+                }}
+              >
+                <AppText style={{ fontSize: 24, lineHeight: 30 }}>{emoji}</AppText>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        <MessageActionRow
+          icon="arrow-undo-outline"
+          label={t("chat.reply")}
+          onPress={() => {
+            if (!actionMessage) return;
+            setReplyingTo(actionMessage);
+            setActionMessage(null);
+            composerRef.current?.focus();
+          }}
+        />
+        <MessageActionRow
+          icon="copy-outline"
+          label={t("chat.copy")}
+          disabled={!actionMessage?.content}
+          onPress={() => {
+            if (!actionMessage) return;
+            Clipboard.setString(actionMessage.content);
+            setActionMessage(null);
+          }}
+        />
+        {actionMessage?.sender_id === currentUserId ? (
+          <MessageActionRow
+            icon="trash-outline"
+            label={t("chat.deleteMessage")}
+            destructive
+            onPress={() => {
+              if (!actionMessage) return;
+              handleDeleteMessage(actionMessage);
+            }}
+          />
+        ) : null}
+      </Sheet>
 
       <Sheet
         visible={manageOpen}
@@ -1063,5 +1421,52 @@ export default function ChatConversationScreen() {
         )}
       </Sheet>
     </View>
+  );
+}
+
+function MessageActionRow({
+  icon,
+  label,
+  onPress,
+  destructive = false,
+  disabled = false,
+}: {
+  icon: keyof typeof Ionicons.glyphMap;
+  label: string;
+  onPress: () => void;
+  destructive?: boolean;
+  disabled?: boolean;
+}) {
+  const { colors, spacing } = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        flexDirection: "row",
+        alignItems: "center",
+        gap: spacing.md,
+        paddingVertical: 14,
+        paddingHorizontal: spacing.sm,
+        borderTopWidth: 1,
+        borderTopColor: colors.line,
+        opacity: disabled ? 0.4 : pressed ? 0.6 : 1,
+      })}
+    >
+      <Ionicons
+        name={icon}
+        size={22}
+        color={destructive ? colors.danger : colors.ink}
+      />
+      <AppText
+        variant="callout"
+        style={{ color: destructive ? colors.danger : colors.ink }}
+      >
+        {label}
+      </AppText>
+    </Pressable>
   );
 }

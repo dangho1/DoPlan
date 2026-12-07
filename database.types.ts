@@ -864,8 +864,10 @@ export type Database = {
           conversation_id: string | null
           created_at: string | null
           id: string
+          reactions: Json
           read: boolean | null
           receiver_id: string | null
+          reply_to_id: string | null
           sender_id: string
           updated_at: string | null
         }
@@ -878,8 +880,10 @@ export type Database = {
           conversation_id?: string | null
           created_at?: string | null
           id?: string
+          reactions?: Json
           read?: boolean | null
           receiver_id?: string | null
+          reply_to_id?: string | null
           sender_id: string
           updated_at?: string | null
         }
@@ -891,8 +895,10 @@ export type Database = {
           conversation_id?: string | null
           created_at?: string | null
           id?: string
+          reactions?: Json
           read?: boolean | null
           receiver_id?: string | null
+          reply_to_id?: string | null
           sender_id?: string
           updated_at?: string | null
         }
@@ -1568,6 +1574,10 @@ export type Database = {
         Returns: Json
       }
       send_friend_request: { Args: { friend_email: string }; Returns: Json }
+      set_message_reaction: {
+        Args: { p_message_id: string; p_emoji: string | null }
+        Returns: undefined
+      }
       send_push_to_users: {
         Args: {
           push_body: string

@@ -1,6 +1,7 @@
 import { supabase } from '@/lib/supabase'
 import { track } from '@/lib/analytics'
 import type { Message } from '@/lib/types'
+import { applyReaction } from '@/lib/chat/reactions'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 export const MESSAGE_PAGE_SIZE = 40;
@@ -64,6 +65,8 @@ export function useMessages(
 export type OutgoingMessage = {
   content?: string;
   attachment?: { path: string; type: string; name: string };
+  /** Quote the message being replied to (DOP-152). */
+  replyToId?: string | null;
 };
 
 export function useSendMessage(
@@ -98,6 +101,9 @@ export function useSendMessage(
           attachment_url: outgoing.attachment?.path ?? null,
           attachment_type: outgoing.attachment?.type ?? null,
           attachment_name: outgoing.attachment?.name ?? null,
+          // Only send the column when replying so a database that has not run
+          // chat_reactions_replies.sql keeps accepting normal messages.
+          ...(outgoing.replyToId ? { reply_to_id: outgoing.replyToId } : {}),
           read: false,
           conversation_id: conversationId || null,
         })
@@ -123,6 +129,8 @@ export function useSendMessage(
         conversation_id: conversationId || null,
         created_at: new Date().toISOString(),
         updated_at: null,
+        reactions: {},
+        reply_to_id: outgoing.replyToId ?? null,
       }
       updateCachedMessages((old) => [...old, optimisticMsg])
       return { optimisticId: optimisticMsg.id }
@@ -143,6 +151,86 @@ export function useSendMessage(
       updateCachedMessages((old) =>
         old.filter((m) => m.id !== context?.optimisticId),
       )
+    },
+  })
+}
+
+/** Toggle one emoji on a message (DOP-152). */
+export function useSetMessageReaction(
+  currentUserId: string | undefined,
+  friendId: string | undefined,
+  conversationId?: string | null,
+) {
+  const queryClient = useQueryClient()
+  const baseKey = messageQueryKeyBase(currentUserId, friendId, conversationId)
+
+  const updateEveryMessageList = (updater: (messages: Message[]) => Message[]) => {
+    queryClient.setQueriesData<Message[]>({ queryKey: baseKey }, (old = []) =>
+      updater(old),
+    )
+  }
+
+  return useMutation({
+    mutationFn: async ({
+      messageId,
+      emoji,
+    }: {
+      messageId: string
+      emoji: string | null
+    }) => {
+      const { error } = await supabase.rpc('set_message_reaction', {
+        p_message_id: messageId,
+        p_emoji: emoji,
+      })
+      if (error) throw error
+    },
+    onMutate: async ({ messageId, emoji }) => {
+      if (!currentUserId) return
+      updateEveryMessageList((old) =>
+        old.map((message) =>
+          message.id === messageId
+            ? {
+                ...message,
+                reactions: applyReaction(message.reactions, currentUserId, emoji),
+              }
+            : message,
+        ),
+      )
+    },
+    onError: () => {
+      queryClient.invalidateQueries({ queryKey: baseKey })
+    },
+  })
+}
+
+/** Delete one of your own messages (DOP-152). */
+export function useDeleteMessage(
+  currentUserId: string | undefined,
+  friendId: string | undefined,
+  conversationId?: string | null,
+) {
+  const queryClient = useQueryClient()
+  const baseKey = messageQueryKeyBase(currentUserId, friendId, conversationId)
+
+  return useMutation({
+    mutationFn: async (messageId: string) => {
+      const { error } = await supabase
+        .from('messages')
+        .delete()
+        .eq('id', messageId)
+        .eq('sender_id', currentUserId!)
+      if (error) throw error
+    },
+    onMutate: async (messageId) => {
+      queryClient.setQueriesData<Message[]>({ queryKey: baseKey }, (old = []) =>
+        old.filter((message) => message.id !== messageId),
+      )
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['conversations', currentUserId] })
+    },
+    onError: () => {
+      queryClient.invalidateQueries({ queryKey: baseKey })
     },
   })
 }

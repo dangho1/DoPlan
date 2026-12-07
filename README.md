@@ -89,6 +89,7 @@ matters only where a file references another, e.g. invites depend on
 | 21 | `chat_theme.sql` | Shared chat themes and private chat photos, after chat attachments |
 | 22 | `realtime_today.sql`, then `realtime_calendar.sql` | Publish calendar changes and one-date cancellations to Home and Calendar |
 | 23 | `custody_override_requests.sql` | Request and approve a shared custody change, after `custody_overrides_schema.sql` |
+| 24 | `chat_reactions_replies.sql` | Message reactions, quoted replies and the `set_message_reaction` RPC |
 
 **Applied to production:** rows 1–17 were executed against the live project on
 2026-11-21 (RLS verified, data counts unchanged before/after). Any future change
