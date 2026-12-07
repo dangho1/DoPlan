@@ -192,10 +192,15 @@ export default function ChatConversationScreen() {
       ? t("chat.you")
       : memberNames.get(message.sender_id) || friendName || "Unknown";
 
-  const messagePreview = (message: Message) =>
-    message.content.trim() ||
-    message.attachment_name ||
-    t("chat.attachmentPreview");
+  const messagePreview = (message: Message) => {
+    const content = message.content.trim();
+    if (content) return content;
+
+    const type = message.attachment_type ?? "";
+    if (type.startsWith("audio/")) return t("chat.voiceMessage");
+    if (type.startsWith("image/")) return t("chat.photo");
+    return message.attachment_name || t("chat.attachmentPreview");
+  };
 
   const toggleReaction = (message: Message, emoji: string) => {
     const active = reactionForUser(message.reactions, currentUserId) === emoji;
@@ -666,7 +671,21 @@ export default function ChatConversationScreen() {
           ) : null}
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={t("chat.messageActions")}
+            accessibilityLabel={`${sender}: ${messagePreview(item)}`}
+            accessibilityHint={
+              canJump ? t("chat.jumpHint") : t("chat.messageActionsHint")
+            }
+            accessibilityActions={[
+              { name: "actions", label: t("chat.messageActions") },
+            ]}
+            onAccessibilityAction={(event) => {
+              if (
+                event.nativeEvent.actionName === "actions" &&
+                !item.id.startsWith("optimistic-")
+              ) {
+                setActionMessage(item);
+              }
+            }}
             delayLongPress={280}
             onLongPress={() => {
               if (!item.id.startsWith("optimistic-")) setActionMessage(item);
