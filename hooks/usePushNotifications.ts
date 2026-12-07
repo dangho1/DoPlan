@@ -1,6 +1,6 @@
 import * as Notifications from "expo-notifications";
-import { router } from "expo-router";
-import { useEffect } from "react";
+import { router, useRootNavigationState } from "expo-router";
+import { useCallback, useEffect, useRef } from "react";
 import {
   readPushTarget,
   registerPushNotifications,
@@ -46,8 +46,18 @@ function openTarget(target: PushTarget) {
 /**
  * Registers this device for push while signed in, removes the token on sign
  * out, and routes a tapped notification to the relevant screen.
+ *
+ * Routing waits for two things on a cold start: the restored session (the
+ * auth screen has no tabs to navigate to) and the root navigator. Calling
+ * `router.push` before either exists left the app on a blank launch screen
+ * when a chat notification was tapped (DOP-151).
  */
 export function usePushNotifications(userId: string | undefined) {
+  const rootNavigationState = useRootNavigationState();
+  const navigationReady = Boolean(rootNavigationState?.key);
+  const pendingTarget = useRef<PushTarget | null>(null);
+  const handledResponseIds = useRef(new Set<string>());
+
   useEffect(() => {
     if (!userId) return;
     registerPushNotifications(userId);
@@ -57,29 +67,65 @@ export function usePushNotifications(userId: string | undefined) {
     };
   }, [userId]);
 
-  useEffect(() => {
-    // A notification tapped while the app was closed.
-    Notifications.getLastNotificationResponseAsync().then((response) => {
-      if (!response) return;
+  const flushPendingTarget = useCallback(() => {
+    if (!userId || !navigationReady) return;
+    const target = pendingTarget.current;
+    if (!target) return;
+
+    pendingTarget.current = null;
+    try {
+      openTarget(target);
+    } catch (error) {
+      console.warn("[push] could not open notification target:", error);
+      pendingTarget.current = target;
+    }
+  }, [navigationReady, userId]);
+
+  const enqueueResponse = useCallback(
+    (response: Notifications.NotificationResponse) => {
+      const responseId = response.notification.request.identifier;
+      if (handledResponseIds.current.has(responseId)) return;
+      handledResponseIds.current.add(responseId);
+
       const target = readPushTarget(
         response.notification.request.content.data as
           | Record<string, unknown>
           | undefined,
       );
-      if (target) openTarget(target);
-    });
+      if (!target) return;
 
-    const subscription = Notifications.addNotificationResponseReceivedListener(
-      (response) => {
-        const target = readPushTarget(
-          response.notification.request.content.data as
-            | Record<string, unknown>
-            | undefined,
-        );
-        if (target) openTarget(target);
-      },
-    );
+      pendingTarget.current = target;
+      flushPendingTarget();
 
-    return () => subscription.remove();
-  }, []);
+      // Consume the response so a remount does not route a second time.
+      void Notifications.clearLastNotificationResponseAsync().catch(
+        () => undefined,
+      );
+    },
+    [flushPendingTarget],
+  );
+
+  // The session or navigator became ready after the response was received.
+  useEffect(() => {
+    flushPendingTarget();
+  }, [flushPendingTarget]);
+
+  useEffect(() => {
+    let mounted = true;
+
+    // A notification tapped while the app was closed.
+    Notifications.getLastNotificationResponseAsync()
+      .then((response) => {
+        if (mounted && response) enqueueResponse(response);
+      })
+      .catch(() => undefined);
+
+    const subscription =
+      Notifications.addNotificationResponseReceivedListener(enqueueResponse);
+
+    return () => {
+      mounted = false;
+      subscription.remove();
+    };
+  }, [enqueueResponse]);
 }
