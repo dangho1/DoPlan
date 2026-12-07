@@ -26,6 +26,7 @@ interface ChildMenuProps {
   onSettings: () => void;
   onActivities: () => void;
   onContacts: () => void;
+  onCustody: () => void;
   onEdit: () => void;
 }
 
@@ -37,6 +38,7 @@ export default function ChildMenu({
   onSettings,
   onActivities,
   onContacts,
+  onCustody,
   onEdit,
 }: ChildMenuProps) {
   const { colors, radius, spacing } = useTheme();
@@ -177,6 +179,44 @@ export default function ChildMenu({
             </Pressable>
           ))}
         </View>
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Custody schedule. Change who has ${child.name} and when.`}
+          onPress={onCustody}
+          style={({ pressed }) => ({
+            flexDirection: "row",
+            alignItems: "center",
+            gap: spacing.md,
+            marginTop: spacing.md,
+            padding: spacing.lg,
+            borderRadius: radius.lg,
+            backgroundColor: colors.surface,
+            borderWidth: 1,
+            borderColor: colors.line,
+            opacity: pressed ? 0.9 : 1,
+          })}
+        >
+          <View
+            style={{
+              width: 40,
+              height: 40,
+              borderRadius: 12,
+              backgroundColor: colors.primarySoft,
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <Ionicons name="people-outline" size={20} color={colors.primary} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <AppText variant="subhead">Custody schedule</AppText>
+            <AppText variant="caption" tone="secondary" style={{ marginTop: 2 }}>
+              {`Change who has ${child.name} and when`}
+            </AppText>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={colors.inkTertiary} />
+        </Pressable>
 
         <Pressable
           accessibilityRole="button"

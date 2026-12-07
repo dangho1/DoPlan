@@ -62,6 +62,16 @@ export default function ChildMenuScreen() {
       onContacts={() =>
         router.push({ pathname: "/child/contacts", params: childRouteParams })
       }
+      onCustody={() =>
+        router.push({
+          pathname: "/child/calendar-details",
+          params: {
+            ...childRouteParams,
+            date: new Date().toISOString().slice(0, 10),
+            mode: "custody",
+          },
+        })
+      }
     />
   );
 }

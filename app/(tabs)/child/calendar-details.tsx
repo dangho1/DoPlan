@@ -189,7 +189,7 @@ export default function Calendar({
     childName?: string;
     childId?: string;
     date?: string;
-    mode?: "day" | "add" | "week";
+    mode?: "day" | "add" | "week" | "custody";
   }>();
   const initialDate = parseLocalDateInput(params.date ?? "") ?? new Date();
   const resolvedChildName =
@@ -300,6 +300,22 @@ export default function Calendar({
   useEffect(() => {
     loadData();
   }, [resolvedChildId, currentMonth]);
+
+  // Opened straight from the child page (DOP-153) instead of digging through
+  // the calendar's add menu.
+  const [custodyParamHandled, setCustodyParamHandled] = useState(false);
+  useEffect(() => {
+    if (params.mode !== "custody" || loading || custodyParamHandled) return;
+    setCustodyParamHandled(true);
+    if (parents.length > 0) {
+      setCustodyModalVisible(true);
+    } else {
+      Alert.alert(
+        "No guardians yet",
+        "Add a guardian to this child before setting a custody schedule.",
+      );
+    }
+  }, [custodyParamHandled, loading, params.mode, parents.length]);
 
   const loadData = async () => {
     await Promise.all([
@@ -1107,6 +1123,46 @@ export default function Calendar({
     return luminance > 0.6 ? "#1A1A1A" : "#FFFFFF";
   };
 
+  /**
+   * One tap for the common "every other week" swap (DOP-153): give both
+   * guardians all seven days and put them on opposite ISO weeks.
+   */
+  const applyAlternatingWeeks = (parentId: string) => {
+    const allDays = [0, 1, 2, 3, 4, 5, 6];
+    setCustodyDrafts((prev) => {
+      const next = { ...prev };
+      const twoGuardians = parents.length === 2;
+
+      parents.forEach((parent) => {
+        if (parent.id !== parentId && !twoGuardians) return;
+        const base =
+          next[parent.id] ||
+          ({ days: [], dayTimeRanges: {}, weekPattern: "all" } as CustodyDraft);
+        const dayTimeRanges: Record<number, { start: string; end: string }> = {};
+        allDays.forEach((day) => {
+          dayTimeRanges[day] = base.dayTimeRanges[day] || {
+            start: "00:00",
+            end: "23:59",
+          };
+        });
+        const weekPattern: WeekPattern = twoGuardians
+          ? parent.id === parentId
+            ? "odd"
+            : "even"
+          : "odd";
+
+        next[parent.id] = {
+          ...base,
+          days: allDays,
+          dayTimeRanges,
+          weekPattern,
+        };
+      });
+
+      return next;
+    });
+  };
+
   const applyCustodyTemplate = (
     parentId: string,
     template: CustodyTemplate,
@@ -1226,6 +1282,15 @@ export default function Calendar({
     }
   };
 
+  // The combined calendar and Home summaries cache custody separately from this
+  // screen, so refresh them as soon as a schedule actually changes (DOP-153).
+  const refreshFamilyViews = () => {
+    void queryClient.invalidateQueries({ queryKey: ["familyCalendar"] });
+    void queryClient.invalidateQueries({ queryKey: ["todayFamily"] });
+    void queryClient.invalidateQueries({ queryKey: ["upcomingEvents"] });
+    void queryClient.invalidateQueries({ queryKey: ["children"] });
+  };
+
   const saveCustodySchedules = async () => {
     try {
       if (!validateCustodyDrafts(custodyDrafts)) return;
@@ -1267,6 +1332,7 @@ export default function Calendar({
 
       await applyCustodyDrafts(custodyDrafts);
       await fetchCustodySchedules();
+      refreshFamilyViews();
       setCustodyModalVisible(false);
     } catch (error) {
       console.error("Error saving custody schedules:", error);
@@ -1293,6 +1359,7 @@ export default function Calendar({
         .eq("id", request.id);
       if (error) throw error;
       await Promise.all([fetchCustodySchedules(), fetchCustodyChangeRequests()]);
+      refreshFamilyViews();
       Alert.alert("Approved", "The custody schedule has been updated.");
     } catch (error) {
       console.error("Error approving custody change request:", error);
@@ -3772,6 +3839,30 @@ export default function Calendar({
                           ? "Applies every week."
                           : `Applies on ${draft.weekPattern} ISO week numbers — this week is ${getWeekPatternForDate(new Date())}.`}
                       </Text>
+
+                      <View style={styles.templateRow}>
+                        <TouchableOpacity
+                          style={[
+                            styles.templateChip,
+                            {
+                              borderColor: parent.color,
+                              backgroundColor: isDarkMode
+                                ? `${parent.color}33`
+                                : `${parent.color}20`,
+                            },
+                          ]}
+                          onPress={() => applyAlternatingWeeks(parent.id)}
+                        >
+                          <Text
+                            style={[
+                              styles.templateChipText,
+                              { color: isDarkMode ? theme.text : theme.text },
+                            ]}
+                          >
+                            Alternate weeks
+                          </Text>
+                        </TouchableOpacity>
+                      </View>
 
                       <View style={styles.templateRow}>
                         <TouchableOpacity
