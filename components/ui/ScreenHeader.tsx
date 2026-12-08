@@ -1,6 +1,7 @@
 import React from "react";
 import { Pressable, View, type StyleProp, type ViewStyle } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import { useNavigation } from "@react-navigation/native";
 import { useRouter } from "expo-router";
 import { useTheme } from "@/hooks/useTheme";
 import { AppText } from "./AppText";
@@ -10,6 +11,12 @@ interface ScreenHeaderProps {
   subtitle?: string;
   onBack?: () => void;
   showBack?: boolean;
+  /**
+   * Where the back button goes when there is nothing to pop — e.g. the chat
+   * was opened straight from a notification and the list screen was never
+   * mounted underneath it (DOP-157).
+   */
+  backFallback?: string;
   right?: React.ReactNode;
   large?: boolean;
   style?: StyleProp<ViewStyle>;
@@ -24,15 +31,28 @@ export function ScreenHeader({
   subtitle,
   onBack,
   showBack = false,
+  backFallback,
   right,
   large = false,
   style,
 }: ScreenHeaderProps) {
   const { colors, spacing } = useTheme();
   const router = useRouter();
+  const navigation = useNavigation();
 
   const handleBack = () => {
     if (onBack) return onBack();
+    // Ask the current navigator, not the global history: a screen opened
+    // straight from a notification sits alone in a synthesized stack, where
+    // router.canGoBack() is true but back() pops nothing (DOP-157).
+    if (navigation.canGoBack()) {
+      navigation.goBack();
+      return;
+    }
+    if (backFallback) {
+      router.replace(backFallback as never);
+      return;
+    }
     if (router.canGoBack()) router.back();
   };
 

@@ -44,10 +44,12 @@ import {
   Alert,
   Clipboard,
   FlatList,
+  Image,
   KeyboardAvoidingView,
   Linking,
   Platform,
   Pressable,
+  ScrollView,
   TextInput,
   View,
 } from "react-native";
@@ -169,6 +171,11 @@ export default function ChatConversationScreen() {
 
   const [draft, setDraft] = useState("");
   const [uploadingAttachment, setUploadingAttachment] = useState(false);
+  // Photos/files chosen but not yet sent (DOP-156): they wait in the composer
+  // like Messenger, so picking an image never sends it by itself.
+  const [pendingMedia, setPendingMedia] = useState<
+    { uri: string; name: string; type: string }[]
+  >([]);
   const [choosingPhoto, setChoosingPhoto] = useState(false);
   const voice = useVoiceRecorder();
   const [manageOpen, setManageOpen] = useState(false);
@@ -309,7 +316,10 @@ export default function ChatConversationScreen() {
   }, [searchQuery]);
 
   useEffect(() => {
-    if (!currentUserId || !effectiveFriendId) return;
+    // A chat opened from a push has a conversationId but no friendId until
+    // the conversation query lands; live updates must not wait for that
+    // round-trip (DOP-157).
+    if (!currentUserId || (!conversationId && !effectiveFriendId)) return;
 
     markMessagesRead();
 
@@ -405,13 +415,14 @@ export default function ChatConversationScreen() {
     uri: string,
     name: string,
     type: string,
+    content = "",
   ) => {
     if (!conversationId) {
       Alert.alert(
         "Attachments need a saved chat",
         "Send a message first, then try again.",
       );
-      return;
+      return false;
     }
 
     setUploadingAttachment(true);
@@ -429,11 +440,13 @@ export default function ChatConversationScreen() {
       if (error) throw error;
 
       await sendMessage.mutateAsync({
-        content: "",
+        content,
         attachment: { path, type: contentType, name },
       });
+      return true;
     } catch {
       Alert.alert(t("chat.attachmentFailed"), t("chat.tryAgain"));
+      return false;
     } finally {
       setUploadingAttachment(false);
     }
@@ -445,15 +458,19 @@ export default function ChatConversationScreen() {
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ["images"],
       quality: 0.7,
+      allowsMultipleSelection: true,
     });
-    if (result.canceled || !result.assets[0]) return;
+    if (result.canceled || result.assets.length === 0) return;
 
-    const asset = result.assets[0];
-    await uploadAndSendAttachment(
-      asset.uri,
-      asset.fileName || `photo-${Date.now()}.jpg`,
-      asset.mimeType || "image/jpeg",
-    );
+    // Stage for review: nothing leaves the device until Send (DOP-156).
+    setPendingMedia((current) => [
+      ...current,
+      ...result.assets.map((asset) => ({
+        uri: asset.uri,
+        name: asset.fileName || `photo-${Date.now()}.jpg`,
+        type: asset.mimeType || "image/jpeg",
+      })),
+    ]);
   };
 
   const chooseChatPhoto = async () => {
@@ -499,11 +516,14 @@ export default function ChatConversationScreen() {
     if (result.canceled || !result.assets[0]) return;
 
     const asset = result.assets[0];
-    await uploadAndSendAttachment(
-      asset.uri,
-      asset.name,
-      asset.mimeType || "application/octet-stream",
-    );
+    setPendingMedia((current) => [
+      ...current,
+      {
+        uri: asset.uri,
+        name: asset.name,
+        type: asset.mimeType || "application/octet-stream",
+      },
+    ]);
   };
 
   const startVoiceMessage = async () => {
@@ -550,19 +570,55 @@ export default function ChatConversationScreen() {
 
   const handleSend = () => {
     const content = draft.trim();
-    if (!content || sendMessage.isPending || !effectiveFriendId) return;
+    if (sendMessage.isPending || uploadingAttachment || !effectiveFriendId) {
+      return;
+    }
+    if (!content && pendingMedia.length === 0) return;
+    if (pendingMedia.length > 0 && !conversationId) {
+      Alert.alert(
+        "Attachments need a saved chat",
+        "Send a message first, then try again.",
+      );
+      return;
+    }
+
     const replyTarget = replyingTo;
+    const media = pendingMedia;
     setDraft("");
     setReplyingTo(null);
-    sendMessage.mutate(
-      { content, replyToId: replyTarget?.id ?? null },
-      {
-        onError: () => {
-          setDraft(content);
-          if (replyTarget) setReplyingTo(replyTarget);
+    setPendingMedia([]);
+
+    if (media.length === 0) {
+      sendMessage.mutate(
+        { content, replyToId: replyTarget?.id ?? null },
+        {
+          onError: () => {
+            setDraft(content);
+            if (replyTarget) setReplyingTo(replyTarget);
+          },
         },
-      },
-    );
+      );
+      return;
+    }
+
+    // The caption rides on the first attachment; the rest follow as their own
+    // messages (DOP-156).
+    void (async () => {
+      for (let index = 0; index < media.length; index++) {
+        const item = media[index];
+        const sent = await uploadAndSendAttachment(
+          item.uri,
+          item.name,
+          item.type,
+          index === 0 ? content : "",
+        );
+        if (!sent) {
+          setDraft(content);
+          setPendingMedia(media.slice(index));
+          return;
+        }
+      }
+    })();
   };
 
   const toggleFriend = (id: string) => {
@@ -789,6 +845,7 @@ export default function ChatConversationScreen() {
         title={displayTitle}
         subtitle={participantLabel}
         showBack
+        backFallback="/(tabs)/friends"
         right={
           <View style={{ flexDirection: "row", gap: spacing.sm }}>
             <IconButton
@@ -986,6 +1043,115 @@ export default function ChatConversationScreen() {
             >
               <Ionicons name="close-circle" size={20} color={colors.inkTertiary} />
             </Pressable>
+          </View>
+        ) : null}
+
+        {pendingMedia.length > 0 ? (
+          <View
+            style={{
+              flexDirection: "row",
+              gap: spacing.sm,
+              marginHorizontal: spacing.lg,
+              marginBottom: 6,
+              maxWidth: 760,
+              width: "100%",
+              alignSelf: "center",
+            }}
+          >
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              style={{ flex: 1 }}
+              contentContainerStyle={{ gap: spacing.sm }}
+            >
+              {pendingMedia.map((media, index) => (
+                <View key={`${media.uri}-${index}`} style={{ position: "relative" }}>
+                  {media.type.startsWith("image/") ? (
+                    <Image
+                      source={{ uri: media.uri }}
+                      accessibilityLabel={`Photo to send: ${media.name}`}
+                      style={{
+                        width: 64,
+                        height: 64,
+                        borderRadius: radius.md,
+                        backgroundColor: colors.surfaceSunken,
+                      }}
+                      resizeMode="cover"
+                    />
+                  ) : (
+                    <View
+                      style={{
+                        width: 64,
+                        height: 64,
+                        borderRadius: radius.md,
+                        backgroundColor: colors.surface,
+                        borderWidth: 1,
+                        borderColor: colors.line,
+                        alignItems: "center",
+                        justifyContent: "center",
+                        paddingHorizontal: 4,
+                      }}
+                    >
+                      <Ionicons
+                        name="document-attach-outline"
+                        size={20}
+                        color={colors.primary}
+                      />
+                      <AppText variant="caption" tone="secondary" numberOfLines={1}>
+                        {media.name}
+                      </AppText>
+                    </View>
+                  )}
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Remove ${media.name}`}
+                    onPress={() =>
+                      setPendingMedia((current) =>
+                        current.filter((_, position) => position !== index),
+                      )
+                    }
+                    hitSlop={6}
+                    style={{
+                      position: "absolute",
+                      top: -6,
+                      right: -6,
+                      width: 22,
+                      height: 22,
+                      borderRadius: 11,
+                      backgroundColor: colors.ink,
+                      alignItems: "center",
+                      justifyContent: "center",
+                    }}
+                  >
+                    <Ionicons name="close" size={14} color={colors.canvas} />
+                  </Pressable>
+                </View>
+              ))}
+            </ScrollView>
+            {!draft.trim() ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Send message"
+                onPress={handleSend}
+                disabled={sendMessage.isPending || uploadingAttachment}
+                style={{
+                  width: 44,
+                  height: 44,
+                  borderRadius: 22,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  backgroundColor: bubbleColor,
+                  opacity: sendMessage.isPending || uploadingAttachment ? 0.4 : 1,
+                  alignSelf: "flex-end",
+                }}
+              >
+                <Ionicons
+                  name={uploadingAttachment ? "hourglass-outline" : "arrow-up"}
+                  size={22}
+                  color={onBubbleColor}
+                />
+              </Pressable>
+            ) : null}
           </View>
         ) : null}
 

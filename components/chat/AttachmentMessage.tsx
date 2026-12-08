@@ -3,6 +3,7 @@ import { useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
 import React, { useEffect, useState } from "react";
 import { Image, Linking, Pressable, View } from "react-native";
 import { AppText } from "@/components/ui/AppText";
+import { ImageViewer } from "@/components/chat/ImageViewer";
 import { useTheme } from "@/hooks/useTheme";
 import type { Message } from "@/lib/types";
 import { supabase } from "@/lib/supabase";
@@ -25,6 +26,7 @@ export function AttachmentMessage({
   const { colors, radius, spacing } = useTheme();
   const [signedUrl, setSignedUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+  const [viewerUrl, setViewerUrl] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -64,7 +66,7 @@ export function AttachmentMessage({
   const isImage = (message.attachment_type ?? "").startsWith("image/");
   const name = message.attachment_name || "Attachment";
 
-  const open = async () => {
+  const openFile = async () => {
     if (!signedUrl) return;
     try {
       await Linking.openURL(signedUrl);
@@ -74,44 +76,53 @@ export function AttachmentMessage({
   };
 
   if (isImage) {
+    // Full-screen viewer, not the web browser (DOP-158).
     return (
-      <Pressable
-        accessibilityRole="imagebutton"
-        accessibilityLabel={`Open image ${name}`}
-        onPress={open}
-        disabled={!signedUrl}
-        style={{ marginBottom: message.content ? spacing.sm : 0 }}
-      >
-        {signedUrl ? (
-          <Image
-            source={{ uri: signedUrl }}
-            style={{
-              width: 210,
-              height: 160,
-              borderRadius: radius.md,
-              backgroundColor: colors.surfaceSunken,
-            }}
-            resizeMode="cover"
-          />
-        ) : (
-          <View
-            style={{
-              width: 210,
-              height: 160,
-              borderRadius: radius.md,
-              backgroundColor: colors.surfaceSunken,
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <Ionicons
-              name={failed ? "alert-circle-outline" : "image-outline"}
-              size={26}
-              color={colors.inkSecondary}
+      <>
+        <Pressable
+          accessibilityRole="imagebutton"
+          accessibilityLabel={`Open image ${name}`}
+          accessibilityHint="Shows the image full screen"
+          onPress={() => signedUrl && setViewerUrl(signedUrl)}
+          disabled={!signedUrl}
+          style={{ marginBottom: message.content ? spacing.sm : 0 }}
+        >
+          {signedUrl ? (
+            <Image
+              source={{ uri: signedUrl }}
+              style={{
+                width: 210,
+                height: 160,
+                borderRadius: radius.md,
+                backgroundColor: colors.surfaceSunken,
+              }}
+              resizeMode="cover"
             />
-          </View>
-        )}
-      </Pressable>
+          ) : (
+            <View
+              style={{
+                width: 210,
+                height: 160,
+                borderRadius: radius.md,
+                backgroundColor: colors.surfaceSunken,
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <Ionicons
+                name={failed ? "alert-circle-outline" : "image-outline"}
+                size={26}
+                color={colors.inkSecondary}
+              />
+            </View>
+          )}
+        </Pressable>
+        <ImageViewer
+          url={viewerUrl}
+          name={name}
+          onClose={() => setViewerUrl(null)}
+        />
+      </>
     );
   }
 
@@ -119,7 +130,7 @@ export function AttachmentMessage({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`Open file ${name}`}
-      onPress={open}
+      onPress={openFile}
       disabled={!signedUrl}
       style={{
         flexDirection: "row",
