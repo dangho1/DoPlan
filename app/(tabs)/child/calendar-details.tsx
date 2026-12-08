@@ -39,7 +39,7 @@ import {
   CUSTODY_OVERRIDE_THIRD_PARTY_COLOR,
   PARENT_COLOR_FALLBACKS,
 } from "@/constants/ParentColors";
-import { supabase } from "@/lib/supabase";
+import { rpcUntyped, supabase } from "@/lib/supabase";
 import { eventLink } from "@/lib/appLinks";
 import { getHolidayForDate } from "@/lib/holidays";
 import { parseIcs } from "@/lib/icsImport";
@@ -263,6 +263,8 @@ export default function Calendar({
   const [custodyChangeRequests, setCustodyChangeRequests] = useState<
     CustodyScheduleChangeRequest[]
   >([]);
+  const [ownPendingProposal, setOwnPendingProposal] = useState(false);
+  const [custodyRequestBusy, setCustodyRequestBusy] = useState(false);
   const [custodyOverrides, setCustodyOverrides] = useState<CustodyOverride[]>(
     [],
   );
@@ -279,6 +281,50 @@ export default function Calendar({
     EMPTY_OVERRIDE_DRAFT,
   );
   const [overrideSaving, setOverrideSaving] = useState(false);
+
+  // Search on the calendar page itself, not just on Home (DOP-162).
+  const [calendarSearchOpen, setCalendarSearchOpen] = useState(false);
+  const [calendarSearchTerm, setCalendarSearchTerm] = useState("");
+  const [calendarContactHits, setCalendarContactHits] = useState<
+    { id: string; name: string; role: string | null }[]
+  >([]);
+  const calendarSearchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const runCalendarSearch = (term: string) => {
+    setCalendarSearchTerm(term);
+    if (calendarSearchTimer.current) clearTimeout(calendarSearchTimer.current);
+
+    const trimmed = term.trim();
+    if (trimmed.length < 2) {
+      setCalendarContactHits([]);
+      return;
+    }
+
+    calendarSearchTimer.current = setTimeout(async () => {
+      try {
+        const { data } = await supabase
+          .from("contacts")
+          .select("id, name, role")
+          .eq("child_id", resolvedChildId)
+          .ilike("name", `%${trimmed}%`)
+          .limit(6);
+        setCalendarContactHits(
+          (data ?? []) as { id: string; name: string; role: string | null }[],
+        );
+      } catch {
+        setCalendarContactHits([]);
+      }
+    }, 250);
+  };
+
+  const jumpCalendarToDate = (date: Date) => {
+    setCalendarSearchOpen(false);
+    setCalendarSearchTerm("");
+    setCalendarContactHits([]);
+    setSelectedDate(date);
+    setCurrentMonth(new Date(date.getFullYear(), date.getMonth(), 1));
+    setWeekStart(startOfWeek(date));
+  };
 
   const dayContentTranslateX = useRef(new Animated.Value(0)).current;
   const transitionContentTranslateX = useRef(new Animated.Value(0)).current;
@@ -300,6 +346,72 @@ export default function Calendar({
   useEffect(() => {
     loadData();
   }, [resolvedChildId, currentMonth]);
+
+  // The old fetch-only-on-mount model left this calendar showing stale
+  // custody weeks after the other guardian approved a proposal, and made
+  // incoming proposals invisible until a full remount (DOP-159, DOP-164,
+  // DOP-165). Mirror the realtime invalidations CombinedCalendar already
+  // gets by refetching the affected slices as their rows change.
+  useEffect(() => {
+    if (!resolvedChildId) return;
+
+    const channel = supabase
+      .channel(`child-calendar-${resolvedChildId}-${Date.now()}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "custody_schedule_change_requests",
+          filter: `child_id=eq.${resolvedChildId}`,
+        },
+        () => {
+          void fetchCustodyChangeRequests();
+        },
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "custody_schedules",
+          filter: `child_id=eq.${resolvedChildId}`,
+        },
+        () => {
+          void fetchCustodySchedules();
+        },
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "custody_overrides",
+          filter: `child_id=eq.${resolvedChildId}`,
+        },
+        () => {
+          void fetchCustodyOverrides();
+        },
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "calendar_events",
+          filter: `child_id=eq.${resolvedChildId}`,
+        },
+        () => {
+          void fetchEvents();
+        },
+      )
+      .subscribe();
+
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resolvedChildId]);
 
   // Opened straight from the child page (DOP-153) instead of digging through
   // the calendar's add menu.
@@ -599,8 +711,14 @@ export default function Calendar({
       const { data: userData } = await supabase.auth.getUser();
       const currentUserId = userData?.user?.id;
 
+      const rows = (data || []) as any[];
+      // The sender sees a "waiting for approval" note instead of nothing at
+      // all (DOP-159: "han får ingen förfrågan" was only half the story — the
+      // proposer saw no trace of their own proposal either).
+      setOwnPendingProposal(rows.some((request) => request.requested_by === currentUserId));
+
       setCustodyChangeRequests(
-        ((data || []) as any[])
+        rows
           .filter((request) => request.requested_by !== currentUserId)
           .map((request) => ({
           ...request,
@@ -1310,6 +1428,15 @@ export default function Calendar({
         parents.some((parent) => parent.id !== currentUserId);
 
       if (requiresApproval) {
+        // Replace any proposal I still have pending, so the other guardian
+        // only ever sees my latest plan (DOP-164).
+        await supabase
+          .from("custody_schedule_change_requests")
+          .delete()
+          .eq("child_id", resolvedChildId)
+          .eq("requested_by", currentUserId)
+          .eq("status", "pending");
+
         const { error } = await supabase
           .from("custody_schedule_change_requests")
           .insert({
@@ -1350,34 +1477,90 @@ export default function Calendar({
   const approveCustodyChangeRequest = async (
     request: CustodyScheduleChangeRequest,
   ) => {
+    if (custodyRequestBusy) return;
+    setCustodyRequestBusy(true);
     try {
       if (!validateCustodyDrafts(request.proposed_schedules)) return;
-      await applyCustodyDrafts(request.proposed_schedules);
-      const { error } = await supabase
-        .from("custody_schedule_change_requests")
-        .update({ status: "approved", reviewed_at: new Date().toISOString() })
-        .eq("id", request.id);
-      if (error) throw error;
+
+      // Apply atomically on the server: one transaction that claims the
+      // request and rewrites custody_schedules together, so a failure can
+      // never leave a proposal pending with a half-applied schedule (the
+      // "approve again and it still doesn't land in the calendar" loop,
+      // DOP-164). Falls back to the previous client-side sequence if the
+      // function has not been deployed yet.
+      const { data: outcome, error: rpcError } = await rpcUntyped<{
+        status?: string;
+      }>(
+        "approve_custody_schedule_change_request",
+        { p_request: request.id },
+      );
+
+      if (rpcError) {
+        const message = rpcError.message ?? "";
+        const missingFunction =
+          rpcError.code === "PGRS-2" ||
+          message.includes("approve_custody_schedule_change_request") ||
+          message.includes("schema cache");
+        if (!missingFunction) throw rpcError;
+
+        await applyCustodyDrafts(request.proposed_schedules);
+        const { error } = await supabase
+          .from("custody_schedule_change_requests")
+          .update({ status: "approved", reviewed_at: new Date().toISOString() })
+          .eq("id", request.id)
+          .eq("status", "pending");
+        if (error) throw error;
+      } else {
+        const status = (outcome as { status?: string } | null)?.status;
+        if (status === "not_found") {
+          // Already reviewed (double tap or the other guardian got there
+          // first): resync and say nothing alarming.
+          await Promise.all([
+            fetchCustodySchedules(),
+            fetchCustodyChangeRequests(),
+          ]);
+          refreshFamilyViews();
+          return;
+        }
+        if (status !== "approved") {
+          throw new Error(`approve status ${status ?? "error"}`);
+        }
+      }
+
       await Promise.all([fetchCustodySchedules(), fetchCustodyChangeRequests()]);
       refreshFamilyViews();
       Alert.alert("Approved", "The custody schedule has been updated.");
     } catch (error) {
       console.error("Error approving custody change request:", error);
+      if (isMissingWeekPatternColumnError(error)) {
+        Alert.alert(
+          "Database update needed",
+          "Run the custody schedule migration SQL first to enable every-other-week settings.",
+        );
+        return;
+      }
       Alert.alert("Error", "Failed to approve custody schedule change.");
+    } finally {
+      setCustodyRequestBusy(false);
     }
   };
 
   const rejectCustodyChangeRequest = async (requestId: string) => {
+    if (custodyRequestBusy) return;
+    setCustodyRequestBusy(true);
     try {
       const { error } = await supabase
         .from("custody_schedule_change_requests")
         .update({ status: "rejected", reviewed_at: new Date().toISOString() })
-        .eq("id", requestId);
+        .eq("id", requestId)
+        .eq("status", "pending");
       if (error) throw error;
       await fetchCustodyChangeRequests();
     } catch (error) {
       console.error("Error rejecting custody change request:", error);
       Alert.alert("Error", "Failed to reject custody schedule change.");
+    } finally {
+      setCustodyRequestBusy(false);
     }
   };
 
@@ -3002,6 +3185,22 @@ export default function Calendar({
           </View>
           <TouchableOpacity
             onPress={() => {
+              setCalendarSearchOpen((open) => !open);
+              setCalendarSearchTerm("");
+              setCalendarContactHits([]);
+            }}
+            style={[styles.todayButton, { backgroundColor: theme.primarySoft }]}
+            accessibilityRole="button"
+            accessibilityLabel={calendarSearchOpen ? "Close calendar search" : "Search the calendar"}
+          >
+            <Ionicons
+              name={calendarSearchOpen ? "close-outline" : "search-outline"}
+              size={18}
+              color={theme.tint}
+            />
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => {
               setCurrentMonth(new Date());
               setWeekStart(startOfWeek(new Date()));
             }}
@@ -3100,6 +3299,189 @@ export default function Calendar({
           </View>
         ) : null}
       </View>
+
+      {calendarSearchOpen ? (
+        <View
+          style={{
+            marginHorizontal: spacing.lg,
+            marginBottom: spacing.sm,
+            maxWidth: 760,
+            width: "100%",
+            alignSelf: "center",
+            gap: spacing.sm,
+          }}
+        >
+          <Field
+            label=""
+            value={calendarSearchTerm}
+            onChangeText={runCalendarSearch}
+            placeholder="Search events, activities and contacts"
+            icon="search-outline"
+            autoCapitalize="none"
+            autoFocus
+            containerStyle={{ marginBottom: 0 }}
+          />
+          {calendarSearchTerm.trim().length >= 2 ? (
+            <View
+              style={{
+                gap: 2,
+                padding: spacing.sm,
+                borderRadius: 12,
+                borderWidth: 1,
+                borderColor: theme.border,
+                backgroundColor: theme.background,
+              }}
+            >
+              {events
+                .filter((event) =>
+                  (event.activity_name ?? "")
+                    .toLowerCase()
+                    .includes(calendarSearchTerm.trim().toLowerCase()),
+                )
+                .slice(0, 8)
+                .map((event) => (
+                  <TouchableOpacity
+                    key={event.id}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Go to event ${event.activity_name}`}
+                    onPress={() => jumpCalendarToDate(new Date(event.start_time))}
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: spacing.sm,
+                      paddingVertical: 8,
+                    }}
+                  >
+                    <Ionicons name="calendar-outline" size={16} color={theme.tint} />
+                    <AppText variant="footnote" style={{ flex: 1 }} numberOfLines={1}>
+                      {event.activity_name}
+                    </AppText>
+                    <AppText variant="caption" tone="secondary">
+                      {new Date(event.start_time).toLocaleDateString(undefined, {
+                        month: "short",
+                        day: "numeric",
+                      })}
+                    </AppText>
+                  </TouchableOpacity>
+                ))}
+              {recurringActivities
+                .filter((activity) =>
+                  (activity.activity_name ?? "")
+                    .toLowerCase()
+                    .includes(calendarSearchTerm.trim().toLowerCase()),
+                )
+                .slice(0, 6)
+                .map((activity) => (
+                  <TouchableOpacity
+                    key={`activity-${activity.id}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Go to next ${activity.activity_name}`}
+                    onPress={() => {
+                      const next = nextOccurrence(
+                        activity.days_of_week ?? [],
+                        () => (activity.start_time ?? "").slice(0, 5),
+                      );
+                      if (next) jumpCalendarToDate(next);
+                    }}
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: spacing.sm,
+                      paddingVertical: 8,
+                    }}
+                  >
+                    <Ionicons name="repeat-outline" size={16} color={theme.tint} />
+                    <AppText variant="footnote" style={{ flex: 1 }} numberOfLines={1}>
+                      {activity.activity_name}
+                    </AppText>
+                    <AppText variant="caption" tone="secondary">
+                      Weekly
+                    </AppText>
+                  </TouchableOpacity>
+                ))}
+              {calendarContactHits.map((contact) => (
+                <TouchableOpacity
+                  key={`contact-${contact.id}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Open contact ${contact.name}`}
+                  onPress={() =>
+                    router.push({
+                      pathname: "/child/contacts",
+                      params: {
+                        childId: resolvedChildId,
+                        childName: resolvedChildName,
+                      },
+                    })
+                  }
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: spacing.sm,
+                    paddingVertical: 8,
+                  }}
+                >
+                  <Ionicons name="people-outline" size={16} color={theme.tint} />
+                  <AppText variant="footnote" style={{ flex: 1 }} numberOfLines={1}>
+                    {contact.name}
+                  </AppText>
+                  <AppText variant="caption" tone="secondary" numberOfLines={1}>
+                    {contact.role ?? "Contact"}
+                  </AppText>
+                </TouchableOpacity>
+              ))}
+              {(() => {
+                const needle = calendarSearchTerm.trim().toLowerCase();
+                const hasEventHit = events.some((event) =>
+                  (event.activity_name ?? "").toLowerCase().includes(needle),
+                );
+                const hasActivityHit = recurringActivities.some((activity) =>
+                  (activity.activity_name ?? "").toLowerCase().includes(needle),
+                );
+                return !hasEventHit && !hasActivityHit && calendarContactHits.length === 0 ? (
+                  <AppText variant="footnote" tone="secondary" style={{ paddingVertical: 8 }}>
+                    No matches.
+                  </AppText>
+                ) : null;
+              })()}
+            </View>
+          ) : null}
+        </View>
+      ) : null}
+
+      {/* Pending proposals surfaced on the calendar itself, not only deep
+          inside the custody modal (DOP-159). */}
+      {custodyChangeRequests.length > 0 ? (
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel="Review a proposed custody schedule change"
+          onPress={() => setCustodyModalVisible(true)}
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: spacing.sm,
+            marginHorizontal: spacing.lg,
+            marginBottom: spacing.sm,
+            padding: spacing.md,
+            borderRadius: 12,
+            backgroundColor: colors.primarySoft,
+            borderWidth: 1,
+            borderColor: colors.primary,
+            maxWidth: 760,
+            width: "100%",
+            alignSelf: "center",
+          }}
+        >
+          <Ionicons name="clipboard-outline" size={20} color={colors.primary} />
+          <AppText variant="footnote" style={{ flex: 1 }}>
+            {custodyChangeRequests.length === 1
+              ? "A guardian proposed a new custody schedule."
+              : `${custodyChangeRequests.length} custody proposals are waiting for you.`}
+          </AppText>
+          <AppText variant="caption" tone="primary" weight="600">
+            Review
+          </AppText>
+        </TouchableOpacity>
+      ) : null}
 
       {/* Calendar Grid */}
       {calendarMode === "month" ? (
@@ -3672,6 +4054,31 @@ export default function Calendar({
           />
         }
       >
+
+            {ownPendingProposal && custodyChangeRequests.length === 0 ? (
+              <View
+                style={[
+                  styles.changeRequestPanel,
+                  {
+                    backgroundColor: colors.surfaceSunken ?? colors.primarySoft,
+                    borderColor: colors.line,
+                  },
+                ]}
+              >
+                <Text style={[styles.changeRequestTitle, { color: theme.text }]}>
+                  Proposal waiting
+                </Text>
+                <Text
+                  style={[
+                    styles.changeRequestText,
+                    { color: isDarkMode ? theme.textSecondary : theme.textLight },
+                  ]}
+                >
+                  Your latest custody proposal has been sent and is waiting for
+                  the other guardian to approve it.
+                </Text>
+              </View>
+            ) : null}
 
             {custodyChangeRequests.length > 0 && (
               <View
