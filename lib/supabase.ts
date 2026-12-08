@@ -20,6 +20,23 @@ export const supabase = createClient<Database>(
   },
 );
 
+/**
+ * Call a Postgres function that is not in the generated `database.types.ts`
+ * yet (the codegen lags migrations). Same behavior as `supabase.rpc`, with
+ * loose typing instead of a fake name cast.
+ */
+export async function rpcUntyped<T = unknown>(
+  name: string,
+  args: Record<string, unknown>,
+): Promise<{ data: T | null; error: { message?: string; code?: string } | null }> {
+  return (
+    supabase.rpc as unknown as (
+      fn: string,
+      params: Record<string, unknown>,
+    ) => Promise<{ data: T | null; error: { message?: string; code?: string } | null }>
+  )(name, args);
+}
+
 // Tells Supabase Auth to continuously refresh the session automatically
 // if the app is in the foreground. When this is added, you will continue
 // to receive `onAuthStateChange` events with the `TOKEN_REFRESHED` or

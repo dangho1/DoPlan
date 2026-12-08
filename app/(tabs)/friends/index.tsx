@@ -27,7 +27,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
 import { useRouter } from "expo-router";
 import { useQueryClient } from "@tanstack/react-query";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Alert, Pressable, RefreshControl, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
@@ -101,6 +101,8 @@ export default function FriendshipsScreen() {
   const [mode, setMode] = useState<Mode>("chats");
   const [newChatOpen, setNewChatOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  // Text filter over the lists on this screen (DOP-160).
+  const [listFilter, setListFilter] = useState("");
   const [selectedFriendIds, setSelectedFriendIds] = useState<string[]>([]);
   const [chatTitle, setChatTitle] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
@@ -236,6 +238,42 @@ export default function FriendshipsScreen() {
 
   const requestsCount = requests.length + sentRequests.length;
 
+  // DOP-160: one search field filters whatever list the tab is showing.
+  const filterNeedle = listFilter.trim().toLowerCase();
+  const visibleConversations = useMemo(
+    () =>
+      !filterNeedle
+        ? conversations
+        : conversations.filter((conversation) =>
+            [conversation.title, conversation.other_participant_name]
+              .filter(Boolean)
+              .some((value) => value!.toLowerCase().includes(filterNeedle)),
+          ),
+    [conversations, filterNeedle],
+  );
+  const visibleFriends = useMemo(
+    () =>
+      !filterNeedle
+        ? friends
+        : friends.filter((friend) =>
+            [friend.display_name, friend.username]
+              .filter(Boolean)
+              .some((value) => value!.toLowerCase().includes(filterNeedle)),
+          ),
+    [friends, filterNeedle],
+  );
+  const matchesFilter = (name?: string | null, username?: string | null) =>
+    !filterNeedle ||
+    [name, username]
+      .filter(Boolean)
+      .some((value) => value!.toLowerCase().includes(filterNeedle));
+  const visibleRequests = requests.filter((request) =>
+    matchesFilter(request.display_name, request.username),
+  );
+  const visibleSentRequests = sentRequests.filter((request) =>
+    matchesFilter(request.display_name, request.username),
+  );
+
   return (
     <View style={{ flex: 1, backgroundColor: colors.canvas, paddingTop: insets.top }}>
       <ScreenHeader
@@ -267,6 +305,18 @@ export default function FriendshipsScreen() {
             { value: "requests", label: "Requests", count: requestsCount },
             { value: "friends", label: "Friends", count: friends.length },
           ]}
+        />
+      </View>
+
+      <View style={{ paddingHorizontal: spacing.xl, marginBottom: spacing.md }}>
+        <Field
+          label=""
+          value={listFilter}
+          onChangeText={setListFilter}
+          placeholder="Search chats and people"
+          icon="search-outline"
+          autoCapitalize="none"
+          containerStyle={{ marginBottom: 0 }}
         />
       </View>
 
@@ -317,8 +367,12 @@ export default function FriendshipsScreen() {
               actionLabel={friends.length ? "New chat" : "Find someone"}
               onAction={() => (friends.length ? openNewChat() : setSearchOpen(true))}
             />
+          ) : visibleConversations.length === 0 ? (
+            <AppText variant="footnote" tone="secondary" style={{ paddingVertical: spacing.md }}>
+              No chats match “{listFilter.trim()}”.
+            </AppText>
           ) : (
-            conversations.map((conversation) => {
+            visibleConversations.map((conversation) => {
               const name = conversation.title || conversation.other_participant_name || "Chat";
               const unread = conversation.unread_count ?? 0;
               return (
@@ -411,12 +465,21 @@ export default function FriendshipsScreen() {
               />
             ) : null}
 
+            {filterNeedle &&
+            visibleRequests.length === 0 &&
+            visibleSentRequests.length === 0 &&
+            requestsCount > 0 ? (
+              <AppText variant="footnote" tone="secondary" style={{ paddingVertical: spacing.md }}>
+                No requests match “{listFilter.trim()}”.
+              </AppText>
+            ) : null}
+
             {requests.length > 0 ? (
               <>
                 <AppText variant="subhead" style={{ marginBottom: spacing.md }}>
                   Received
                 </AppText>
-                {requests.map((request: FriendRequest) => (
+                {visibleRequests.map((request: FriendRequest) => (
                   <View
                     key={request.friendship_id}
                     style={{
@@ -471,7 +534,7 @@ export default function FriendshipsScreen() {
                 >
                   Sent
                 </AppText>
-                {sentRequests.map((request: FriendRequest) => (
+                {visibleSentRequests.map((request: FriendRequest) => (
                   <View
                     key={request.friendship_id}
                     style={{
@@ -512,8 +575,12 @@ export default function FriendshipsScreen() {
             actionLabel="Find someone"
             onAction={() => setSearchOpen(true)}
           />
+        ) : visibleFriends.length === 0 ? (
+          <AppText variant="footnote" tone="secondary" style={{ paddingVertical: spacing.md }}>
+            No people match “{listFilter.trim()}”.
+          </AppText>
         ) : (
-          friends.map((friend) => (
+          visibleFriends.map((friend) => (
             <Pressable
               key={friend.user_id}
               accessibilityRole="button"
@@ -610,7 +677,7 @@ export default function FriendshipsScreen() {
         visible={searchOpen}
         onClose={() => setSearchOpen(false)}
         title="Add a person"
-        subtitle="Search by name, or enter an exact email."
+        subtitle="Search by name or @username, or enter an exact email."
         footer={<Button label="Search" loading={searching} onPress={searchUsers} />}
       >
         <Field
@@ -621,7 +688,7 @@ export default function FriendshipsScreen() {
             setSearchError(null);
           }}
           error={searchError}
-          placeholder="e.g. Anna or anna@example.com"
+          placeholder="e.g. Anna, @anna24 or anna@example.com"
           autoCapitalize="none"
           autoCorrect={false}
           autoFocus

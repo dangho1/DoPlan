@@ -3,12 +3,15 @@ import { useAddChild, useChildren } from "@/hooks/queries/useChildren";
 import {
   useGuardianCounts,
   useInviteChildGuardian,
+  useInviteChildGuardianById,
 } from "@/hooks/queries/useChildInvites";
 import { useUpcomingEvents } from "@/hooks/queries/useUpcomingEvents";
 import { useUserProfile } from "@/hooks/queries/useUserProfile";
 import { useTheme } from "@/hooks/useTheme";
 import { useLanguage } from "@/lib/i18n";
-import type { Child } from "@/lib/types";
+import type { Child, UserSearchResult } from "@/lib/types";
+import { looksLikeEmail, searchProfiles } from "@/lib/profileSearch";
+import { CoParentSuggestions } from "../../components/CoParentSuggestions";
 import { Ionicons } from "@expo/vector-icons";
 import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
 import { useRouter } from "expo-router";
@@ -169,6 +172,7 @@ export default function HomeScreen() {
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteError, setInviteError] = useState<string | null>(null);
   const [inviteSent, setInviteSent] = useState<string | null>(null);
+  const [inviteMatches, setInviteMatches] = useState<UserSearchResult[]>([]);
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
@@ -181,6 +185,7 @@ export default function HomeScreen() {
     searchTerm,
   );
   const inviteGuardian = useInviteChildGuardian(inviteChild?.id);
+  const inviteGuardianById = useInviteChildGuardianById(inviteChild?.id);
 
   const childWithoutCoParent = children.find(
     (child) => (guardianCounts[child.id] ?? 1) <= 1,
@@ -247,32 +252,73 @@ export default function HomeScreen() {
     setInviteEmail("");
     setInviteError(null);
     setInviteSent(null);
+    setInviteMatches([]);
+  };
+
+  const describeInviteStatus = (
+    status: string,
+    displayName?: string,
+  ): boolean => {
+    if (status === "invited") {
+      setInviteSent(
+        `${displayName ?? "They"} will see the invite next time they open DoPlan.`,
+      );
+      setInviteEmail("");
+      setInviteMatches([]);
+      return true;
+    }
+    if (status === "already_guardian") {
+      setInviteError("They already have access.");
+    } else if (status === "not_found") {
+      setInviteError("No DoPlan account uses that email.");
+    } else {
+      setInviteError("Couldn't send the invite. Please try again.");
+    }
+    return false;
+  };
+
+  const inviteResolvedUser = async (userIdToInvite: string, name: string) => {
+    try {
+      const { status, displayName } = await inviteGuardianById.mutateAsync(
+        userIdToInvite,
+      );
+      if (!describeInviteStatus(status, displayName ?? name)) return;
+    } catch {
+      setInviteError("Couldn't send the invite. Please try again.");
+    }
   };
 
   const handleInvite = async () => {
-    if (!inviteEmail.trim()) {
-      setInviteError("Enter the email they signed up with.");
+    const value = inviteEmail.trim();
+    if (!value) {
+      setInviteError("Enter an email or @username.");
       return;
     }
 
     setInviteError(null);
-    try {
-      const { status, displayName } = await inviteGuardian.mutateAsync(
-        inviteEmail.trim(),
-      );
+    setInviteSent(null);
+    setInviteMatches([]);
 
-      if (status === "invited") {
-        setInviteSent(
-          `${displayName ?? "They"} will see the invite next time they open DoPlan.`,
-        );
-        setInviteEmail("");
-      } else if (status === "already_guardian") {
-        setInviteError("They already have access.");
-      } else if (status === "not_found") {
-        setInviteError("No DoPlan account uses that email.");
-      } else {
-        setInviteError("Couldn't send the invite. Please try again.");
+    try {
+      if (looksLikeEmail(value)) {
+        const { status, displayName } = await inviteGuardian.mutateAsync(value);
+        describeInviteStatus(status, displayName);
+        return;
       }
+
+      // DOP-166: an @handle (or plain username) is a first-class way to
+      // find someone, not just an e-mail.
+      const results = await searchProfiles(value, userId ?? "");
+      if (results.length === 0) {
+        setInviteError("No DoPlan account uses that email or username.");
+        return;
+      }
+      if (results.length === 1) {
+        await inviteResolvedUser(results[0].user_id, results[0].display_name);
+        return;
+      }
+      setInviteMatches(results);
+      setInviteError(`Which “${value}” did you mean? Pick one below.`);
     } catch {
       setInviteError("Couldn't send the invite. Please try again.");
     }
@@ -580,28 +626,62 @@ export default function HomeScreen() {
         }
       >
         <Field
-          label="Their email"
+          label="Email or @username"
           value={inviteEmail}
           onChangeText={(value) => {
             setInviteEmail(value);
             setInviteError(null);
+            setInviteSent(null);
           }}
           error={inviteError}
-          keyboardType="email-address"
           autoCapitalize="none"
           autoCorrect={false}
-          placeholder="parent@example.com"
+          placeholder="parent@example.com or @username"
           icon="mail-outline"
+          onSubmitEditing={handleInvite}
+          returnKeyType="search"
         />
         <AppText variant="footnote" tone="secondary">
           They must already have a DoPlan account. Access starts only when they
           accept.
         </AppText>
+        {inviteMatches.map((match) => (
+          <Pressable
+            key={match.user_id}
+            accessibilityRole="button"
+            accessibilityLabel={`Invite ${match.display_name}`}
+            onPress={() =>
+              void inviteResolvedUser(match.user_id, match.display_name)
+            }
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: spacing.md,
+              paddingVertical: spacing.md,
+              borderBottomWidth: 1,
+              borderBottomColor: colors.line,
+            }}
+          >
+            <Avatar uri={match.avatar_url} name={match.display_name} size={38} />
+            <AppText variant="callout" style={{ flex: 1 }}>
+              {match.display_name}
+              {match.username ? ` · @${match.username}` : ""}
+            </AppText>
+            <Ionicons name="person-add-outline" size={20} color={colors.primary} />
+          </Pressable>
+        ))}
         {inviteSent ? (
           <AppText variant="footnote" tone="primary" style={{ marginTop: spacing.md }}>
             {inviteSent}
           </AppText>
         ) : null}
+        <CoParentSuggestions
+          userId={userId}
+          childId={inviteChild?.id}
+          onInvited={(name) =>
+            setInviteSent(`${name} will see the invite next time they open DoPlan.`)
+          }
+        />
         <Button
           label="Not now"
           variant="ghost"

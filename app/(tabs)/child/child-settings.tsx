@@ -6,9 +6,12 @@ import { useDeleteChild } from "@/hooks/queries/useChildren";
 import {
   useChildGuardianInvites,
   useInviteChildGuardian,
+  useInviteChildGuardianById,
   useRevokeChildInvite,
 } from "@/hooks/queries/useChildInvites";
-import type { Child } from "@/lib/types";
+import type { Child, UserSearchResult } from "@/lib/types";
+import { looksLikeEmail, searchProfiles } from "@/lib/profileSearch";
+import { CoParentSuggestions } from "@/components/CoParentSuggestions";
 import { useQueryClient } from "@tanstack/react-query";
 import { Ionicons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
@@ -71,6 +74,7 @@ export default function ChildSettings({
   const deleteChild = useDeleteChild(currentUser?.id);
   const queryClient = useQueryClient();
   const inviteGuardian = useInviteChildGuardian(resolvedChildId);
+  const inviteGuardianById = useInviteChildGuardianById(resolvedChildId);
   const { data: pendingInvites = [] } = useChildGuardianInvites(resolvedChildId);
   const revokeInvite = useRevokeChildInvite(resolvedChildId);
 
@@ -80,6 +84,7 @@ export default function ChildSettings({
   const [searching, setSearching] = useState(false);
   const [parentError, setParentError] = useState<string | null>(null);
   const [inviteNotice, setInviteNotice] = useState<string | null>(null);
+  const [inviteMatches, setInviteMatches] = useState<UserSearchResult[]>([]);
 
   const [editingChild, setEditingChild] = useState(false);
   const [currentChildName, setCurrentChildName] = useState(initialChildName);
@@ -251,34 +256,76 @@ export default function ChildSettings({
     onChildUpdated?.();
   };
 
+  const describeInviteStatus = (
+    status: string,
+    displayName?: string,
+  ): boolean => {
+    if (status === "invited") {
+      setSearchEmail("");
+      setInviteMatches([]);
+      setInviteNotice(
+        `${displayName ?? "They"} will see your invite next time they open DoPlan.`,
+      );
+      return true;
+    }
+    if (status === "already_guardian") {
+      setParentError("They already have access.");
+    } else if (status === "not_found") {
+      setParentError("No DoPlan account uses that email.");
+    } else if (status === "not_allowed") {
+      setParentError("You can't invite guardians for this child.");
+    } else {
+      setParentError("Couldn't send the invite. Please try again.");
+    }
+    return false;
+  };
+
+  const inviteResolvedUser = async (userIdToInvite: string, name: string) => {
+    setSearching(true);
+    setParentError(null);
+    try {
+      const { status, displayName } = await inviteGuardianById.mutateAsync(
+        userIdToInvite,
+      );
+      describeInviteStatus(status, displayName ?? name);
+    } catch {
+      setParentError("Couldn't send the invite. Please try again.");
+    } finally {
+      setSearching(false);
+    }
+  };
+
   const handleInviteParent = async () => {
-    if (!searchEmail.trim()) {
-      setParentError("Enter the email they signed up with.");
+    const value = searchEmail.trim();
+    if (!value) {
+      setParentError("Enter an email or @username.");
       return;
     }
 
     setSearching(true);
     setParentError(null);
+    setInviteNotice(null);
+    setInviteMatches([]);
 
     try {
-      const { status, displayName } = await inviteGuardian.mutateAsync(
-        searchEmail.trim(),
-      );
-
-      if (status === "invited") {
-        setSearchEmail("");
-        setInviteNotice(
-          `${displayName ?? "They"} will see your invite next time they open DoPlan.`,
-        );
-      } else if (status === "already_guardian") {
-        setParentError("They already have access.");
-      } else if (status === "not_found") {
-        setParentError("No DoPlan account uses that email.");
-      } else if (status === "not_allowed") {
-        setParentError("You can't invite guardians for this child.");
-      } else {
-        setParentError("Couldn't send the invite. Please try again.");
+      if (looksLikeEmail(value)) {
+        const { status, displayName } = await inviteGuardian.mutateAsync(value);
+        describeInviteStatus(status, displayName);
+        return;
       }
+
+      // DOP-166: accept @username / username, not just e-mail.
+      const results = await searchProfiles(value, currentUser?.id ?? "");
+      if (results.length === 0) {
+        setParentError("No DoPlan account uses that email or username.");
+        return;
+      }
+      if (results.length === 1) {
+        await inviteResolvedUser(results[0].user_id, results[0].display_name);
+        return;
+      }
+      setInviteMatches(results);
+      setParentError(`Which “${value}” did you mean? Pick one below.`);
     } catch {
       setParentError("Couldn't send the invite. Please try again.");
     } finally {
@@ -607,7 +654,7 @@ export default function ChildSettings({
               ))}
 
               <AppText variant="footnote" tone="secondary">
-                Invite another parent by the email they signed up with. They get
+                Invite another parent by their email or @username. They get
                 access only after they accept.
               </AppText>
               <Field
@@ -617,12 +664,14 @@ export default function ChildSettings({
                   setSearchEmail(value);
                   setParentError(null);
                   setInviteNotice(null);
+                  setInviteMatches([]);
                 }}
                 error={parentError}
-                placeholder="parent@example.com"
-                keyboardType="email-address"
+                placeholder="parent@example.com or @username"
                 autoCapitalize="none"
                 autoCorrect={false}
+                returnKeyType="search"
+                onSubmitEditing={handleInviteParent}
                 containerStyle={{ marginBottom: 0 }}
               />
               <Button
@@ -631,6 +680,48 @@ export default function ChildSettings({
                 icon="person-add-outline"
                 loading={searching}
                 onPress={handleInviteParent}
+              />
+              {inviteMatches.map((match) => (
+                <Pressable
+                  key={match.user_id}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Invite ${match.display_name}`}
+                  onPress={() =>
+                    void inviteResolvedUser(match.user_id, match.display_name)
+                  }
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: spacing.md,
+                    paddingVertical: spacing.sm,
+                    borderBottomWidth: 1,
+                    borderBottomColor: colors.line,
+                  }}
+                >
+                  <Avatar
+                    uri={match.avatar_url}
+                    name={match.display_name}
+                    size={36}
+                  />
+                  <AppText variant="callout" style={{ flex: 1 }}>
+                    {match.display_name}
+                    {match.username ? ` · @${match.username}` : ""}
+                  </AppText>
+                  <Ionicons
+                    name="person-add-outline"
+                    size={20}
+                    color={colors.primary}
+                  />
+                </Pressable>
+              ))}
+              <CoParentSuggestions
+                userId={currentUser?.id}
+                childId={resolvedChildId}
+                onInvited={(name) =>
+                  setInviteNotice(
+                    `${name} will see your invite next time they open DoPlan.`,
+                  )
+                }
               />
               {inviteNotice ? (
                 <AppText variant="footnote" tone="primary">

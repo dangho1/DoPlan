@@ -6,6 +6,7 @@ import { useUpdateUserProfile, useUserProfile } from "@/hooks/queries/useUserPro
 import { Ionicons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
 import { router } from "expo-router";
+import { useQueryClient } from "@tanstack/react-query";
 import React, { useState } from "react";
 import { ActivityIndicator, Alert, Pressable, View } from "react-native";
 import { KeyboardAwareScrollView, KeyboardToolbar } from "react-native-keyboard-controller";
@@ -20,8 +21,9 @@ import {
   IconButton,
   ScreenHeader,
   Section,
+  Sheet,
 } from "../../components/ui";
-import { supabase } from "../../lib/supabase";
+import { supabase, rpcUntyped } from "../../lib/supabase";
 import {
   describeImageUploadError,
   prepareImageUpload,
@@ -71,6 +73,57 @@ export default function ProfileScreen() {
   const [editMode, setEditMode] = useState(false);
   const [editedProfile, setEditedProfile] = useState<UserProfile | null>(null);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
+
+  // Username is deliberately hard to change (DOP-166): the server enforces
+  // uniqueness and a 180-day cooldown via change_username().
+  const queryClient = useQueryClient();
+  const [usernameOpen, setUsernameOpen] = useState(false);
+  const [usernameDraft, setUsernameDraft] = useState("");
+  const [usernameError, setUsernameError] = useState<string | null>(null);
+  const [usernameSaving, setUsernameSaving] = useState(false);
+
+  const handleChangeUsername = async () => {
+    const wanted = usernameDraft.trim();
+    if (!wanted) {
+      setUsernameError("Enter a username.");
+      return;
+    }
+
+    setUsernameSaving(true);
+    setUsernameError(null);
+    try {
+      const { data, error } = await rpcUntyped<{ status?: string; wait_days?: number }>(
+        "change_username",
+        { p_username: wanted },
+      );
+      if (error) throw error;
+
+      const status = data?.status;
+      if (status === "ok") {
+        queryClient.invalidateQueries({ queryKey: ["userProfile", userId] });
+        setUsernameOpen(false);
+        return;
+      }
+      if (status === "taken") {
+        setUsernameError("That username is already taken.");
+      } else if (status === "too_soon") {
+        const waitDays = data?.wait_days ?? 0;
+        setUsernameError(
+          `You can change your username again in ${waitDays} ${
+            waitDays === 1 ? "day" : "days"
+          }.`,
+        );
+      } else if (status === "invalid") {
+        setUsernameError("Use 3–20 letters or numbers, like anna24.");
+      } else {
+        setUsernameError("Couldn't change the username. Please try again.");
+      }
+    } catch {
+      setUsernameError("Couldn't change the username. Please try again.");
+    } finally {
+      setUsernameSaving(false);
+    }
+  };
 
   const handlePickProfileImage = async () => {
     if (!(await ensurePhotoPermission())) return;
@@ -308,6 +361,33 @@ export default function ProfileScreen() {
               }
             />
             <InfoRow label="Email" value={profile.email} />
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: spacing.md,
+                paddingVertical: 14,
+                borderBottomWidth: 1,
+                borderBottomColor: colors.line,
+              }}
+            >
+              <AppText variant="callout" tone="secondary" style={{ width: 110 }}>
+                Username
+              </AppText>
+              <AppText variant="callout" style={{ flex: 1 }} numberOfLines={1}>
+                {profile.username ? `@${profile.username}` : "Not set"}
+              </AppText>
+              <Button
+                label="Change"
+                size="sm"
+                variant="ghost"
+                onPress={() => {
+                  setUsernameDraft("");
+                  setUsernameError(null);
+                  setUsernameOpen(true);
+                }}
+              />
+            </View>
             <InfoRow label="Phone" value={profile.phone_number || "Not set"} />
             <InfoRow
               label="Birthday"
@@ -357,6 +437,38 @@ export default function ProfileScreen() {
           loading={updateProfile.isPending}
         />
       </KeyboardAwareScrollView>
+
+      <Sheet
+        visible={usernameOpen}
+        onClose={() => setUsernameOpen(false)}
+        title="Change username"
+        subtitle="People use it to add you and invite you to share a child."
+        footer={
+          <Button
+            label="Save username"
+            loading={usernameSaving}
+            onPress={handleChangeUsername}
+          />
+        }
+      >
+        <Field
+          label="New username"
+          value={usernameDraft}
+          onChangeText={(value) => {
+            setUsernameDraft(value);
+            setUsernameError(null);
+          }}
+          error={usernameError}
+          placeholder="e.g. anna24"
+          autoCapitalize="none"
+          autoCorrect={false}
+          autoFocus
+        />
+        <AppText variant="footnote" tone="secondary">
+          3–20 letters and numbers. Usernames are unique, and you can change
+          yours once every six months.
+        </AppText>
+      </Sheet>
 
       <KeyboardToolbar />
     </View>
