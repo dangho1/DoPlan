@@ -42,12 +42,16 @@ export function useSaveActivity(childId: string | undefined) {
           .eq('id', editingId)
 
         if (error) throw error
+        return editingId
       } else {
-        const { error } = await supabase
+        const { data, error } = await supabase
           .from('recurring_activities')
           .insert([payload as RecurringActivityInsert])
+          .select('id')
+          .single()
 
         if (error) throw error
+        return data.id as string
       }
     },
     onSuccess: () => {

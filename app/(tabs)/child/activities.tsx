@@ -9,10 +9,15 @@ import {
   useToggleActivity,
 } from "@/hooks/queries/useActivities";
 import type { RecurringActivity } from "@/lib/types";
+import { supabase } from "@/lib/supabase";
+import {
+  EVENT_ALERT_OPTIONS,
+  scheduleActivityAlert,
+} from "@/lib/eventNotifications";
 import { Ionicons } from "@expo/vector-icons";
 import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import { Alert, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
@@ -56,6 +61,30 @@ const ACTIVITY_COLORS = [
   "#B2182B",
 ];
 
+// Keep the activity sheet compact: the full alert ladder lives on events.
+const ACTIVITY_REMINDER_OPTIONS = EVENT_ALERT_OPTIONS.filter(
+  (option) =>
+    option.minutesBefore === null ||
+    [5, 15, 30, 60, 120, 1440].includes(option.minutesBefore),
+);
+
+/** ISO of the next Monday-indexed occurrence of a weekly slot, or null. */
+const nextOccurrenceISO = (days: number[], timeHHMM: string) => {
+  const now = new Date();
+  for (let offset = 0; offset <= 21; offset++) {
+    const candidate = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate() + offset,
+    );
+    if (!days.includes((candidate.getDay() + 6) % 7)) continue;
+    const [hour, minute] = timeHHMM.split(":").map(Number);
+    candidate.setHours(hour || 0, minute || 0, 0, 0);
+    if (candidate.getTime() > now.getTime()) return candidate.toISOString();
+  }
+  return null;
+};
+
 export default function Activities({ childName, childId, onBack }: ActivitiesProps) {
   const router = useRouter();
   const { colors, spacing, radius } = useTheme();
@@ -90,6 +119,12 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
   const [startTime, setStartTime] = useState("09:00");
   const [endTime, setEndTime] = useState("10:00");
   const [selectedColor, setSelectedColor] = useState(ACTIVITY_COLORS[0]);
+  // Reminder for this activity, editable after creation and per guardian:
+  // each user's choice is stored in event_reminders against their own id
+  // (DOP-163).
+  const [reminderMinutes, setReminderMinutes] = useState<number | null>(null);
+  const [reminderDirty, setReminderDirty] = useState(false);
+  const editingIdRef = useRef<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
 
@@ -105,6 +140,9 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
     setStartTime("09:00");
     setEndTime("10:00");
     setSelectedColor(ACTIVITY_COLORS[0]);
+    setReminderMinutes(null);
+    setReminderDirty(false);
+    editingIdRef.current = null;
     setEditing(null);
     setError(null);
   };
@@ -116,6 +154,7 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
 
   const openEdit = (activity: RecurringActivity) => {
     setEditing(activity);
+    editingIdRef.current = activity.id;
     setActivityName(activity.activity_name);
     setActivityType(activity.activity_type || "");
     setLocation(activity.location || "");
@@ -124,8 +163,27 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
     setStartTime(activity.start_time.slice(0, 5));
     setEndTime(activity.end_time.slice(0, 5));
     setSelectedColor(activity.color ?? ACTIVITY_COLORS[0]);
+    setReminderDirty(false);
     setError(null);
     setOpen(true);
+
+    // Load my current reminder for this activity (defaults to "None").
+    const activityId = activity.id;
+    setReminderMinutes(null);
+    void (async () => {
+      try {
+        const { data } = await supabase
+          .from("event_reminders")
+          .select("minutes_before")
+          .eq("activity_id", activityId)
+          .maybeSingle();
+        if (editingIdRef.current === activityId) {
+          setReminderMinutes(data?.minutes_before ?? null);
+        }
+      } catch {
+        // Sheet still works without the stored preference.
+      }
+    })();
   };
 
   const toggleDay = (day: number) => {
@@ -157,9 +215,28 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
         editingId: editing?.id,
       },
       {
-        onSuccess: () => {
+        onSuccess: (savedId) => {
+          const applyReminder = reminderDirty;
+          const minutes = reminderMinutes;
+          const days = [...selectedDays];
+          const time = startTime;
+          const title = activityName.trim();
+
           setOpen(false);
           resetForm();
+
+          // Make the reminder choice stick after creation, and re-arm the
+          // local notification for the next occurrence (DOP-163). Reminders
+          // are stored per user, so the other guardian can set their own.
+          if (savedId && applyReminder) {
+            void scheduleActivityAlert({
+              activityId: savedId,
+              title,
+              startTimeISO: nextOccurrenceISO(days, time) ?? new Date().toISOString(),
+              childName: resolvedChildName,
+              minutesBefore: minutes,
+            });
+          }
         },
         onError: () => setError("Couldn't save this activity. Try again."),
       },
@@ -569,6 +646,45 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
               ) : null}
             </Pressable>
           ))}
+        </View>
+
+        <AppText variant="label" tone="secondary" style={{ marginBottom: 8 }}>
+          {editing ? "Reminder" : "Reminder (optional)"}
+        </AppText>
+        <View
+          style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginBottom: spacing.lg }}
+        >
+          {ACTIVITY_REMINDER_OPTIONS.map((option) => {
+            const selected = reminderMinutes === option.minutesBefore;
+            return (
+              <Pressable
+                key={option.label}
+                accessibilityRole="button"
+                accessibilityLabel={`Reminder: ${option.label}`}
+                accessibilityState={{ selected }}
+                onPress={() => {
+                  setReminderMinutes(option.minutesBefore);
+                  setReminderDirty(true);
+                  setError(null);
+                }}
+                style={{
+                  paddingVertical: 8,
+                  paddingHorizontal: 12,
+                  borderRadius: radius.sm,
+                  backgroundColor: selected ? colors.primary : colors.surface,
+                  borderWidth: 1,
+                  borderColor: selected ? colors.primary : colors.line,
+                }}
+              >
+                <AppText
+                  variant="caption"
+                  style={{ color: selected ? colors.onPrimary : colors.inkSecondary }}
+                >
+                  {option.label}
+                </AppText>
+              </Pressable>
+            );
+          })}
         </View>
 
         {error ? (
