@@ -2,6 +2,7 @@ import { PARENT_COLOR_PALETTE } from "@/constants/ParentColors";
 import { ageLabel, calculateAge, formatBirthDate, isValidBirthDate } from "../../lib/dateUtils";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useTheme } from "@/hooks/useTheme";
+import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
 import { useUpdateUserProfile, useUserProfile } from "@/hooks/queries/useUserProfile";
 import { Ionicons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
@@ -29,7 +30,23 @@ import {
   prepareImageUpload,
 } from "../../lib/imageUpload";
 import { ensurePhotoPermission } from "../../lib/photoPermission";
+import { useLanguage, type TranslationKey } from "../../lib/i18n";
 import type { UserProfile } from "../../lib/types";
+
+const COLOUR_NAME_KEYS: Record<string, TranslationKey> = {
+  Ocean: "profile.colourOcean",
+  Sky: "profile.colourSky",
+  Jade: "profile.colourJade",
+  Forest: "profile.colourForest",
+  Amber: "profile.colourAmber",
+  Vermillion: "profile.colourVermillion",
+  Brick: "profile.colourBrick",
+  Orchid: "profile.colourOrchid",
+  Iris: "profile.colourIris",
+  Bronze: "profile.colourBronze",
+  Graphite: "profile.colourGraphite",
+  Lagoon: "profile.colourLagoon",
+};
 
 function InfoRow({
   label,
@@ -65,6 +82,8 @@ function InfoRow({
 export default function ProfileScreen() {
   const { colors, spacing } = useTheme();
   const insets = useSafeAreaInsets();
+  const tabBarHeight = useBottomTabBarHeight();
+  const { t } = useLanguage();
   const { data: currentUser } = useCurrentUser();
   const userId = currentUser?.id;
   const { data: profile, isLoading } = useUserProfile(userId);
@@ -85,7 +104,7 @@ export default function ProfileScreen() {
   const handleChangeUsername = async () => {
     const wanted = usernameDraft.trim();
     if (!wanted) {
-      setUsernameError("Enter a username.");
+      setUsernameError(t("profile.usernameRequired"));
       return;
     }
 
@@ -105,21 +124,21 @@ export default function ProfileScreen() {
         return;
       }
       if (status === "taken") {
-        setUsernameError("That username is already taken.");
+        setUsernameError(t("profile.usernameTaken"));
       } else if (status === "too_soon") {
         const waitDays = data?.wait_days ?? 0;
         setUsernameError(
-          `You can change your username again in ${waitDays} ${
-            waitDays === 1 ? "day" : "days"
-          }.`,
+          waitDays === 1
+            ? t("profile.usernameCooldownDay")
+            : t("profile.usernameCooldown", { count: `${waitDays}` }),
         );
       } else if (status === "invalid") {
-        setUsernameError("Use 3–20 letters or numbers, like anna24.");
+        setUsernameError(t("profile.usernameInvalid"));
       } else {
-        setUsernameError("Couldn't change the username. Please try again.");
+        setUsernameError(t("profile.usernameChangeFailed"));
       }
     } catch {
-      setUsernameError("Couldn't change the username. Please try again.");
+      setUsernameError(t("profile.usernameChangeFailed"));
     } finally {
       setUsernameSaving(false);
     }
@@ -154,7 +173,7 @@ export default function ProfileScreen() {
 
       await updateProfile.mutateAsync({ avatar_url: data.publicUrl });
     } catch (error) {
-      Alert.alert("Couldn't update picture", describeImageUploadError(error));
+      Alert.alert(t("profile.pictureError"), describeImageUploadError(error));
     } finally {
       setUploadingAvatar(false);
     }
@@ -173,7 +192,7 @@ export default function ProfileScreen() {
         },
         {
           onSuccess: () => setEditMode(false),
-          onError: () => Alert.alert("Couldn't save", "Please try again."),
+          onError: () => Alert.alert(t("profile.saveError"), t("common.tryAgain")),
         },
       );
       return;
@@ -188,14 +207,14 @@ export default function ProfileScreen() {
     if (profile?.color === color) return;
     updateProfile.mutate({ color }, {
       onError: () =>
-        Alert.alert("Couldn't save colour", "Please try again."),
+        Alert.alert(t("profile.colourError"), t("common.tryAgain")),
     });
   };
 
   if (isLoading) {
     return (
       <View style={{ flex: 1, backgroundColor: colors.canvas, paddingTop: insets.top }}>
-        <ScreenHeader title="Profile" />
+        <ScreenHeader title={t("profile.title")} />
         <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
           <ActivityIndicator color={colors.primary} />
         </View>
@@ -206,10 +225,10 @@ export default function ProfileScreen() {
   if (!profile) {
     return (
       <View style={{ flex: 1, backgroundColor: colors.canvas, paddingTop: insets.top }}>
-        <ScreenHeader title="Profile" />
+        <ScreenHeader title={t("profile.title")} />
         <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 24 }}>
           <AppText variant="body" tone="secondary" align="center">
-            We couldn&apos;t load your profile. Pull down to try again.
+            {t("profile.loadError")}
           </AppText>
         </View>
       </View>
@@ -220,20 +239,20 @@ export default function ProfileScreen() {
   const name =
     displayProfile.display_name ||
     [displayProfile.first_name, displayProfile.last_name].filter(Boolean).join(" ") ||
-    "Your profile";
+    t("profile.yourProfile");
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.canvas }}>
       <View style={{ paddingTop: insets.top }}>
         <ScreenHeader
-          title="Profile"
+          title={t("profile.title")}
           large
           right={
             <>
-              <IconButton icon="settings-outline" label="Settings" onPress={() => router.push("/settings")} />
+              <IconButton icon="settings-outline" label={t("settings.title")} onPress={() => router.push("/settings")} />
               <IconButton
                 icon={editMode ? "checkmark" : "pencil"}
-                label={editMode ? "Save profile" : "Edit profile"}
+                label={editMode ? t("profile.saveProfile") : t("profile.editProfile")}
                 onPress={handleEditPress}
                 disabled={updateProfile.isPending}
               />
@@ -248,13 +267,13 @@ export default function ProfileScreen() {
         bottomOffset={24}
         contentContainerStyle={{
           paddingHorizontal: spacing.xl,
-          paddingBottom: insets.bottom + 32,
+          paddingBottom: tabBarHeight + insets.bottom + 24,
         }}
       >
         <View style={{ alignItems: "center", marginTop: spacing.sm, marginBottom: spacing.xxl }}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Change profile picture"
+            accessibilityLabel={t("profile.changePicture")}
             onPress={handlePickProfileImage}
             disabled={uploadingAvatar}
           >
@@ -293,24 +312,24 @@ export default function ProfileScreen() {
         {editMode && editedProfile ? (
           <Card style={{ marginBottom: spacing.xxl }}>
             <AppText variant="subhead" style={{ marginBottom: spacing.md }}>
-              Edit details
+              {t("profile.editDetails")}
             </AppText>
             <Field
-              label="Display name"
+              label={t("profile.displayName")}
               value={editedProfile.display_name ?? ""}
               onChangeText={(value) => setEditedProfile({ ...editedProfile, display_name: value })}
               autoCapitalize="words"
             />
             <View style={{ flexDirection: "row", gap: spacing.md }}>
               <Field
-                label="First name"
+                label={t("profile.firstName")}
                 value={editedProfile.first_name ?? ""}
                 onChangeText={(value) => setEditedProfile({ ...editedProfile, first_name: value })}
                 autoCapitalize="words"
                 containerStyle={{ flex: 1 }}
               />
               <Field
-                label="Last name"
+                label={t("profile.lastName")}
                 value={editedProfile.last_name ?? ""}
                 onChangeText={(value) => setEditedProfile({ ...editedProfile, last_name: value })}
                 autoCapitalize="words"
@@ -318,18 +337,18 @@ export default function ProfileScreen() {
               />
             </View>
             <Field
-              label="Phone"
+              label={t("profile.phone")}
               value={editedProfile.phone_number ?? ""}
               onChangeText={(value) => setEditedProfile({ ...editedProfile, phone_number: value })}
               keyboardType="phone-pad"
-              placeholder="Optional"
+              placeholder={t("common.optional")}
             />
             <DateField
-              label="Birthday"
+              label={t("profile.birthday")}
               value={editedProfile.birth_date ?? ""}
               onChange={(value) => {
                 if (value && !isValidBirthDate(value)) {
-                  Alert.alert("Check the date", "Enter a valid birthday.");
+                  Alert.alert(t("profile.checkDate"), t("profile.invalidBirthday"));
                   return;
                 }
                 setEditedProfile({ ...editedProfile, birth_date: value });
@@ -339,13 +358,13 @@ export default function ProfileScreen() {
             />
             <View style={{ flexDirection: "row", gap: spacing.md }}>
               <Button
-                label="Cancel"
+                label={t("common.cancel")}
                 variant="ghost"
                 onPress={() => setEditMode(false)}
                 style={{ flex: 1 }}
               />
               <Button
-                label="Save"
+                label={t("common.save")}
                 onPress={handleEditPress}
                 loading={updateProfile.isPending}
                 style={{ flex: 1 }}
@@ -355,12 +374,13 @@ export default function ProfileScreen() {
         ) : (
           <Card padded={false} style={{ marginBottom: spacing.xxl, paddingHorizontal: spacing.lg }}>
             <InfoRow
-              label="Name"
+              label={t("profile.name")}
               value={
-                [profile.first_name, profile.last_name].filter(Boolean).join(" ") || "Not set"
+                [profile.first_name, profile.last_name].filter(Boolean).join(" ") ||
+                t("common.notSet")
               }
             />
-            <InfoRow label="Email" value={profile.email} />
+            <InfoRow label={t("profile.email")} value={profile.email} />
             <View
               style={{
                 flexDirection: "row",
@@ -372,13 +392,13 @@ export default function ProfileScreen() {
               }}
             >
               <AppText variant="callout" tone="secondary" style={{ width: 110 }}>
-                Username
+                {t("profile.username")}
               </AppText>
               <AppText variant="callout" style={{ flex: 1 }} numberOfLines={1}>
-                {profile.username ? `@${profile.username}` : "Not set"}
+                {profile.username ? `@${profile.username}` : t("common.notSet")}
               </AppText>
               <Button
-                label="Change"
+                label={t("profile.change")}
                 size="sm"
                 variant="ghost"
                 onPress={() => {
@@ -388,18 +408,18 @@ export default function ProfileScreen() {
                 }}
               />
             </View>
-            <InfoRow label="Phone" value={profile.phone_number || "Not set"} />
+            <InfoRow label={t("profile.phone")} value={profile.phone_number || t("common.notSet")} />
             <InfoRow
-              label="Birthday"
-              value={formatBirthDate(profile.birth_date) ?? "Not set"}
+              label={t("profile.birthday")}
+              value={formatBirthDate(profile.birth_date) ?? t("common.notSet")}
             />
-            <InfoRow label="Age" value={ageLabel(profile.birth_date)} last />
+            <InfoRow label={t("profile.age")} value={ageLabel(profile.birth_date)} last />
           </Card>
         )}
 
         <Section
-          title="Your calendar colour"
-          description="This marks the days you're responsible for on every calendar you share."
+          title={t("profile.calendarColour")}
+          description={t("profile.calendarColourDescription")}
         >
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.md }}>
             {PARENT_COLOR_PALETTE.map((option) => {
@@ -408,7 +428,7 @@ export default function ProfileScreen() {
                 <Pressable
                   key={option.value}
                   accessibilityRole="button"
-                  accessibilityLabel={option.name}
+                  accessibilityLabel={t(COLOUR_NAME_KEYS[option.name] ?? "profile.calendarColour")}
                   accessibilityState={{ selected }}
                   onPress={() => handlePickCalendarColor(option.value)}
                   style={{
@@ -430,7 +450,7 @@ export default function ProfileScreen() {
         </Section>
 
         <Button
-          label={editMode ? "Save changes" : "Edit profile"}
+          label={editMode ? t("profile.saveProfile") : t("profile.editProfile")}
           variant={editMode ? "primary" : "secondary"}
           icon={editMode ? "checkmark" : "pencil"}
           onPress={handleEditPress}
@@ -441,32 +461,31 @@ export default function ProfileScreen() {
       <Sheet
         visible={usernameOpen}
         onClose={() => setUsernameOpen(false)}
-        title="Change username"
-        subtitle="People use it to add you and invite you to share a child."
+        title={t("profile.changeUsername")}
+        subtitle={t("profile.changeUsernameSubtitle")}
         footer={
           <Button
-            label="Save username"
+            label={t("profile.saveUsername")}
             loading={usernameSaving}
             onPress={handleChangeUsername}
           />
         }
       >
         <Field
-          label="New username"
+          label={t("profile.newUsername")}
           value={usernameDraft}
           onChangeText={(value) => {
             setUsernameDraft(value);
             setUsernameError(null);
           }}
           error={usernameError}
-          placeholder="e.g. anna24"
+          placeholder={t("profile.usernamePlaceholder")}
           autoCapitalize="none"
           autoCorrect={false}
           autoFocus
         />
         <AppText variant="footnote" tone="secondary">
-          3–20 letters and numbers. Usernames are unique, and you can change
-          yours once every six months.
+          {t("profile.usernameRules")}
         </AppText>
       </Sheet>
 

@@ -5,6 +5,7 @@ import { KeyboardAwareScrollView, KeyboardToolbar } from "react-native-keyboard-
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText, Button, DateField, Field, LogoMark } from "../../components/ui";
 import { useTheme } from "../../hooks/useTheme";
+import { useLanguage } from "../../lib/i18n";
 import { supabase } from "../../lib/supabase";
 import { getAuthRedirectUrl } from "../../lib/authRedirect";
 import { track } from "../../lib/analytics";
@@ -28,6 +29,7 @@ export default function AuthForm({
   onForgotPassword,
 }: AuthFormProps) {
   const { colors, spacing } = useTheme();
+  const { t } = useLanguage();
   const insets = useSafeAreaInsets();
 
   const [mode, setMode] = useState<"signup" | "login">(initialTab);
@@ -72,7 +74,7 @@ export default function AuthForm({
     if (error) {
       setErrors({
         email:
-          "Couldn't resend the confirmation email right now. Try again in a minute.",
+          t("auth.resendFailed"),
       });
       return;
     }
@@ -95,14 +97,14 @@ export default function AuthForm({
 
   const validate = () => {
     const next: Errors = {};
-    if (!isEmail(email)) next.email = "Enter a valid email address.";
-    if (password.length < 6) next.password = "Use at least 6 characters.";
+    if (!isEmail(email)) next.email = t("auth.validEmail");
+    if (password.length < 6) next.password = t("auth.minCharacters");
 
     if (mode === "signup") {
-      if (!firstName.trim()) next.firstName = "Enter your first name.";
-      if (!lastName.trim()) next.lastName = "Enter your last name.";
-      if (!birthDate) next.birthDate = "Choose your date of birth.";
-      if (password !== confirmPassword) next.confirmPassword = "Passwords don't match.";
+      if (!firstName.trim()) next.firstName = t("auth.enterFirstName");
+      if (!lastName.trim()) next.lastName = t("auth.enterLastName");
+      if (!birthDate) next.birthDate = t("auth.chooseDob");
+      if (password !== confirmPassword) next.confirmPassword = t("auth.passwordsDontMatch");
     }
 
     setErrors(next);
@@ -149,7 +151,7 @@ export default function AuthForm({
 
     const age = calculateAge(birthDate);
     if (age < 1 || age > 120) {
-      setErrors({ birthDate: "Enter a valid date of birth." });
+      setErrors({ birthDate: t("auth.invalidDob") });
       return;
     }
 
@@ -177,15 +179,15 @@ export default function AuthForm({
 
     if (error) {
       if (error.message.toLowerCase().includes("already registered")) {
-        setErrors({ email: "That email is already registered. Sign in instead." });
+        setErrors({ email: t("auth.emailRegistered") });
       } else {
-        Alert.alert("Couldn't create your account", error.message);
+        Alert.alert(t("auth.createFailed"), error.message);
       }
       return;
     }
 
     if (!session?.user && !user) {
-      Alert.alert("Couldn't create your account", "Please try again.");
+      Alert.alert(t("auth.createFailed"), t("common.tryAgain"));
       return;
     }
 
@@ -229,19 +231,19 @@ export default function AuthForm({
           <Ionicons name="mail-unread-outline" size={32} color={colors.primary} />
         </View>
         <AppText variant="title" align="center" style={{ marginTop: spacing.xl }}>
-          Check your inbox
+          {t("auth.checkInbox")}
         </AppText>
         <AppText variant="body" tone="secondary" align="center" style={{ marginTop: spacing.sm }}>
           {sentReason === "unconfirmed"
-            ? `${sentTo} is not confirmed yet. Resend the link below, open it, then come back and sign in.`
-            : `We sent a confirmation link to ${sentTo}. Open it, then come back and sign in.`}
+            ? t("auth.unconfirmedBody", { email: sentTo })
+            : t("auth.checkEmailBodySignIn", { email: sentTo })}
         </AppText>
 
         <Button
           label={
             cooldown > 0
-              ? `Resend in ${cooldown}s`
-              : "Resend confirmation email"
+              ? t("auth.resendIn", { count: `${cooldown}` })
+              : t("auth.resendConfirmation")
           }
           variant="secondary"
           onPress={resendConfirmation}
@@ -256,7 +258,7 @@ export default function AuthForm({
             align="center"
             style={{ marginTop: spacing.sm }}
           >
-            Confirmation email sent. It can take a minute to arrive.
+            {t("auth.confirmSentNote")}
           </AppText>
         ) : null}
         {errors.email ? (
@@ -271,7 +273,7 @@ export default function AuthForm({
         ) : null}
 
         <Button
-          label="Back to sign in"
+          label={t("auth.backToSignIn")}
           onPress={() => {
             setSentTo(null);
             setMode("login");
@@ -284,7 +286,7 @@ export default function AuthForm({
           style={{ marginTop: spacing.xxl }}
         />
         <Button
-          label="Use a different email"
+          label={t("auth.useDifferentEmail")}
           variant="ghost"
           onPress={() => {
             setSentTo(null);
@@ -302,35 +304,41 @@ export default function AuthForm({
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.canvas }}>
-      <KeyboardAwareScrollView
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-        bottomOffset={24}
-        contentContainerStyle={{
+      <View
+        style={{
           paddingTop: insets.top + spacing.sm,
-          paddingBottom: insets.bottom + spacing.xxl,
           paddingHorizontal: spacing.xxl,
         }}
       >
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Go back"
+          accessibilityLabel={t("auth.backToSignIn")}
           onPress={onBack}
           hitSlop={12}
           style={{ width: 40, height: 40, justifyContent: "center", marginLeft: -8 }}
         >
           <Ionicons name="chevron-back" size={24} color={colors.ink} />
         </Pressable>
+      </View>
 
-        <LogoMark size={44} style={{ marginTop: spacing.xl }} />
+      <KeyboardAwareScrollView
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        bottomOffset={24}
+        contentContainerStyle={{
+          paddingBottom: insets.bottom + spacing.xxl,
+          paddingHorizontal: spacing.xxl,
+        }}
+      >
+        <LogoMark size={44} style={{ marginTop: spacing.sm }} />
 
         <AppText variant="title" style={{ marginTop: spacing.xl }}>
-          {isSignup ? "Create your account" : "Welcome back"}
+          {isSignup ? t("auth.createTitle") : t("auth.welcomeBack")}
         </AppText>
         <AppText variant="body" tone="secondary" style={{ marginTop: spacing.xs }}>
           {isSignup
-            ? "A few details and your family calendar is ready."
-            : "Sign in to pick up where you left off."}
+            ? t("auth.createSubtitle")
+            : t("auth.signInSubtitle")}
         </AppText>
 
         <View style={{ marginTop: spacing.xxl }}>
@@ -338,7 +346,7 @@ export default function AuthForm({
             <>
               <View style={{ flexDirection: "row", gap: spacing.md }}>
                 <Field
-                  label="First name"
+                  label={t("auth.firstName")}
                   value={firstName}
                   onChangeText={(value) => {
                     setFirstName(value);
@@ -350,7 +358,7 @@ export default function AuthForm({
                   containerStyle={{ flex: 1 }}
                 />
                 <Field
-                  label="Last name"
+                  label={t("auth.lastName")}
                   value={lastName}
                   onChangeText={(value) => {
                     setLastName(value);
@@ -364,7 +372,7 @@ export default function AuthForm({
               </View>
 
               <DateField
-                label="Date of birth"
+                label={t("auth.dob")}
                 value={birthDate}
                 onChange={(value) => {
                   setBirthDate(value);
@@ -372,23 +380,23 @@ export default function AuthForm({
                 }}
                 error={errors.birthDate}
                 maximumDate={new Date()}
-                hint="Used to personalise the app. Never shown to other families."
+                hint={t("auth.dobHint")}
                 mode="wheels"
               />
 
               <Field
-                label="Phone number (optional)"
+                label={t("auth.phoneOptional")}
                 value={phoneNumber}
                 onChangeText={formatPhoneNumber}
                 keyboardType="phone-pad"
                 textContentType="telephoneNumber"
-                placeholder="(555) 123-4567"
+                placeholder={t("auth.phonePlaceholder")}
               />
             </>
           ) : null}
 
           <Field
-            label="Email"
+            label={t("auth.email")}
             value={email}
             onChangeText={(value) => {
               setEmail(value);
@@ -399,12 +407,12 @@ export default function AuthForm({
             autoCapitalize="none"
             autoCorrect={false}
             textContentType="emailAddress"
-            placeholder="you@example.com"
+            placeholder={t("auth.emailPlaceholder")}
             icon="mail-outline"
           />
 
           <Field
-            label="Password"
+            label={t("auth.password")}
             value={password}
             onChangeText={(value) => {
               setPassword(value);
@@ -414,7 +422,7 @@ export default function AuthForm({
             secure
             autoCapitalize="none"
             textContentType={isSignup ? "newPassword" : "password"}
-            placeholder="At least 6 characters"
+            placeholder={t("auth.passwordPlaceholder")}
             icon="lock-closed-outline"
             returnKeyType={isSignup ? "next" : "go"}
             onSubmitEditing={isSignup ? undefined : signInWithEmail}
@@ -422,7 +430,7 @@ export default function AuthForm({
 
           {isSignup ? (
             <Field
-              label="Confirm password"
+              label={t("auth.confirmPassword")}
               value={confirmPassword}
               onChangeText={(value) => {
                 setConfirmPassword(value);
@@ -432,7 +440,7 @@ export default function AuthForm({
               secure
               autoCapitalize="none"
               textContentType="newPassword"
-              placeholder="Repeat your password"
+              placeholder={t("auth.confirmPlaceholder")}
               icon="lock-closed-outline"
               returnKeyType="go"
               onSubmitEditing={signUpWithEmail}
@@ -440,7 +448,7 @@ export default function AuthForm({
           ) : null}
 
           <Button
-            label={isSignup ? "Create account" : "Sign in"}
+            label={isSignup ? t("auth.createAccount") : t("auth.signIn")}
             size="lg"
             loading={loading}
             onPress={isSignup ? signUpWithEmail : signInWithEmail}
@@ -455,7 +463,7 @@ export default function AuthForm({
               style={{ alignSelf: "center", paddingVertical: spacing.lg }}
             >
               <AppText variant="callout" tone="primary" weight="600">
-                Forgot your password?
+                {t("auth.forgot")}
               </AppText>
             </Pressable>
           ) : null}
@@ -470,11 +478,11 @@ export default function AuthForm({
             }}
           >
             <AppText variant="callout" tone="secondary">
-              {isSignup ? "Already have an account?" : "New to DoPlan?"}
+              {isSignup ? t("auth.haveAccount") : t("auth.newTo")}
             </AppText>
             <Pressable accessibilityRole="button" onPress={switchMode} hitSlop={8}>
               <AppText variant="callout" tone="primary" weight="600">
-                {isSignup ? "Sign in" : "Create one"}
+                {isSignup ? t("auth.signIn") : t("auth.createOne")}
               </AppText>
             </Pressable>
           </View>

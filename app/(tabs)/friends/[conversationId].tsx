@@ -33,7 +33,7 @@ import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
 import { ensurePhotoPermission } from "@/lib/photoPermission";
 import { useVoiceRecorder } from "@/hooks/useVoiceRecorder";
-import { useLanguage } from "@/lib/i18n";
+import { getLocale, useLanguage } from "@/lib/i18n";
 import { supabase } from "@/lib/supabase";
 import type { Message } from "@/lib/types";
 import { Ionicons } from "@expo/vector-icons";
@@ -90,7 +90,7 @@ export default function ChatConversationScreen() {
 
   const effectiveFriendId =
     conversation?.participant_ids.find((id) => id !== currentUserId) ?? friendId ?? "";
-  const displayTitle = conversation?.title || title || friendName || "Chat";
+  const displayTitle = conversation?.title || title || friendName || t("chat.title");
   // The chat's theme (DOP-137); `null` keeps the app's own colours.
   const chatTheme = resolveChatTheme(conversation?.theme, isDark);
   const chatCanvas = chatTheme?.background ?? colors.canvas;
@@ -100,8 +100,10 @@ export default function ChatConversationScreen() {
   const isGroup = participantCount > 2;
   const participantLabel =
     participantCount > 0
-      ? `${participantCount} ${participantCount === 1 ? "member" : "members"}`
-      : "Conversation";
+      ? participantCount === 1
+        ? t("chat.oneMember")
+        : t("chat.members", { count: `${participantCount}` })
+      : t("chat.conversation");
   const memberNames = useMemo(
     () =>
       new Map(
@@ -197,7 +199,7 @@ export default function ChatConversationScreen() {
   const senderLabel = (message: Message) =>
     message.sender_id === currentUserId
       ? t("chat.you")
-      : memberNames.get(message.sender_id) || friendName || "Unknown";
+      : memberNames.get(message.sender_id) || friendName || t("chat.unknown");
 
   const messagePreview = (message: Message) => {
     const content = message.content.trim();
@@ -418,10 +420,7 @@ export default function ChatConversationScreen() {
     content = "",
   ) => {
     if (!conversationId) {
-      Alert.alert(
-        "Attachments need a saved chat",
-        "Send a message first, then try again.",
-      );
+      Alert.alert(t("chat.attachmentsNeedChat"), t("chat.attachmentsNeedChatBody"));
       return false;
     }
 
@@ -528,24 +527,17 @@ export default function ChatConversationScreen() {
 
   const startVoiceMessage = async () => {
     if (!conversationId) {
-      Alert.alert(
-        "Voice messages need a saved chat",
-        "Send a message first, then try again.",
-      );
+      Alert.alert(t("chat.voiceNeedsChat"), t("chat.voiceNeedsChatBody"));
       return;
     }
     const result = await voice.start();
     if (result === "denied") {
-      Alert.alert(
-        "Microphone access is off",
-        "Allow the microphone for DoPlan in Settings to record voice messages.",
-        [
-          { text: "Not now", style: "cancel" },
-          { text: "Open Settings", onPress: () => Linking.openSettings() },
-        ],
-      );
+      Alert.alert(t("chat.micOffTitle"), t("chat.micOffBody"), [
+        { text: t("chat.notNow"), style: "cancel" },
+        { text: t("chat.openSettings"), onPress: () => Linking.openSettings() },
+      ]);
     } else if (result === "failed") {
-      Alert.alert("Couldn't start recording", "Please try again.");
+      Alert.alert(t("chat.recordFailed"), t("common.tryAgain"));
     }
   };
 
@@ -561,10 +553,10 @@ export default function ChatConversationScreen() {
   };
 
   const openAttachmentMenu = () => {
-    Alert.alert("Add attachment", undefined, [
-      { text: "Photo", onPress: pickPhoto },
-      { text: "File", onPress: pickFile },
-      { text: "Cancel", style: "cancel" },
+    Alert.alert(t("chat.addAttachment"), undefined, [
+      { text: t("common.photo"), onPress: pickPhoto },
+      { text: t("common.file"), onPress: pickFile },
+      { text: t("common.cancel"), style: "cancel" },
     ]);
   };
 
@@ -575,10 +567,7 @@ export default function ChatConversationScreen() {
     }
     if (!content && pendingMedia.length === 0) return;
     if (pendingMedia.length > 0 && !conversationId) {
-      Alert.alert(
-        "Attachments need a saved chat",
-        "Send a message first, then try again.",
-      );
+      Alert.alert(t("chat.attachmentsNeedChat"), t("chat.attachmentsNeedChatBody"));
       return;
     }
 
@@ -683,7 +672,7 @@ export default function ChatConversationScreen() {
     const mine = item.sender_id === currentUserId;
     const sender = senderLabel(item);
     const senderAvatar = memberAvatars.get(item.sender_id) ?? null;
-    const sentAt = new Date(item.created_at ?? "").toLocaleTimeString([], {
+    const sentAt = new Date(item.created_at ?? "").toLocaleTimeString(getLocale(), {
       hour: "numeric",
       minute: "2-digit",
     });
@@ -832,7 +821,7 @@ export default function ChatConversationScreen() {
             style={{ marginTop: 3, alignSelf: mine ? "flex-end" : "flex-start", paddingHorizontal: 4 }}
           >
             {sentAt}
-            {mine ? (item.read ? " · Read" : " · Sent") : ""}
+            {mine ? (item.read ? ` · ${t("chat.read")}` : "") : ""}
           </AppText>
         </View>
       </View>
@@ -1051,7 +1040,7 @@ export default function ChatConversationScreen() {
             style={{
               flexDirection: "row",
               gap: spacing.sm,
-              marginHorizontal: spacing.lg,
+              paddingHorizontal: spacing.lg,
               marginBottom: 6,
               maxWidth: 760,
               width: "100%",
@@ -1062,7 +1051,7 @@ export default function ChatConversationScreen() {
               horizontal
               showsHorizontalScrollIndicator={false}
               style={{ flex: 1 }}
-              contentContainerStyle={{ gap: spacing.sm }}
+              contentContainerStyle={{ gap: spacing.sm, paddingTop: 6, paddingRight: 8 }}
             >
               {pendingMedia.map((media, index) => (
                 <View key={`${media.uri}-${index}`} style={{ position: "relative" }}>
@@ -1131,7 +1120,7 @@ export default function ChatConversationScreen() {
             {!draft.trim() ? (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Send message"
+                accessibilityLabel={t("chat.sendMessage")}
                 onPress={handleSend}
                 disabled={sendMessage.isPending || uploadingAttachment}
                 style={{
@@ -1232,7 +1221,7 @@ export default function ChatConversationScreen() {
             <>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Attach a photo or file"
+            accessibilityLabel={t("chat.attach")}
             onPress={openAttachmentMenu}
             disabled={uploadingAttachment}
             hitSlop={6}
@@ -1257,7 +1246,7 @@ export default function ChatConversationScreen() {
               setDraft(value);
               if (value.trim()) notifyTyping();
             }}
-            placeholder="Message"
+            placeholder={t("chat.messagePlaceholder")}
             placeholderTextColor={colors.inkTertiary}
             multiline
             maxLength={1000}
@@ -1278,7 +1267,7 @@ export default function ChatConversationScreen() {
           {draft.trim() ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Send message"
+            accessibilityLabel={t("chat.sendMessage")}
             onPress={handleSend}
             disabled={!draft.trim() || sendMessage.isPending || !effectiveFriendId}
             style={{
@@ -1297,7 +1286,7 @@ export default function ChatConversationScreen() {
           {draft.trim() ? null : (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Record a voice message"
+              accessibilityLabel={t("chat.recordVoice")}
               onPress={startVoiceMessage}
               disabled={uploadingAttachment}
               style={{

@@ -2,6 +2,7 @@ import { CHILD_COLOR_SWATCHES } from "@/constants/ChildColors";
 import { ageLabel, formatBirthDate, isValidBirthDate } from "@/lib/dateUtils";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useTheme } from "@/hooks/useTheme";
+import { useLanguage } from "@/lib/i18n";
 import { useDeleteChild } from "@/hooks/queries/useChildren";
 import {
   useChildGuardianInvites,
@@ -62,6 +63,7 @@ export default function ChildSettings({
 }: ChildSettingsProps) {
   const router = useRouter();
   const { colors, spacing } = useTheme();
+  const { t } = useLanguage();
   const insets = useSafeAreaInsets();
   const tabBarHeight = useBottomTabBarHeight();
   const params = useLocalSearchParams<{ childName?: string; childId?: string }>();
@@ -165,7 +167,7 @@ export default function ChildSettings({
     setSavingColor(false);
 
     if (error) {
-      Alert.alert("Couldn't save colour", "Please try again.");
+      Alert.alert(t("childSettings.colourError"), t("common.tryAgain"));
       return;
     }
 
@@ -214,7 +216,7 @@ export default function ChildSettings({
       updateChildCache({ avatar_url: urlData.publicUrl });
       onChildUpdated?.();
     } catch (error) {
-      Alert.alert("Couldn't update picture", describeImageUploadError(error));
+      Alert.alert(t("childSettings.pictureError"), describeImageUploadError(error));
     } finally {
       setUploadingAvatar(false);
     }
@@ -222,14 +224,14 @@ export default function ChildSettings({
 
   const handleSaveChild = async () => {
     if (!editedName.trim()) {
-      Alert.alert("Name needed", "Give your child a name.");
+      Alert.alert(t("childSettings.nameNeeded"), t("childSettings.giveName"));
       return;
     }
 
     if (editedBirthDate && !isValidBirthDate(editedBirthDate)) {
       Alert.alert(
-        "Check the date",
-        "Enter a valid birthday between 1900 and today.",
+        t("childSettings.checkDate"),
+        t("childSettings.invalidBirthday"),
       );
       return;
     }
@@ -245,7 +247,7 @@ export default function ChildSettings({
     setSavingChild(false);
 
     if (error) {
-      Alert.alert("Couldn't save", "Please try again.");
+      Alert.alert(t("childSettings.saveError"), t("common.tryAgain"));
       return;
     }
 
@@ -264,18 +266,18 @@ export default function ChildSettings({
       setSearchEmail("");
       setInviteMatches([]);
       setInviteNotice(
-        `${displayName ?? "They"} will see your invite next time they open DoPlan.`,
+        t("childSettings.inviteNotice", { name: displayName ?? t("childSettings.they") }),
       );
       return true;
     }
     if (status === "already_guardian") {
-      setParentError("They already have access.");
+      setParentError(t("childSettings.alreadyAccess"));
     } else if (status === "not_found") {
-      setParentError("No DoPlan account uses that email.");
+      setParentError(t("childSettings.notFound"));
     } else if (status === "not_allowed") {
-      setParentError("You can't invite guardians for this child.");
+      setParentError(t("childSettings.notAllowed"));
     } else {
-      setParentError("Couldn't send the invite. Please try again.");
+      setParentError(t("childSettings.inviteFailed"));
     }
     return false;
   };
@@ -289,7 +291,7 @@ export default function ChildSettings({
       );
       describeInviteStatus(status, displayName ?? name);
     } catch {
-      setParentError("Couldn't send the invite. Please try again.");
+      setParentError(t("childSettings.inviteFailed"));
     } finally {
       setSearching(false);
     }
@@ -298,7 +300,7 @@ export default function ChildSettings({
   const handleInviteParent = async () => {
     const value = searchEmail.trim();
     if (!value) {
-      setParentError("Enter an email or @username.");
+      setParentError(t("childSettings.enterEmail"));
       return;
     }
 
@@ -317,7 +319,7 @@ export default function ChildSettings({
       // DOP-166: accept @username / username, not just e-mail.
       const results = await searchProfiles(value, currentUser?.id ?? "");
       if (results.length === 0) {
-        setParentError("No DoPlan account uses that email or username.");
+        setParentError(t("childSettings.notFoundEmail"));
         return;
       }
       if (results.length === 1) {
@@ -327,7 +329,7 @@ export default function ChildSettings({
       setInviteMatches(results);
       setParentError(`Which “${value}” did you mean? Pick one below.`);
     } catch {
-      setParentError("Couldn't send the invite. Please try again.");
+      setParentError(t("childSettings.inviteFailed"));
     } finally {
       setSearching(false);
     }
@@ -335,17 +337,20 @@ export default function ChildSettings({
 
   const handleRemoveParent = (parent: Parent) => {
     if (parents.length <= 1) {
-      Alert.alert("Can't remove the last parent", "At least one parent must keep access.");
+      Alert.alert(t("childSettings.lastParent"), t("childSettings.lastParentBody"));
       return;
     }
 
     Alert.alert(
-      "Remove access?",
-      `${parent.display_name || parent.email} will lose access to ${currentChildName}.`,
+      t("childSettings.removeAccessTitle"),
+      t("childSettings.removeAccessBody", {
+        name: parent.display_name || parent.email,
+        child: currentChildName,
+      }),
       [
-        { text: "Cancel", style: "cancel" },
+        { text: t("common.cancel"), style: "cancel" },
         {
-          text: "Remove",
+          text: t("messages.remove"),
           style: "destructive",
           onPress: async () => {
             const { error } = await supabase
@@ -354,7 +359,7 @@ export default function ChildSettings({
               .eq("user_id", parent.user_id)
               .eq("child_id", resolvedChildId);
             if (error) {
-              Alert.alert("Couldn't remove access", "Please try again.");
+              Alert.alert(t("childSettings.removeFailed"), t("common.tryAgain"));
               return;
             }
             fetchParents();
@@ -366,17 +371,17 @@ export default function ChildSettings({
 
   const handleDeleteChild = () => {
     Alert.alert(
-      `Delete ${currentChildName}?`,
-      "This removes their calendar, activities, contacts and expenses for everyone. It can't be undone.",
+      t("childSettings.deleteTitle", { name: currentChildName }),
+      t("childSettings.deleteBody"),
       [
-        { text: "Cancel", style: "cancel" },
+        { text: t("common.cancel"), style: "cancel" },
         {
-          text: "Delete",
+          text: t("common.delete"),
           style: "destructive",
           onPress: () =>
             deleteChild.mutate(resolvedChildId, {
               onSuccess: () => router.replace("/(tabs)"),
-              onError: () => Alert.alert("Couldn't delete", "Please try again."),
+              onError: () => Alert.alert(t("childSettings.deleteFailed"), t("common.tryAgain")),
             }),
         },
       ],
@@ -387,7 +392,7 @@ export default function ChildSettings({
     <View style={{ flex: 1, backgroundColor: colors.canvas }}>
       <View style={{ paddingTop: insets.top }}>
         <ScreenHeader
-          title="Child settings"
+          title={t("childSettings.title")}
           subtitle={currentChildName}
           showBack
           onBack={handleBack}
@@ -403,12 +408,12 @@ export default function ChildSettings({
           paddingBottom: tabBarHeight + 32,
         }}
       >
-        <Section title="Details">
+        <Section title={t("childSettings.details")}>
           <Card>
             <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.lg }}>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Change photo"
+                accessibilityLabel={t("childSettings.changePhoto")}
                 onPress={handlePickChildAvatar}
                 disabled={uploadingAvatar}
               >
@@ -440,7 +445,7 @@ export default function ChildSettings({
                 <AppText variant="footnote" tone="secondary">
                   {formatBirthDate(childBirthDate)
                     ? `${formatBirthDate(childBirthDate)} · ${ageLabel(childBirthDate)}`
-                    : "Birthday not set"}
+                    : t("childSettings.birthdayNotSet")}
                 </AppText>
               </View>
             </View>
@@ -449,13 +454,13 @@ export default function ChildSettings({
               {editingChild ? (
                 <>
                   <Field
-                    label="Name"
+                    label={t("childSettings.name")}
                     value={editedName}
                     onChangeText={setEditedName}
                     autoCapitalize="words"
                   />
                   <DateField
-                    label="Date of birth"
+                    label={t("childSettings.dob")}
                     value={editedBirthDate}
                     onChange={setEditedBirthDate}
                     maximumDate={new Date()}
@@ -464,7 +469,7 @@ export default function ChildSettings({
                   />
                   <View style={{ flexDirection: "row", gap: spacing.md }}>
                     <Button
-                      label="Cancel"
+                      label={t("common.cancel")}
                       variant="ghost"
                       onPress={() => {
                         setEditedName(currentChildName);
@@ -474,7 +479,7 @@ export default function ChildSettings({
                       style={{ flex: 1 }}
                     />
                     <Button
-                      label="Save"
+                      label={t("common.save")}
                       loading={savingChild}
                       onPress={handleSaveChild}
                       style={{ flex: 1 }}
@@ -483,7 +488,7 @@ export default function ChildSettings({
                 </>
               ) : (
                 <Button
-                  label="Edit details"
+                  label={t("childSettings.editDetails")}
                   variant="secondary"
                   icon="pencil"
                   onPress={() => {
@@ -498,13 +503,13 @@ export default function ChildSettings({
         </Section>
 
         <Section
-          title="Calendar colour"
-          description={`This colour marks ${currentChildName} on every shared calendar.`}
+          title={t("childSettings.calendarColour")}
+          description={t("childSettings.colourDescription", { name: currentChildName })}
         >
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.md }}>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Automatic colour"
+              accessibilityLabel={t("childSettings.automaticColour")}
               accessibilityState={{ selected: childColor === null }}
               onPress={() => handleSelectChildColor(null)}
               disabled={savingColor}
@@ -551,8 +556,8 @@ export default function ChildSettings({
         </Section>
 
         <Section
-          title="Parents with access"
-          description="Everyone here can see and edit this child's calendar, expenses and contacts."
+          title={t("childSettings.parents")}
+          description={t("childSettings.parentsDescription")}
         >
           <Card padded={false}>
             {loading ? (
@@ -580,14 +585,17 @@ export default function ChildSettings({
                   <View style={{ flex: 1 }}>
                     <AppText variant="callout">
                       {parent.display_name || `${parent.first_name} ${parent.last_name}`}
-                      {parent.user_id === currentUser?.id ? " (you)" : ""}
+                      {parent.user_id === currentUser?.id ? t("childSettings.you") : ""}
                     </AppText>
                     <AppText variant="caption" tone="secondary" numberOfLines={1}>
                       {parent.email}
                     </AppText>
                   </View>
                   {parents.length > 1 ? (
-                    <IconButtonTrash onPress={() => handleRemoveParent(parent)} />
+                    <IconButtonTrash
+                      label={t("childSettings.removeAccess")}
+                      onPress={() => handleRemoveParent(parent)}
+                    />
                   ) : null}
                 </View>
               ))
@@ -616,16 +624,16 @@ export default function ChildSettings({
                       {invite.email}
                     </AppText>
                     <AppText variant="caption" tone="secondary">
-                      Invite pending
+                      {t("childSettings.invitePending")}
                     </AppText>
                   </View>
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel="Share invite link"
+                    accessibilityLabel={t("childSettings.shareInvite")}
                     hitSlop={8}
                     onPress={() =>
                       Share.share({
-                        message: `Join me on DoPlan to share ${currentChildName}'s calendar: ${inviteLink(invite.id)}`,
+                        message: t("childSettings.inviteShareMessage", { name: currentChildName, link: inviteLink(invite.id) }),
                       })
                     }
                     style={{
@@ -642,11 +650,11 @@ export default function ChildSettings({
                     />
                   </Pressable>
                   <IconButtonTrash
-                    label="Cancel invite"
+                    label={t("childSettings.cancelInvite")}
                     onPress={() =>
                       revokeInvite.mutate(invite.id, {
                         onError: () =>
-                          Alert.alert("Couldn't cancel", "Please try again."),
+                          Alert.alert(t("childSettings.cancelFailed"), t("common.tryAgain")),
                       })
                     }
                   />
@@ -654,8 +662,7 @@ export default function ChildSettings({
               ))}
 
               <AppText variant="footnote" tone="secondary">
-                Invite another parent by their email or @username. They get
-                access only after they accept.
+                {t("childSettings.inviteHint")}
               </AppText>
               <Field
                 label=""
@@ -667,7 +674,7 @@ export default function ChildSettings({
                   setInviteMatches([]);
                 }}
                 error={parentError}
-                placeholder="parent@example.com or @username"
+                placeholder={t("childSettings.invitePlaceholder")}
                 autoCapitalize="none"
                 autoCorrect={false}
                 returnKeyType="search"
@@ -675,7 +682,7 @@ export default function ChildSettings({
                 containerStyle={{ marginBottom: 0 }}
               />
               <Button
-                label="Send invite"
+                label={t("childSettings.sendInvite")}
                 variant="secondary"
                 icon="person-add-outline"
                 loading={searching}
@@ -685,7 +692,7 @@ export default function ChildSettings({
                 <Pressable
                   key={match.user_id}
                   accessibilityRole="button"
-                  accessibilityLabel={`Invite ${match.display_name}`}
+                  accessibilityLabel={t("childSettings.inviteName", { name: match.display_name })}
                   onPress={() =>
                     void inviteResolvedUser(match.user_id, match.display_name)
                   }
@@ -732,7 +739,7 @@ export default function ChildSettings({
           </Card>
         </Section>
 
-        <Section title="Remove child">
+        <Section title={t("childSettings.removeChild")}>
           <Button
             label={`Delete ${currentChildName}`}
             variant="danger"
@@ -750,7 +757,7 @@ export default function ChildSettings({
 
 function IconButtonTrash({
   onPress,
-  label = "Remove access",
+  label = undefined,
 }: {
   onPress: () => void;
   label?: string;

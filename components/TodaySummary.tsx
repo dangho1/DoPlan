@@ -3,7 +3,7 @@ import React from "react";
 import { View } from "react-native";
 import { useTodayFamily } from "@/hooks/queries/useTodayFamily";
 import { useTheme } from "@/hooks/useTheme";
-import { useLanguage } from "@/lib/i18n";
+import { getLocale, useLanguage } from "@/lib/i18n";
 import { AppText, Card } from "./ui";
 
 type ChildRef = { id: string; name: string; color: string | null };
@@ -31,7 +31,7 @@ export function TodaySummary({ childRefs }: { childRefs: ChildRef[] }) {
       >
         <AppText variant="subhead">{t("home.today")}</AppText>
         <AppText variant="caption" tone="secondary">
-          {new Date().toLocaleDateString(undefined, {
+          {new Date().toLocaleDateString(getLocale(), {
             weekday: "long",
             day: "numeric",
             month: "long",

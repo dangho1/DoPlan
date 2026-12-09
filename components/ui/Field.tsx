@@ -10,6 +10,7 @@ import {
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "@/hooks/useTheme";
+import { translate } from "@/lib/i18n";
 import { AppText } from "./AppText";
 
 interface FieldProps extends TextInputProps {
@@ -90,7 +91,7 @@ export const Field = forwardRef<TextInput, FieldProps>(function Field(
         {secure ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={revealed ? "Hide password" : "Show password"}
+            accessibilityLabel={revealed ? translate("auth.hidePassword") : translate("auth.showPassword")}
             onPress={() => setRevealed((current) => !current)}
             hitSlop={8}
             style={{ padding: 4, marginLeft: spacing.xs }}

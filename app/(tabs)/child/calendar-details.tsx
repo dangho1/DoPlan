@@ -1,4 +1,5 @@
 import { Colors } from "@/constants/Colors";
+import { getLocale, translate } from "@/lib/i18n";
 import { getChildCalendarColor } from "@/constants/ChildColors";
 import { useChild } from "@/hooks/queries/useChildren";
 import { useQueryClient } from "@tanstack/react-query";
@@ -29,6 +30,7 @@ import {
 import {
   cancelEventAlert,
   EVENT_ALERT_OPTIONS,
+  formatAlertLabel,
   getPersistedReminders,
   rescheduleEventAlertFromPreference,
   scheduleActivityAlert,
@@ -1209,7 +1211,11 @@ export default function Calendar({
     });
   };
 
-  const dayLabelForIndex = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+  const dayLabelForIndex = Array.from({ length: 7 }, (_, index) =>
+    new Intl.DateTimeFormat(getLocale(), { weekday: "short" }).format(
+      new Date(2024, 0, 1 + index),
+    ),
+  );
 
   const setDraftWeekPattern = (parentId: string, pattern: WeekPattern) => {
     updateCustodyDraft(parentId, (draft) => ({
@@ -2477,18 +2483,18 @@ export default function Calendar({
     <Sheet
       visible={editEventModalVisible}
       onClose={closeEditEvent}
-      title="Edit event"
-      subtitle="Everyone sharing this calendar sees the change."
+      title={translate("calendar.editEvent")}
+      subtitle={translate("calendar.editEventSubtitle")}
       footer={
         <View style={{ flexDirection: "row", gap: spacing.md }}>
           <Button
-            label="Delete"
+            label={translate("common.delete")}
             variant="danger"
             style={{ flex: 1 }}
             onPress={handleDeleteEvent}
           />
           <Button
-            label="Save"
+            label={translate("common.save")}
             style={{ flex: 2 }}
             onPress={handleSaveEditedEvent}
           />
@@ -2496,7 +2502,7 @@ export default function Calendar({
       }
     >
       <DateField
-        label="Date"
+        label={translate("calendar.date")}
         value={
           editDateInputText ||
           (selectedEvent?.start_time
@@ -2506,48 +2512,48 @@ export default function Calendar({
         onChange={handleEditEventDateChange}
       />
       <Field
-        label="Event"
+        label={translate("calendar.event")}
         value={selectedEvent?.activity_name ?? ""}
         onChangeText={(text) =>
           setSelectedEvent((previous: CalendarEvent | null) =>
             previous ? { ...previous, activity_name: text } : previous,
           )
         }
-        placeholder="Event name"
+        placeholder={translate("calendar.eventName")}
       />
       <Field
-        label="Location"
+        label={translate("calendar.location")}
         value={selectedEvent?.location ?? ""}
         onChangeText={(text) =>
           setSelectedEvent((previous: CalendarEvent | null) =>
             previous ? { ...previous, location: text } : previous,
           )
         }
-        placeholder="Optional"
+        placeholder={translate("common.optional")}
       />
       <Field
-        label="Notes"
+        label={translate("calendar.notes")}
         value={selectedEvent?.notes ?? ""}
         onChangeText={(text) =>
           setSelectedEvent((previous: CalendarEvent | null) =>
             previous ? { ...previous, notes: text } : previous,
           )
         }
-        placeholder="Anything to remember"
+        placeholder={translate("calendar.anythingToRemember")}
         multiline
         style={{ minHeight: 72, textAlignVertical: "top" }}
       />
       <View style={{ flexDirection: "row", gap: spacing.md }}>
         <View style={{ flex: 1 }}>
           <TimeField
-            label="Starts"
+            label={translate("activities.starts")}
             value={getTimeFromEventValue(selectedEvent?.start_time) ?? "09:00"}
             onChange={(value) => setSelectedEventTime("start", value)}
           />
         </View>
         <View style={{ flex: 1 }}>
           <TimeField
-            label="Ends"
+            label={translate("activities.ends")}
             value={getTimeFromEventValue(selectedEvent?.end_time) ?? "17:00"}
             onChange={(value) => setSelectedEventTime("end", value)}
           />
@@ -2703,7 +2709,7 @@ export default function Calendar({
         title="This date only"
         subtitle={`Only ${new Date(
           `${occurrenceDraft.date}T12:00:00`,
-        ).toLocaleDateString(undefined, {
+        ).toLocaleDateString(getLocale(), {
           weekday: "long",
           month: "long",
           day: "numeric",
@@ -2822,7 +2828,7 @@ export default function Calendar({
         title={approvalNeeded ? "Request a change" : "Change this day"}
         subtitle={
           date
-            ? `${date.toLocaleDateString(undefined, {
+            ? `${date.toLocaleDateString(getLocale(), {
                 weekday: "long",
                 month: "long",
                 day: "numeric",
@@ -3012,7 +3018,7 @@ export default function Calendar({
             <Pressable
               key={formatLocalDateKey(date)}
               accessibilityRole="button"
-              accessibilityLabel={`Open ${date.toLocaleDateString(undefined, {
+              accessibilityLabel={`Open ${date.toLocaleDateString(getLocale(), {
                 weekday: "long",
                 day: "numeric",
                 month: "long",
@@ -3034,7 +3040,7 @@ export default function Calendar({
             >
               <View style={{ width: 48, alignItems: "center" }}>
                 <AppText variant="caption" tone="secondary">
-                  {date.toLocaleDateString(undefined, { weekday: "short" })}
+                  {date.toLocaleDateString(getLocale(), { weekday: "short" })}
                 </AppText>
                 <AppText
                   variant="headline"
@@ -3116,22 +3122,15 @@ export default function Calendar({
     );
   };
 
-  const monthNames = [
-    "January",
-    "February",
-    "March",
-    "April",
-    "May",
-    "June",
-    "July",
-    "August",
-    "September",
-    "October",
-    "November",
-    "December",
-  ];
+  const monthNames = Array.from({ length: 12 }, (_, index) =>
+    new Date(2000, index, 1).toLocaleDateString(getLocale(), { month: "long" }),
+  );
 
-  const dayNames = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+  const dayNames = Array.from({ length: 7 }, (_, index) =>
+    new Intl.DateTimeFormat(getLocale(), { weekday: "short" }).format(
+      new Date(2024, 0, 1 + index),
+    ),
+  );
   const days = getDaysInMonth(currentMonth);
 
   if (loading) {
@@ -3149,7 +3148,7 @@ export default function Calendar({
               { color: Colors[colorScheme ?? "light"].text },
             ]}
           >
-            Loading calendar...
+            {translate("calendar.loading")}
           </Text>
         </View>
       </View>
@@ -3176,7 +3175,7 @@ export default function Calendar({
             <Ionicons name="chevron-back" size={24} color={theme.text} />
           </TouchableOpacity>
           <View style={{ flex: 1, marginLeft: 4 }}>
-            <AppText variant="title">Calendar</AppText>
+            <AppText variant="title">{translate("tab.calendar")}</AppText>
             {resolvedChildName ? (
               <AppText variant="footnote" tone="secondary">
                 {resolvedChildName}
@@ -3210,7 +3209,7 @@ export default function Calendar({
           >
             <Ionicons name="locate-outline" size={15} color={theme.tint} />
             <AppText variant="caption" tone="primary">
-              Today
+              {translate("date.today")}
             </AppText>
           </TouchableOpacity>
         </View>
@@ -3247,8 +3246,8 @@ export default function Calendar({
           <Segmented
             compact
             options={[
-              { value: "month", label: "Month" },
-              { value: "week", label: "Week" },
+              { value: "month", label: translate("calendar.month") },
+              { value: "week", label: translate("calendar.week") },
             ]}
             value={calendarMode}
             onChange={(mode) => {
@@ -3272,7 +3271,7 @@ export default function Calendar({
               <Ionicons name="chevron-back" size={20} color={theme.text} />
             </TouchableOpacity>
             <AppText variant="subhead">
-              {weekStart.toLocaleDateString(undefined, {
+              {weekStart.toLocaleDateString(getLocale(), {
                 day: "numeric",
                 month: "short",
               })}
@@ -3281,7 +3280,7 @@ export default function Calendar({
                 weekStart.getFullYear(),
                 weekStart.getMonth(),
                 weekStart.getDate() + 6,
-              ).toLocaleDateString(undefined, {
+              ).toLocaleDateString(getLocale(), {
                 day: "numeric",
                 month: "short",
                 year: "numeric",
@@ -3357,7 +3356,7 @@ export default function Calendar({
                       {event.activity_name}
                     </AppText>
                     <AppText variant="caption" tone="secondary">
-                      {new Date(event.start_time).toLocaleDateString(undefined, {
+                      {new Date(event.start_time).toLocaleDateString(getLocale(), {
                         month: "short",
                         day: "numeric",
                       })}
@@ -3539,10 +3538,14 @@ export default function Calendar({
                         key={`${weekIndex}-${dayIndex}`}
                         accessibilityRole="button"
                         accessibilityLabel={`${dayObj.date.toLocaleDateString(
-                          undefined,
+                          getLocale(),
                           { weekday: "long", month: "long", day: "numeric" },
-                        )}, ${dayEvents.length} ${
-                          dayEvents.length === 1 ? "event" : "events"
+                        )}, ${
+                          dayEvents.length === 1
+                            ? translate("calendar.oneEvent")
+                            : translate("calendar.eventsCount", {
+                                count: `${dayEvents.length}`,
+                              })
                         }`}
                         style={[
                           styles.dayCell,
@@ -3708,7 +3711,9 @@ export default function Calendar({
                 }}
               >
                 <Ionicons name="add-circle-outline" size={20} color={theme.text} />
-                <Text style={[styles.fabMenuText, { color: theme.text }]}>Add event</Text>
+                <Text style={[styles.fabMenuText, { color: theme.text }]}>
+                  {translate("calendar.add")}
+                </Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={[styles.fabMenuItem, { backgroundColor: theme.cardBackground }]}
@@ -3862,20 +3867,20 @@ export default function Calendar({
           setAddEventModalVisible(false);
           resetAddEventForm();
         }}
-        title="New event"
+        title={translate("calendar.newEvent")}
         subtitle={
           selectedDate
-            ? selectedDate.toLocaleDateString(undefined, {
+            ? selectedDate.toLocaleDateString(getLocale(), {
                 weekday: "long",
                 month: "long",
                 day: "numeric",
               })
             : undefined
         }
-        footer={<Button label="Add event" onPress={handleAddEvent} />}
+        footer={<Button label={translate("calendar.add")} onPress={handleAddEvent} />}
       >
         <DateField
-          label="Date"
+          label={translate("calendar.date")}
           value={selectedDate ? formatLocalDateInput(selectedDate) : ""}
           onChange={(value) => {
             const parsed = parseLocalDateInput(value);
@@ -3884,27 +3889,27 @@ export default function Calendar({
         />
 
         <Field
-          label="Event"
+          label={translate("calendar.event")}
           value={newEventName}
           onChangeText={setNewEventName}
-          placeholder="e.g. Football practice"
+          placeholder={translate("calendar.eventPlaceholder")}
           autoCapitalize="sentences"
           autoFocus
         />
 
         <Field
-          label="Location"
+          label={translate("calendar.location")}
           value={newEventLocation}
           onChangeText={setNewEventLocation}
-          placeholder="Optional"
+          placeholder={translate("common.optional")}
           autoCapitalize="sentences"
         />
 
         <Field
-          label="Notes"
+          label={translate("calendar.notes")}
           value={newEventNotes}
           onChangeText={setNewEventNotes}
-          placeholder="Optional"
+          placeholder={translate("common.optional")}
           multiline
         />
 
@@ -3921,9 +3926,9 @@ export default function Calendar({
           }}
         >
           <View style={{ flex: 1 }}>
-            <AppText variant="callout">All day</AppText>
+            <AppText variant="callout">{translate("calendar.allDay")}</AppText>
             <AppText variant="caption" tone="secondary">
-              Shows at the top of the day.
+              {translate("calendar.allDayHint")}
             </AppText>
           </View>
           <View
@@ -3948,12 +3953,12 @@ export default function Calendar({
         </Pressable>
 
         <AppText variant="label" tone="secondary" style={{ marginBottom: 6 }}>
-          Repeat
+          {translate("calendar.repeat")}
         </AppText>
         <View style={{ flexDirection: "row", gap: 8, marginBottom: 12 }}>
           {([
-            { value: "none", label: "Once" },
-            { value: "weekly", label: "Every week" },
+            { value: "none", label: translate("calendar.once") },
+            { value: "weekly", label: translate("calendar.everyWeek") },
           ] as const).map((option) => {
             const selected = newEventRepeat === option.value;
             return (
@@ -3981,23 +3986,33 @@ export default function Calendar({
         </View>
         {newEventRepeat === "weekly" && selectedDate ? (
           <AppText variant="caption" tone="muted" style={{ marginBottom: 12 }}>
-            Repeats every {dayLabelForIndex[getDayOfWeekMondayIndex(selectedDate)]}
+            {translate("calendar.repeatsEvery", {
+              day: dayLabelForIndex[getDayOfWeekMondayIndex(selectedDate)],
+            })}
           </AppText>
         ) : null}
 
         {!newEventAllDay ? (
           <View style={{ flexDirection: "row", gap: 12 }}>
             <View style={{ flex: 1 }}>
-              <TimeField label="Starts" value={startTime} onChange={setStartTime} />
+              <TimeField
+                label={translate("activities.starts")}
+                value={startTime}
+                onChange={setStartTime}
+              />
             </View>
             <View style={{ flex: 1 }}>
-              <TimeField label="Ends" value={endTime} onChange={setEndTime} />
+              <TimeField
+                label={translate("activities.ends")}
+                value={endTime}
+                onChange={setEndTime}
+              />
             </View>
           </View>
         ) : null}
 
         <AppText variant="label" tone="secondary" style={{ marginTop: 16, marginBottom: 6 }}>
-          Reminder
+          {translate("calendar.reminder")}
         </AppText>
             <ScrollView
               horizontal
@@ -4023,7 +4038,7 @@ export default function Calendar({
                     }}
                   >
                     <AppText variant="caption" tone={selected ? "primary" : "secondary"}>
-                      {option.label}
+                      {formatAlertLabel(option.minutesBefore)}
                     </AppText>
                   </Pressable>
                 );
@@ -4039,17 +4054,21 @@ export default function Calendar({
       <Sheet
         visible={custodyModalVisible}
         onClose={closeCustodyModal}
-        title="Custody schedule"
+        title={translate("calendar.custodyTitle")}
         subtitle={
           parents.length === 0
-            ? "No guardians found for this child"
+            ? translate("calendar.noGuardians")
             : parents.length > 1
-              ? "Changes are sent as proposals that another guardian must approve"
-              : "Assign the days each guardian has this child"
+              ? translate("calendar.proposalsInfo")
+              : translate("calendar.assignDays")
         }
         footer={
           <Button
-            label={parents.length > 1 ? "Send proposal" : "Save schedule"}
+            label={
+              parents.length > 1
+                ? translate("calendar.sendProposal")
+                : translate("calendar.saveSchedule")
+            }
             onPress={saveCustodySchedules}
           />
         }

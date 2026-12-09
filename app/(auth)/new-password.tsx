@@ -5,6 +5,7 @@ import { KeyboardAwareScrollView, KeyboardToolbar } from "react-native-keyboard-
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText, Button, Field, LogoMark } from "../../components/ui";
 import { useTheme } from "../../hooks/useTheme";
+import { useLanguage } from "../../lib/i18n";
 import { supabase } from "../../lib/supabase";
 
 interface NewPasswordProps {
@@ -14,6 +15,7 @@ interface NewPasswordProps {
 
 export default function NewPassword({ onSuccess, onBack }: NewPasswordProps) {
   const { colors, spacing } = useTheme();
+  const { t } = useLanguage();
   const insets = useSafeAreaInsets();
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -28,11 +30,11 @@ export default function NewPassword({ onSuccess, onBack }: NewPasswordProps) {
     setFormError(null);
 
     if (password.length < 6) {
-      setPasswordError("Use at least 6 characters.");
+      setPasswordError(t("auth.minCharacters"));
       return;
     }
     if (password !== confirmPassword) {
-      setConfirmError("Passwords don't match.");
+      setConfirmError(t("auth.passwordsDontMatch"));
       return;
     }
 
@@ -54,37 +56,43 @@ export default function NewPassword({ onSuccess, onBack }: NewPasswordProps) {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.canvas }}>
-      <KeyboardAwareScrollView
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={{
-          flexGrow: 1,
+      <View
+        style={{
           paddingTop: insets.top + spacing.sm,
-          paddingBottom: insets.bottom + spacing.xxl,
           paddingHorizontal: spacing.xxl,
         }}
       >
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Cancel"
+          accessibilityLabel={t("common.cancel")}
           onPress={onBack}
           hitSlop={12}
           style={{ width: 40, height: 40, justifyContent: "center", marginLeft: -8 }}
         >
           <Ionicons name="chevron-back" size={24} color={colors.ink} />
         </Pressable>
+      </View>
 
-        <LogoMark size={44} style={{ marginTop: spacing.xl }} />
+      <KeyboardAwareScrollView
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{
+          flexGrow: 1,
+          paddingBottom: insets.bottom + spacing.xxl,
+          paddingHorizontal: spacing.xxl,
+        }}
+      >
+        <LogoMark size={44} style={{ marginTop: spacing.sm }} />
         <AppText variant="title" style={{ marginTop: spacing.xl }}>
-          Choose a new password
+          {t("auth.chooseNewPassword")}
         </AppText>
         <AppText variant="body" tone="secondary" style={{ marginTop: spacing.xs }}>
-          Make it something you haven&apos;t used before.
+          {t("auth.chooseNewPasswordSubtitle")}
         </AppText>
 
         <View style={{ marginTop: spacing.xxl }}>
           <Field
-            label="New password"
+            label={t("auth.newPassword")}
             value={password}
             onChangeText={(value) => {
               setPassword(value);
@@ -94,11 +102,11 @@ export default function NewPassword({ onSuccess, onBack }: NewPasswordProps) {
             secure
             autoCapitalize="none"
             textContentType="newPassword"
-            placeholder="At least 6 characters"
+            placeholder={t("auth.passwordPlaceholder")}
             icon="lock-closed-outline"
           />
           <Field
-            label="Confirm new password"
+            label={t("auth.confirmNewPassword")}
             value={confirmPassword}
             onChangeText={(value) => {
               setConfirmPassword(value);
@@ -108,7 +116,7 @@ export default function NewPassword({ onSuccess, onBack }: NewPasswordProps) {
             secure
             autoCapitalize="none"
             textContentType="newPassword"
-            placeholder="Repeat your password"
+            placeholder={t("auth.confirmPlaceholder")}
             icon="lock-closed-outline"
             returnKeyType="go"
             onSubmitEditing={handleUpdatePassword}
@@ -120,7 +128,7 @@ export default function NewPassword({ onSuccess, onBack }: NewPasswordProps) {
             </AppText>
           ) : null}
 
-          <Button label="Save password" size="lg" loading={loading} onPress={handleUpdatePassword} />
+          <Button label={t("auth.savePassword")} size="lg" loading={loading} onPress={handleUpdatePassword} />
         </View>
       </KeyboardAwareScrollView>
 

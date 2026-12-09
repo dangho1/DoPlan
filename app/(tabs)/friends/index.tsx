@@ -1,6 +1,6 @@
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useTheme } from "@/hooks/useTheme";
-import { useLanguage } from "@/lib/i18n";
+import { getLocale, useLanguage } from "@/lib/i18n";
 import { ChatAvatar } from "@/components/chat/ChatAvatar";
 import { resolveChatTheme } from "@/constants/ChatThemes";
 import {
@@ -55,9 +55,9 @@ const formatWhen = (iso?: string | null) => {
     date.getMonth() === now.getMonth() &&
     date.getDate() === now.getDate();
   if (sameDay) {
-    return date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    return date.toLocaleTimeString(getLocale(), { hour: "numeric", minute: "2-digit" });
   }
-  return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return date.toLocaleDateString(getLocale(), { month: "short", day: "numeric" });
 };
 
 export default function FriendshipsScreen() {
@@ -180,7 +180,7 @@ export default function FriendshipsScreen() {
             },
           });
         },
-        onError: () => Alert.alert("Couldn't start the chat", "Please try again."),
+        onError: () => Alert.alert(t("messages.startFailed"), t("common.tryAgain")),
       },
     );
   };
@@ -206,7 +206,7 @@ export default function FriendshipsScreen() {
       const results = await searchProfiles(searchQuery, userId);
       setSearchResults(results);
     } catch {
-      setSearchError("Search failed. Try again.");
+      setSearchError(t("messages.searchFailed"));
     } finally {
       setSearching(false);
     }
@@ -221,15 +221,15 @@ export default function FriendshipsScreen() {
         setMode("requests");
       },
       onError: (error) =>
-        setSearchError(error instanceof Error ? error.message : "Couldn't send the request."),
+        setSearchError(error instanceof Error ? error.message : t("messages.requestFailed")),
     });
   };
 
   const confirmRemoveFriend = (friend: FriendWithMessages) => {
-    Alert.alert("Remove friend?", `${friend.display_name} will be removed from your friends.`, [
-      { text: "Cancel", style: "cancel" },
+    Alert.alert(t("messages.removeTitle"), t("messages.removeBody", { name: friend.display_name }), [
+      { text: t("common.cancel"), style: "cancel" },
       {
-        text: "Remove",
+        text: t("messages.remove"),
         style: "destructive",
         onPress: () => removeFriend.mutate(friend.friendship_id),
       },
@@ -277,18 +277,18 @@ export default function FriendshipsScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: colors.canvas, paddingTop: insets.top }}>
       <ScreenHeader
-        title="Messages"
+        title={t("messages.title")}
         large
         right={
           <>
             <IconButton
               icon="person-add-outline"
-              label="Add a person"
+              label={t("messages.addPerson")}
               onPress={() => setSearchOpen(true)}
             />
             <IconButton
               icon="create-outline"
-              label="New chat"
+              label={t("messages.newChat")}
               onPress={() => openNewChat()}
               filled
             />
@@ -301,9 +301,9 @@ export default function FriendshipsScreen() {
           value={mode}
           onChange={setMode}
           options={[
-            { value: "chats", label: "Chats", count: conversations.length },
-            { value: "requests", label: "Requests", count: requestsCount },
-            { value: "friends", label: "Friends", count: friends.length },
+            { value: "chats", label: t("messages.chats"), count: conversations.length },
+            { value: "requests", label: t("messages.requests"), count: requestsCount },
+            { value: "friends", label: t("messages.friends"), count: friends.length },
           ]}
         />
       </View>
@@ -313,7 +313,7 @@ export default function FriendshipsScreen() {
           label=""
           value={listFilter}
           onChangeText={setListFilter}
-          placeholder="Search chats and people"
+          placeholder={t("messages.search")}
           icon="search-outline"
           autoCapitalize="none"
           containerStyle={{ marginBottom: 0 }}
@@ -334,7 +334,7 @@ export default function FriendshipsScreen() {
         {mode === "chats" && hasUnread ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Mark all messages as read"
+            accessibilityLabel={t("messages.markAllRead")}
             onPress={() => markAllRead.mutate()}
             style={{ alignSelf: "flex-end", paddingVertical: spacing.sm }}
           >
@@ -352,7 +352,7 @@ export default function FriendshipsScreen() {
           </View>
         ) : mode === "chats" && conversationsFailed ? (
           <ErrorState
-            title="Couldn't load your chats"
+            title={t("messages.loadError")}
             onRetry={() => {
               refetchConversations();
               refetchFriends();
@@ -362,9 +362,9 @@ export default function FriendshipsScreen() {
           conversations.length === 0 ? (
             <EmptyState
               icon="chatbubble-ellipses-outline"
-              title="No chats yet"
-              message="Start a conversation with someone in your family."
-              actionLabel={friends.length ? "New chat" : "Find someone"}
+              title={t("messages.emptyTitle")}
+              message={t("messages.emptyMessage")}
+              actionLabel={friends.length ? t("messages.newChat") : t("messages.findSomeone")}
               onAction={() => (friends.length ? openNewChat() : setSearchOpen(true))}
             />
           ) : visibleConversations.length === 0 ? (
@@ -373,7 +373,7 @@ export default function FriendshipsScreen() {
             </AppText>
           ) : (
             visibleConversations.map((conversation) => {
-              const name = conversation.title || conversation.other_participant_name || "Chat";
+              const name = conversation.title || conversation.other_participant_name || t("chat.title");
               const unread = conversation.unread_count ?? 0;
               return (
                 <Pressable
@@ -458,9 +458,9 @@ export default function FriendshipsScreen() {
             {requests.length === 0 && sentRequests.length === 0 ? (
               <EmptyState
                 icon="mail-open-outline"
-                title="No pending requests"
-                message="Friend requests you send and receive will appear here."
-                actionLabel="Find someone"
+                title={t("messages.noRequests")}
+                message={t("messages.noRequestsMessage")}
+                actionLabel={t("messages.findSomeone")}
                 onAction={() => setSearchOpen(true)}
               />
             ) : null}
@@ -498,23 +498,23 @@ export default function FriendshipsScreen() {
                           {request.display_name}
                         </AppText>
                         <AppText variant="caption" tone="secondary" numberOfLines={1}>
-                          {request.username ? `@${request.username}` : "DoPlan member"}
+                          {request.username ? `@${request.username}` : t("messages.member")}
                         </AppText>
                       </View>
                     </View>
                     <View style={{ flexDirection: "row", gap: spacing.sm, marginTop: spacing.md }}>
                       <Button
-                        label="Accept"
+                        label={t("messages.accept")}
                         size="sm"
                         onPress={() =>
                           acceptRequest.mutate(request.friendship_id, {
-                            onError: () => Alert.alert("Couldn't accept", "Please try again."),
+                            onError: () => Alert.alert(t("messages.acceptFailed"), t("common.tryAgain")),
                           })
                         }
                         style={{ flex: 1 }}
                       />
                       <Button
-                        label="Decline"
+                        label={t("messages.decline")}
                         size="sm"
                         variant="ghost"
                         onPress={() => denyRequest.mutate(request.friendship_id)}
@@ -557,7 +557,7 @@ export default function FriendshipsScreen() {
                       </AppText>
                     </View>
                     <Button
-                      label="Cancel"
+                      label={t("common.cancel")}
                       size="sm"
                       variant="ghost"
                       onPress={() => cancelRequest.mutate(request.friendship_id)}
@@ -570,9 +570,9 @@ export default function FriendshipsScreen() {
         ) : friends.length === 0 ? (
           <EmptyState
             icon="people-outline"
-            title="No friends yet"
-            message="Add someone by name, or invite them with their exact email."
-            actionLabel="Find someone"
+            title={t("messages.noFriends")}
+            message={t("messages.noFriendsMessage")}
+            actionLabel={t("messages.findSomeone")}
             onAction={() => setSearchOpen(true)}
           />
         ) : visibleFriends.length === 0 ? (
@@ -606,7 +606,7 @@ export default function FriendshipsScreen() {
                   {friend.display_name}
                 </AppText>
                 <AppText variant="caption" tone="secondary" numberOfLines={1}>
-                  {friend.username ? `@${friend.username}` : "DoPlan member"}
+                  {friend.username ? `@${friend.username}` : t("messages.member")}
                 </AppText>
               </View>
               <Ionicons name="chatbubble-outline" size={20} color={colors.primary} />
@@ -618,11 +618,11 @@ export default function FriendshipsScreen() {
       <Sheet
         visible={newChatOpen}
         onClose={() => setNewChatOpen(false)}
-        title="New chat"
-        subtitle="Choose someone you already share with."
+        title={t("messages.newChat")}
+        subtitle={t("messages.newChatSubtitle")}
         footer={
           <Button
-            label={selectedFriendIds.length > 1 ? "Start group" : "Start chat"}
+            label={selectedFriendIds.length > 1 ? t("messages.startGroup") : t("messages.startChat")}
             loading={createConversation.isPending}
             disabled={selectedFriendIds.length === 0}
             onPress={handleCreateConversation}
@@ -630,7 +630,7 @@ export default function FriendshipsScreen() {
         }
       >
         <Field
-          label="Chat name (optional)"
+          label={t("messages.chatName")}
           value={chatTitle}
           onChangeText={setChatTitle}
           placeholder="e.g. Weekend plans"
@@ -676,12 +676,12 @@ export default function FriendshipsScreen() {
       <Sheet
         visible={searchOpen}
         onClose={() => setSearchOpen(false)}
-        title="Add a person"
-        subtitle="Search by name or @username, or enter an exact email."
-        footer={<Button label="Search" loading={searching} onPress={searchUsers} />}
+        title={t("messages.addPerson")}
+        subtitle={t("messages.addPersonSubtitle")}
+        footer={<Button label={t("messages.searchButton")} loading={searching} onPress={searchUsers} />}
       >
         <Field
-          label="Name or email"
+          label={t("messages.nameOrEmail")}
           value={searchQuery}
           onChangeText={(value) => {
             setSearchQuery(value);
@@ -712,11 +712,11 @@ export default function FriendshipsScreen() {
             <View style={{ flex: 1 }}>
               <AppText variant="callout">{result.display_name}</AppText>
               <AppText variant="caption" tone="secondary" numberOfLines={1}>
-                {result.username ? `@${result.username}` : "DoPlan member"}
+                {result.username ? `@${result.username}` : t("messages.member")}
               </AppText>
             </View>
             <Button
-              label="Add"
+              label={t("messages.add")}
               size="sm"
               variant="secondary"
               loading={sendFriendRequest.isPending}

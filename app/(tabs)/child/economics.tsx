@@ -1,4 +1,5 @@
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { getLocale } from "@/lib/i18n";
 import { useTheme } from "@/hooks/useTheme";
 import { useChild } from "@/hooks/queries/useChildren";
 import {
@@ -217,7 +218,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
 
   const formatCurrency = (value: number) => {
     const { symbol, position } = CURRENCY_FORMAT[currency];
-    const formatted = value.toLocaleString(undefined, {
+    const formatted = value.toLocaleString(getLocale(), {
       minimumFractionDigits: 2,
       maximumFractionDigits: 2,
     });
@@ -783,7 +784,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
                       {expense.description}
                     </AppText>
                     <AppText variant="caption" tone="secondary" style={{ marginTop: 2 }}>
-                      {new Date(`${expense.date}T00:00:00`).toLocaleDateString(undefined, {
+                      {new Date(`${expense.date}T00:00:00`).toLocaleDateString(getLocale(), {
                         month: "short",
                         day: "numeric",
                       })}{" "}

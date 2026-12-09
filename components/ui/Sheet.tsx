@@ -137,6 +137,7 @@ export function Sheet({
 
             {scroll ? (
               <KeyboardAwareScrollView
+                style={{ flexShrink: 1 }}
                 keyboardShouldPersistTaps="handled"
                 keyboardDismissMode="interactive"
                 showsVerticalScrollIndicator={false}

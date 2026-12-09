@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import { getLocale } from "@/lib/i18n";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useEffect, useState } from "react";
 import { ActivityIndicator, View } from "react-native";
@@ -58,7 +59,7 @@ export default function SharedEventScreen() {
     if (!event) return "";
     const start = new Date(event.start_time);
     const end = new Date(event.end_time);
-    const date = start.toLocaleDateString(undefined, {
+    const date = start.toLocaleDateString(getLocale(), {
       weekday: "long",
       month: "long",
       day: "numeric",

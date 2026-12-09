@@ -1,5 +1,6 @@
 import * as ImagePicker from "expo-image-picker";
 import { Alert, Linking } from "react-native";
+import { translate } from "./i18n";
 
 /**
  * Photo permission prompt with a real escape hatch (DOP-114).
@@ -18,11 +19,11 @@ export async function ensurePhotoPermission(): Promise<boolean> {
   }
 
   Alert.alert(
-    "Photo access is off",
-    "Allow DoPlan to open your photos in the system settings, then come back and try again.",
+    translate("chat.photoAccessTitle"),
+    translate("chat.photoAccessBody"),
     [
-      { text: "Not now", style: "cancel" },
-      { text: "Open settings", onPress: () => Linking.openSettings() },
+      { text: translate("chat.notNow"), style: "cancel" },
+      { text: translate("chat.openSettings"), onPress: () => Linking.openSettings() },
     ],
   );
 

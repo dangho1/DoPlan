@@ -193,10 +193,10 @@ export default function NotificationSettingsScreen() {
             />
             <AppText variant="callout" style={{ flex: 1 }}>
               {permission === "granted"
-                ? "Allowed"
+                ? t("notifications.allowed")
                 : permission === "denied"
-                  ? "Blocked in system settings"
-                  : "Not asked yet"}
+                  ? t("notifications.denied")
+                  : t("notifications.notAsked")}
             </AppText>
           </View>
           {permission !== "granted" ? (

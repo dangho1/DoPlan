@@ -8,7 +8,7 @@ import {
 import { useUpcomingEvents } from "@/hooks/queries/useUpcomingEvents";
 import { useUserProfile } from "@/hooks/queries/useUserProfile";
 import { useTheme } from "@/hooks/useTheme";
-import { useLanguage } from "@/lib/i18n";
+import { getLocale, useLanguage } from "@/lib/i18n";
 import type { Child, UserSearchResult } from "@/lib/types";
 import { looksLikeEmail, searchProfiles } from "@/lib/profileSearch";
 import { CoParentSuggestions } from "../../components/CoParentSuggestions";
@@ -58,9 +58,9 @@ function ChildCard({ child, onPress }: ChildCardProps) {
 
   const nextStart = toDate(next?.startTime);
   const nextLabel = nextStart
-    ? `${nextStart.toLocaleDateString(undefined, {
+    ? `${nextStart.toLocaleDateString(getLocale(), {
         weekday: "short",
-      })} · ${nextStart.toLocaleTimeString([], {
+      })} · ${nextStart.toLocaleTimeString(getLocale(), {
         hour: "numeric",
         minute: "2-digit",
       })}`
@@ -337,7 +337,7 @@ export default function HomeScreen() {
       >
         <View style={{ flex: 1 }}>
           <AppText variant="footnote" tone="secondary">
-            {new Date().toLocaleDateString(undefined, {
+            {new Date().toLocaleDateString(getLocale(), {
               weekday: "long",
               month: "long",
               day: "numeric",

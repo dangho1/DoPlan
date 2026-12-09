@@ -5,6 +5,7 @@ import React from "react";
 import { ActivityIndicator, ScrollView, View } from "react-native";
 import { AppText, Card } from "./ui";
 import { toDate } from "@/lib/dateUtils";
+import { getLocale, translate } from "@/lib/i18n";
 
 interface NextEventCardProps {
   childId: string | undefined;
@@ -24,12 +25,16 @@ function getRelativeDayInfo(date: Date, now: Date): RelativeDayInfo {
     (startOfDay(date).getTime() - startOfDay(now).getTime()) / 86400000,
   );
 
-  if (diffDays <= 0) return { label: "Today", isToday: true };
-  if (diffDays === 1) return { label: "Tomorrow", isToday: false };
-  if (diffDays <= 6) return { label: `In ${diffDays} days`, isToday: false };
+  if (diffDays <= 0) return { label: translate("date.today"), isToday: true };
+  if (diffDays === 1) return { label: translate("date.tomorrow"), isToday: false };
+  if (diffDays <= 6)
+    return {
+      label: translate("date.inDays", { count: `${diffDays}` }),
+      isToday: false,
+    };
 
   return {
-    label: date.toLocaleDateString(undefined, {
+    label: date.toLocaleDateString(getLocale(), {
       weekday: "short",
       month: "short",
       day: "numeric",
@@ -39,7 +44,7 @@ function getRelativeDayInfo(date: Date, now: Date): RelativeDayInfo {
 }
 
 const formatTime = (date: Date) =>
-  date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  date.toLocaleTimeString(getLocale(), { hour: "numeric", minute: "2-digit" });
 
 export default function NextEventCard({ childId, onPress }: NextEventCardProps) {
   const { colors, spacing, radius } = useTheme();
@@ -112,7 +117,7 @@ export default function NextEventCard({ childId, onPress }: NextEventCardProps) 
       <Card onPress={onPress}>
         <View style={{ flexDirection: "row", alignItems: "center", marginBottom: spacing.sm }}>
           <AppText variant="caption" tone="secondary" style={{ flex: 1 }}>
-            Next up
+            {translate("calendar.nextUp")}
           </AppText>
           <Ionicons name="chevron-forward" size={16} color={colors.inkTertiary} />
         </View>

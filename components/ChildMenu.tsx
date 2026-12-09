@@ -1,6 +1,7 @@
 import { getChildCalendarColor } from "@/constants/ChildColors";
 import { ageLabel } from "@/lib/dateUtils";
 import { useTheme } from "@/hooks/useTheme";
+import { useLanguage } from "@/lib/i18n";
 import type { Child } from "@/lib/types";
 import { Ionicons } from "@expo/vector-icons";
 import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
@@ -42,6 +43,7 @@ export default function ChildMenu({
   onEdit,
 }: ChildMenuProps) {
   const { colors, radius, spacing } = useTheme();
+  const { t } = useLanguage();
   const insets = useSafeAreaInsets();
   const tabBarHeight = useBottomTabBarHeight();
   const color = getChildCalendarColor(child.id, child.color);
@@ -49,29 +51,29 @@ export default function ChildMenu({
   const menuOptions: MenuOption[] = [
     {
       id: "calendar",
-      title: "Calendar",
-      caption: "Events and custody",
+      title: t("child.calendar"),
+      caption: t("child.calendarCaption"),
       icon: "calendar-outline",
       onPress: onCalendar,
     },
     {
       id: "economics",
-      title: "Expenses",
-      caption: "Shared costs and balance",
+      title: t("child.expenses"),
+      caption: t("child.expensesCaption"),
       icon: "wallet-outline",
       onPress: onEconomics,
     },
     {
       id: "contacts",
-      title: "Contacts",
-      caption: "School, doctors, coaches",
+      title: t("child.contacts"),
+      caption: t("child.contactsCaption"),
       icon: "people-outline",
       onPress: onContacts,
     },
     {
       id: "activities",
-      title: "Activities",
-      caption: "Weekly routines",
+      title: t("child.activities"),
+      caption: t("child.activitiesCaption"),
       icon: "repeat-outline",
       onPress: onActivities,
     },
@@ -82,7 +84,7 @@ export default function ChildMenu({
       <ScreenHeader title={child.name} showBack onBack={onBack} large right={
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`Edit ${child.name}`}
+          accessibilityLabel={t("activities.edit", { name: child.name })}
           onPress={onEdit}
           hitSlop={10}
           style={{
@@ -182,7 +184,7 @@ export default function ChildMenu({
 
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`Custody schedule. Change who has ${child.name} and when.`}
+          accessibilityLabel={t("child.custodyCaption", { name: child.name })}
           onPress={onCustody}
           style={({ pressed }) => ({
             flexDirection: "row",
@@ -210,9 +212,9 @@ export default function ChildMenu({
             <Ionicons name="people-outline" size={20} color={colors.primary} />
           </View>
           <View style={{ flex: 1 }}>
-            <AppText variant="subhead">Custody schedule</AppText>
+            <AppText variant="subhead">{t("child.custody")}</AppText>
             <AppText variant="caption" tone="secondary" style={{ marginTop: 2 }}>
-              {`Change who has ${child.name} and when`}
+              {t("child.custodyCaption", { name: child.name })}
             </AppText>
           </View>
           <Ionicons name="chevron-forward" size={18} color={colors.inkTertiary} />
@@ -236,9 +238,9 @@ export default function ChildMenu({
         >
           <Ionicons name="settings-outline" size={20} color={colors.inkSecondary} />
           <View style={{ flex: 1 }}>
-            <AppText variant="subhead">Settings</AppText>
+            <AppText variant="subhead">{t("child.settings")}</AppText>
             <AppText variant="caption" tone="secondary" style={{ marginTop: 2 }}>
-              Parents, colour and child details
+              {t("child.settingsCaption")}
             </AppText>
           </View>
           <Ionicons name="chevron-forward" size={18} color={colors.inkTertiary} />

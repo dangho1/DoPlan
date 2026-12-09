@@ -1,6 +1,7 @@
 import ChildMenu from "@/components/ChildMenu";
 import { useChild } from "@/hooks/queries/useChildren";
 import type { Child } from "@/lib/types";
+import { translate } from "@/lib/i18n";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import React from "react";
 
@@ -25,7 +26,7 @@ export default function ChildMenuScreen() {
 
   const fallbackChild: Child = {
     id: childId,
-    name: childName || "Unknown Child",
+    name: childName || translate("child.unknown"),
     date_of_birth: childDob,
     avatar_url: childAvatarUrl,
     color: null,

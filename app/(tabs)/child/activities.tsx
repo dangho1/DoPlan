@@ -10,8 +10,10 @@ import {
 } from "@/hooks/queries/useActivities";
 import type { RecurringActivity } from "@/lib/types";
 import { supabase } from "@/lib/supabase";
+import { useLanguage } from "@/lib/i18n";
 import {
   EVENT_ALERT_OPTIONS,
+  formatAlertLabel,
   scheduleActivityAlert,
 } from "@/lib/eventNotifications";
 import { Ionicons } from "@expo/vector-icons";
@@ -41,14 +43,14 @@ interface ActivitiesProps {
 
 // Monday = 0 … Sunday = 6, matching calendar/utils.ts and useUpcomingEvents.
 const DAYS_OF_WEEK = [
-  { value: 0, label: "Mon" },
-  { value: 1, label: "Tue" },
-  { value: 2, label: "Wed" },
-  { value: 3, label: "Thu" },
-  { value: 4, label: "Fri" },
-  { value: 5, label: "Sat" },
-  { value: 6, label: "Sun" },
-];
+  { value: 0, labelKey: "day.mon" },
+  { value: 1, labelKey: "day.tue" },
+  { value: 2, labelKey: "day.wed" },
+  { value: 3, labelKey: "day.thu" },
+  { value: 4, labelKey: "day.fri" },
+  { value: 5, labelKey: "day.sat" },
+  { value: 6, labelKey: "day.sun" },
+] as const;
 
 const ACTIVITY_COLORS = [
   "#0072B2",
@@ -88,6 +90,7 @@ const nextOccurrenceISO = (days: number[], timeHHMM: string) => {
 export default function Activities({ childName, childId, onBack }: ActivitiesProps) {
   const router = useRouter();
   const { colors, spacing, radius } = useTheme();
+  const { t } = useLanguage();
   const insets = useSafeAreaInsets();
   const tabBarHeight = useBottomTabBarHeight();
   const params = useLocalSearchParams<{ childName?: string; childId?: string }>();
@@ -238,22 +241,22 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
             });
           }
         },
-        onError: () => setError("Couldn't save this activity. Try again."),
+        onError: () => setError(t("activities.saveFailed")),
       },
     );
   };
 
   const handleSave = () => {
     if (!activityName.trim()) {
-      setError("Give the activity a name.");
+      setError(t("activities.nameRequired"));
       return;
     }
     if (selectedDays.length === 0) {
-      setError("Pick at least one day.");
+      setError(t("activities.dayRequired"));
       return;
     }
     if (startTime >= endTime) {
-      setError("The end time must be after the start time.");
+      setError(t("activities.endAfterStart"));
       return;
     }
     if (!userId) return;
@@ -271,13 +274,13 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
 
     if (conflicts.length > 0) {
       Alert.alert(
-        "That time is already taken",
-        `${conflicts
-          .map((activity) => activity.activity_name)
-          .join(", ")} ${conflicts.length === 1 ? "runs" : "run"} at the same time.`,
+        t("activities.conflictTitle"),
+        t("activities.conflictBody", {
+          names: conflicts.map((activity) => activity.activity_name).join(", "),
+        }),
         [
-          { text: "Cancel", style: "cancel" },
-          { text: "Save anyway", onPress: performSave },
+          { text: t("common.cancel"), style: "cancel" },
+          { text: t("activities.saveAnyway"), onPress: performSave },
         ],
       );
       return;
@@ -287,10 +290,10 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
   };
 
   const confirmDelete = (activity: RecurringActivity) => {
-    Alert.alert("Delete activity?", `${activity.activity_name} will be removed from the weekly schedule.`, [
-      { text: "Cancel", style: "cancel" },
+    Alert.alert(t("activities.deleteTitle"), t("activities.deleteBody", { name: activity.activity_name }), [
+      { text: t("common.cancel"), style: "cancel" },
       {
-        text: "Delete",
+        text: t("common.delete"),
         style: "destructive",
         onPress: () => deleteActivity.mutate(activity.id),
       },
@@ -311,30 +314,30 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
   const daysLabel = (days: number[]) =>
     [...days]
       .sort((a, b) => a - b)
-      .map((day) => DAYS_OF_WEEK[day]?.label)
+      .map((day) => (DAYS_OF_WEEK[day] ? t(DAYS_OF_WEEK[day].labelKey) : undefined))
       .filter(Boolean)
       .join(", ");
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.canvas, paddingTop: insets.top }}>
       <ScreenHeader
-        title="Activities"
+        title={t("activities.title")}
         subtitle={resolvedChildName || undefined}
         showBack
         onBack={handleBack}
-        right={<IconButton icon="add" label="Add activity" onPress={openAdd} filled />}
+        right={<IconButton icon="add" label={t("activities.add")} onPress={openAdd} filled />}
       />
 
       {isLoading ? (
         <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
           <AppText variant="callout" tone="secondary">
-            Loading activities…
+            {t("activities.loading")}
           </AppText>
         </View>
       ) : activitiesFailed && activities.length === 0 ? (
         <View style={{ flex: 1, justifyContent: "center" }}>
           <ErrorState
-            title="Couldn't load activities"
+            title={t("activities.loadError")}
             onRetry={() => refetchActivities()}
           />
         </View>
@@ -355,7 +358,7 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
               label=""
               value={search}
               onChangeText={setSearch}
-              placeholder="Search activities"
+              placeholder={t("activities.search")}
               icon="search-outline"
               autoCapitalize="none"
               containerStyle={{ marginBottom: spacing.md }}
@@ -365,16 +368,16 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
           {activities.length === 0 ? (
             <EmptyState
               icon="repeat-outline"
-              title="No weekly activities"
-              message="Add swimming, football or piano and they'll repeat on the calendar automatically."
-              actionLabel="Add an activity"
+              title={t("activities.emptyTitle")}
+              message={t("activities.emptyMessage")}
+              actionLabel={t("activities.emptyAction")}
               onAction={openAdd}
             />
           ) : visibleActivities.length === 0 ? (
             <EmptyState
               icon="search-outline"
-              title="No matches"
-              message="Try a different name, type or place."
+              title={t("activities.noMatches")}
+              message={t("activities.noMatchesMessage")}
             />
           ) : (
             visibleActivities.map((activity) => {
@@ -413,7 +416,7 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
                     </View>
                     <IconButton
                       icon={activity.is_active ? "pause-circle-outline" : "play-circle-outline"}
-                      label={activity.is_active ? "Pause activity" : "Resume activity"}
+                      label={activity.is_active ? t("activities.pause") : t("activities.resume")}
                       onPress={() =>
                         toggleActivity.mutate({
                           activityId: activity.id,
@@ -424,13 +427,13 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
                     />
                     <IconButton
                       icon="pencil"
-                      label={`Edit ${activity.activity_name}`}
+                      label={t("activities.edit", { name: activity.activity_name })}
                       onPress={() => openEdit(activity)}
                       size={18}
                     />
                     <IconButton
                       icon="trash-outline"
-                      label={`Delete ${activity.activity_name}`}
+                      label={t("activities.delete", { name: activity.activity_name })}
                       onPress={() => confirmDelete(activity)}
                       size={18}
                       tint={colors.danger}
@@ -477,7 +480,7 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
 
                   {!activity.is_active ? (
                     <AppText variant="caption" tone="muted" style={{ marginTop: spacing.sm }}>
-                      Paused
+                      {t("activities.paused")}
                     </AppText>
                   ) : null}
                 </View>
@@ -490,11 +493,11 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
       <Sheet
         visible={open}
         onClose={() => setOpen(false)}
-        title={editing ? "Edit activity" : "New activity"}
+        title={editing ? t("activities.editTitle") : t("activities.newTitle")}
         subtitle={resolvedChildName || undefined}
         footer={
           <Button
-            label={editing ? "Save changes" : "Add activity"}
+            label={editing ? t("activities.saveChanges") : t("activities.save")}
             loading={saveActivity.isPending}
             onPress={handleSave}
           />
@@ -513,18 +516,17 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
             }}
           >
             <AppText variant="footnote" tone="secondary" style={{ flex: 1 }}>
-              {exceptions.length} changed or skipped{" "}
-              {exceptions.length === 1 ? "date" : "dates"} for this activity.
+              {t("activities.exceptions", { count: `${exceptions.length}` })}
             </AppText>
             <Button
-              label="Reset"
+              label={t("activities.reset")}
               size="sm"
               variant="ghost"
               loading={clearExceptions.isPending}
               onPress={() =>
                 clearExceptions.mutate(editing.id, {
                   onError: () =>
-                    Alert.alert("Couldn't reset", "Please try again."),
+                    Alert.alert(t("activities.resetFailed"), t("common.tryAgain")),
                 })
               }
             />
@@ -532,26 +534,25 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
         ) : null}
 
         <Field
-          label="Activity"
+          label={t("activities.activity")}
           value={activityName}
           onChangeText={(value) => {
             setActivityName(value);
             setError(null);
           }}
-          placeholder="e.g. Football practice"
+          placeholder={t("activities.activityPlaceholder")}
           autoCapitalize="sentences"
-          autoFocus={!editing}
         />
         <Field
-          label="Type"
+          label={t("activities.type")}
           value={activityType}
           onChangeText={setActivityType}
-          placeholder="Sport, music, tutoring…"
+          placeholder={t("activities.typePlaceholder")}
           autoCapitalize="sentences"
         />
 
         <AppText variant="label" tone="secondary" style={{ marginBottom: 6 }}>
-          Days
+          {t("activities.days")}
         </AppText>
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginBottom: spacing.lg }}>
           {DAYS_OF_WEEK.map((day) => {
@@ -577,7 +578,7 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
                   variant="label"
                   style={{ color: selected ? colors.onPrimary : colors.inkSecondary }}
                 >
-                  {day.label}
+                  {t(day.labelKey)}
                 </AppText>
               </Pressable>
             );
@@ -586,16 +587,25 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
 
         <View style={{ flexDirection: "row", gap: spacing.md }}>
           <TimeField
-            label="Starts"
+            style={{ flex: 1 }}
+            label={t("activities.starts")}
             value={startTime}
             onChange={(value) => {
               setStartTime(value);
+              // Keep the end after the start instead of failing on save.
+              if (value >= endTime) {
+                const [hour, minute] = value.split(":").map(Number);
+                const next = new Date();
+                next.setHours(hour, minute, 0, 0);
+                next.setHours(next.getHours() + 1);
+                setEndTime(`${String(next.getHours()).padStart(2, "0")}:${String(next.getMinutes()).padStart(2, "0")}`);
+              }
               setError(null);
             }}
-            hint=""
           />
           <TimeField
-            label="Ends"
+            style={{ flex: 1 }}
+            label={t("activities.ends")}
             value={endTime}
             onChange={(value) => {
               setEndTime(value);
@@ -605,29 +615,29 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
         </View>
 
         <Field
-          label="Location"
+          label={t("activities.location")}
           value={location}
           onChangeText={setLocation}
-          placeholder="Optional"
+          placeholder={t("common.optional")}
           autoCapitalize="words"
         />
         <Field
-          label="Notes"
+          label={t("activities.notes")}
           value={notes}
           onChangeText={setNotes}
-          placeholder="Anything to remember"
+          placeholder={t("activities.notesPlaceholder")}
           multiline
         />
 
         <AppText variant="label" tone="secondary" style={{ marginBottom: 8 }}>
-          Colour
+          {t("activities.colour")}
         </AppText>
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.md }}>
           {ACTIVITY_COLORS.map((color) => (
             <Pressable
               key={color}
               accessibilityRole="button"
-              accessibilityLabel={`Colour ${color}`}
+              accessibilityLabel={t("activities.colour")}
               accessibilityState={{ selected: selectedColor === color }}
               onPress={() => setSelectedColor(color)}
               style={{
@@ -649,7 +659,7 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
         </View>
 
         <AppText variant="label" tone="secondary" style={{ marginBottom: 8 }}>
-          {editing ? "Reminder" : "Reminder (optional)"}
+          {editing ? t("activities.reminder") : t("activities.reminderOptional")}
         </AppText>
         <View
           style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginBottom: spacing.lg }}
@@ -660,7 +670,7 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
               <Pressable
                 key={option.label}
                 accessibilityRole="button"
-                accessibilityLabel={`Reminder: ${option.label}`}
+                accessibilityLabel={formatAlertLabel(option.minutesBefore)}
                 accessibilityState={{ selected }}
                 onPress={() => {
                   setReminderMinutes(option.minutesBefore);
@@ -680,7 +690,7 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
                   variant="caption"
                   style={{ color: selected ? colors.onPrimary : colors.inkSecondary }}
                 >
-                  {option.label}
+                  {formatAlertLabel(option.minutesBefore)}
                 </AppText>
               </Pressable>
             );

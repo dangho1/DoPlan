@@ -60,14 +60,17 @@ interface CombinedCalendarProps {
 }
 
 const PARENT_FALLBACK_COLORS = ["#1D3557", "#E76F51", "#2A9D8F", "#6A4C93"];
-const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-
 type CalendarAction = "add" | "day" | "week";
 
 export default function CombinedCalendar({ onBack, childId, date }: CombinedCalendarProps) {
   const { colors, spacing, radius } = useTheme();
   const { language, t } = useLanguage();
   const locale = language === "sv" ? "sv-SE" : "en-GB";
+  const dayNames = Array.from({ length: 7 }, (_, index) =>
+    new Intl.DateTimeFormat(locale, { weekday: "short" }).format(
+      new Date(2024, 0, 1 + index),
+    ),
+  );
   const insets = useSafeAreaInsets();
   const tabBarHeight = useBottomTabBarHeight();
 
@@ -137,7 +140,7 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
         return {
           id: event.id,
           childId: event.child_id,
-          childName: meta?.name || "Unknown child",
+          childName: meta?.name || t("child.unknown"),
           childColor: meta?.color || colors.primary,
           title: event.activity_name,
           startLabel: new Date(event.start_time).toTimeString().slice(0, 5),
@@ -170,7 +173,7 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
           {
             id: `rec-${activity.id}-${dateKey}`,
             childId: activity.child_id,
-            childName: meta?.name || "Unknown child",
+            childName: meta?.name || t("child.unknown"),
             childColor: meta?.color || activity.color || colors.primary,
             title: occurrence.name,
             startLabel: occurrence.start,
@@ -200,7 +203,7 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
       return { name: userId.slice(OTHER_PREFIX.length), color: CUSTODY_OVERRIDE_THIRD_PARTY_COLOR };
     }
     return {
-      name: guardianColorMap[userId]?.name || "Guardian",
+      name: guardianColorMap[userId]?.name || t("child.guardian"),
       color: guardianColorMap[userId]?.color || colors.primary,
     };
   };
@@ -365,10 +368,16 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
       <View style={{ paddingTop: insets.top }}>
         <ScreenHeader
           title={childId && children[0] ? children[0].name : t("calendar.family")}
-          subtitle={childId ? t("tab.calendar") : t("calendar.count", {
-            visible: String(visibleCount),
-            total: String(children.length),
-          })}
+          subtitle={
+            childId
+              ? t("tab.calendar")
+              : children.length <= 1
+                ? t("calendar.countOne", { visible: String(visibleCount) })
+                : t("calendar.count", {
+                    visible: String(visibleCount),
+                    total: String(children.length),
+                  })
+          }
           showBack={!!onBack}
           onBack={onBack}
           large
@@ -477,7 +486,7 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
                 <View style={{ width: 26, alignItems: "center" }}>
                   <AppText variant="caption" tone="muted">{t("calendar.weekShort")}</AppText>
                 </View>
-                {DAY_NAMES.map((day, index) => (
+                {dayNames.map((day, index) => (
                   <View key={`${day}-${index}`} style={{ flex: 1, alignItems: "center" }}>
                     <AppText variant="caption" tone="muted">
                       {new Date(2026, 0, index + 5).toLocaleDateString(locale, { weekday: "short" })}
@@ -666,7 +675,7 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
               </View>
             ) : children.length > 0 ? (
               <AppText variant="caption" tone="muted" style={{ marginTop: 4 }}>
-                No custody set for this day
+                {t("calendar.noCustody")}
               </AppText>
             ) : null}
 
@@ -702,7 +711,7 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
                       request={request}
                       mode="incoming"
                       childName={childColorMap[request.child_id]?.name ?? ""}
-                      requesterName={(request.requested_by && guardianName(request.requested_by)) || "Guardian"}
+                      requesterName={(request.requested_by && guardianName(request.requested_by)) || t("child.guardian")}
                       nameOf={guardianName}
                       busy={requestActionsBusy}
                       onApprove={() =>

@@ -1,7 +1,8 @@
 import React, { useState } from "react";
-import { Pressable, View } from "react-native";
+import { Pressable, View, type StyleProp, type ViewStyle } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "@/hooks/useTheme";
+import { getLocale, translate, useLanguage } from "@/lib/i18n";
 import { AppText } from "./AppText";
 import { Button } from "./Button";
 import { Sheet } from "./Sheet";
@@ -16,12 +17,18 @@ export const normalizeTime = (value?: string | null) => {
   return `${pad(hour)}:${pad(minute)}`;
 };
 
+/**
+ * Formats a stored 24h "HH:MM" for display. The app language decides the
+ * convention: Swedish users see 24h ("17:30"), English users 12h ("5:30 PM").
+ */
 export const formatTimeLabel = (value?: string | null) => {
-  const normalized = normalizeTime(value);
-  const [hour, minute] = normalized.split(":").map(Number);
-  const suffix = hour >= 12 ? "PM" : "AM";
-  const display = hour % 12 || 12;
-  return `${display}:${pad(minute)} ${suffix}`;
+  const [hour, minute] = normalizeTime(value).split(":").map(Number);
+  const date = new Date();
+  date.setHours(hour, minute, 0, 0);
+  return new Intl.DateTimeFormat(getLocale(), {
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(date);
 };
 
 interface TimeFieldProps {
@@ -30,11 +37,22 @@ interface TimeFieldProps {
   onChange: (value: string) => void;
   error?: string | null;
   hint?: string;
+  style?: StyleProp<ViewStyle>;
 }
 
 /** A time input with a proper wheel picker, storing 24h "HH:MM" strings. */
-export function TimeField({ label, value, onChange, error, hint }: TimeFieldProps) {
+export function TimeField({
+  label,
+  value,
+  onChange,
+  error,
+  hint,
+  style,
+}: TimeFieldProps) {
   const { colors, radius, spacing } = useTheme();
+  // Subscribe to language changes so the field re-renders with the new
+  // 12h/24h convention.
+  useLanguage();
   const normalized = normalizeTime(value);
   const [open, setOpen] = useState(false);
   const [draftHour, setDraftHour] = useState(Number(normalized.split(":")[0]));
@@ -49,9 +67,10 @@ export function TimeField({ label, value, onChange, error, hint }: TimeFieldProp
 
   const hours = Array.from({ length: 24 }, (_, index) => index);
   const minutes = Array.from({ length: 60 }, (_, index) => index);
+  const draftLabel = formatTimeLabel(`${pad(draftHour)}:${pad(draftMinute)}`);
 
   return (
-    <View style={{ marginBottom: spacing.lg }}>
+    <View style={[{ marginBottom: spacing.lg }, style]}>
       {label ? (
         <AppText variant="label" tone="secondary" style={{ marginBottom: 6 }}>
           {label}
@@ -62,6 +81,7 @@ export function TimeField({ label, value, onChange, error, hint }: TimeFieldProp
         accessibilityLabel={label ? `${label}: ${formatTimeLabel(value)}` : formatTimeLabel(value)}
         onPress={openPicker}
         style={({ pressed }) => ({
+          alignSelf: "stretch",
           flexDirection: "row",
           alignItems: "center",
           gap: spacing.sm,
@@ -92,11 +112,12 @@ export function TimeField({ label, value, onChange, error, hint }: TimeFieldProp
       <Sheet
         visible={open}
         onClose={() => setOpen(false)}
-        title={label ?? "Choose a time"}
+        title={label ?? translate("time.choose")}
+        subtitle={draftLabel}
         scroll={false}
         footer={
           <Button
-            label="Done"
+            label={translate("common.done")}
             onPress={() => {
               onChange(`${pad(draftHour)}:${pad(draftMinute)}`);
               setOpen(false);
@@ -109,13 +130,13 @@ export function TimeField({ label, value, onChange, error, hint }: TimeFieldProp
             items={hours.map((value) => pad(value))}
             selected={pad(draftHour)}
             onChange={(value) => setDraftHour(Number(value))}
-            label="Hour"
+            label={translate("time.hour")}
           />
           <Wheel
             items={minutes.map((value) => pad(value))}
             selected={pad(draftMinute)}
             onChange={(value) => setDraftMinute(Number(value))}
-            label="Minute"
+            label={translate("time.minute")}
           />
         </View>
       </Sheet>

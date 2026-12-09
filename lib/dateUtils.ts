@@ -1,3 +1,5 @@
+import { getLocale, translate } from "./i18n";
+
 /**
  * Birth-date helpers that tolerate bad stored values.
  *
@@ -64,7 +66,7 @@ export function calculateAge(value?: string | null): number | null {
 export function formatBirthDate(value?: string | null): string | null {
   const birth = parseBirthDate(value);
   if (!birth) return null;
-  return birth.toLocaleDateString(undefined, {
+  return birth.toLocaleDateString(getLocale(), {
     year: "numeric",
     month: "long",
     day: "numeric",
@@ -73,7 +75,9 @@ export function formatBirthDate(value?: string | null): string | null {
 
 export function ageLabel(value?: string | null): string {
   const age = calculateAge(value);
-  if (age === null) return "Birthday not set";
-  if (age === 0) return "Less than a year old";
-  return age === 1 ? "1 year old" : `${age} years old`;
+  if (age === null) return translate("age.notSet");
+  if (age === 0) return translate("age.underOne");
+  return age === 1
+    ? translate("age.oneYear")
+    : translate("age.years", { count: `${age}` });
 }

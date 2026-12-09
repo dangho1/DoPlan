@@ -39,7 +39,7 @@ export default function SettingsScreen() {
     setLoading(true);
     const { error: signOutError } = await supabase.auth.signOut();
     setLoading(false);
-    if (signOutError) Alert.alert("Couldn't sign out", "Please try again.");
+    if (signOutError) Alert.alert(t("settings.signOutError"), t("common.tryAgain"));
   };
 
   const handleResetPassword = async () => {
@@ -51,7 +51,7 @@ export default function SettingsScreen() {
 
     if (userError || !user?.email) {
       setLoading(false);
-      Alert.alert("Couldn't find your email", "Please sign in again.");
+      Alert.alert(t("settings.resetEmailMissing"), t("settings.resetEmailMissingBody"));
       return;
     }
 
@@ -62,15 +62,15 @@ export default function SettingsScreen() {
     setLoading(false);
 
     if (resetError) {
-      Alert.alert("Couldn't send the email", "Please try again.");
+      Alert.alert(t("settings.resetEmailError"), t("common.tryAgain"));
       return;
     }
-    Alert.alert("Email sent", "Check your inbox for the reset link.");
+    Alert.alert(t("settings.resetEmailSentTitle"), t("settings.resetEmailSentBody"));
   };
 
   const handleDeleteAccount = async () => {
     if (confirmation.trim().toUpperCase() !== DELETE_CONFIRMATION) {
-      setError(`Type ${DELETE_CONFIRMATION} to confirm.`);
+      setError(t("settings.typeToConfirm", { word: DELETE_CONFIRMATION }));
       return;
     }
 
@@ -80,7 +80,7 @@ export default function SettingsScreen() {
     setLoading(false);
 
     if (deleteError) {
-      setError("Couldn't delete your account. Please try again.");
+      setError(t("settings.deleteError"));
       return;
     }
 
@@ -91,7 +91,7 @@ export default function SettingsScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: colors.canvas }}>
       <View style={{ paddingTop: insets.top }}>
-        <ScreenHeader title="Settings" showBack />
+        <ScreenHeader title={t("settings.title")} showBack />
       </View>
 
       <KeyboardAwareScrollView
@@ -102,18 +102,18 @@ export default function SettingsScreen() {
           paddingBottom: insets.bottom + 32,
         }}
       >
-        <Section title="Account">
+        <Section title={t("settings.account")}>
           <Card padded={false}>
             <View style={{ padding: spacing.lg, gap: spacing.sm }}>
               <Button
-                label="Send password reset email"
+                label={t("settings.sendReset")}
                 variant="secondary"
                 icon="mail-outline"
                 onPress={handleResetPassword}
                 loading={loading}
               />
               <Button
-                label="Sign out"
+                label={t("settings.signOut")}
                 variant="ghost"
                 icon="log-out-outline"
                 onPress={handleLogout}
@@ -178,7 +178,7 @@ export default function SettingsScreen() {
           <Card padded={false}>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Notification settings"
+              accessibilityLabel={t("settings.notifications")}
               onPress={() => router.push("/notifications")}
               style={{
                 flexDirection: "row",
@@ -205,11 +205,11 @@ export default function SettingsScreen() {
         </Section>
 
         <Section
-          title="Delete account"
-          description="This permanently removes your login, your profile and everything you have added. It cannot be undone."
+          title={t("settings.deleteAccount")}
+          description={t("settings.deleteDescription")}
         >
           <Button
-            label="Delete my account"
+            label={t("settings.deleteCta")}
             variant="danger"
             icon="trash-outline"
             onPress={() => {
@@ -248,23 +248,23 @@ export default function SettingsScreen() {
       <Sheet
         visible={deleteOpen}
         onClose={() => setDeleteOpen(false)}
-        title="Delete account?"
-        subtitle="Your account and all family data you created will be removed. Other parents will lose access to the calendars you shared."
+        title={t("settings.deleteSheetTitle")}
+        subtitle={t("settings.deleteSheetBody")}
         footer={
           <View style={{ gap: spacing.sm }}>
             <Button
-              label="Delete permanently"
+              label={t("settings.deleteForever")}
               variant="danger"
               loading={loading}
               disabled={confirmation.trim().toUpperCase() !== DELETE_CONFIRMATION}
               onPress={handleDeleteAccount}
             />
-            <Button label="Keep my account" variant="ghost" onPress={() => setDeleteOpen(false)} />
+            <Button label={t("settings.keepAccount")} variant="ghost" onPress={() => setDeleteOpen(false)} />
           </View>
         }
       >
         <Field
-          label={`Type ${DELETE_CONFIRMATION} to confirm`}
+          label={t("settings.typeToConfirm", { word: DELETE_CONFIRMATION })}
           value={confirmation}
           onChangeText={(value) => {
             setConfirmation(value);

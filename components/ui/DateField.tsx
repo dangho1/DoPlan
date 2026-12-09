@@ -2,27 +2,24 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Pressable, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "@/hooks/useTheme";
+import { getLocale, translate } from "@/lib/i18n";
 import { AppText } from "./AppText";
 import { Button } from "./Button";
 import { Sheet } from "./Sheet";
 import { Wheel } from "./Wheel";
 
-const MONTHS = [
-  "January",
-  "February",
-  "March",
-  "April",
-  "May",
-  "June",
-  "July",
-  "August",
-  "September",
-  "October",
-  "November",
-  "December",
-];
+const getMonthNames = () =>
+  Array.from({ length: 12 }, (_, index) =>
+    new Date(2000, index, 1).toLocaleDateString(getLocale(), { month: "long" }),
+  );
 
-const WEEKDAYS = ["M", "T", "W", "T", "F", "S", "S"];
+// Monday-first single-letter weekday headers, in the app language.
+const getWeekdayInitials = () => {
+  const formatter = new Intl.DateTimeFormat(getLocale(), { weekday: "narrow" });
+  return Array.from({ length: 7 }, (_, index) =>
+    formatter.format(new Date(2024, 0, 1 + index)),
+  );
+};
 
 const pad = (value: number) => `${value}`.padStart(2, "0");
 
@@ -38,7 +35,7 @@ export const parseDateInput = (value?: string | null): Date | null => {
 };
 
 export const formatDateLong = (date: Date) =>
-  date.toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
+  date.toLocaleDateString(getLocale(), { year: "numeric", month: "long", day: "numeric" });
 
 const sameDay = (a: Date, b: Date) =>
   a.getFullYear() === b.getFullYear() &&
@@ -67,7 +64,7 @@ export function DateField({
   label,
   value,
   onChange,
-  placeholder = "Choose a date",
+  placeholder = translate("date.choose"),
   error,
   allowClear = false,
   maximumDate,
@@ -76,6 +73,8 @@ export function DateField({
   mode = "calendar",
 }: DateFieldProps) {
   const { colors, radius, spacing } = useTheme();
+  const monthNames = getMonthNames();
+  const weekdayInitials = getWeekdayInitials();
   const [open, setOpen] = useState(false);
   const selected = parseDateInput(value);
   const [visibleMonth, setVisibleMonth] = useState<Date>(selected ?? new Date());
@@ -184,7 +183,7 @@ export function DateField({
       <Sheet
         visible={open}
         onClose={() => setOpen(false)}
-        title={label ?? "Choose a date"}
+        title={label ?? translate("date.choose")}
         scroll={false}
         footer={
           mode === "wheels" ? (
@@ -203,7 +202,7 @@ export function DateField({
                 />
               ) : null}
               <Button
-                label="Today"
+                label={translate("date.today")}
                 variant="secondary"
                 onPress={() => {
                   const now = new Date();
@@ -212,7 +211,11 @@ export function DateField({
                 }}
                 style={{ flex: 1 }}
               />
-              <Button label="Done" onPress={() => setOpen(false)} style={{ flex: 1 }} />
+              <Button
+                label={translate("common.done")}
+                onPress={() => setOpen(false)}
+                style={{ flex: 1 }}
+              />
             </View>
           )
         }
@@ -223,19 +226,19 @@ export function DateField({
               items={dayItems}
               selected={pad(draftDay)}
               onChange={(item) => setDraftDay(Number(item))}
-              label="Day"
+              label={translate("time.day")}
             />
             <Wheel
-              items={MONTHS}
-              selected={MONTHS[draftMonth]}
-              onChange={(item) => setDraftMonth(MONTHS.indexOf(item))}
-              label="Month"
+              items={monthNames}
+              selected={monthNames[draftMonth]}
+              onChange={(item) => setDraftMonth(monthNames.indexOf(item))}
+              label={translate("time.month")}
             />
             <Wheel
               items={yearItems}
               selected={`${draftYear}`}
               onChange={(item) => setDraftYear(Number(item))}
-              label="Year"
+              label={translate("time.year")}
             />
           </View>
         ) : (
@@ -277,7 +280,7 @@ export function DateField({
             <Ionicons name="chevron-back" size={20} color={colors.ink} />
           </Pressable>
           <AppText variant="subhead">
-            {MONTHS[visibleMonth.getMonth()]} {visibleMonth.getFullYear()}
+            {monthNames[visibleMonth.getMonth()]} {visibleMonth.getFullYear()}
           </AppText>
           <Pressable
             accessibilityRole="button"
@@ -310,7 +313,7 @@ export function DateField({
         </View>
 
         <View style={{ flexDirection: "row", marginBottom: spacing.xs }}>
-          {WEEKDAYS.map((day, index) => (
+          {weekdayInitials.map((day, index) => (
             <View key={`${day}-${index}`} style={{ flex: 1, alignItems: "center" }}>
               <AppText variant="caption" tone="muted">
                 {day}

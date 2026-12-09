@@ -55,6 +55,8 @@ export function Wheel({
             right: 0,
             height: WHEEL_ITEM_HEIGHT,
             borderRadius: 10,
+            borderWidth: 1,
+            borderColor: colors.primary,
             backgroundColor: colors.surfaceSunken,
           }}
         />

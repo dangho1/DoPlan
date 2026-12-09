@@ -1,6 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Notifications from "expo-notifications";
 import { Platform } from "react-native";
+import { translate } from "./i18n";
 import { supabase } from "./supabase";
 
 const EVENT_ALERTS_STORAGE_KEY = "@calendar_event_alerts_v1";
@@ -17,6 +18,28 @@ export type EventAlertOption = {
   label: string;
   minutesBefore: number | null;
 };
+
+/** Localised label for a reminder option (DOP-119). */
+export function formatAlertLabel(minutesBefore: number | null): string {
+  if (minutesBefore === null) return translate("alert.none");
+  if (minutesBefore === 0) return translate("alert.atTime");
+  if (minutesBefore < 60) {
+    return translate("alert.minutesBefore", { count: `${minutesBefore}` });
+  }
+  if (minutesBefore < 1440) {
+    const hours = minutesBefore / 60;
+    return hours === 1
+      ? translate("alert.hourBefore")
+      : translate("alert.hoursBefore", { count: `${hours}` });
+  }
+  if (minutesBefore < 10080) {
+    const days = minutesBefore / 1440;
+    return days === 1
+      ? translate("alert.dayBefore")
+      : translate("alert.daysBefore", { count: `${days}` });
+  }
+  return translate("alert.weekBefore");
+}
 
 export const EVENT_ALERT_OPTIONS: EventAlertOption[] = [
   { label: "None", minutesBefore: null },
