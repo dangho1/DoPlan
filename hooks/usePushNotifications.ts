@@ -20,6 +20,12 @@ function openTarget(target: PushTarget) {
         router.push("/(tabs)/friends");
       }
       break;
+    case "calendar":
+      router.push({
+        pathname: "/child/calendar-details",
+        params: { childId: target.childId, date: target.date },
+      });
+      break;
     case "child":
       if (target.childId) {
         router.push({

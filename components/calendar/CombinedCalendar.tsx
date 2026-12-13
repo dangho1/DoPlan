@@ -1,3 +1,4 @@
+import { ActivityApprovals } from "@/components/calendar/ActivityApprovals";
 import { getChildCalendarColor } from "@/constants/ChildColors";
 import { useTheme } from "@/hooks/useTheme";
 import { Ionicons } from "@expo/vector-icons";
@@ -31,7 +32,7 @@ import { useLanguage } from "@/lib/i18n";
 import { getHolidayForDate } from "@/lib/holidays";
 import { parseBirthDate } from "@/lib/dateUtils";
 import { indexOccurrenceExceptions, resolveOccurrence } from "@/lib/calendar/exceptions";
-import { formatLocalDateKey, getDayOfWeekMondayIndex, getDaysInMonth, getIsoWeekNumber, getWeekPatternForDate, parseLocalDateInput, parseMinutes } from "@/lib/calendar/utils";
+import { activityOccursOnDate, formatLocalDateKey, getDayOfWeekMondayIndex, getDaysInMonth, getIsoWeekNumber, getWeekPatternForDate, parseLocalDateInput, parseMinutes } from "@/lib/calendar/utils";
 
 type CombinedEvent = {
   id: string;
@@ -127,7 +128,6 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
 
   const getCombinedEventsForDate = (date: Date): CombinedEvent[] => {
     const dateKey = formatLocalDateKey(date);
-    const dayOfWeek = getDayOfWeekMondayIndex(date);
 
     const regular = events
       .filter(
@@ -152,7 +152,7 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
       .filter(
         (activity) =>
           !hiddenChildIds.has(activity.child_id) &&
-          activity.days_of_week.includes(dayOfWeek),
+          activityOccursOnDate(activity, date),
       )
       .flatMap((activity): CombinedEvent[] => {
         // A weekly activity cancelled (or changed) for this date only.
@@ -700,6 +700,11 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
               contentContainerStyle={{ gap: spacing.sm, paddingBottom: tabBarHeight + 24 }}
               showsVerticalScrollIndicator={false}
             >
+              <ActivityApprovals
+                events={events.filter(item => !hiddenChildIds.has(item.child_id))}
+                series={recurringActivities.filter(item => !hiddenChildIds.has(item.child_id))}
+                childNames={Object.fromEntries(children.map(child => [child.id, child.name]))}
+              />
               {incomingRequests.length + outgoingRequests.length > 0 ? (
                 <View style={{ gap: spacing.sm, marginBottom: spacing.sm }}>
                   <AppText variant="footnote" weight="600" tone="secondary">

@@ -38,7 +38,7 @@ export function useSaveActivity(childId: string | undefined) {
       if (editingId) {
         const { error } = await supabase
           .from('recurring_activities')
-          .update(payload as RecurringActivityUpdate)
+          .update(activity as RecurringActivityUpdate)
           .eq('id', editingId)
 
         if (error) throw error
@@ -96,20 +96,24 @@ export function useToggleActivity(childId: string | undefined) {
   })
 }
 
-export function useApproveActivity(childId: string | undefined) {
+export function useApproveActivity() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: async (activityId: string) => {
+    mutationFn: async ({ id, table }: { id: string; table: 'calendar_events' | 'recurring_activities' }) => {
       const { error } = await supabase
-        .from('recurring_activities')
+        .from(table)
         .update({ approval_status: 'approved' })
-        .eq('id', activityId)
+        .eq('id', id)
+        .eq('approval_status', 'pending')
+        .select('id')
+        .single()
 
       if (error) throw error
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['activities', childId] })
+      queryClient.invalidateQueries({ queryKey: ['activities'] })
+      queryClient.invalidateQueries({ queryKey: ['familyCalendar'] })
     },
   })
 }

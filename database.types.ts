@@ -16,6 +16,7 @@ export type Database = {
     Tables: {
       calendar_events: {
         Row: {
+          approval_status: string
           activity_name: string | null
           child_id: string | null
           created_at: string | null
@@ -29,6 +30,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          approval_status?: string
           activity_name?: string | null
           child_id?: string | null
           created_at?: string | null
@@ -41,6 +43,7 @@ export type Database = {
           user_id?: string | null
         }
         Update: {
+          approval_status?: string
           activity_name?: string | null
           child_id?: string | null
           created_at?: string | null
@@ -314,6 +317,7 @@ export type Database = {
           end_time: string | null
           id: string
           is_removal: boolean
+          last_reminded_at: string | null
           note: string | null
           requested_by: string | null
           reviewed_at: string | null
@@ -331,6 +335,7 @@ export type Database = {
           end_time?: string | null
           id?: string
           is_removal?: boolean
+          last_reminded_at?: string | null
           note?: string | null
           requested_by?: string | null
           reviewed_at?: string | null
@@ -347,6 +352,7 @@ export type Database = {
           end_time?: string | null
           id?: string
           is_removal?: boolean
+          last_reminded_at?: string | null
           note?: string | null
           requested_by?: string | null
           reviewed_at?: string | null
@@ -1009,9 +1015,11 @@ export type Database = {
           is_active: boolean | null
           location: string | null
           notes: string | null
+          recurrence: string
           start_time: string
           updated_at: string | null
           user_id: string
+          recurrence_start: string | null
         }
         ComputedFields: never
         Insert: {
@@ -1027,9 +1035,11 @@ export type Database = {
           is_active?: boolean | null
           location?: string | null
           notes?: string | null
+          recurrence?: string
           start_time: string
           updated_at?: string | null
           user_id: string
+          recurrence_start?: string | null
         }
         Update: {
           activity_name?: string
@@ -1044,9 +1054,11 @@ export type Database = {
           is_active?: boolean | null
           location?: string | null
           notes?: string | null
+          recurrence?: string
           start_time?: string
           updated_at?: string | null
           user_id?: string
+          recurrence_start?: string | null
         }
         Relationships: [
           {

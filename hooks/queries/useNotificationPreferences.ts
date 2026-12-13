@@ -19,7 +19,7 @@ export function useNotificationPreferences(userId: string | undefined) {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("notification_preferences")
-        .select("push_enabled, event_alerts_enabled, activities_require_approval")
+        .select("*")
         .eq("user_id", userId!)
         .maybeSingle();
 

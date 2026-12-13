@@ -1,3 +1,4 @@
+import { formatLocalDateKey, parseLocalDateInput } from "@/lib/calendar/utils";
 import Constants from "expo-constants";
 import * as Device from "expo-device";
 import * as Notifications from "expo-notifications";
@@ -105,6 +106,7 @@ export async function unregisterPushNotifications(
 export type PushTarget =
   | { target: "home" }
   | { target: "chat"; conversationId?: string }
+  | { target: "calendar"; childId: string; date?: string }
   | { target: "child"; childId?: string }
   | { target: "expenses"; childId?: string };
 
@@ -124,6 +126,14 @@ export function readPushTarget(
             ? data.conversationId
             : undefined,
       };
+    case "calendar": {
+      if (typeof data.childId !== "string") return null;
+      const start = typeof data.start === "string" && data.start.includes("T")
+        ? new Date(data.start) : null;
+      const date = typeof data.date === "string" && parseLocalDateInput(data.date)
+        ? data.date : start && !isNaN(start.getTime()) ? formatLocalDateKey(start) : undefined;
+      return { target: "calendar", childId: data.childId, date };
+    }
     case "child":
       return {
         target: "child",

@@ -5,13 +5,13 @@ import {
   type OccurrenceExceptions,
 } from '@/lib/calendar/exceptions'
 import { fetchOccurrenceExceptions } from '@/lib/calendar/exceptionsApi'
-import { formatLocalDateKey } from '@/lib/calendar/utils'
+import { activityOccursOnDate, formatLocalDateKey } from '@/lib/calendar/utils'
 import { useQuery } from '@tanstack/react-query'
 
 // How many days ahead to expand recurring activities into individual occurrences.
 // Keeps the "rolling" upcoming list populated even for children whose only
 // scheduled items are weekly recurring activities.
-const RECURRING_LOOKAHEAD_DAYS = 21
+const RECURRING_LOOKAHEAD_DAYS = 45
 const MAX_UPCOMING_EVENTS = 8
 
 export interface UpcomingEventItem {
@@ -39,17 +39,13 @@ interface RawRecurringActivity {
   id: string
   activity_name: string
   days_of_week: number[]
+  recurrence?: string | null
+  recurrence_start?: string | null
   start_time: string
   end_time: string
   color: string | null
   child_id: string
 }
-
-// Monday = 0 ... Sunday = 6. This matches getDayOfWeekMondayIndex used by the
-// calendar screen (app/(tabs)/child/calendar/utils.ts) so the events surfaced
-// here line up with what actually renders on the calendar grid for the same
-// recurring activity.
-const getDayOfWeekMondayIndex = (date: Date) => (date.getDay() + 6) % 7
 
 const startOfDay = (date: Date) =>
   new Date(date.getFullYear(), date.getMonth(), date.getDate())
@@ -78,8 +74,7 @@ function expandRecurringOccurrences(
 
   for (let offset = 0; offset <= RECURRING_LOOKAHEAD_DAYS; offset++) {
     const candidateDay = addDays(today, offset)
-    const dayOfWeek = getDayOfWeekMondayIndex(candidateDay)
-    if (!activity.days_of_week.includes(dayOfWeek)) continue
+    if (!activityOccursOnDate(activity, candidateDay)) continue
 
     // Cancelled (or moved) for this date only.
     const occurrence = resolveOccurrence(
@@ -145,14 +140,14 @@ export function useUpcomingEvents(childId: string | undefined) {
       const [eventsResult, recurringResult] = await Promise.all([
         supabase
           .from('calendar_events')
-          .select('id, start_time, end_time, activity_name, child_id, notes, location')
+          .select("*")
           .eq('child_id', childId!)
           .gte('end_time', nowISO)
           .order('start_time', { ascending: true })
           .limit(20),
         supabase
           .from('recurring_activities')
-          .select('id, activity_name, days_of_week, start_time, end_time, color, child_id')
+          .select("*")
           .eq('child_id', childId!)
           .eq('is_active', true),
       ])

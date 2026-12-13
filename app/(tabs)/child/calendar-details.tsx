@@ -1,3 +1,4 @@
+import { ActivityApprovals } from "@/components/calendar/ActivityApprovals";
 import { Colors } from "@/constants/Colors";
 import { getLocale, translate } from "@/lib/i18n";
 import { getChildCalendarColor } from "@/constants/ChildColors";
@@ -84,6 +85,7 @@ import type {
   WeekPattern,
 } from "@/lib/calendar/types";
 import {
+  activityOccursOnDate, nextOccurrence, suggestedEnd,
   buildCustodyTemplate,
   formatLocalDateInput,
   formatLocalDateKey,
@@ -108,33 +110,6 @@ type RecurringActivityException = {
   location: string | null;
   notes: string | null;
 };
-
-/** Monday-indexed weekday of the next occurrence at `time`, or null. */
-const nextOccurrence = (
-  daysOfWeek: number[],
-  timeForDate: (date: Date) => string | null,
-) => {
-  const now = new Date();
-
-  for (let offset = 0; offset <= 21; offset++) {
-    const candidate = new Date(
-      now.getFullYear(),
-      now.getMonth(),
-      now.getDate() + offset,
-    );
-    if (!daysOfWeek.includes(getDayOfWeekMondayIndex(candidate))) continue;
-
-    const time = timeForDate(candidate);
-    if (!time) continue;
-
-    const [hour, minute] = time.split(":").map(Number);
-    candidate.setHours(hour || 0, minute || 0, 0, 0);
-    if (candidate.getTime() > Date.now()) return candidate;
-  }
-
-  return null;
-};
-
 
 const TIME_WHEEL_ITEM_HEIGHT = 44;
 const TIME_WHEEL_VISIBLE_ITEMS = 5;
@@ -246,7 +221,7 @@ export default function Calendar({
   const [newEventLocation, setNewEventLocation] = useState("");
   const [newEventNotes, setNewEventNotes] = useState("");
   const [newEventAllDay, setNewEventAllDay] = useState(false);
-  const [newEventRepeat, setNewEventRepeat] = useState<"none" | "weekly">(
+  const [newEventRepeat, setNewEventRepeat] = useState<"none" | "weekly" | "biweekly" | "monthly">(
     "none",
   );
   const [newEventAlertMinutes, setNewEventAlertMinutes] = useState<
@@ -408,13 +383,17 @@ export default function Calendar({
           void fetchEvents();
         },
       )
+      .on("postgres_changes", {
+        event: "*", schema: "public", table: "recurring_activities",
+        filter: `child_id=eq.${resolvedChildId}`,
+      }, () => { void fetchRecurringActivities(); })
       .subscribe();
 
     return () => {
       void supabase.removeChannel(channel);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [resolvedChildId]);
+  }, [resolvedChildId, currentMonth]);
 
   // Opened straight from the child page (DOP-153) instead of digging through
   // the calendar's add menu.
@@ -569,13 +548,11 @@ export default function Calendar({
       const year = currentMonth.getFullYear();
       const month = currentMonth.getMonth();
       const firstDay = new Date(year, month, 1);
-      const lastDay = new Date(year, month + 1, 0);
+      const lastDay = new Date(year, month + 1, 0, 23, 59, 59, 999);
 
       const { data, error } = await supabase
         .from("calendar_events")
-        .select(
-          "id, start_time, end_time, activity_name, child_id, notes, location",
-        )
+        .select("*")
         .eq("child_id", resolvedChildId)
         .gte("start_time", firstDay.toISOString())
         .lte("start_time", lastDay.toISOString());
@@ -741,9 +718,7 @@ export default function Calendar({
     try {
       const { data, error } = await supabase
         .from("recurring_activities")
-        .select(
-          "id, activity_name, days_of_week, start_time, end_time, color, child_id",
-        )
+        .select("*")
         .eq("child_id", resolvedChildId)
         .eq("is_active", true);
 
@@ -792,7 +767,7 @@ export default function Calendar({
           start: activity.start_time,
           end: activity.end_time,
         }, exceptions);
-        const occurrence = nextOccurrence(activity.days_of_week, (date) => forDate(date)?.start ?? null);
+        const occurrence = nextOccurrence(activity, (date) => forDate(date)?.start ?? null);
         if (!occurrence) {
           await cancelEventAlert(`activity:${activity.id}`);
           continue;
@@ -813,7 +788,6 @@ export default function Calendar({
 
   const getEventsForDate = (date: Date) => {
     const dateStr = formatLocalDateKey(date);
-    const dayOfWeek = getDayOfWeekMondayIndex(date);
 
     // Get regular events
     const regularEvents = events.filter((event) => {
@@ -824,7 +798,7 @@ export default function Calendar({
     // Get recurring activities for this day of week, applying single-date
     // exceptions (renamed, moved or skipped occurrences).
     const recurringEvents = recurringActivities
-      .filter((activity) => activity.days_of_week.includes(dayOfWeek))
+      .filter((activity) => activityOccursOnDate(activity, date))
       .flatMap((activity) => {
         const exception = recurringExceptions.find(
           (item) =>
@@ -846,8 +820,8 @@ export default function Calendar({
             color: activity.color,
             recurringActivityId: activity.id,
             recurrenceDate: dateStr,
-            location: exception?.location ?? undefined,
-            notes: exception?.notes ?? undefined,
+            location: exception?.location ?? activity.location ?? undefined,
+            notes: exception?.notes ?? activity.notes ?? undefined,
           },
         ];
       });
@@ -2012,7 +1986,7 @@ export default function Calendar({
 
       Alert.alert(
         event.activity_name || "Recurring activity",
-        "This repeats weekly. Change only this date, or edit the whole series.",
+        "This event repeats. Change only this date, or edit the whole series.",
         [
           { text: "Cancel", style: "cancel" },
           {
@@ -2136,16 +2110,12 @@ export default function Calendar({
    */
   const handleStartTimeChange = (value: string) => {
     setStartTime(value);
-    if (value >= endTime) {
-      const [hour, minute] = value.split(":").map(Number);
-      const end =
-        hour === 23 ? "23:59" : `${String(hour + 1).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
-      setEndTime(end);
-    }
+    setEndTime(suggestedEnd(value, startTime, endTime));
   };
 
   const handleDaySlotPress = (date: Date, hour: number) => {
     resetAddEventForm();
+    setDayViewModalVisible(false);
     setSelectedDate(date);
     setStartTime(`${String(hour).padStart(2, "0")}:00`);
     setEndTime(
@@ -2280,12 +2250,21 @@ export default function Calendar({
       const endHour = newEventAllDay ? 23 : parsedEndHour;
       const endMinute = newEventAllDay ? 59 : parsedEndMinute;
 
+      if (!newEventAllDay && endTime <= startTime) {
+        Alert.alert(translate("activities.endAfterStart"));
+        return;
+      }
+
       let error: { message?: string } | null = null;
 
-      if (newEventRepeat === "weekly") {
+      if (newEventRepeat !== "none") {
         const recurringStartTime = `${String(startHour).padStart(2, "0")}:${String(startMinute).padStart(2, "0")}:00`;
         const recurringEndTime = `${String(endHour).padStart(2, "0")}:${String(endMinute).padStart(2, "0")}:00`;
-        const repeatingDayIndex = getDayOfWeekMondayIndex(selectedDate);
+        const schedule = {
+          days_of_week: [getDayOfWeekMondayIndex(selectedDate)],
+          recurrence: newEventRepeat,
+          recurrence_start: formatLocalDateKey(selectedDate),
+        };
 
         const insertResult = await supabase
           .from("recurring_activities")
@@ -2293,7 +2272,9 @@ export default function Calendar({
             child_id: resolvedChildId,
             user_id: userData.user.id,
             activity_name: newEventName,
-            days_of_week: [repeatingDayIndex],
+            ...schedule,
+            location: newEventLocation.trim(),
+            notes: newEventNotes.trim(),
             start_time: recurringStartTime,
             end_time: recurringEndTime,
             color: childColor,
@@ -2305,7 +2286,7 @@ export default function Calendar({
 
         if (!error && insertResult.data?.id) {
           const occurrence = nextOccurrence(
-            [repeatingDayIndex],
+            schedule,
             () => recurringStartTime,
           );
 
@@ -2730,7 +2711,7 @@ export default function Calendar({
           weekday: "long",
           month: "long",
           day: "numeric",
-        })} changes. The rest of the weekly series stays the same.`}
+        })} changes. The rest of the series stays the same.`}
         footer={
           <View style={{ flexDirection: "row", gap: spacing.md }}>
             <Button
@@ -3394,7 +3375,7 @@ export default function Calendar({
                     accessibilityLabel={`Go to next ${activity.activity_name}`}
                     onPress={() => {
                       const next = nextOccurrence(
-                        activity.days_of_week ?? [],
+                        activity,
                         () => (activity.start_time ?? "").slice(0, 5),
                       );
                       if (next) jumpCalendarToDate(next);
@@ -3411,7 +3392,7 @@ export default function Calendar({
                       {activity.activity_name}
                     </AppText>
                     <AppText variant="caption" tone="secondary">
-                      Weekly
+                      {translate(activity.recurrence === "monthly" ? "calendar.monthly" : activity.recurrence === "biweekly" ? "calendar.biweekly" : "calendar.everyWeek")}
                     </AppText>
                   </TouchableOpacity>
                 ))}
@@ -3464,6 +3445,8 @@ export default function Calendar({
         </View>
       ) : null}
 
+      <ActivityApprovals events={events} series={recurringActivities}
+        onApproved={() => { void fetchEvents(); void fetchRecurringActivities(); }} />
       {/* Pending proposals surfaced on the calendar itself, not only deep
           inside the custody modal (DOP-159). */}
       {custodyChangeRequests.length > 0 ? (
@@ -3875,11 +3858,13 @@ export default function Calendar({
 
           </View>
         </PanGestureHandler>
+        {renderCustodyOverrideOverlay()}
       </Modal>
 
       {/* Add Event Modal */}
       <Sheet
         visible={addEventModalVisible}
+        doneLabel={translate("common.done")}
         onClose={() => {
           setAddEventModalVisible(false);
           resetAddEventForm();
@@ -3955,10 +3940,12 @@ export default function Calendar({
         <AppText variant="label" tone="secondary" style={{ marginBottom: 6 }}>
           {translate("calendar.repeat")}
         </AppText>
-        <View style={{ flexDirection: "row", gap: 8, marginBottom: 12 }}>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
           {([
             { value: "none", label: translate("calendar.once") },
             { value: "weekly", label: translate("calendar.everyWeek") },
+            { value: "biweekly", label: translate("calendar.biweekly") },
+            { value: "monthly", label: translate("calendar.monthly") },
           ] as const).map((option) => {
             const selected = newEventRepeat === option.value;
             return (
@@ -3968,7 +3955,7 @@ export default function Calendar({
                 accessibilityState={{ selected }}
                 onPress={() => setNewEventRepeat(option.value)}
                 style={{
-                  flex: 1,
+                  flexBasis: "47%", flexGrow: 1,
                   alignItems: "center",
                   paddingVertical: 10,
                   borderRadius: 10,
@@ -4088,7 +4075,6 @@ export default function Calendar({
 
       {renderOccurrenceSheet()}
       {renderEditEventOverlay()}
-      {renderCustodyOverrideOverlay()}
 
       {/* Custody Schedule Modal */}
       <Sheet

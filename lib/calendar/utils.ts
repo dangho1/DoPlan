@@ -31,6 +31,55 @@ export const parseDayTimeRanges = (value: unknown): Record<number, DayTimeRange>
 
 export const getDayOfWeekMondayIndex = (date: Date) => (date.getDay() + 6) % 7;
 
+export type ActivitySchedule = {
+  days_of_week: number[];
+  recurrence?: string | null;
+  recurrence_start?: string | null;
+};
+
+export function activityOccursOnDate(activity: ActivitySchedule, date: Date) {
+  const start = parseLocalDateInput(activity.recurrence_start ?? "");
+  if (start && date < start) return false;
+  if (activity.recurrence === "monthly") {
+    // Clamp to the last day of short months without shifting the original date.
+    const last = new Date(date.getFullYear(), date.getMonth() + 1, 0);
+    return !!start && date.getDate() === Math.min(start.getDate(), last.getDate());
+  }
+  if (!activity.days_of_week.includes(getDayOfWeekMondayIndex(date))) return false;
+  if (activity.recurrence !== "biweekly") return true;
+  if (!start) return false;
+  // Compare calendar days in UTC so local DST changes cannot shift the cycle.
+  const day = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000;
+  return (day(date) - day(start)) % 14 < 7;
+}
+
+export function nextOccurrence(
+  activity: ActivitySchedule,
+  timeForDate: (date: Date) => string | null,
+  now = new Date(),
+) {
+  const start = parseLocalDateInput(activity.recurrence_start ?? "");
+  const base = start && start > now ? start : now;
+  // Allow for cancelled occurrences, including monthly ones.
+  for (let offset = 0; offset <= 366; offset++) {
+    const date = new Date(base.getFullYear(), base.getMonth(), base.getDate() + offset);
+    if (!activityOccursOnDate(activity, date)) continue;
+    const time = timeForDate(date);
+    if (!time) continue;
+    const [hour, minute] = time.split(":").map(Number);
+    date.setHours(hour, minute, 0, 0);
+    if (date > now) return date;
+  }
+  return null;
+}
+
+export function suggestedEnd(start: string, previous: string, end: string) {
+  const plusHour = (time: string) => time.startsWith("23:")
+    ? "23:59"
+    : String(Number(time.slice(0, 2)) + 1).padStart(2, "0") + time.slice(2);
+  return start >= end || end === plusHour(previous) ? plusHour(start) : end;
+}
+
 export const getDaysInMonth = (date: Date): CalendarDayCell[] => {
   const year = date.getFullYear();
   const month = date.getMonth();

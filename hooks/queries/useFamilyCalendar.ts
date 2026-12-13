@@ -15,6 +15,8 @@ export type FamilyChild = {
 export type FamilyCalendarEvent = {
   id: string
   child_id: string
+  user_id: string | null
+  approval_status: string
   activity_name: string
   start_time: string
   end_time: string
@@ -23,8 +25,12 @@ export type FamilyCalendarEvent = {
 export type FamilyRecurringActivity = {
   id: string
   child_id: string
+  user_id: string | null
+  approval_status: string
   activity_name: string
   days_of_week: number[]
+  recurrence?: string | null
+  recurrence_start?: string | null
   start_time: string
   end_time: string
   color?: string | null
@@ -117,13 +123,13 @@ export function useFamilyCalendar(
       const [eventsRes, recurringRes] = await Promise.all([
         supabase
           .from('calendar_events')
-          .select('id, child_id, activity_name, start_time, end_time')
+          .select("*")
           .in('child_id', childIds)
           .gte('start_time', firstDay.toISOString())
           .lt('start_time', endExclusive.toISOString()),
         supabase
           .from('recurring_activities')
-          .select('id, child_id, activity_name, days_of_week, start_time, end_time, color')
+          .select("*")
           .in('child_id', childIds)
           .eq('is_active', true),
       ])
@@ -206,7 +212,7 @@ export function useFamilyCalendar(
       return {
         children,
         events: (eventsRes.data ?? []).filter(
-          (event): event is FamilyCalendarEvent =>
+          (event): event is typeof event & FamilyCalendarEvent =>
             event.child_id !== null && event.activity_name !== null,
         ),
         recurringActivities: recurringRes.data ?? [],

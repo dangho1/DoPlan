@@ -2,6 +2,8 @@ export interface CalendarEvent {
   id: string;
   start_time: string;
   end_time: string;
+  user_id?: string | null;
+  approval_status?: string;
   activity_name: string;
   child_id: string;
   notes?: string;
@@ -97,8 +99,14 @@ export interface CustodyScheduleChangeRequest {
 
 export interface RecurringActivity {
   id: string;
+  user_id?: string | null;
+  approval_status?: string;
   activity_name: string;
   days_of_week: number[];
+  recurrence?: string | null;
+  recurrence_start?: string | null;
+  location?: string | null;
+  notes?: string | null;
   start_time: string;
   end_time: string;
   color: string;

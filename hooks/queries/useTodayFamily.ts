@@ -2,6 +2,7 @@ import { supabase } from "@/lib/supabase";
 import { getChildCalendarColor } from "@/constants/ChildColors";
 import { indexOccurrenceExceptions, resolveOccurrence } from "@/lib/calendar/exceptions";
 import { fetchOccurrenceExceptions } from "@/lib/calendar/exceptionsApi";
+import { activityOccursOnDate } from "@/lib/calendar/utils";
 import { useQuery } from "@tanstack/react-query";
 
 export type TodayItem = {
@@ -44,8 +45,6 @@ export function useTodayFamily(children: ChildRef[]) {
       const end = new Date(start);
       end.setDate(end.getDate() + 1);
 
-      const weekday = (today.getDay() + 6) % 7;
-
       const [eventsResult, activitiesResult, overridesResult] =
         await Promise.all([
           supabase
@@ -57,7 +56,7 @@ export function useTodayFamily(children: ChildRef[]) {
             .order("start_time"),
           supabase
             .from("recurring_activities")
-            .select("id, activity_name, start_time, end_time, child_id, days_of_week")
+            .select("*")
             .in("child_id", childIds)
             .eq("is_active", true),
           supabase
@@ -99,7 +98,7 @@ export function useTodayFamily(children: ChildRef[]) {
           .filter(
             (activity) =>
               activity.child_id === child.id &&
-              activity.days_of_week?.includes(weekday),
+              activityOccursOnDate(activity, today),
           )
           .flatMap((activity) => {
             const occurrence = resolveOccurrence(

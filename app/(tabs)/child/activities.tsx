@@ -1,9 +1,9 @@
+import { ActivityApprovals } from "@/components/calendar/ActivityApprovals";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useTheme } from "@/hooks/useTheme";
 import {
   useActivities,
   useActivityExceptions,
-  useApproveActivity,
   useClearActivityExceptions,
   useDeleteActivity,
   useSaveActivity,
@@ -17,6 +17,9 @@ import {
   formatAlertLabel,
   scheduleActivityAlert,
 } from "@/lib/eventNotifications";
+import {
+  formatLocalDateKey, getDayOfWeekMondayIndex, parseLocalDateInput, nextOccurrence, suggestedEnd, activityOccursOnDate,
+} from "@/lib/calendar/utils";
 import { Ionicons } from "@expo/vector-icons";
 import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
 import { useLocalSearchParams, useRouter } from "expo-router";
@@ -29,7 +32,7 @@ import {
   EmptyState,
   ErrorState,
   Field,
-  IconButton,
+  IconButton, Chip, DateField,
   ScreenHeader,
   Sheet,
   TimeField,
@@ -71,23 +74,6 @@ const ACTIVITY_REMINDER_OPTIONS = EVENT_ALERT_OPTIONS.filter(
     [5, 15, 30, 60, 120, 1440].includes(option.minutesBefore),
 );
 
-/** ISO of the next Monday-indexed occurrence of a weekly slot, or null. */
-const nextOccurrenceISO = (days: number[], timeHHMM: string) => {
-  const now = new Date();
-  for (let offset = 0; offset <= 21; offset++) {
-    const candidate = new Date(
-      now.getFullYear(),
-      now.getMonth(),
-      now.getDate() + offset,
-    );
-    if (!days.includes((candidate.getDay() + 6) % 7)) continue;
-    const [hour, minute] = timeHHMM.split(":").map(Number);
-    candidate.setHours(hour || 0, minute || 0, 0, 0);
-    if (candidate.getTime() > now.getTime()) return candidate.toISOString();
-  }
-  return null;
-};
-
 export default function Activities({ childName, childId, onBack }: ActivitiesProps) {
   const router = useRouter();
   const { colors, spacing, radius } = useTheme();
@@ -112,7 +98,6 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
   const saveActivity = useSaveActivity(resolvedChildId);
   const deleteActivity = useDeleteActivity(resolvedChildId);
   const toggleActivity = useToggleActivity(resolvedChildId);
-  const approveActivity = useApproveActivity(resolvedChildId);
 
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<RecurringActivity | null>(null);
@@ -121,6 +106,15 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
   const [location, setLocation] = useState("");
   const [notes, setNotes] = useState("");
   const [selectedDays, setSelectedDays] = useState<number[]>([]);
+  const [recurrence, setRecurrence] = useState<"weekly" | "biweekly" | "monthly">("weekly");
+  const [anchor, setAnchor] = useState(() => formatLocalDateKey(new Date()));
+  const schedule = {
+    days_of_week: recurrence === "monthly"
+      ? [getDayOfWeekMondayIndex(parseLocalDateInput(anchor) ?? new Date())]
+      : selectedDays,
+    recurrence,
+    recurrence_start: recurrence === "weekly" ? editing?.recurrence_start ?? null : anchor,
+  };
   const [startTime, setStartTime] = useState("09:00");
   const [endTime, setEndTime] = useState("10:00");
   const [selectedColor, setSelectedColor] = useState(ACTIVITY_COLORS[0]);
@@ -143,6 +137,8 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
     setLocation("");
     setNotes("");
     setSelectedDays([]);
+    setRecurrence("weekly");
+    setAnchor(formatLocalDateKey(new Date()));
     setStartTime("09:00");
     setEndTime("10:00");
     setSelectedColor(ACTIVITY_COLORS[0]);
@@ -167,6 +163,12 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
     setLocation(activity.location || "");
     setNotes(activity.notes || "");
     setSelectedDays(activity.days_of_week);
+    setRecurrence(
+      activity.recurrence === "biweekly" || activity.recurrence === "monthly"
+        ? activity.recurrence
+        : "weekly",
+    );
+    setAnchor(activity.recurrence_start ?? formatLocalDateKey(new Date()));
     setStartTime(activity.start_time.slice(0, 5));
     setEndTime(activity.end_time.slice(0, 5));
     setSelectedColor(activity.color ?? ACTIVITY_COLORS[0]);
@@ -212,7 +214,9 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
           activity_type: activityType.trim() || null,
           location: location.trim() || null,
           notes: notes.trim() || null,
-          days_of_week: selectedDays,
+          ...(recurrence === "weekly" && !editing?.recurrence
+            ? { days_of_week: selectedDays }
+            : schedule),
           start_time: `${startTime}:00`,
           end_time: `${endTime}:00`,
           color: selectedColor,
@@ -225,7 +229,6 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
         onSuccess: (savedId) => {
           const applyReminder = reminderDirty;
           const minutes = reminderMinutes;
-          const days = [...selectedDays];
           const time = startTime;
           const title = activityName.trim();
 
@@ -239,7 +242,7 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
             void scheduleActivityAlert({
               activityId: savedId,
               title,
-              startTimeISO: nextOccurrenceISO(days, time) ?? new Date().toISOString(),
+              startTimeISO: nextOccurrence(schedule, () => time)?.toISOString() ?? new Date().toISOString(),
               childName: resolvedChildName,
               minutesBefore: minutes,
             });
@@ -255,7 +258,7 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
       setError(t("activities.nameRequired"));
       return;
     }
-    if (selectedDays.length === 0) {
+    if (schedule.days_of_week.length === 0) {
       setError(t("activities.dayRequired"));
       return;
     }
@@ -271,9 +274,9 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
       (activity) =>
         activity.id !== editing?.id &&
         activity.is_active &&
-        activity.days_of_week.some((day) => selectedDays.includes(day)) &&
         activity.start_time.slice(0, 5) < endTime &&
-        activity.end_time.slice(0, 5) > startTime,
+        activity.end_time.slice(0, 5) > startTime &&
+        nextOccurrence(schedule, (date) => activityOccursOnDate(activity, date) ? startTime : null) !== null,
     );
 
     if (conflicts.length > 0) {
@@ -400,35 +403,7 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
                     opacity: activity.is_active ? 1 : 0.55,
                   }}
                 >
-                  {isPending ? (
-                    <View
-                      style={{
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: spacing.sm,
-                        paddingHorizontal: spacing.md,
-                        paddingVertical: spacing.sm,
-                        marginBottom: spacing.md,
-                        borderRadius: radius.sm,
-                        backgroundColor: colors.surfaceSunken,
-                      }}
-                    >
-                      <Ionicons
-                        name="hourglass-outline"
-                        size={16}
-                        color={colors.warning}
-                      />
-                      <AppText variant="caption" tone="secondary" style={{ flex: 1 }}>
-                        {t("activities.pendingApproval")}
-                      </AppText>
-                      <Button
-                        label={t("activities.approve")}
-                        size="sm"
-                        loading={approveActivity.isPending}
-                        onPress={() => approveActivity.mutate(activity.id)}
-                      />
-                    </View>
-                  ) : null}
+                  {isPending && <ActivityApprovals series={[activity]} />}
                   <View style={{ flexDirection: "row", alignItems: "flex-start", gap: spacing.md }}>
                     <View
                       style={{
@@ -445,7 +420,9 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
                       </AppText>
                       <AppText variant="footnote" tone="secondary">
                         {activity.activity_type ? `${activity.activity_type} · ` : ""}
-                        {daysLabel(activity.days_of_week)}
+                        {activity.recurrence === "monthly"
+                          ? t("calendar.monthly") + " · " + activity.recurrence_start
+                          : daysLabel(activity.days_of_week) + (activity.recurrence === "biweekly" ? " · " + t("calendar.biweekly") : "")}
                       </AppText>
                     </View>
                     <IconButton
@@ -526,6 +503,7 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
 
       <Sheet
         visible={open}
+        doneLabel={t("common.done")}
         onClose={() => setOpen(false)}
         title={editing ? t("activities.editTitle") : t("activities.newTitle")}
         subtitle={resolvedChildName || undefined}
@@ -585,6 +563,18 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
           autoCapitalize="sentences"
         />
 
+        <AppText variant="label" tone="secondary">{t("calendar.repeat")}</AppText>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginVertical: spacing.sm }}>
+          {(["weekly", "biweekly", "monthly"] as const).map((value) => (
+            <Chip key={value} selected={value === recurrence}
+              label={t(value === "weekly" ? "calendar.everyWeek" : value === "biweekly" ? "calendar.biweekly" : "calendar.monthly")}
+              onPress={() => setRecurrence(value)} />
+          ))}
+        </View>
+        {recurrence !== "weekly" && (
+          <DateField label={t("calendar.repeatFrom")} value={anchor} onChange={setAnchor} />
+        )}
+        {recurrence !== "monthly" && <>
         <AppText variant="label" tone="secondary" style={{ marginBottom: 6 }}>
           {t("activities.days")}
         </AppText>
@@ -619,6 +609,7 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
           })}
         </View>
 
+        </>}
         <View style={{ flexDirection: "row", gap: spacing.md }}>
           <TimeField
             style={{ flex: 1 }}
@@ -626,14 +617,7 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
             value={startTime}
             onChange={(value) => {
               setStartTime(value);
-              // Keep the end after the start instead of failing on save.
-              if (value >= endTime) {
-                const [hour, minute] = value.split(":").map(Number);
-                const next = new Date();
-                next.setHours(hour, minute, 0, 0);
-                next.setHours(next.getHours() + 1);
-                setEndTime(`${String(next.getHours()).padStart(2, "0")}:${String(next.getMinutes()).padStart(2, "0")}`);
-              }
+              setEndTime(suggestedEnd(value, startTime, endTime));
               setError(null);
             }}
           />

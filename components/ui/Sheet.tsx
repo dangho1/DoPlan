@@ -1,6 +1,7 @@
 import React from "react";
 import {
   KeyboardAvoidingView,
+  Keyboard,
   Modal,
   Platform,
   Pressable,
@@ -8,7 +9,7 @@ import {
   type StyleProp,
   type ViewStyle,
 } from "react-native";
-import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
+import { KeyboardAwareScrollView, useKeyboardState } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "@/hooks/useTheme";
@@ -18,6 +19,7 @@ interface SheetProps {
   visible: boolean;
   onClose: () => void;
   title?: string;
+  doneLabel?: string;
   subtitle?: string;
   children: React.ReactNode;
   footer?: React.ReactNode;
@@ -35,6 +37,7 @@ export function Sheet({
   visible,
   onClose,
   title,
+  doneLabel,
   subtitle,
   children,
   footer,
@@ -116,6 +119,7 @@ export function Sheet({
                     </AppText>
                   ) : null}
                 </View>
+                {doneLabel && <KeyboardDone label={doneLabel} />}
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="Close"
@@ -138,6 +142,7 @@ export function Sheet({
             {scroll ? (
               <KeyboardAwareScrollView
                 style={{ flexShrink: 1 }}
+                disableScrollOnKeyboardHide={!!doneLabel}
                 keyboardShouldPersistTaps="handled"
                 keyboardDismissMode="interactive"
                 showsVerticalScrollIndicator={false}
@@ -175,6 +180,16 @@ export function Sheet({
         </KeyboardAvoidingView>
       </View>
     </Modal>
+  );
+}
+
+function KeyboardDone({ label }: { label: string }) {
+  const visible = useKeyboardState(state => state.isVisible);
+  if (!visible) return null;
+  return (
+    <Pressable accessibilityRole="button" onPress={Keyboard.dismiss} style={{ padding: 10 }}>
+      <AppText variant="label" tone="primary">{label}</AppText>
+    </Pressable>
   );
 }
 

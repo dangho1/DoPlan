@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
+  activityOccursOnDate, nextOccurrence, suggestedEnd,
   getDayOfWeekMondayIndex,
   getDaysInMonth,
   getWeekPatternForDate,
@@ -73,5 +74,39 @@ describe("getWeekPatternForDate", () => {
     // ISO week 1 of 2026 starts on 29 Dec 2025.
     assert.equal(getWeekPatternForDate(new Date(2025, 11, 29)), "odd");
     assert.equal(getWeekPatternForDate(new Date(2026, 0, 5)), "even");
+  });
+});
+
+describe("activity schedules", () => {
+  const local = (key: string) => parseLocalDateInput(key)!;
+  test("legacy weekly rows keep their weekdays", () => {
+    assert.equal(activityOccursOnDate({ days_of_week: [0] }, local("2026-12-28")), true);
+    assert.equal(activityOccursOnDate({ days_of_week: [0] }, local("2026-12-29")), false);
+  });
+
+  test("biweekly cycles cross ISO week 53 and daylight saving without drifting", () => {
+    const schedule = { recurrence: "biweekly", recurrence_start: "2026-12-28", days_of_week: [0, 2] };
+    for (const date of ["2026-12-28", "2026-12-30", "2027-01-11", "2027-04-05"]) {
+      assert.ok(activityOccursOnDate(schedule, local(date)), date);
+    }
+    for (const date of ["2026-12-14", "2026-12-29", "2027-01-04", "2027-03-29"]) {
+      assert.ok(!activityOccursOnDate(schedule, local(date)), date);
+    }
+  });
+
+  test("monthly dates clamp in February and return to the original day", () => {
+    const schedule = { recurrence: "monthly", recurrence_start: "2028-01-31", days_of_week: [0] };
+    for (const date of ["2028-01-31", "2028-02-29", "2028-03-31", "2029-02-28"]) {
+      assert.ok(activityOccursOnDate(schedule, local(date)), date);
+    }
+    assert.ok(!activityOccursOnDate(schedule, local("2028-03-29")));
+    const next = nextOccurrence(schedule, date => date.getMonth() === 0 ? null : "10:30", local("2026-01-01"));
+    assert.deepEqual(next, new Date(2028, 1, 29, 10, 30));
+  });
+
+  test("default duration follows the start and preserves valid custom ends", () => {
+    assert.equal(suggestedEnd("09:30", "09:00", "10:00"), "10:30");
+    assert.equal(suggestedEnd("10:00", "09:00", "12:00"), "12:00");
+    assert.equal(suggestedEnd("23:15", "09:00", "10:00"), "23:59");
   });
 });

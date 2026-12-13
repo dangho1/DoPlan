@@ -182,10 +182,13 @@ export default function NotificationSettingsScreen() {
               </AppText>
             </View>
             <Switch
-              accessibilityLabel="Require approval for activities"
+              accessibilityLabel={t("notifications.approval")}
+              disabled={updatePreferences.isPending || !userId}
               value={preferences?.activities_require_approval ?? true}
               onValueChange={(value) =>
-                updatePreferences.mutate({ activities_require_approval: value })
+                updatePreferences.mutate({ activities_require_approval: value }, {
+                  onError: () => Alert.alert(t("common.tryAgain")),
+                })
               }
               trackColor={{ true: colors.primary, false: colors.lineStrong }}
             />

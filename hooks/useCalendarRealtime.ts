@@ -24,6 +24,7 @@ export function useCalendarRealtime() {
     const refreshEvents = () => {
       refreshCalendar();
       refreshToday();
+      void queryClient.invalidateQueries({ queryKey: ["activities"] });
       void queryClient.invalidateQueries({ queryKey: ["upcomingEvents"] });
     };
     const refreshCustodyRequests = () => {
