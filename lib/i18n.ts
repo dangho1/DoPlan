@@ -22,6 +22,7 @@ const en = {
   "common.cancel": "Cancel",
   "common.save": "Save",
   "common.today": "Today",
+  "common.moreOptions": "More options",
   "welcome.title": "One family,\none plan.",
   "welcome.subtitle":
     "Share the calendar, the pickup runs and the costs — without another group chat.",
@@ -595,6 +596,7 @@ const sv: Record<TranslationKey, string> = {
   "common.cancel": "Avbryt",
   "common.save": "Spara",
   "common.today": "Idag",
+  "common.moreOptions": "Fler alternativ",
   "welcome.title": "En familj,\nen plan.",
   "welcome.subtitle":
     "Dela kalendern, hämtningarna och kostnaderna — utan ännu en gruppchatt.",

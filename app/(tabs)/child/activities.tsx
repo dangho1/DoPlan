@@ -130,6 +130,7 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
   const editingIdRef = useRef<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
+  const [showMore, setShowMore] = useState(false);
 
   const { data: exceptions = [] } = useActivityExceptions(editing?.id);
   const clearExceptions = useClearActivityExceptions(resolvedChildId);
@@ -148,6 +149,7 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
     editingIdRef.current = null;
     setEditing(null);
     setError(null);
+    setShowMore(false);
   };
 
   const openAdd = () => {
@@ -614,20 +616,44 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
           />
         </View>
 
-        <Field
-          label={t("activities.location")}
-          value={location}
-          onChangeText={setLocation}
-          placeholder={t("common.optional")}
-          autoCapitalize="words"
-        />
-        <Field
-          label={t("activities.notes")}
-          value={notes}
-          onChangeText={setNotes}
-          placeholder={t("activities.notesPlaceholder")}
-          multiline
-        />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: showMore }}
+          onPress={() => setShowMore((previous) => !previous)}
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            paddingVertical: 10,
+            marginBottom: 8,
+          }}
+        >
+          <AppText variant="callout">{t("common.moreOptions")}</AppText>
+          <Ionicons
+            name={showMore ? "chevron-up" : "chevron-down"}
+            size={16}
+            color={colors.inkTertiary}
+          />
+        </Pressable>
+
+        {showMore ? (
+          <>
+            <Field
+              label={t("activities.location")}
+              value={location}
+              onChangeText={setLocation}
+              placeholder={t("common.optional")}
+              autoCapitalize="words"
+            />
+            <Field
+              label={t("activities.notes")}
+              value={notes}
+              onChangeText={setNotes}
+              placeholder={t("activities.notesPlaceholder")}
+              multiline
+            />
+          </>
+        ) : null}
 
         <AppText variant="label" tone="secondary" style={{ marginBottom: 8 }}>
           {t("activities.colour")}

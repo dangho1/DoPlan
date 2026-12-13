@@ -253,7 +253,8 @@ export default function Calendar({
     number | null
   >(null);
   const [startTime, setStartTime] = useState("09:00");
-  const [endTime, setEndTime] = useState("17:00");
+  const [endTime, setEndTime] = useState("10:00");
+  const [showMore, setShowMore] = useState(false);
   const [editDateInputText, setEditDateInputText] = useState("");
   const [parents, setParents] = useState<
     { id: string; name: string; color: string }[]
@@ -2124,7 +2125,23 @@ export default function Calendar({
     setNewEventRepeat("none");
     setNewEventAlertMinutes(null);
     setStartTime("09:00");
-    setEndTime("17:00");
+    setEndTime("10:00");
+    setShowMore(false);
+  };
+
+  /**
+   * Default the event to a one-hour block: when the start moves, keep the end
+   * just after it (DOP-167). Caps at 23:59 so the end never rolls into the
+   * next day.
+   */
+  const handleStartTimeChange = (value: string) => {
+    setStartTime(value);
+    if (value >= endTime) {
+      const [hour, minute] = value.split(":").map(Number);
+      const end =
+        hour === 23 ? "23:59" : `${String(hour + 1).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+      setEndTime(end);
+    }
   };
 
   const handleDaySlotPress = (date: Date, hour: number) => {
@@ -3894,23 +3911,6 @@ export default function Calendar({
           onChangeText={setNewEventName}
           placeholder={translate("calendar.eventPlaceholder")}
           autoCapitalize="sentences"
-          autoFocus
-        />
-
-        <Field
-          label={translate("calendar.location")}
-          value={newEventLocation}
-          onChangeText={setNewEventLocation}
-          placeholder={translate("common.optional")}
-          autoCapitalize="sentences"
-        />
-
-        <Field
-          label={translate("calendar.notes")}
-          value={newEventNotes}
-          onChangeText={setNewEventNotes}
-          placeholder={translate("common.optional")}
-          multiline
         />
 
         <Pressable
@@ -3998,7 +3998,7 @@ export default function Calendar({
               <TimeField
                 label={translate("activities.starts")}
                 value={startTime}
-                onChange={setStartTime}
+                onChange={handleStartTimeChange}
               />
             </View>
             <View style={{ flex: 1 }}>
@@ -4009,6 +4009,46 @@ export default function Calendar({
               />
             </View>
           </View>
+        ) : null}
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: showMore }}
+          onPress={() => setShowMore((previous) => !previous)}
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            paddingVertical: 10,
+            marginTop: 4,
+            marginBottom: 8,
+          }}
+        >
+          <AppText variant="callout">{translate("common.moreOptions")}</AppText>
+          <Ionicons
+            name={showMore ? "chevron-up" : "chevron-down"}
+            size={16}
+            color={theme.textSecondary}
+          />
+        </Pressable>
+
+        {showMore ? (
+          <>
+            <Field
+              label={translate("calendar.location")}
+              value={newEventLocation}
+              onChangeText={setNewEventLocation}
+              placeholder={translate("common.optional")}
+              autoCapitalize="sentences"
+            />
+            <Field
+              label={translate("calendar.notes")}
+              value={newEventNotes}
+              onChangeText={setNewEventNotes}
+              placeholder={translate("common.optional")}
+              multiline
+            />
+          </>
         ) : null}
 
         <AppText variant="label" tone="secondary" style={{ marginTop: 16, marginBottom: 6 }}>
