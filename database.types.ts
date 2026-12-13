@@ -928,6 +928,7 @@ export type Database = {
       }
       notification_preferences: {
         Row: {
+          activities_require_approval: boolean
           event_alerts_enabled: boolean
           push_enabled: boolean
           updated_at: string
@@ -935,12 +936,14 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          activities_require_approval?: boolean
           event_alerts_enabled?: boolean
           push_enabled?: boolean
           updated_at?: string
           user_id: string
         }
         Update: {
+          activities_require_approval?: boolean
           event_alerts_enabled?: boolean
           push_enabled?: boolean
           updated_at?: string
@@ -996,6 +999,7 @@ export type Database = {
         Row: {
           activity_name: string
           activity_type: string | null
+          approval_status: string
           child_id: string
           color: string | null
           created_at: string | null
@@ -1013,6 +1017,7 @@ export type Database = {
         Insert: {
           activity_name: string
           activity_type?: string | null
+          approval_status?: string
           child_id: string
           color?: string | null
           created_at?: string | null
@@ -1029,6 +1034,7 @@ export type Database = {
         Update: {
           activity_name?: string
           activity_type?: string | null
+          approval_status?: string
           child_id?: string
           color?: string | null
           created_at?: string | null

@@ -94,6 +94,9 @@ const en = {
   "notifications.reminders": "Event reminders",
   "notifications.remindersDescription":
     "Alerts before a calendar event or a weekly activity.",
+  "notifications.approval": "Approve new activities",
+  "notifications.approvalDescription":
+    "Ask me before my co-parent's activities are added for our child.",
   "notifications.permission": "System permission",
   "notifications.allowed": "DoPlan is allowed to send notifications on this device.",
   "notifications.denied": "Blocked in system settings",
@@ -314,6 +317,8 @@ const en = {
   "activities.paused": "Paused",
   "activities.pause": "Pause activity",
   "activities.resume": "Resume activity",
+  "activities.pendingApproval": "Waiting for your co-parent to approve",
+  "activities.approve": "Approve",
   "activities.newTitle": "New activity",
   "activities.editTitle": "Edit activity",
   "activities.activity": "Activity",
@@ -668,6 +673,9 @@ const sv: Record<TranslationKey, string> = {
   "notifications.reminders": "Påminnelser",
   "notifications.remindersDescription":
     "Avisering före ett kalenderhändelse eller en veckoaktivitet.",
+  "notifications.approval": "Godkänn nya aktiviteter",
+  "notifications.approvalDescription":
+    "Fråga mig innan min medförälders aktiviteter läggs till för vårt barn.",
   "notifications.permission": "Systembehörighet",
   "notifications.allowed": "DoPlan får skicka aviseringar på den här enheten.",
   "notifications.denied": "Blockerade i systeminställningarna",
@@ -888,6 +896,8 @@ const sv: Record<TranslationKey, string> = {
   "activities.paused": "Pausad",
   "activities.pause": "Pausa aktivitet",
   "activities.resume": "Återuppta aktivitet",
+  "activities.pendingApproval": "Väntar på din medförälders godkännande",
+  "activities.approve": "Godkänn",
   "activities.newTitle": "Ny aktivitet",
   "activities.editTitle": "Redigera aktivitet",
   "activities.activity": "Aktivitet",

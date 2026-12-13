@@ -169,6 +169,27 @@ export default function NotificationSettingsScreen() {
               trackColor={{ true: colors.primary, false: colors.lineStrong }}
             />
           </View>
+
+          <View style={{ height: 1, backgroundColor: colors.line }} />
+
+          <View style={rowStyle}>
+            <View style={{ flex: 1 }}>
+              <AppText variant="callout" weight="600">
+                {t("notifications.approval")}
+              </AppText>
+              <AppText variant="caption" tone="secondary">
+                {t("notifications.approvalDescription")}
+              </AppText>
+            </View>
+            <Switch
+              accessibilityLabel="Require approval for activities"
+              value={preferences?.activities_require_approval ?? true}
+              onValueChange={(value) =>
+                updatePreferences.mutate({ activities_require_approval: value })
+              }
+              trackColor={{ true: colors.primary, false: colors.lineStrong }}
+            />
+          </View>
         </Card>
 
         <Section

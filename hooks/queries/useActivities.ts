@@ -96,6 +96,24 @@ export function useToggleActivity(childId: string | undefined) {
   })
 }
 
+export function useApproveActivity(childId: string | undefined) {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: async (activityId: string) => {
+      const { error } = await supabase
+        .from('recurring_activities')
+        .update({ approval_status: 'approved' })
+        .eq('id', activityId)
+
+      if (error) throw error
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['activities', childId] })
+    },
+  })
+}
+
 export type ActivityException = {
   id: string
   occurrence_date: string

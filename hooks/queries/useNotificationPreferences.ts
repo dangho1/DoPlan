@@ -4,11 +4,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 export type NotificationPreferences = {
   push_enabled: boolean;
   event_alerts_enabled: boolean;
+  activities_require_approval?: boolean;
 };
 
 const DEFAULTS: NotificationPreferences = {
   push_enabled: true,
   event_alerts_enabled: true,
+  activities_require_approval: true,
 };
 
 export function useNotificationPreferences(userId: string | undefined) {
@@ -17,7 +19,7 @@ export function useNotificationPreferences(userId: string | undefined) {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("notification_preferences")
-        .select("push_enabled, event_alerts_enabled")
+        .select("push_enabled, event_alerts_enabled, activities_require_approval")
         .eq("user_id", userId!)
         .maybeSingle();
 

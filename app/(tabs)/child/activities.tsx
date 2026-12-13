@@ -3,6 +3,7 @@ import { useTheme } from "@/hooks/useTheme";
 import {
   useActivities,
   useActivityExceptions,
+  useApproveActivity,
   useClearActivityExceptions,
   useDeleteActivity,
   useSaveActivity,
@@ -111,6 +112,7 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
   const saveActivity = useSaveActivity(resolvedChildId);
   const deleteActivity = useDeleteActivity(resolvedChildId);
   const toggleActivity = useToggleActivity(resolvedChildId);
+  const approveActivity = useApproveActivity(resolvedChildId);
 
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<RecurringActivity | null>(null);
@@ -384,6 +386,7 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
           ) : (
             visibleActivities.map((activity) => {
               const color = activity.color ?? ACTIVITY_COLORS[0];
+              const isPending = activity.approval_status === "pending";
               return (
                 <View
                   key={activity.id}
@@ -397,6 +400,35 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
                     opacity: activity.is_active ? 1 : 0.55,
                   }}
                 >
+                  {isPending ? (
+                    <View
+                      style={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: spacing.sm,
+                        paddingHorizontal: spacing.md,
+                        paddingVertical: spacing.sm,
+                        marginBottom: spacing.md,
+                        borderRadius: radius.sm,
+                        backgroundColor: colors.surfaceSunken,
+                      }}
+                    >
+                      <Ionicons
+                        name="hourglass-outline"
+                        size={16}
+                        color={colors.warning}
+                      />
+                      <AppText variant="caption" tone="secondary" style={{ flex: 1 }}>
+                        {t("activities.pendingApproval")}
+                      </AppText>
+                      <Button
+                        label={t("activities.approve")}
+                        size="sm"
+                        loading={approveActivity.isPending}
+                        onPress={() => approveActivity.mutate(activity.id)}
+                      />
+                    </View>
+                  ) : null}
                   <View style={{ flexDirection: "row", alignItems: "flex-start", gap: spacing.md }}>
                     <View
                       style={{
