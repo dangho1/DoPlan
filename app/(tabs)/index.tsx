@@ -1,17 +1,14 @@
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useAddChild, useChildren } from "@/hooks/queries/useChildren";
-import {
-  useGuardianCounts,
-  useInviteChildGuardian,
-  useInviteChildGuardianById,
-} from "@/hooks/queries/useChildInvites";
+import { useChildGuardianInvites, useGuardianCounts } from "@/hooks/queries/useChildInvites";
+import { useQueryClient } from "@tanstack/react-query";
 import { useUpcomingEvents } from "@/hooks/queries/useUpcomingEvents";
 import { useUserProfile } from "@/hooks/queries/useUserProfile";
 import { useTheme } from "@/hooks/useTheme";
 import { getLocale, useLanguage } from "@/lib/i18n";
-import type { Child, UserSearchResult } from "@/lib/types";
-import { looksLikeEmail, searchProfiles } from "@/lib/profileSearch";
-import { CoParentSuggestions } from "../../components/CoParentSuggestions";
+import { formatLocalDateKey } from "@/lib/calendar/utils";
+import type { Child } from "@/lib/types";
+import { CoParentInviteForm } from "@/components/CoParentInviteForm";
 import { Ionicons } from "@expo/vector-icons";
 import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
 import { useRouter } from "expo-router";
@@ -69,7 +66,7 @@ function ChildCard({ child, onPress }: ChildCardProps) {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`Open ${child.name}`}
+      accessibilityLabel={t("child.open", { name: child.name })}
       onPress={onPress}
       style={({ pressed }) => ({
         backgroundColor: colors.surface,
@@ -169,27 +166,24 @@ export default function HomeScreen() {
 
   // Onboarding: after the first child exists, offer the co-parent invite once.
   const [inviteChild, setInviteChild] = useState<Child | null>(null);
-  const [inviteEmail, setInviteEmail] = useState("");
-  const [inviteError, setInviteError] = useState<string | null>(null);
   const [inviteSent, setInviteSent] = useState<string | null>(null);
-  const [inviteMatches, setInviteMatches] = useState<UserSearchResult[]>([]);
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
-  const { data: searchResults } = useFamilySearch(
+  const { data: searchResults, message: searchMessage } = useFamilySearch(
     children.map((child) => ({
       id: child.id,
       name: child.name,
       color: child.color ?? null,
     })),
-    searchTerm,
+    searchOpen ? searchTerm : "",
   );
-  const inviteGuardian = useInviteChildGuardian(inviteChild?.id);
-  const inviteGuardianById = useInviteChildGuardianById(inviteChild?.id);
 
   const childWithoutCoParent = children.find(
     (child) => (guardianCounts[child.id] ?? 1) <= 1,
   );
+  const { data: pending = [] } = useChildGuardianInvites(childWithoutCoParent?.id);
+  const queryClient = useQueryClient();
 
   const displayName = profile?.first_name || profile?.display_name || "";
   const greeting = (() => {
@@ -208,11 +202,11 @@ export default function HomeScreen() {
 
   const handleAddChild = () => {
     if (!name.trim()) {
-      setFormError("Give your child a name.");
+      setFormError(t("childSettings.giveName"));
       return;
     }
     if (birthDate && !isValidBirthDate(birthDate)) {
-      setFormError("Enter a valid date of birth.");
+      setFormError(t("childSettings.invalidBirthday"));
       return;
     }
     if (!userId) return;
@@ -224,23 +218,18 @@ export default function HomeScreen() {
           setSheetVisible(false);
           setName("");
           setBirthDate("");
-          if (child) {
-            setInviteChild(child as Child);
-            setInviteEmail("");
-            setInviteError(null);
-            setInviteSent(null);
-          }
+          if (child) openInvite(child as Child);
         },
         onError: (error) => {
           if (error instanceof Error && error.message === "duplicate-child-name") {
-            setFormError("A child with that name is already in your family.");
+            setFormError(t("home.duplicate"));
           } else if (
             error instanceof Error &&
             error.message === "invalid-birth-date"
           ) {
-            setFormError("Enter a valid date of birth.");
+            setFormError(t("childSettings.invalidBirthday"));
           } else {
-            setFormError("Couldn't add this child. Try again.");
+            setFormError(t("home.addFailed"));
           }
         },
       },
@@ -249,79 +238,7 @@ export default function HomeScreen() {
 
   const openInvite = (child: Child) => {
     setInviteChild(child);
-    setInviteEmail("");
-    setInviteError(null);
     setInviteSent(null);
-    setInviteMatches([]);
-  };
-
-  const describeInviteStatus = (
-    status: string,
-    displayName?: string,
-  ): boolean => {
-    if (status === "invited") {
-      setInviteSent(
-        `${displayName ?? "They"} will see the invite next time they open DoPlan.`,
-      );
-      setInviteEmail("");
-      setInviteMatches([]);
-      return true;
-    }
-    if (status === "already_guardian") {
-      setInviteError("They already have access.");
-    } else if (status === "not_found") {
-      setInviteError("No DoPlan account uses that email.");
-    } else {
-      setInviteError("Couldn't send the invite. Please try again.");
-    }
-    return false;
-  };
-
-  const inviteResolvedUser = async (userIdToInvite: string, name: string) => {
-    try {
-      const { status, displayName } = await inviteGuardianById.mutateAsync(
-        userIdToInvite,
-      );
-      if (!describeInviteStatus(status, displayName ?? name)) return;
-    } catch {
-      setInviteError("Couldn't send the invite. Please try again.");
-    }
-  };
-
-  const handleInvite = async () => {
-    const value = inviteEmail.trim();
-    if (!value) {
-      setInviteError("Enter an email or @username.");
-      return;
-    }
-
-    setInviteError(null);
-    setInviteSent(null);
-    setInviteMatches([]);
-
-    try {
-      if (looksLikeEmail(value)) {
-        const { status, displayName } = await inviteGuardian.mutateAsync(value);
-        describeInviteStatus(status, displayName);
-        return;
-      }
-
-      // DOP-166: an @handle (or plain username) is a first-class way to
-      // find someone, not just an e-mail.
-      const results = await searchProfiles(value, userId ?? "");
-      if (results.length === 0) {
-        setInviteError("No DoPlan account uses that email or username.");
-        return;
-      }
-      if (results.length === 1) {
-        await inviteResolvedUser(results[0].user_id, results[0].display_name);
-        return;
-      }
-      setInviteMatches(results);
-      setInviteError(`Which “${value}” did you mean? Pick one below.`);
-    } catch {
-      setInviteError("Couldn't send the invite. Please try again.");
-    }
   };
 
   return (
@@ -372,7 +289,11 @@ export default function HomeScreen() {
         refreshControl={
           <RefreshControl
             refreshing={isRefetching}
-            onRefresh={refetch}
+            onRefresh={() => {
+              void refetch();
+              void queryClient.invalidateQueries({ queryKey: ["childInvites"] });
+              void queryClient.invalidateQueries({ queryKey: ["guardianCounts"] });
+            }}
             tintColor={colors.primary}
           />
         }
@@ -411,14 +332,18 @@ export default function HomeScreen() {
                   {t("home.shareWith", { name: childWithoutCoParent.name })}
                 </AppText>
                 <AppText variant="caption" tone="secondary">
-                  {t("home.shareBody")}
+                  {pending.length ? t("childSettings.invitePending") : t("home.shareBody")}
                 </AppText>
               </View>
             </View>
             <Button
-              label={t("home.sendInvite")}
+              label={pending.length ? t("childSettings.title") : t("home.sendInvite")}
               variant="secondary"
-              onPress={() => openInvite(childWithoutCoParent)}
+              onPress={() => pending.length
+                ? router.push({ pathname: "/child/child-settings", params: {
+                    childId: childWithoutCoParent.id, childName: childWithoutCoParent.name,
+                  } })
+                : openInvite(childWithoutCoParent)}
               style={{ marginTop: spacing.md }}
             />
           </Card>
@@ -480,14 +405,13 @@ export default function HomeScreen() {
       <Sheet
         visible={searchOpen}
         onClose={() => setSearchOpen(false)}
-        title="Search"
-        subtitle="Children, events and contacts across your family."
+        title={t("home.searchFamily")}
       >
         <Field
           label=""
           value={searchTerm}
           onChangeText={setSearchTerm}
-          placeholder="Name, event or contact"
+          placeholder={t("home.searchPlaceholder")}
           icon="search-outline"
           autoCapitalize="none"
           autoFocus
@@ -518,15 +442,24 @@ export default function HomeScreen() {
             accessibilityRole="button"
             onPress={() => {
               setSearchOpen(false);
-              router.push({ pathname: "/child/calendar", params: { childId: event.childId, childName: event.childName } });
+              router.push({
+                pathname: "/child/calendar",
+                params: {
+                  childId: event.childId,
+                  childName: event.childName,
+                  date: formatLocalDateKey(new Date(event.startTime)),
+                },
+              });
             }}
             style={{ flexDirection: "row", alignItems: "center", gap: spacing.md, paddingVertical: spacing.md }}
           >
-            <Ionicons name="calendar-outline" size={20} color={colors.primary} />
+            <Ionicons name={event.recurring ? "repeat-outline" : "calendar-outline"} size={20} color={colors.primary} />
             <View style={{ flex: 1 }}>
               <AppText variant="callout">{event.name}</AppText>
               <AppText variant="caption" tone="secondary">
-                {event.childName}
+                {event.childName} · {new Date(event.startTime).toLocaleString(getLocale(), {
+                  dateStyle: "medium", timeStyle: "short",
+                })}
               </AppText>
             </View>
           </Pressable>
@@ -552,13 +485,9 @@ export default function HomeScreen() {
           </Pressable>
         ))}
 
-        {searchTerm.trim().length >= 2 &&
-        searchResults &&
-        searchResults.children.length === 0 &&
-        searchResults.events.length === 0 &&
-        searchResults.contacts.length === 0 ? (
+        {searchMessage ? (
           <AppText variant="footnote" tone="secondary">
-            No matches.
+            {t(searchMessage)}
           </AppText>
         ) : null}
       </Sheet>
@@ -566,11 +495,11 @@ export default function HomeScreen() {
       <Sheet
         visible={sheetVisible}
         onClose={() => setSheetVisible(false)}
-        title="Add a child"
-        subtitle="You can change these details later."
+        title={t("home.addChild")}
+        subtitle={t("home.addHint")}
         footer={
           <Button
-            label="Add child"
+            label={t("home.addChild")}
             size="lg"
             loading={addChild.isPending}
             onPress={handleAddChild}
@@ -578,13 +507,13 @@ export default function HomeScreen() {
         }
       >
         <Field
-          label="Name"
+          label={t("childSettings.name")}
           value={name}
           onChangeText={(value) => {
             setName(value);
             setFormError(null);
           }}
-          placeholder="Their first name"
+          placeholder={t("home.firstName")}
           autoCapitalize="words"
           autoFocus
           returnKeyType="done"
@@ -592,13 +521,14 @@ export default function HomeScreen() {
         />
 
         <DateField
-          label="Date of birth"
+          label={t("childSettings.dob")}
+          mode="wheels"
           value={birthDate}
           onChange={setBirthDate}
           maximumDate={new Date()}
           minimumDate={new Date(1900, 0, 1)}
           allowClear
-          hint="Optional, but it powers birthdays and age labels."
+          hint={t("home.birthHint")}
         />
 
         {formError ? (
@@ -611,83 +541,26 @@ export default function HomeScreen() {
       <Sheet
         visible={!!inviteChild}
         onClose={() => setInviteChild(null)}
-        title="Add a co-parent"
-        subtitle={
-          inviteChild
-            ? `Invite someone to share ${inviteChild.name}'s calendar.`
-            : undefined
-        }
+        title={inviteSent ? t("home.sent") : t("home.shareWith", { name: inviteChild?.name ?? "" })}
         footer={
           <Button
-            label="Send invite"
-            loading={inviteGuardian.isPending}
-            onPress={handleInvite}
+            label={inviteSent ? t("common.done") : t("chat.notNow")}
+            variant={inviteSent ? "primary" : "ghost"}
+            onPress={() => setInviteChild(null)}
           />
         }
       >
-        <Field
-          label="Email or @username"
-          value={inviteEmail}
-          onChangeText={(value) => {
-            setInviteEmail(value);
-            setInviteError(null);
-            setInviteSent(null);
-          }}
-          error={inviteError}
-          autoCapitalize="none"
-          autoCorrect={false}
-          placeholder="parent@example.com or @username"
-          icon="mail-outline"
-          onSubmitEditing={handleInvite}
-          returnKeyType="search"
-        />
-        <AppText variant="footnote" tone="secondary">
-          They must already have a DoPlan account. Access starts only when they
-          accept.
-        </AppText>
-        {inviteMatches.map((match) => (
-          <Pressable
-            key={match.user_id}
-            accessibilityRole="button"
-            accessibilityLabel={`Invite ${match.display_name}`}
-            onPress={() =>
-              void inviteResolvedUser(match.user_id, match.display_name)
-            }
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: spacing.md,
-              paddingVertical: spacing.md,
-              borderBottomWidth: 1,
-              borderBottomColor: colors.line,
-            }}
-          >
-            <Avatar uri={match.avatar_url} name={match.display_name} size={38} />
-            <AppText variant="callout" style={{ flex: 1 }}>
-              {match.display_name}
-              {match.username ? ` · @${match.username}` : ""}
-            </AppText>
-            <Ionicons name="person-add-outline" size={20} color={colors.primary} />
-          </Pressable>
-        ))}
         {inviteSent ? (
-          <AppText variant="footnote" tone="primary" style={{ marginTop: spacing.md }}>
-            {inviteSent}
+          <AppText variant="body">
+            {t("childSettings.inviteNotice", { name: inviteSent })}
           </AppText>
+        ) : inviteChild ? (
+          <CoParentInviteForm
+            userId={userId}
+            childId={inviteChild.id}
+            onInvited={setInviteSent}
+          />
         ) : null}
-        <CoParentSuggestions
-          userId={userId}
-          childId={inviteChild?.id}
-          onInvited={(name) =>
-            setInviteSent(`${name} will see the invite next time they open DoPlan.`)
-          }
-        />
-        <Button
-          label="Not now"
-          variant="ghost"
-          onPress={() => setInviteChild(null)}
-          style={{ marginTop: spacing.lg }}
-        />
       </Sheet>
     </Screen>
   );

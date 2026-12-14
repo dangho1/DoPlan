@@ -1,3 +1,4 @@
+import { useFamilySearch } from "@/hooks/queries/useTodayFamily";
 import { ActivityApprovals } from "@/components/calendar/ActivityApprovals";
 import { Colors } from "@/constants/Colors";
 import { getLocale, translate } from "@/lib/i18n";
@@ -263,42 +264,15 @@ export default function Calendar({
   // Search on the calendar page itself, not just on Home (DOP-162).
   const [calendarSearchOpen, setCalendarSearchOpen] = useState(false);
   const [calendarSearchTerm, setCalendarSearchTerm] = useState("");
-  const [calendarContactHits, setCalendarContactHits] = useState<
-    { id: string; name: string; role: string | null }[]
-  >([]);
-  const calendarSearchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const runCalendarSearch = (term: string) => {
-    setCalendarSearchTerm(term);
-    if (calendarSearchTimer.current) clearTimeout(calendarSearchTimer.current);
-
-    const trimmed = term.trim();
-    if (trimmed.length < 2) {
-      setCalendarContactHits([]);
-      return;
-    }
-
-    calendarSearchTimer.current = setTimeout(async () => {
-      try {
-        const { data } = await supabase
-          .from("contacts")
-          .select("id, name, role")
-          .eq("child_id", resolvedChildId)
-          .ilike("name", `%${trimmed}%`)
-          .limit(6);
-        setCalendarContactHits(
-          (data ?? []) as { id: string; name: string; role: string | null }[],
-        );
-      } catch {
-        setCalendarContactHits([]);
-      }
-    }, 250);
-  };
+  const search = useFamilySearch(
+    resolvedChildId ? [{ id: resolvedChildId, name: resolvedChildName, color: null }] : [],
+    calendarSearchTerm,
+    false,
+  );
 
   const jumpCalendarToDate = (date: Date) => {
     setCalendarSearchOpen(false);
     setCalendarSearchTerm("");
-    setCalendarContactHits([]);
     setSelectedDate(date);
     setCurrentMonth(new Date(date.getFullYear(), date.getMonth(), 1));
     setWeekStart(startOfWeek(date));
@@ -3016,11 +2990,11 @@ export default function Calendar({
             <Pressable
               key={formatLocalDateKey(date)}
               accessibilityRole="button"
-              accessibilityLabel={`Open ${date.toLocaleDateString(getLocale(), {
+              accessibilityLabel={translate("child.open", { name: date.toLocaleDateString(getLocale(), {
                 weekday: "long",
                 day: "numeric",
                 month: "long",
-              })}`}
+              }) })}
               onPress={() => {
                 setSelectedDate(date);
                 setDayViewModalVisible(true);
@@ -3062,7 +3036,7 @@ export default function Calendar({
               <View style={{ flex: 1, gap: 4 }}>
                 {dayEvents.length === 0 ? (
                   <AppText variant="footnote" tone="muted">
-                    Nothing planned
+                    {translate("home.nothingPlanned")}
                   </AppText>
                 ) : (
                   dayEvents.slice(0, 3).map((event) => {
@@ -3104,12 +3078,12 @@ export default function Calendar({
                 )}
                 {dayEvents.length > 3 ? (
                   <AppText variant="caption" tone="muted">
-                    +{dayEvents.length - 3} more
+                    {translate("calendar.moreEvents", { count: String(dayEvents.length - 3) })}
                   </AppText>
                 ) : null}
                 {override ? (
                   <AppText variant="caption" tone="secondary" numberOfLines={1}>
-                    One-off change · {getCustodyOverrideAssigneeLabel(override)}
+                    {translate("calendar.oneOffChange")} · {getCustodyOverrideAssigneeLabel(override)}
                   </AppText>
                 ) : null}
               </View>
@@ -3184,11 +3158,10 @@ export default function Calendar({
             onPress={() => {
               setCalendarSearchOpen((open) => !open);
               setCalendarSearchTerm("");
-              setCalendarContactHits([]);
             }}
             style={[styles.todayButton, { backgroundColor: theme.primarySoft }]}
             accessibilityRole="button"
-            accessibilityLabel={calendarSearchOpen ? "Close calendar search" : "Search the calendar"}
+            accessibilityLabel={translate(calendarSearchOpen ? "common.close" : "home.searchHint")}
           >
             <Ionicons
               name={calendarSearchOpen ? "close-outline" : "search-outline"}
@@ -3311,16 +3284,18 @@ export default function Calendar({
           <Field
             label=""
             value={calendarSearchTerm}
-            onChangeText={runCalendarSearch}
-            placeholder="Search events, activities and contacts"
+            onChangeText={setCalendarSearchTerm}
+            placeholder={translate("home.searchHint")}
             icon="search-outline"
             autoCapitalize="none"
             autoFocus
             containerStyle={{ marginBottom: 0 }}
           />
-          {calendarSearchTerm.trim().length >= 2 ? (
-            <View
-              style={{
+          {calendarSearchTerm.trim() ? (
+            <ScrollView
+              style={{ maxHeight: 220 }}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={{
                 gap: 2,
                 padding: spacing.sm,
                 borderRadius: 12,
@@ -3329,19 +3304,11 @@ export default function Calendar({
                 backgroundColor: theme.background,
               }}
             >
-              {events
-                .filter((event) =>
-                  (event.activity_name ?? "")
-                    .toLowerCase()
-                    .includes(calendarSearchTerm.trim().toLowerCase()),
-                )
-                .slice(0, 8)
-                .map((event) => (
+              {search.data?.events.map((event) => (
                   <TouchableOpacity
                     key={event.id}
                     accessibilityRole="button"
-                    accessibilityLabel={`Go to event ${event.activity_name}`}
-                    onPress={() => jumpCalendarToDate(new Date(event.start_time))}
+                    onPress={() => jumpCalendarToDate(new Date(event.startTime))}
                     style={{
                       flexDirection: "row",
                       alignItems: "center",
@@ -3349,58 +3316,19 @@ export default function Calendar({
                       paddingVertical: 8,
                     }}
                   >
-                    <Ionicons name="calendar-outline" size={16} color={theme.tint} />
+                    <Ionicons name={event.recurring ? "repeat-outline" : "calendar-outline"} size={16} color={theme.tint} />
                     <AppText variant="footnote" style={{ flex: 1 }} numberOfLines={1}>
-                      {event.activity_name}
+                      {event.name}
                     </AppText>
                     <AppText variant="caption" tone="secondary">
-                      {new Date(event.start_time).toLocaleDateString(getLocale(), {
-                        month: "short",
-                        day: "numeric",
-                      })}
+                      {new Date(event.startTime).toLocaleDateString(getLocale())}
                     </AppText>
                   </TouchableOpacity>
-                ))}
-              {recurringActivities
-                .filter((activity) =>
-                  (activity.activity_name ?? "")
-                    .toLowerCase()
-                    .includes(calendarSearchTerm.trim().toLowerCase()),
-                )
-                .slice(0, 6)
-                .map((activity) => (
-                  <TouchableOpacity
-                    key={`activity-${activity.id}`}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Go to next ${activity.activity_name}`}
-                    onPress={() => {
-                      const next = nextOccurrence(
-                        activity,
-                        () => (activity.start_time ?? "").slice(0, 5),
-                      );
-                      if (next) jumpCalendarToDate(next);
-                    }}
-                    style={{
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: spacing.sm,
-                      paddingVertical: 8,
-                    }}
-                  >
-                    <Ionicons name="repeat-outline" size={16} color={theme.tint} />
-                    <AppText variant="footnote" style={{ flex: 1 }} numberOfLines={1}>
-                      {activity.activity_name}
-                    </AppText>
-                    <AppText variant="caption" tone="secondary">
-                      {translate(activity.recurrence === "monthly" ? "calendar.monthly" : activity.recurrence === "biweekly" ? "calendar.biweekly" : "calendar.everyWeek")}
-                    </AppText>
-                  </TouchableOpacity>
-                ))}
-              {calendarContactHits.map((contact) => (
+              ))}
+              {search.data?.contacts.map((contact) => (
                 <TouchableOpacity
                   key={`contact-${contact.id}`}
                   accessibilityRole="button"
-                  accessibilityLabel={`Open contact ${contact.name}`}
                   onPress={() =>
                     router.push({
                       pathname: "/child/contacts",
@@ -3422,25 +3350,14 @@ export default function Calendar({
                     {contact.name}
                   </AppText>
                   <AppText variant="caption" tone="secondary" numberOfLines={1}>
-                    {contact.role ?? "Contact"}
+                    {contact.role}
                   </AppText>
                 </TouchableOpacity>
               ))}
-              {(() => {
-                const needle = calendarSearchTerm.trim().toLowerCase();
-                const hasEventHit = events.some((event) =>
-                  (event.activity_name ?? "").toLowerCase().includes(needle),
-                );
-                const hasActivityHit = recurringActivities.some((activity) =>
-                  (activity.activity_name ?? "").toLowerCase().includes(needle),
-                );
-                return !hasEventHit && !hasActivityHit && calendarContactHits.length === 0 ? (
-                  <AppText variant="footnote" tone="secondary" style={{ paddingVertical: 8 }}>
-                    No matches.
-                  </AppText>
-                ) : null;
-              })()}
-            </View>
+              {search.message ? (
+                <AppText variant="footnote" tone="secondary">{translate(search.message)}</AppText>
+              ) : null}
+            </ScrollView>
           ) : null}
         </View>
       ) : null}
@@ -3681,7 +3598,7 @@ export default function Calendar({
                                 },
                               ]}
                             >
-                              +{dayEvents.length - 3} more
+                              {translate("calendar.moreEvents", { count: String(dayEvents.length - 3) })}
                             </Text>
                           )}
                         </View>

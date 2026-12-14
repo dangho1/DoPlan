@@ -345,6 +345,7 @@ export default function ProfileScreen() {
             />
             <DateField
               label={t("profile.birthday")}
+              mode="wheels"
               value={editedProfile.birth_date ?? ""}
               onChange={(value) => {
                 if (value && !isValidBirthDate(value)) {

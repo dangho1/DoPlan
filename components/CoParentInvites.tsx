@@ -1,11 +1,13 @@
 import { Ionicons } from "@expo/vector-icons";
 import React from "react";
-import { Alert, View } from "react-native";
+import { Alert, AppState, View } from "react-native";
+import { useFocusEffect } from "expo-router";
 import {
   useMyChildInvites,
   useRespondChildInvite,
 } from "@/hooks/queries/useChildInvites";
 import { useTheme } from "@/hooks/useTheme";
+import { useLanguage } from "@/lib/i18n";
 import { AppText, Button, Card } from "./ui";
 
 /**
@@ -13,16 +15,24 @@ import { AppText, Button, Card } from "./ui";
  * the only moment access is granted; declining leaves the other family alone.
  */
 export function CoParentInvites() {
+  const { t } = useLanguage();
   const { colors, spacing } = useTheme();
-  const { data: invites = [] } = useMyChildInvites();
+  const { data: invites = [], refetch } = useMyChildInvites();
   const respond = useRespondChildInvite();
+  useFocusEffect(React.useCallback(() => {
+    void refetch();
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") void refetch();
+    });
+    return () => subscription.remove();
+  }, [refetch]));
 
   if (invites.length === 0) return null;
 
   return (
     <View style={{ marginBottom: spacing.xl }}>
       <AppText variant="subhead" style={{ marginBottom: spacing.md }}>
-        Shared with you
+        {t("home.sharedWithYou")}
       </AppText>
       {invites.map((invite) => (
         <Card key={invite.invite_id} style={{ marginBottom: spacing.sm }}>
@@ -41,16 +51,16 @@ export function CoParentInvites() {
             </View>
             <View style={{ flex: 1 }}>
               <AppText variant="callout" weight="600">
-                {invite.inviter_name} invited you
+                {t("home.invited", { name: invite.inviter_name })}
               </AppText>
               <AppText variant="caption" tone="secondary">
-                Share {invite.child_name}&apos;s calendar, activities and expenses.
+                {t("home.invitedBody", { name: invite.child_name })}
               </AppText>
             </View>
           </View>
           <View style={{ flexDirection: "row", gap: spacing.sm, marginTop: spacing.md }}>
             <Button
-              label="Decline"
+              label={t("messages.decline")}
               variant="secondary"
               size="sm"
               style={{ flex: 1 }}
@@ -60,13 +70,13 @@ export function CoParentInvites() {
                   { inviteId: invite.invite_id, accept: false },
                   {
                     onError: () =>
-                      Alert.alert("Couldn't decline", "Please try again."),
+                      Alert.alert(t("home.declineFailed"), t("common.tryAgain")),
                   },
                 )
               }
             />
             <Button
-              label="Accept"
+              label={t("messages.accept")}
               size="sm"
               style={{ flex: 1 }}
               loading={respond.isPending}
@@ -75,7 +85,7 @@ export function CoParentInvites() {
                   { inviteId: invite.invite_id, accept: true },
                   {
                     onError: () =>
-                      Alert.alert("Couldn't accept", "Please try again."),
+                      Alert.alert(t("messages.acceptFailed"), t("common.tryAgain")),
                   },
                 )
               }

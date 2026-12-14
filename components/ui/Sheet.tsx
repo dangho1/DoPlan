@@ -13,6 +13,7 @@ import { KeyboardAwareScrollView, useKeyboardState } from "react-native-keyboard
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "@/hooks/useTheme";
+import { translate } from "@/lib/i18n";
 import { AppText } from "./AppText";
 
 interface SheetProps {
@@ -58,7 +59,7 @@ export function Sheet({
       <View style={{ flex: 1, justifyContent: "flex-end" }}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Close"
+          accessibilityLabel={translate("common.close")}
           onPress={onClose}
           style={{
             ...StyleSheetAbsolute,
@@ -122,7 +123,7 @@ export function Sheet({
                 {doneLabel && <KeyboardDone label={doneLabel} />}
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="Close"
+                  accessibilityLabel={translate("common.close")}
                   onPress={onClose}
                   hitSlop={10}
                   style={{

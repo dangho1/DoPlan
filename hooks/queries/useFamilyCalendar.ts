@@ -89,7 +89,7 @@ export function useFamilyCalendar(
   const monthKey = `${month.getFullYear()}-${month.getMonth()}`
 
   return useQuery({
-    queryKey: ['familyCalendar', userId, childId ?? 'all', monthKey],
+    queryKey: ['familyCalendar', userId, childId ?? 'all', monthKey, 'rawGuardianNames'],
     enabled: !!userId,
     staleTime: 60 * 1000,
     queryFn: async (): Promise<FamilyCalendarData> => {
@@ -199,12 +199,11 @@ export function useFamilyCalendar(
           .in('user_id', guardianIds)
 
         guardians = (profilesData ?? []).map((profile) => {
-          let name =
+          const name =
             profile.display_name ||
             [profile.first_name, profile.last_name].filter(Boolean).join(' ') ||
             profile.email ||
-            'Guardian'
-          if (profile.user_id === userId) name = `${name} (you)`
+            ''
           return { id: profile.user_id, name }
         })
       }

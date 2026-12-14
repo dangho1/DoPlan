@@ -186,13 +186,10 @@ export function DateField({
         title={label ?? translate("date.choose")}
         scroll={false}
         footer={
-          mode === "wheels" ? (
-            <Button label="Done" onPress={confirmWheels} />
-          ) : (
             <View style={{ flexDirection: "row", gap: spacing.sm }}>
               {allowClear ? (
                 <Button
-                  label="Clear"
+                  label={translate("common.clear")}
                   variant="ghost"
                   onPress={() => {
                     onChange("");
@@ -201,7 +198,7 @@ export function DateField({
                   style={{ flex: 1 }}
                 />
               ) : null}
-              <Button
+              {mode === "calendar" ? <Button
                 label={translate("date.today")}
                 variant="secondary"
                 onPress={() => {
@@ -210,14 +207,13 @@ export function DateField({
                   setVisibleMonth(now);
                 }}
                 style={{ flex: 1 }}
-              />
+              /> : null}
               <Button
                 label={translate("common.done")}
-                onPress={() => setOpen(false)}
+                onPress={mode === "wheels" ? confirmWheels : () => setOpen(false)}
                 style={{ flex: 1 }}
               />
             </View>
-          )
         }
       >
         {mode === "wheels" ? (
@@ -253,7 +249,7 @@ export function DateField({
         >
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Previous year"
+            accessibilityLabel={translate("date.prevYear")}
             hitSlop={8}
             onPress={() =>
               setVisibleMonth(
@@ -268,7 +264,7 @@ export function DateField({
           </Pressable>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Previous month"
+            accessibilityLabel={translate("date.prevMonth")}
             hitSlop={8}
             onPress={() =>
               setVisibleMonth(
@@ -284,7 +280,7 @@ export function DateField({
           </AppText>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Next month"
+            accessibilityLabel={translate("date.nextMonth")}
             hitSlop={8}
             onPress={() =>
               setVisibleMonth(
@@ -297,7 +293,7 @@ export function DateField({
           </Pressable>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Next year"
+            accessibilityLabel={translate("date.nextYear")}
             hitSlop={8}
             onPress={() =>
               setVisibleMonth(

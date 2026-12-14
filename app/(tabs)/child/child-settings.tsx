@@ -6,13 +6,10 @@ import { useLanguage } from "@/lib/i18n";
 import { useDeleteChild } from "@/hooks/queries/useChildren";
 import {
   useChildGuardianInvites,
-  useInviteChildGuardian,
-  useInviteChildGuardianById,
   useRevokeChildInvite,
 } from "@/hooks/queries/useChildInvites";
-import type { Child, UserSearchResult } from "@/lib/types";
-import { looksLikeEmail, searchProfiles } from "@/lib/profileSearch";
-import { CoParentSuggestions } from "@/components/CoParentSuggestions";
+import type { Child } from "@/lib/types";
+import { CoParentInviteForm } from "@/components/CoParentInviteForm";
 import { useQueryClient } from "@tanstack/react-query";
 import { Ionicons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
@@ -75,18 +72,11 @@ export default function ChildSettings({
   const { data: currentUser } = useCurrentUser();
   const deleteChild = useDeleteChild(currentUser?.id);
   const queryClient = useQueryClient();
-  const inviteGuardian = useInviteChildGuardian(resolvedChildId);
-  const inviteGuardianById = useInviteChildGuardianById(resolvedChildId);
   const { data: pendingInvites = [] } = useChildGuardianInvites(resolvedChildId);
   const revokeInvite = useRevokeChildInvite(resolvedChildId);
 
   const [loading, setLoading] = useState(true);
   const [parents, setParents] = useState<Parent[]>([]);
-  const [searchEmail, setSearchEmail] = useState("");
-  const [searching, setSearching] = useState(false);
-  const [parentError, setParentError] = useState<string | null>(null);
-  const [inviteNotice, setInviteNotice] = useState<string | null>(null);
-  const [inviteMatches, setInviteMatches] = useState<UserSearchResult[]>([]);
 
   const [editingChild, setEditingChild] = useState(false);
   const [currentChildName, setCurrentChildName] = useState(initialChildName);
@@ -258,83 +248,6 @@ export default function ChildSettings({
     onChildUpdated?.();
   };
 
-  const describeInviteStatus = (
-    status: string,
-    displayName?: string,
-  ): boolean => {
-    if (status === "invited") {
-      setSearchEmail("");
-      setInviteMatches([]);
-      setInviteNotice(
-        t("childSettings.inviteNotice", { name: displayName ?? t("childSettings.they") }),
-      );
-      return true;
-    }
-    if (status === "already_guardian") {
-      setParentError(t("childSettings.alreadyAccess"));
-    } else if (status === "not_found") {
-      setParentError(t("childSettings.notFound"));
-    } else if (status === "not_allowed") {
-      setParentError(t("childSettings.notAllowed"));
-    } else {
-      setParentError(t("childSettings.inviteFailed"));
-    }
-    return false;
-  };
-
-  const inviteResolvedUser = async (userIdToInvite: string, name: string) => {
-    setSearching(true);
-    setParentError(null);
-    try {
-      const { status, displayName } = await inviteGuardianById.mutateAsync(
-        userIdToInvite,
-      );
-      describeInviteStatus(status, displayName ?? name);
-    } catch {
-      setParentError(t("childSettings.inviteFailed"));
-    } finally {
-      setSearching(false);
-    }
-  };
-
-  const handleInviteParent = async () => {
-    const value = searchEmail.trim();
-    if (!value) {
-      setParentError(t("childSettings.enterEmail"));
-      return;
-    }
-
-    setSearching(true);
-    setParentError(null);
-    setInviteNotice(null);
-    setInviteMatches([]);
-
-    try {
-      if (looksLikeEmail(value)) {
-        const { status, displayName } = await inviteGuardian.mutateAsync(value);
-        describeInviteStatus(status, displayName);
-        return;
-      }
-
-      // DOP-166: accept @username / username, not just e-mail.
-      const results = await searchProfiles(value, currentUser?.id ?? "");
-      if (results.length === 0) {
-        setParentError(t("childSettings.notFoundEmail"));
-        return;
-      }
-      if (results.length === 1) {
-        await inviteResolvedUser(results[0].user_id, results[0].display_name);
-        return;
-      }
-      setInviteMatches(results);
-      setParentError(`Which “${value}” did you mean? Pick one below.`);
-    } catch {
-      setParentError(t("childSettings.inviteFailed"));
-    } finally {
-      setSearching(false);
-    }
-  };
-
   const handleRemoveParent = (parent: Parent) => {
     if (parents.length <= 1) {
       Alert.alert(t("childSettings.lastParent"), t("childSettings.lastParentBody"));
@@ -465,6 +378,7 @@ export default function ChildSettings({
                     onChange={setEditedBirthDate}
                     maximumDate={new Date()}
                     minimumDate={new Date(1900, 0, 1)}
+                    mode="wheels"
                     allowClear
                   />
                   <View style={{ flexDirection: "row", gap: spacing.md }}>
@@ -661,80 +575,10 @@ export default function ChildSettings({
                 </View>
               ))}
 
-              <AppText variant="footnote" tone="secondary">
-                {t("childSettings.inviteHint")}
-              </AppText>
-              <Field
-                label=""
-                value={searchEmail}
-                onChangeText={(value) => {
-                  setSearchEmail(value);
-                  setParentError(null);
-                  setInviteNotice(null);
-                  setInviteMatches([]);
-                }}
-                error={parentError}
-                placeholder={t("childSettings.invitePlaceholder")}
-                autoCapitalize="none"
-                autoCorrect={false}
-                returnKeyType="search"
-                onSubmitEditing={handleInviteParent}
-                containerStyle={{ marginBottom: 0 }}
-              />
-              <Button
-                label={t("childSettings.sendInvite")}
-                variant="secondary"
-                icon="person-add-outline"
-                loading={searching}
-                onPress={handleInviteParent}
-              />
-              {inviteMatches.map((match) => (
-                <Pressable
-                  key={match.user_id}
-                  accessibilityRole="button"
-                  accessibilityLabel={t("childSettings.inviteName", { name: match.display_name })}
-                  onPress={() =>
-                    void inviteResolvedUser(match.user_id, match.display_name)
-                  }
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: spacing.md,
-                    paddingVertical: spacing.sm,
-                    borderBottomWidth: 1,
-                    borderBottomColor: colors.line,
-                  }}
-                >
-                  <Avatar
-                    uri={match.avatar_url}
-                    name={match.display_name}
-                    size={36}
-                  />
-                  <AppText variant="callout" style={{ flex: 1 }}>
-                    {match.display_name}
-                    {match.username ? ` · @${match.username}` : ""}
-                  </AppText>
-                  <Ionicons
-                    name="person-add-outline"
-                    size={20}
-                    color={colors.primary}
-                  />
-                </Pressable>
-              ))}
-              <CoParentSuggestions
+              <CoParentInviteForm
                 userId={currentUser?.id}
                 childId={resolvedChildId}
-                onInvited={(name) =>
-                  setInviteNotice(
-                    `${name} will see your invite next time they open DoPlan.`,
-                  )
-                }
               />
-              {inviteNotice ? (
-                <AppText variant="footnote" tone="primary">
-                  {inviteNotice}
-                </AppText>
-              ) : null}
             </View>
           </Card>
         </Section>

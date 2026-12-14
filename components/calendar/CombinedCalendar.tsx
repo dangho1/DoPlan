@@ -114,11 +114,11 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
     guardians.forEach((guardian, index) => {
       map[guardian.id] = {
         color: map[guardian.id]?.color || PARENT_FALLBACK_COLORS[index % PARENT_FALLBACK_COLORS.length],
-        name: guardian.name,
+        name: (guardian.name || t("child.guardian")) + (guardian.id === user?.id ? t("childSettings.you") : ""),
       };
     });
     return map;
-  }, [custodySchedules, guardians]);
+  }, [custodySchedules, guardians, t, user?.id]);
 
   const { refetch } = calendar;
   useFocusEffect(useCallback(() => {
@@ -461,7 +461,7 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
               >
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="Previous month"
+                  accessibilityLabel={t("date.prevMonth")}
                   onPress={() => goToMonth(-1)}
                   hitSlop={8}
                   style={{ padding: 6 }}
@@ -473,7 +473,7 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
                 </AppText>
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="Next month"
+                  accessibilityLabel={t("date.nextMonth")}
                   onPress={() => goToMonth(1)}
                   hitSlop={8}
                   style={{ padding: 6 }}
@@ -688,7 +688,7 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
                   >
                     <AppText variant="caption">🎂</AppText>
                     <AppText variant="caption" tone="secondary">
-                      {name}’s birthday
+                      {t("calendar.birthday", { name })}
                     </AppText>
                   </View>
                 ))}
@@ -788,7 +788,7 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
                       </View>
                       <AppText variant="caption" tone="secondary">
                         {event.startLabel}–{event.endLabel}
-                        {event.isRecurring ? " · repeats" : ""}
+                        {event.isRecurring ? ` · ${t("calendar.repeats")}` : ""}
                       </AppText>
                     </View>
                   </Pressable>

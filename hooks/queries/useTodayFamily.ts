@@ -3,6 +3,9 @@ import { getChildCalendarColor } from "@/constants/ChildColors";
 import { indexOccurrenceExceptions, resolveOccurrence } from "@/lib/calendar/exceptions";
 import { fetchOccurrenceExceptions } from "@/lib/calendar/exceptionsApi";
 import { activityOccursOnDate } from "@/lib/calendar/utils";
+import { nextSearchHit } from "@/lib/calendar/eventSearch";
+import { useEffect, useState } from "react";
+import type { TranslationKey } from "@/lib/i18n";
 import { useQuery } from "@tanstack/react-query";
 
 export type TodayItem = {
@@ -136,49 +139,83 @@ export function useTodayFamily(children: ChildRef[]) {
 
 export type FamilySearchResults = {
   children: ChildRef[];
-  events: { id: string; name: string; childId: string; childName: string }[];
+  events: { id: string; name: string; childId: string; childName: string; startTime: string; recurring: boolean }[];
   contacts: { id: string; name: string; role: string | null; childId: string; childName: string }[];
 };
 
 /** Global search over the signed-in family (children, events, contacts). */
-export function useFamilySearch(children: ChildRef[], term: string) {
+export function useFamilySearch(children: ChildRef[], term: string, includeChildren = true) {
   const childIds = children.map((child) => child.id);
-  const query = term.trim();
+  const input = term.trim();
+  const [query, setQuery] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => setQuery(input), 250);
+    return () => clearTimeout(timer);
+  }, [input]);
 
-  return useQuery({
-    queryKey: ["familySearch", [...childIds].sort().join(","), query],
+  const result = useQuery({
+    queryKey: ["familySearch", children, query, includeChildren],
     queryFn: async (): Promise<FamilySearchResults> => {
-      const [eventsResult, contactsResult] = await Promise.all([
+      const now = new Date();
+      const pattern = `%${query.replace(/[\\%_]/g, "\\$&")}%`;
+      const events = () =>
         supabase
           .from("calendar_events")
-          .select("id, activity_name, child_id")
+          .select("id, activity_name, child_id, start_time")
           .in("child_id", childIds)
-          .ilike("activity_name", `%${query}%`)
-          .limit(8),
+          .ilike("activity_name", pattern);
+      const [upcoming, past, series, contactsResult] = await Promise.all([
+        events().gte("start_time", now.toISOString()).order("start_time").limit(8),
+        events().lt("start_time", now.toISOString()).order("start_time", { ascending: false }).limit(8),
+        supabase
+          .from("recurring_activities")
+          .select("*")
+          .in("child_id", childIds)
+          .eq("is_active", true),
         supabase
           .from("contacts")
           .select("id, name, role, child_id")
           .in("child_id", childIds)
-          .ilike("name", `%${query}%`)
+          .ilike("name", pattern)
           .limit(8),
       ]);
 
-      if (eventsResult.error) throw eventsResult.error;
-      if (contactsResult.error) throw contactsResult.error;
+      if (upcoming.error) throw upcoming.error;
+      if (past.error) throw past.error;
+      if (series.error) throw series.error;
+
+      const end = new Date(now);
+      end.setDate(end.getDate() + 366);
+      const exceptions = indexOccurrenceExceptions(await fetchOccurrenceExceptions(
+        series.data.map((activity) => activity.id), dayKey(now), dayKey(end),
+      ));
 
       const nameFor = (childId: string | null) =>
-        children.find((child) => child.id === childId)?.name ?? "Child";
+        children.find((child) => child.id === childId)?.name ?? "";
+      const recurring = series.data.flatMap((activity) => {
+        const hit = nextSearchHit(activity, query, exceptions, now);
+        return hit ? [{ ...hit, childName: nameFor(hit.childId) }] : [];
+      });
+      const oneOff = (event: typeof upcoming.data[number]) => ({
+        id: event.id,
+        name: event.activity_name ?? "",
+        childId: event.child_id ?? "",
+        childName: nameFor(event.child_id),
+        startTime: event.start_time,
+        recurring: false,
+      });
+      const future = [...upcoming.data.map(oneOff), ...recurring].sort(
+        (a, b) => Date.parse(a.startTime) - Date.parse(b.startTime),
+      );
 
+      const matchedChildren = includeChildren
+        ? children.filter((child) => child.name.toLowerCase().includes(query.toLowerCase()))
+        : [];
+      if (contactsResult.error && !future.length && !past.data.length && !matchedChildren.length)
+        throw contactsResult.error;
       return {
-        children: children.filter((child) =>
-          child.name.toLowerCase().includes(query.toLowerCase()),
-        ),
-        events: (eventsResult.data ?? []).map((event) => ({
-          id: event.id,
-          name: event.activity_name ?? "Event",
-          childId: event.child_id ?? "",
-          childName: nameFor(event.child_id),
-        })),
+        children: matchedChildren,
+        events: [...future, ...past.data.map(oneOff)],
         contacts: (contactsResult.data ?? []).map((contact) => ({
           id: contact.id,
           name: contact.name,
@@ -188,7 +225,17 @@ export function useFamilySearch(children: ChildRef[], term: string) {
         })),
       };
     },
-    enabled: query.length >= 2 && childIds.length > 0,
-    staleTime: 30 * 1000,
+    enabled: input === query && query.length >= 2 && childIds.length > 0,
+    staleTime: 0,
+    retry: 1,
   });
+  const data = input === query && input.length >= 2 ? result.data : undefined;
+  let message: TranslationKey | null = null;
+  if (input.length < 2) message = "home.searchMin";
+  else if (!childIds.length) message = "activities.noMatches";
+  else if (input !== query || result.isLoading) message = "home.searching";
+  else if (result.isError) message = "home.searchFailed";
+  else if (!data?.children.length && !data?.events.length && !data?.contacts.length)
+    message = "activities.noMatches";
+  return { data, message };
 }

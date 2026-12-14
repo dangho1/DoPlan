@@ -1,0 +1,175 @@
+import { useTheme } from "@/hooks/useTheme";
+import {
+  useCoParentSuggestions,
+  type CoParentSuggestion,
+  useChildGuardianInvites,
+  useInviteChildGuardian,
+  useInviteChildGuardianById,
+} from "@/hooks/queries/useChildInvites";
+import { Ionicons } from "@expo/vector-icons";
+import React, { useState } from "react";
+import { Pressable, View } from "react-native";
+import { useLanguage } from "@/lib/i18n";
+import { looksLikeEmail, searchProfiles } from "@/lib/profileSearch";
+import type { UserSearchResult } from "@/lib/types";
+import { AppText, Avatar, Button, Field } from "./ui";
+
+/**
+ * Tappable list of people who are obvious co-parent invites: guardians of
+ * your other children and people you already know on DoPlan (DOP-161).
+ * Picking one invites them by user id — no e-mail needed.
+ */
+export function CoParentInviteForm({
+  userId,
+  childId,
+  onInvited,
+}: {
+  userId: string | undefined;
+  childId: string | undefined;
+  onInvited?: (displayName: string) => void;
+}) {
+  const { t } = useLanguage();
+  const { colors, spacing, radius } = useTheme();
+  const { data: suggestions = [] } = useCoParentSuggestions(userId);
+  const { data: pending = [] } = useChildGuardianInvites(childId);
+  const inviteByEmail = useInviteChildGuardian(childId);
+  const inviteById = useInviteChildGuardianById(childId);
+  const [input, setInput] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [sent, setSent] = useState<string | null>(null);
+  const [matches, setMatches] = useState<UserSearchResult[]>([]);
+
+  const send = async (person?: Pick<UserSearchResult, "user_id" | "display_name">) => {
+    if (busy || !childId) return;
+    const value = input.trim();
+    if (!person && !value) return;
+    setBusy(true);
+    setError(null);
+    setSent(null);
+    try {
+      if (!person && !looksLikeEmail(value)) {
+        const results = await searchProfiles(value, userId ?? "");
+        if (results.length !== 1) {
+          setMatches(results);
+          setError(results.length ? t("home.pick", { value }) : t("childSettings.notFoundEmail"));
+          return;
+        }
+        person = results[0];
+      }
+      const { status, displayName } = person
+        ? await inviteById.mutateAsync(person.user_id)
+        : await inviteByEmail.mutateAsync(value);
+      if (status === "invited") {
+        const name = displayName || person?.display_name || t("childSettings.they");
+        setInput("");
+        setMatches([]);
+        setSent(name);
+        onInvited?.(name);
+      } else if (status === "already_guardian") {
+        setError(t("childSettings.alreadyAccess"));
+      } else if (status === "not_found") {
+        setError(t("childSettings.notFoundEmail"));
+      } else if (status === "not_allowed") {
+        setError(t("childSettings.notAllowed"));
+      } else {
+        setError(t("childSettings.inviteFailed"));
+      }
+    } catch {
+      setError(t("childSettings.inviteFailed"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const people: (UserSearchResult & Partial<Pick<CoParentSuggestion, "reason">>)[] =
+    input.trim() ? matches : suggestions;
+  return (
+    <View style={{ gap: spacing.sm }}>
+      <AppText variant="footnote" tone="secondary">
+        {t("childSettings.inviteHint")}
+      </AppText>
+      <Field
+        label={t("home.inviteField")}
+        placeholder={t("childSettings.invitePlaceholder")}
+        value={input}
+        editable={!busy}
+        onChangeText={(text) => {
+          setInput(text);
+          setError(null);
+          setSent(null);
+          setMatches([]);
+        }}
+        error={error}
+        autoCapitalize="none"
+        autoCorrect={false}
+        returnKeyType="send"
+        onSubmitEditing={() => void send()}
+        containerStyle={{ marginBottom: 0 }}
+      />
+      <Button
+        label={t("childSettings.sendInvite")}
+        disabled={!input.trim() || !childId}
+        loading={busy}
+        onPress={() => void send()}
+      />
+      {sent ? (
+        <AppText variant="footnote" tone="primary">
+          {t("childSettings.inviteNotice", { name: sent })}
+        </AppText>
+      ) : null}
+      {!input.trim() && people.length > 0 ? (
+        <AppText variant="label" tone="secondary">{t("home.suggestions")}</AppText>
+      ) : null}
+      {people.map((suggestion) => {
+        const invited = pending.some((invite) => invite.invited_user_id === suggestion.user_id);
+        const detail = invited ? t("childSettings.invitePending") : suggestion.reason && t(suggestion.reason);
+        return (
+          <Pressable
+            key={suggestion.user_id}
+            accessibilityRole="button"
+            accessibilityLabel={invited ? `${suggestion.display_name}: ${t("childSettings.invitePending")}` : t("childSettings.inviteName", { name: suggestion.display_name })}
+            disabled={busy || invited || !childId}
+            onPress={() => void send(suggestion)}
+            style={({ pressed }) => ({
+              flexDirection: "row",
+              alignItems: "center",
+              gap: spacing.md,
+              padding: spacing.md,
+              marginBottom: spacing.sm,
+              borderRadius: radius.md,
+              backgroundColor: colors.surface,
+              borderWidth: 1,
+              borderColor: colors.line,
+              opacity: busy ? 0.6 : pressed ? 0.85 : 1,
+            })}
+          >
+            <Avatar
+              uri={suggestion.avatar_url}
+              name={suggestion.display_name}
+              size={38}
+            />
+            <View style={{ flex: 1 }}>
+              <AppText variant="callout" weight="600" numberOfLines={1}>
+                {suggestion.display_name}
+                {suggestion.username ? (
+                  <AppText variant="caption" tone="secondary">{`  @${suggestion.username}`}</AppText>
+                ) : null}
+              </AppText>
+              {detail ? (
+                <AppText variant="caption" tone="secondary" numberOfLines={1}>
+                  {detail}
+                </AppText>
+              ) : null}
+            </View>
+            <Ionicons
+              name={invited ? "checkmark-circle-outline" : "person-add-outline"}
+              size={20}
+              color={colors.primary}
+            />
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}

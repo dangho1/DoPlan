@@ -123,7 +123,7 @@ export type CoParentSuggestion = {
   display_name: string;
   username: string | null;
   avatar_url: string | null;
-  reason: string;
+  reason: "home.friend" | "home.coParent";
 };
 
 /**
@@ -133,7 +133,7 @@ export type CoParentSuggestion = {
  */
 export function useCoParentSuggestions(userId: string | undefined) {
   return useQuery({
-    queryKey: ["coParentSuggestions", userId],
+    queryKey: ["coParentSuggestions", userId, "localized"],
     queryFn: async (): Promise<CoParentSuggestion[]> => {
       const [childrenResult, friendsResult] = await Promise.all([
         supabase.from("user_children").select("child_id").eq("user_id", userId!),
@@ -144,13 +144,13 @@ export function useCoParentSuggestions(userId: string | undefined) {
           .or(`user_id.eq.${userId},friend_id.eq.${userId}`),
       ]);
 
-      const candidateIds = new Map<string, string>(); // user_id -> reason
+      const candidateIds = new Map<string, CoParentSuggestion["reason"]>();
 
       for (const friendship of friendsResult.data ?? []) {
         const other =
           friendship.user_id === userId ? friendship.friend_id : friendship.user_id;
         if (other && other !== userId) {
-          candidateIds.set(other, "Already connects with you on DoPlan");
+          candidateIds.set(other, "home.friend");
         }
       }
 
@@ -165,7 +165,7 @@ export function useCoParentSuggestions(userId: string | undefined) {
         for (const row of coParents ?? []) {
           if (row.user_id && row.user_id !== userId) {
             // Sharing a child is the stronger signal; keep it as the reason.
-            candidateIds.set(row.user_id, "Already shares a child with you");
+            candidateIds.set(row.user_id, "home.coParent");
           }
         }
       }
@@ -185,7 +185,7 @@ export function useCoParentSuggestions(userId: string | undefined) {
           display_name: profile.display_name ?? "",
           username: profile.username ?? null,
           avatar_url: profile.avatar_url ?? null,
-          reason: candidateIds.get(profile.user_id as string) ?? "On DoPlan",
+          reason: candidateIds.get(profile.user_id as string) ?? "home.friend",
         }));
     },
     enabled: !!userId,
@@ -210,12 +210,15 @@ export function useRespondChildInvite() {
       );
       if (error) throw error;
       const status = statusOf(data);
+      if (status !== (accept ? "accepted" : "declined")) throw new Error(status);
       track("co_parent_invite_answered", { accepted: status === "accepted" });
       return status;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["childInvites"] });
       queryClient.invalidateQueries({ queryKey: ["children"] });
+      queryClient.invalidateQueries({ queryKey: ["familyCalendar"] });
+      queryClient.invalidateQueries({ queryKey: ["guardianCounts"] });
     },
   });
 }
