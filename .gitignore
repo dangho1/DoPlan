@@ -49,3 +49,6 @@ ios/
 # Local iOS build artifacts (archives, exported ipas, export options)
 build/
 *.ipa
+
+# Generated store graphics (scripts/make-play-graphics.py)
+docs/play-store/
