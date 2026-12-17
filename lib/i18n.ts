@@ -589,6 +589,15 @@ const en = {
 
   "calendar.loading": "Loading calendar…",
   "calendar.newEvent": "New event",
+  "calendar.eventAdded": "Event added",
+  "calendar.prevWeek": "Previous week",
+  "calendar.nextWeek": "Next week",
+  "calendar.noGuardiansHint": "Add a guardian to this child before setting a custody schedule.",
+  "calendar.more": "More calendar options",
+  "calendar.search": "Search the calendar",
+  "calendar.import": "Import calendar file (.ics)",
+  "calendar.proposalWaiting": "{child}: a new custody schedule is waiting for your answer",
+  "calendar.review": "Review",
 
   "calendar.date": "Date",
   "calendar.event": "Event",
@@ -1198,6 +1207,15 @@ const sv: Record<TranslationKey, string> = {
 
   "calendar.loading": "Laddar kalendern…",
   "calendar.newEvent": "Ny händelse",
+  "calendar.eventAdded": "Händelsen har lagts till",
+  "calendar.prevWeek": "Föregående vecka",
+  "calendar.nextWeek": "Nästa vecka",
+  "calendar.noGuardiansHint": "Lägg till en vårdnadshavare för barnet innan du sätter ett vårdnadsschema.",
+  "calendar.more": "Fler kalenderalternativ",
+  "calendar.search": "Sök i kalendern",
+  "calendar.import": "Importera kalenderfil (.ics)",
+  "calendar.proposalWaiting": "{child}: ett nytt vårdnadsschema väntar på ditt svar",
+  "calendar.review": "Granska",
 
   "calendar.date": "Datum",
   "calendar.event": "Händelse",

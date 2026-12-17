@@ -3,17 +3,20 @@ import { getChildCalendarColor } from "@/constants/ChildColors";
 import { useTheme } from "@/hooks/useTheme";
 import { Ionicons } from "@expo/vector-icons";
 import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
-import React, { useCallback, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Alert, Pressable, ScrollView, View } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { AppText, Button, Chip, EmptyState, IconButton, ScreenHeader, Sheet } from "@/components/ui";
+import { AppText, Button, Chip, EmptyState, Field, IconButton, ScreenHeader, Sheet } from "@/components/ui";
 import { useRouter } from "expo-router";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import {
   useCustodyOverrideRequests,
   useOverrideRequestActions,
 } from "@/hooks/queries/useCustodyOverrideRequests";
+import { useCustodyScheduleProposals } from "@/hooks/queries/useCustodyScheduleProposals";
+import { useFamilySearch } from "@/hooks/queries/useTodayFamily";
+import { ChildCalendarSheets, type ChildCalendarMode } from "@/components/calendar/ChildCalendarSheets";
 import { OverrideRequestCard } from "@/components/calendar/OverrideRequestCard";
 import {
   applyOverrideToSpans,
@@ -58,12 +61,21 @@ interface CombinedCalendarProps {
   onBack?: () => void;
   childId?: string;
   date?: string;
+  /** Opens this for `childId` as soon as the calendar has loaded. */
+  openOnLoad?: ChildCalendarMode;
 }
 
 const PARENT_FALLBACK_COLORS = ["#1D3557", "#E76F51", "#2A9D8F", "#6A4C93"];
-type CalendarAction = "add" | "day" | "week";
+/**
+ * How long a Sheet takes to slide away. iOS drops a modal that is presented
+ * while another one is still being dismissed.
+ */
+const SHEET_DISMISS_MS = 600;
 
-export default function CombinedCalendar({ onBack, childId, date }: CombinedCalendarProps) {
+type CalendarSheet = "menu" | "search" | { pickChildFor: ChildCalendarMode };
+type CalendarAction = { key: number; mode: ChildCalendarMode; child: { id: string; name: string }; date: Date };
+
+export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: CombinedCalendarProps) {
   const { colors, spacing, radius } = useTheme();
   const { language, t } = useLanguage();
   const locale = language === "sv" ? "sv-SE" : "en-GB";
@@ -81,11 +93,20 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
   const [currentMonth, setCurrentMonth] = useState(initialDate);
   const [selectedDate, setSelectedDate] = useState(initialDate);
   const [hiddenChildIds, setHiddenChildIds] = useState<Set<string>>(() => new Set());
-  const [childPicker, setChildPicker] = useState<CalendarAction | null>(null);
+  const [sheet, setSheet] = useState<CalendarSheet>("menu");
+  const [sheetVisible, setSheetVisible] = useState(false);
+  const [action, setAction] = useState<CalendarAction | null>(null);
+  const [searchTerm, setSearchTerm] = useState("");
   const touchStart = useRef<{ x: number; y: number } | null>(null);
   const calendar = useFamilyCalendar(user?.id, childId, currentMonth);
   const { children, events, recurringActivities, custodySchedules, guardians, overrides } =
     calendar.data ?? EMPTY_CALENDAR;
+  const proposalsQuery = useCustodyScheduleProposals(children.map((child) => child.id), user?.id);
+  const search = useFamilySearch(
+    children.map(({ id, name, color }) => ({ id, name, color })),
+    searchTerm,
+    false,
+  );
   const requestsQuery = useCustodyOverrideRequests(children.map((child) => child.id));
   const { decide: decideRequest, cancel: cancelRequest } = useOverrideRequestActions();
   const exceptions = useMemo(
@@ -334,23 +355,37 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
     setSelectedDate(nextMonth);
   };
 
-  const openCalendarAction = (action: CalendarAction, child: { id: string; name: string }) => {
-    setChildPicker(null);
-    router.push({
-      pathname: "/child/calendar-details",
-      params: {
-        childId: child.id,
-        childName: child.name,
-        date: formatLocalDateKey(selectedDate),
-        mode: action,
-      },
-    });
+  const openAction = (mode: ChildCalendarMode, child: { id: string; name: string }) =>
+    setAction((previous) => ({
+      key: (previous?.key ?? 0) + 1,
+      mode,
+      child,
+      date: selectedDate,
+    }));
+
+  const openSheet = (next: CalendarSheet) => {
+    setSheet(next);
+    setSheetVisible(true);
   };
 
-  const selectCalendarAction = (action: CalendarAction) => {
-    if (children.length === 1) openCalendarAction(action, children[0]);
-    else setChildPicker(action);
+  const closeSheetThen = (next: () => void) => {
+    setSheetVisible(false);
+    setTimeout(next, SHEET_DISMISS_MS);
   };
+
+  const selectAction = (mode: ChildCalendarMode) => {
+    if (children.length > 1) openSheet({ pickChildFor: mode });
+    else if (sheetVisible) closeSheetThen(() => openAction(mode, children[0]));
+    else openAction(mode, children[0]);
+  };
+
+  const [openOnLoadHandled, setOpenOnLoadHandled] = useState(false);
+  useEffect(() => {
+    if (!openOnLoad || openOnLoadHandled || children.length !== 1) return;
+    setOpenOnLoadHandled(true);
+    openAction(openOnLoad, children[0]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [children, openOnLoad, openOnLoadHandled]);
 
   const holiday = getHolidayForDate(selectedDate);
 
@@ -382,6 +417,14 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
           onBack={onBack}
           large
           right={
+            <>
+            {children.length > 0 ? (
+              <IconButton
+                icon="ellipsis-horizontal"
+                label={t("calendar.more")}
+                onPress={() => openSheet("menu")}
+              />
+            ) : null}
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={t("home.today")}
@@ -394,6 +437,7 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
                 paddingHorizontal: 12,
                 paddingVertical: 7,
                 borderRadius: 999,
+                alignSelf: "center",
                 backgroundColor: colors.primarySoft,
               }}
             >
@@ -401,6 +445,7 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
                 {t("home.today")}
               </AppText>
             </Pressable>
+            </>
           }
         />
       </View>
@@ -644,9 +689,9 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
               </AppText>
               {children.length > 0 ? (
                 <>
-                  <IconButton icon="time-outline" label={t("calendar.openDay")} onPress={() => selectCalendarAction("day")} />
-                  <IconButton icon="calendar-outline" label={t("calendar.openWeek")} onPress={() => selectCalendarAction("week")} />
-                  <IconButton icon="add" label={t("calendar.add")} onPress={() => selectCalendarAction("add")} />
+                  <IconButton icon="time-outline" label={t("calendar.openDay")} onPress={() => selectAction("day")} />
+                  <IconButton icon="calendar-outline" label={t("calendar.openWeek")} onPress={() => selectAction("week")} />
+                  <IconButton icon="add" label={t("calendar.add")} onPress={() => selectAction("add")} />
                 </>
               ) : null}
             </View>
@@ -700,6 +745,36 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
               contentContainerStyle={{ gap: spacing.sm, paddingBottom: tabBarHeight + 24 }}
               showsVerticalScrollIndicator={false}
             >
+              {(proposalsQuery.data ?? [])
+                .filter((proposal) => !hiddenChildIds.has(proposal.child_id))
+                .map((proposal) => {
+                  const child = { id: proposal.child_id, name: childColorMap[proposal.child_id]?.name ?? "" };
+                  return (
+                    <Pressable
+                      key={proposal.id}
+                      accessibilityRole="button"
+                      onPress={() => openAction("custody", child)}
+                      style={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: spacing.sm,
+                        padding: spacing.md,
+                        borderRadius: radius.md,
+                        borderWidth: 1,
+                        borderColor: colors.primary,
+                        backgroundColor: colors.primarySoft,
+                      }}
+                    >
+                      <Ionicons name="clipboard-outline" size={20} color={colors.primary} />
+                      <AppText variant="footnote" style={{ flex: 1 }}>
+                        {t("calendar.proposalWaiting", { child: child.name })}
+                      </AppText>
+                      <AppText variant="caption" tone="primary" weight="600">
+                        {t("calendar.review")}
+                      </AppText>
+                    </Pressable>
+                  );
+                })}
               <ActivityApprovals
                 events={events.filter(item => !hiddenChildIds.has(item.child_id))}
                 series={recurringActivities.filter(item => !hiddenChildIds.has(item.child_id))}
@@ -752,7 +827,7 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
                   <Pressable
                     key={event.id}
                     accessibilityRole="button"
-                    onPress={() => openCalendarAction("day", { id: event.childId, name: event.childName })}
+                    onPress={() => openAction("day", { id: event.childId, name: event.childName })}
                     style={{
                       flexDirection: "row",
                       alignItems: "center",
@@ -800,19 +875,117 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
       )}
 
       <Sheet
-        visible={childPicker !== null}
-        title={t("calendar.chooseChild")}
-        onClose={() => setChildPicker(null)}
+        visible={sheetVisible}
+        title={t(
+          sheet === "menu" ? "tab.calendar" : sheet === "search" ? "calendar.search" : "calendar.chooseChild",
+        )}
+        onClose={() => setSheetVisible(false)}
+        contentStyle={{ gap: spacing.sm }}
       >
-        {children.map((child) => (
-          <Button
-            key={child.id}
-            label={child.name}
-            variant="secondary"
-            onPress={() => childPicker && openCalendarAction(childPicker, child)}
-          />
-        ))}
+        {sheet === "menu" ? (
+          <>
+            <Button
+              label={t("calendar.search")}
+              icon="search-outline"
+              variant="secondary"
+              onPress={() => {
+                setSearchTerm("");
+                setSheet("search");
+              }}
+            />
+            <Button
+              label={t("calendar.custodyTitle")}
+              icon="people-outline"
+              variant="secondary"
+              onPress={() => selectAction("custody")}
+            />
+            <Button
+              label={t("calendar.import")}
+              icon="download-outline"
+              variant="secondary"
+              onPress={() => selectAction("import")}
+            />
+          </>
+        ) : sheet === "search" ? (
+          <>
+            <Field
+              label=""
+              value={searchTerm}
+              onChangeText={setSearchTerm}
+              placeholder={t("home.searchHint")}
+              icon="search-outline"
+              autoCapitalize="none"
+              autoFocus
+              containerStyle={{ marginBottom: 0 }}
+            />
+            {search.data?.events.map((event) => (
+              <Pressable
+                key={event.id}
+                accessibilityRole="button"
+                onPress={() => {
+                  const day = new Date(event.startTime);
+                  setSelectedDate(day);
+                  setCurrentMonth(day);
+                  setSheetVisible(false);
+                }}
+                style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingVertical: spacing.sm }}
+              >
+                <Ionicons name={event.recurring ? "repeat-outline" : "calendar-outline"} size={18} color={colors.primary} />
+                <AppText variant="callout" style={{ flex: 1 }} numberOfLines={1}>
+                  {event.name}
+                </AppText>
+                <AppText variant="caption" tone="secondary">
+                  {event.childName} · {new Date(event.startTime).toLocaleDateString(locale)}
+                </AppText>
+              </Pressable>
+            ))}
+            {search.data?.contacts.map((contact) => (
+              <Pressable
+                key={`contact-${contact.id}`}
+                accessibilityRole="button"
+                onPress={() => {
+                  setSheetVisible(false);
+                  router.push({
+                    pathname: "/child/contacts",
+                    params: { childId: contact.childId, childName: contact.childName },
+                  });
+                }}
+                style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingVertical: spacing.sm }}
+              >
+                <Ionicons name="people-outline" size={18} color={colors.primary} />
+                <AppText variant="callout" style={{ flex: 1 }} numberOfLines={1}>
+                  {contact.name}
+                </AppText>
+                <AppText variant="caption" tone="secondary">
+                  {contact.role}
+                </AppText>
+              </Pressable>
+            ))}
+            {search.message ? (
+              <AppText variant="footnote" tone="secondary">{t(search.message)}</AppText>
+            ) : null}
+          </>
+        ) : (
+          children.map((child) => (
+            <Button
+              key={child.id}
+              label={child.name}
+              variant="secondary"
+              onPress={() => closeSheetThen(() => openAction(sheet.pickChildFor, child))}
+            />
+          ))
+        )}
       </Sheet>
+
+      {action ? (
+        <ChildCalendarSheets
+          key={action.key}
+          childId={action.child.id}
+          childName={action.child.name}
+          initialDate={action.date}
+          mode={action.mode}
+        />
+      ) : null}
     </View>
   );
 }

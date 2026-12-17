@@ -65,12 +65,8 @@ export default function ChildMenuScreen() {
       }
       onCustody={() =>
         router.push({
-          pathname: "/child/calendar-details",
-          params: {
-            ...childRouteParams,
-            date: new Date().toISOString().slice(0, 10),
-            mode: "custody",
-          },
+          pathname: "/child/calendar",
+          params: { ...childRouteParams, open: "custody" },
         })
       }
     />

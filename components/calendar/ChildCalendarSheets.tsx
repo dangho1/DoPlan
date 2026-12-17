@@ -1,26 +1,23 @@
-import { useFamilySearch } from "@/hooks/queries/useTodayFamily";
-import { ActivityApprovals } from "@/components/calendar/ActivityApprovals";
 import { Colors } from "@/constants/Colors";
 import { getLocale, translate } from "@/lib/i18n";
 import { getChildCalendarColor } from "@/constants/ChildColors";
 import { useChild } from "@/hooks/queries/useChildren";
 import { useQueryClient } from "@tanstack/react-query";
 import { useColorScheme } from "@/hooks/useColorScheme";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useRouter } from "expo-router";
 import React, { useEffect, useRef, useState } from "react";
 import {
+  ActivityIndicator,
   Alert,
   Animated,
   Dimensions,
   Modal,
-  Platform,
   Pressable,
   ScrollView,
   Share,
   StyleSheet,
   Text,
   TouchableOpacity,
-  UIManager,
   View,
   type GestureResponderEvent,
 } from "react-native";
@@ -49,7 +46,6 @@ import { getHolidayForDate } from "@/lib/holidays";
 import { parseIcs } from "@/lib/icsImport";
 import * as DocumentPicker from "expo-document-picker";
 import { Ionicons } from "@expo/vector-icons";
-import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   AppText,
@@ -57,10 +53,13 @@ import {
   Chip,
   DateField,
   Field,
+  IconButton,
+  ScreenHeader,
   Sheet,
-  Segmented,
+  showToast,
   TimeField,
-} from "../../../components/ui";
+  ToastHost,
+} from "@/components/ui";
 import { spacing } from "@/constants/theme";
 import { DayTimeline } from "@/components/calendar/DayTimeline";
 import { OverrideRequestCard } from "@/components/calendar/OverrideRequestCard";
@@ -92,12 +91,10 @@ import {
   formatLocalDateKey,
   formatLocalTimeOfDay,
   getDayOfWeekMondayIndex,
-  getDaysInMonth,
   getShiftedDate,
   getWeekPatternForDate,
   parseDayTimeRanges,
   parseLocalDateInput,
-  parseMinutes,
 } from "@/lib/calendar/utils";
 
 type RecurringActivityException = {
@@ -111,15 +108,6 @@ type RecurringActivityException = {
   location: string | null;
   notes: string | null;
 };
-
-const TIME_WHEEL_ITEM_HEIGHT = 44;
-const TIME_WHEEL_VISIBLE_ITEMS = 5;
-const TIME_WHEEL_VERTICAL_PADDING =
-  (TIME_WHEEL_ITEM_HEIGHT * (TIME_WHEEL_VISIBLE_ITEMS - 1)) / 2;
-
-const MINUTES_PER_DAY = 24 * 60;
-const CUSTODY_BAR_ROW_HEIGHT = 4;
-const CUSTODY_BAR_MAX_ROWS = 4;
 
 const EMPTY_OVERRIDE_DRAFT: CustodyOverrideDraft = {
   assignment: "parent",
@@ -151,40 +139,38 @@ const normalizeClockTime = (value: string) => {
 };
 
 
-interface CalendarProps {
-  childName?: string;
-  childId?: string;
-  onCancel?: () => void;
+export type ChildCalendarMode = "add" | "day" | "week" | "custody" | "import";
+
+interface ChildCalendarSheetsProps {
+  childId: string;
+  childName: string;
+  initialDate: Date;
+  /** What to open on mount. Remount with a new `key` to open something else. */
+  mode: ChildCalendarMode;
 }
 
-export default function Calendar({
-  childName,
-  childId,
-  onCancel,
-}: CalendarProps) {
+/**
+ * Everything you can do in one child's calendar: the event forms, the day and
+ * week views and the custody schedule. It draws only modals, so it opens on
+ * top of the calendar the user is already looking at and closing it, or saving
+ * from it, never navigates.
+ */
+export function ChildCalendarSheets({
+  childId: resolvedChildId,
+  childName: resolvedChildName,
+  initialDate,
+  mode,
+}: ChildCalendarSheetsProps) {
   const router = useRouter();
-  const params = useLocalSearchParams<{
-    childName?: string;
-    childId?: string;
-    date?: string;
-    mode?: "day" | "add" | "week" | "custody";
-  }>();
-  const initialDate = parseLocalDateInput(params.date ?? "") ?? new Date();
-  const resolvedChildName =
-    childName ?? (typeof params.childName === "string" ? params.childName : "");
-  const resolvedChildId =
-    childId ?? (typeof params.childId === "string" ? params.childId : "");
-  const { data: child } = useChild(resolvedChildId || undefined);
+  const { data: child } = useChild(resolvedChildId);
   const childColor = getChildCalendarColor(resolvedChildId, child?.color);
   const queryClient = useQueryClient();
-  const handleCancel = onCancel ?? (() => router.back());
   const colorScheme = useColorScheme();
   const theme = Colors[colorScheme ?? "light"];
   // `theme` carries both the new tokens and the legacy aliases; expose the new
   // names used by the migrated form-kit sections.
   const colors = theme;
   const insets = useSafeAreaInsets();
-  const tabBarHeight = useBottomTabBarHeight();
   const isDarkMode = (colorScheme ?? "light") === "dark";
   const [currentMonth, setCurrentMonth] = useState(initialDate);
   const [events, setEvents] = useState<CalendarEvent[]>([]);
@@ -198,15 +184,14 @@ export default function Calendar({
     RecurringActivityException[]
   >([]);
   const [loading, setLoading] = useState(true);
-  const [addEventModalVisible, setAddEventModalVisible] = useState(params.mode === "add");
-  const [dayViewModalVisible, setDayViewModalVisible] = useState(params.mode === "day");
+  const [addEventModalVisible, setAddEventModalVisible] = useState(mode === "add");
+  // The day and week views share one full-screen modal. `view` keeps its value
+  // while that modal slides away.
+  const [viewVisible, setViewVisible] = useState(mode === "day" || mode === "week");
+  const [view, setView] = useState<"day" | "week">(mode === "week" ? "week" : "day");
   const [editEventModalVisible, setEditEventModalVisible] = useState(false);
   const [custodyModalVisible, setCustodyModalVisible] = useState(false);
-  const [fabMenuVisible, setFabMenuVisible] = useState(false);
   const [selectedDate, setSelectedDate] = useState<Date | null>(initialDate);
-  const [calendarMode, setCalendarMode] = useState<"month" | "week">(
-    params.mode === "week" ? "week" : "month",
-  );
   const [weekStart, setWeekStart] = useState<Date>(() =>
     startOfWeek(initialDate),
   );
@@ -261,23 +246,6 @@ export default function Calendar({
   );
   const [overrideSaving, setOverrideSaving] = useState(false);
 
-  // Search on the calendar page itself, not just on Home (DOP-162).
-  const [calendarSearchOpen, setCalendarSearchOpen] = useState(false);
-  const [calendarSearchTerm, setCalendarSearchTerm] = useState("");
-  const search = useFamilySearch(
-    resolvedChildId ? [{ id: resolvedChildId, name: resolvedChildName, color: null }] : [],
-    calendarSearchTerm,
-    false,
-  );
-
-  const jumpCalendarToDate = (date: Date) => {
-    setCalendarSearchOpen(false);
-    setCalendarSearchTerm("");
-    setSelectedDate(date);
-    setCurrentMonth(new Date(date.getFullYear(), date.getMonth(), 1));
-    setWeekStart(startOfWeek(date));
-  };
-
   const dayContentTranslateX = useRef(new Animated.Value(0)).current;
   const transitionContentTranslateX = useRef(new Animated.Value(0)).current;
   const isDayTransitioningRef = useRef(false);
@@ -285,25 +253,12 @@ export default function Calendar({
   const touchStartYRef = useRef(0);
 
 
-
-  useEffect(() => {
-    if (
-      Platform.OS === "android" &&
-      UIManager.setLayoutAnimationEnabledExperimental
-    ) {
-      UIManager.setLayoutAnimationEnabledExperimental(true);
-    }
-  }, []);
-
   useEffect(() => {
     loadData();
   }, [resolvedChildId, currentMonth]);
 
-  // The old fetch-only-on-mount model left this calendar showing stale
-  // custody weeks after the other guardian approved a proposal, and made
-  // incoming proposals invisible until a full remount (DOP-159, DOP-164,
-  // DOP-165). Mirror the realtime invalidations CombinedCalendar already
-  // gets by refetching the affected slices as their rows change.
+  // Follow changes made by the other guardian while something is open here
+  // (DOP-159, DOP-164, DOP-165).
   useEffect(() => {
     if (!resolvedChildId) return;
 
@@ -369,21 +324,26 @@ export default function Calendar({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resolvedChildId, currentMonth]);
 
-  // Opened straight from the child page (DOP-153) instead of digging through
-  // the calendar's add menu.
-  const [custodyParamHandled, setCustodyParamHandled] = useState(false);
+  // The custody schedule needs the guardians, and the file picker must open only
+  // once, so both start after the first load.
+  const [initialModeHandled, setInitialModeHandled] = useState(false);
   useEffect(() => {
-    if (params.mode !== "custody" || loading || custodyParamHandled) return;
-    setCustodyParamHandled(true);
-    if (parents.length > 0) {
-      setCustodyModalVisible(true);
-    } else {
-      Alert.alert(
-        "No guardians yet",
-        "Add a guardian to this child before setting a custody schedule.",
-      );
+    if (loading || initialModeHandled) return;
+    setInitialModeHandled(true);
+    if (mode === "import") {
+      void handleImportCalendar();
+    } else if (mode === "custody") {
+      if (parents.length > 0) {
+        setCustodyModalVisible(true);
+      } else {
+        Alert.alert(
+          translate("calendar.noGuardians"),
+          translate("calendar.noGuardiansHint"),
+        );
+      }
     }
-  }, [custodyParamHandled, loading, params.mode, parents.length]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialModeHandled, loading, mode, parents.length]);
 
   const loadData = async () => {
     await Promise.all([
@@ -521,8 +481,9 @@ export default function Calendar({
     try {
       const year = currentMonth.getFullYear();
       const month = currentMonth.getMonth();
-      const firstDay = new Date(year, month, 1);
-      const lastDay = new Date(year, month + 1, 0, 23, 59, 59, 999);
+      // A week of slack on either side: the week view can straddle two months.
+      const firstDay = new Date(year, month, 1 - 7);
+      const lastDay = new Date(year, month + 1, 7, 23, 59, 59, 999);
 
       const { data, error } = await supabase
         .from("calendar_events")
@@ -608,8 +569,7 @@ export default function Calendar({
     try {
       const year = currentMonth.getFullYear();
       const month = currentMonth.getMonth();
-      // The month grid renders up to six weeks, so pull a week of slack on
-      // either side to cover the leading/trailing days and day-view swiping.
+      // A week of slack on either side covers week view and day-view swiping.
       const rangeStart = new Date(year, month, 1 - 7);
       const rangeEnd = new Date(year, month + 1, 7);
 
@@ -866,61 +826,6 @@ export default function Calendar({
       ? `${override.start_time} – ${override.end_time}`
       : "All day";
 
-  type CustodyRange = {
-    startMinutes: number;
-    endMinutes: number;
-    color: string;
-    isOverride: boolean;
-  };
-
-  // Turns an optional HH:MM window into the day segments it occupies. A missing
-  // or empty window covers the whole day; an overnight window is split in two.
-  const buildCustodyRanges = (
-    startMinutes: number | null,
-    endMinutes: number | null,
-    color: string,
-    isOverride: boolean,
-  ): CustodyRange[] => {
-    if (
-      startMinutes === null ||
-      endMinutes === null ||
-      startMinutes === endMinutes
-    ) {
-      return [
-        { startMinutes: 0, endMinutes: MINUTES_PER_DAY, color, isOverride },
-      ];
-    }
-
-    if (endMinutes > startMinutes) {
-      return [{ startMinutes, endMinutes, color, isOverride }];
-    }
-
-    return [
-      { startMinutes: 0, endMinutes, color, isOverride },
-      { startMinutes, endMinutes: MINUTES_PER_DAY, color, isOverride },
-    ];
-  };
-
-  // Removes `cut` from every range, keeping the parts that fall outside it.
-  const subtractCustodyRange = (
-    ranges: CustodyRange[],
-    cut: { startMinutes: number; endMinutes: number },
-  ): CustodyRange[] =>
-    ranges.flatMap((range) => {
-      const overlapStart = Math.max(range.startMinutes, cut.startMinutes);
-      const overlapEnd = Math.min(range.endMinutes, cut.endMinutes);
-      if (overlapStart >= overlapEnd) return [range];
-
-      const remainder: CustodyRange[] = [];
-      if (range.startMinutes < overlapStart) {
-        remainder.push({ ...range, endMinutes: overlapStart });
-      }
-      if (overlapEnd < range.endMinutes) {
-        remainder.push({ ...range, startMinutes: overlapEnd });
-      }
-      return remainder;
-    });
-
   const getRecurringCustodySchedulesForDate = (date: Date) => {
     const dayOfWeek = getDayOfWeekMondayIndex(date);
     const weekPattern = getWeekPatternForDate(date);
@@ -933,66 +838,6 @@ export default function Calendar({
       );
     });
   };
-
-  const getCustodyRangesForDate = (date: Date): CustodyRange[] => {
-    const dayOfWeek = getDayOfWeekMondayIndex(date);
-
-    const recurringRanges = getRecurringCustodySchedulesForDate(date).flatMap(
-      (schedule) => {
-        const dayRange = (schedule.day_time_ranges || {})[dayOfWeek];
-        // The guardian's own colour wins so a colour change takes effect
-        // immediately, even before the schedule row is rewritten.
-        const color = getParentColorForUser(schedule.user_id) ?? schedule.color;
-
-        return buildCustodyRanges(
-          dayRange?.start ? parseMinutes(dayRange.start) : null,
-          dayRange?.end ? parseMinutes(dayRange.end) : null,
-          color,
-          false,
-        );
-      },
-    );
-
-    const override = getCustodyOverrideForDate(date);
-    if (!override) return recurringRanges;
-
-    const overrideRanges = buildCustodyRanges(
-      override.start_time ? parseMinutes(override.start_time) : null,
-      override.end_time ? parseMinutes(override.end_time) : null,
-      getCustodyOverrideColor(override),
-      true,
-    );
-
-    const coversWholeDay =
-      overrideRanges.length === 1 &&
-      overrideRanges[0].startMinutes === 0 &&
-      overrideRanges[0].endMinutes === MINUTES_PER_DAY;
-
-    // An all-day exception replaces the recurring pattern outright. A timed one
-    // only replaces the hours it covers, so the rest of the day keeps the
-    // regular schedule.
-    if (coversWholeDay) return overrideRanges;
-
-    const clippedRecurring = overrideRanges.reduce(
-      (ranges, overrideRange) => subtractCustodyRange(ranges, overrideRange),
-      recurringRanges,
-    );
-
-    return [...clippedRecurring, ...overrideRanges];
-  };
-
-  const getCustodyBarSegmentsForDate = (date: Date) =>
-    getCustodyRangesForDate(date).map((segment, index) => ({
-      id: `${segment.color}-${segment.startMinutes}-${segment.endMinutes}-${index}`,
-      leftPercent: (segment.startMinutes / MINUTES_PER_DAY) * 100,
-      widthPercent: Math.max(
-        1,
-        ((segment.endMinutes - segment.startMinutes) / MINUTES_PER_DAY) * 100,
-      ),
-      color: segment.color,
-      isOverride: segment.isOverride,
-      rowIndex: index,
-    }));
 
   const buildInitialCustodyDrafts = () => {
     const drafts: Record<string, CustodyDraft> = {};
@@ -1355,13 +1200,16 @@ export default function Calendar({
     }
   };
 
-  // The combined calendar and Home summaries cache custody separately from this
-  // screen, so refresh them as soon as a schedule actually changes (DOP-153).
+  // The calendar underneath and the Home summaries have their own caches, so
+  // refresh them as soon as something actually changes (DOP-153).
   const refreshFamilyViews = () => {
     void queryClient.invalidateQueries({ queryKey: ["familyCalendar"] });
     void queryClient.invalidateQueries({ queryKey: ["todayFamily"] });
     void queryClient.invalidateQueries({ queryKey: ["upcomingEvents"] });
     void queryClient.invalidateQueries({ queryKey: ["children"] });
+    void queryClient.invalidateQueries({ queryKey: ["activities"] });
+    void queryClient.invalidateQueries({ queryKey: ["custodyOverrideRequests"] });
+    void queryClient.invalidateQueries({ queryKey: ["custodyScheduleProposals"] });
   };
 
   const saveCustodySchedules = async () => {
@@ -1511,6 +1359,7 @@ export default function Calendar({
         .eq("status", "pending");
       if (error) throw error;
       await fetchCustodyChangeRequests();
+      refreshFamilyViews();
     } catch (error) {
       console.error("Error rejecting custody change request:", error);
       Alert.alert("Error", "Failed to reject custody schedule change.");
@@ -1556,6 +1405,7 @@ export default function Calendar({
         fetchOverrideRequests(),
         fetchCustodySchedules(),
       ]);
+      refreshFamilyViews();
     } catch (error) {
       console.error("Error updating custody override request:", error);
       Alert.alert(
@@ -1670,6 +1520,7 @@ export default function Calendar({
           currentUserId,
         );
         await fetchOverrideRequests();
+        refreshFamilyViews();
         setOverrideModalVisible(false);
         Alert.alert(
           "Request sent",
@@ -1700,6 +1551,7 @@ export default function Calendar({
       }
 
       await fetchCustodyOverrides();
+      refreshFamilyViews();
       setOverrideModalVisible(false);
     } catch (error) {
       console.error("Error saving custody override:", error);
@@ -1753,6 +1605,7 @@ export default function Calendar({
           userId,
         );
         await fetchOverrideRequests();
+        refreshFamilyViews();
         setOverrideModalVisible(false);
         Alert.alert(
           "Request sent",
@@ -1778,6 +1631,7 @@ export default function Calendar({
       }
 
       await fetchCustodyOverrides();
+      refreshFamilyViews();
       setOverrideModalVisible(false);
     } catch (error) {
       console.error("Error removing custody override:", error);
@@ -1792,61 +1646,11 @@ export default function Calendar({
     }
   };
 
-  const monthTouchStartRef = useRef<{ x: number; y: number } | null>(null);
-  const monthFade = useRef(new Animated.Value(1)).current;
-
-  const animateMonthChange = (direction: "prev" | "next") => {
-    Animated.timing(monthFade, {
-      toValue: 0.35,
-      duration: 80,
-      useNativeDriver: true,
-    }).start(() => {
-      navigateMonth(direction);
-      Animated.timing(monthFade, {
-        toValue: 1,
-        duration: 140,
-        useNativeDriver: true,
-      }).start();
-    });
-  };
-
-  const handleMonthTouchStart = (event: GestureResponderEvent) => {
-    monthTouchStartRef.current = {
-      x: event.nativeEvent.pageX,
-      y: event.nativeEvent.pageY,
-    };
-  };
-
-  const handleMonthTouchEnd = (event: GestureResponderEvent) => {
-    const start = monthTouchStartRef.current;
-    monthTouchStartRef.current = null;
-    if (!start) return;
-
-    const dx = event.nativeEvent.pageX - start.x;
-    const dy = event.nativeEvent.pageY - start.y;
-
-    // Horizontal swipes change month; vertical drags stay with the grid scroll.
-    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) {
-      animateMonthChange(dx < 0 ? "next" : "prev");
-    }
-  };
-
   const navigateWeek = (direction: "prev" | "next") => {
-    setWeekStart((previous) => {
-      const next = new Date(previous);
-      next.setDate(next.getDate() + (direction === "next" ? 7 : -7));
-      return next;
-    });
-  };
-
-  const navigateMonth = (direction: "prev" | "next") => {
-    const newMonth = new Date(currentMonth);
-    if (direction === "prev") {
-      newMonth.setMonth(newMonth.getMonth() - 1);
-    } else {
-      newMonth.setMonth(newMonth.getMonth() + 1);
-    }
-    setCurrentMonth(newMonth);
+    const next = new Date(weekStart);
+    next.setDate(next.getDate() + (direction === "next" ? 7 : -7));
+    setWeekStart(next);
+    setCurrentMonth(next);
   };
 
   const animateDaySwipe = (swipeDirection: "left" | "right") => {
@@ -1887,12 +1691,15 @@ export default function Calendar({
   // Swiping between days must not fire while a sheet is open on top of the
   // day view, otherwise the date changes underneath the open form.
   const isDayViewOverlayOpen = () =>
-    editEventModalVisible || overrideModalVisible;
+    addEventModalVisible ||
+    editEventModalVisible ||
+    overrideModalVisible ||
+    occurrenceDraft !== null;
 
   const handleDayViewPanStateChange = (
     event: PanGestureHandlerStateChangeEvent,
   ) => {
-    if (!dayViewModalVisible || !selectedDate) return;
+    if (!selectedDate) return;
     if (isDayViewOverlayOpen()) return;
 
     const { state, translationX, translationY, velocityX } = event.nativeEvent;
@@ -1925,7 +1732,7 @@ export default function Calendar({
   };
 
   const handleDayViewTouchEnd = (event: GestureResponderEvent) => {
-    if (!dayViewModalVisible || !selectedDate) return;
+    if (!selectedDate) return;
     if (isDayTransitioningRef.current) return;
     if (isDayViewOverlayOpen()) return;
 
@@ -1965,14 +1772,17 @@ export default function Calendar({
           { text: "Cancel", style: "cancel" },
           {
             text: "Edit series",
-            onPress: () =>
+            onPress: () => {
+              // The modal would otherwise stay on top of the activities.
+              setViewVisible(false);
               router.push({
                 pathname: "/child/activities",
                 params: {
                   childId: resolvedChildId,
                   childName: resolvedChildName,
                 },
-              }),
+              });
+            },
           },
           {
             text: "This date",
@@ -2043,9 +1853,7 @@ export default function Calendar({
   const refreshOccurrences = () => {
     setOccurrenceDraft(null);
     void fetchRecurringActivities();
-    void queryClient.invalidateQueries({ queryKey: ["todayFamily"] });
-    void queryClient.invalidateQueries({ queryKey: ["upcomingEvents", resolvedChildId] });
-    void queryClient.invalidateQueries({ queryKey: ["familyCalendar"] });
+    refreshFamilyViews();
   };
 
   const resetOccurrence = async () => {
@@ -2089,7 +1897,6 @@ export default function Calendar({
 
   const handleDaySlotPress = (date: Date, hour: number) => {
     resetAddEventForm();
-    setDayViewModalVisible(false);
     setSelectedDate(date);
     setStartTime(`${String(hour).padStart(2, "0")}:00`);
     setEndTime(
@@ -2131,6 +1938,7 @@ export default function Calendar({
       fetchEvents();
       return;
     }
+    refreshFamilyViews();
 
     await rescheduleEventAlertFromPreference({
       eventId: event.id,
@@ -2191,6 +1999,7 @@ export default function Calendar({
                 return;
               }
 
+              refreshFamilyViews();
               await fetchEvents();
               Alert.alert("Calendar imported", `${imported.length} events added.`);
             },
@@ -2325,11 +2134,8 @@ export default function Calendar({
 
       setAddEventModalVisible(false);
       resetAddEventForm();
-      if (params.mode === "add") {
-        router.back();
-        return;
-      }
-      if (!dayViewModalVisible) setSelectedDate(null);
+      showToast(translate("calendar.eventAdded"));
+      refreshFamilyViews();
       await Promise.all([fetchEvents(), fetchRecurringActivities()]);
     } catch (error) {
       console.error("Error adding event:", error);
@@ -2409,6 +2215,7 @@ export default function Calendar({
 
       await cancelEventAlert(selectedEvent.id);
       closeEditEvent();
+      refreshFamilyViews();
       fetchEvents();
     } catch (error) {
       console.error("Error deleting event:", error);
@@ -2444,6 +2251,7 @@ export default function Calendar({
       });
 
       closeEditEvent();
+      refreshFamilyViews();
       fetchEvents();
     } catch (error) {
       console.error("Error updating event:", error);
@@ -2970,11 +2778,11 @@ export default function Calendar({
 
     return (
       <ScrollView
-        style={styles.calendarScroll}
+        style={{ flex: 1 }}
         contentContainerStyle={{
           paddingHorizontal: spacing.lg,
           paddingTop: spacing.sm,
-          paddingBottom: tabBarHeight + 140,
+          paddingBottom: insets.bottom + spacing.xl,
           maxWidth: 760,
           width: "100%",
           alignSelf: "center",
@@ -2997,7 +2805,8 @@ export default function Calendar({
               }) })}
               onPress={() => {
                 setSelectedDate(date);
-                setDayViewModalVisible(true);
+                setCurrentMonth(date);
+                setView("day");
               }}
               style={({ pressed }) => ({
                 flexDirection: "row",
@@ -3094,690 +2903,24 @@ export default function Calendar({
     );
   };
 
-  const monthNames = Array.from({ length: 12 }, (_, index) =>
-    new Date(2000, index, 1).toLocaleDateString(getLocale(), { month: "long" }),
-  );
+  // Day view opened from the week view goes back to the week.
+  const closeDayView = () => {
+    if (mode === "week") {
+      const date = selectedDate ?? initialDate;
+      setWeekStart(startOfWeek(date));
+      setView("week");
+    } else {
+      setViewVisible(false);
+    }
+  };
 
-  const dayNames = Array.from({ length: 7 }, (_, index) =>
-    new Intl.DateTimeFormat(getLocale(), { weekday: "short" }).format(
-      new Date(2024, 0, 1 + index),
-    ),
-  );
-  const days = getDaysInMonth(currentMonth);
+  const weekEnd = new Date(weekStart);
+  weekEnd.setDate(weekEnd.getDate() + 6);
 
-  if (loading) {
-    return (
-      <View
-        style={[
-          styles.container,
-          { backgroundColor: Colors[colorScheme ?? "light"].background },
-        ]}
-      >
-        <View style={styles.loadingContainer}>
-          <Text
-            style={[
-              styles.loadingText,
-              { color: Colors[colorScheme ?? "light"].text },
-            ]}
-          >
-            {translate("calendar.loading")}
-          </Text>
-        </View>
-      </View>
-    );
-  }
-
-  return (
-    <View
-      style={[
-        styles.container,
-        { backgroundColor: Colors[colorScheme ?? "light"].background },
-      ]}
-    >
-      {/* Header */}
-      <View style={[styles.header, { paddingTop: insets.top + 6 }]}>
-        <View style={styles.headerTop}>
-          <TouchableOpacity
-            onPress={handleCancel}
-            style={styles.backButton}
-            hitSlop={12}
-            accessibilityRole="button"
-            accessibilityLabel="Go back"
-          >
-            <Ionicons name="chevron-back" size={24} color={theme.text} />
-          </TouchableOpacity>
-          <View style={{ flex: 1, marginLeft: 4 }}>
-            <AppText variant="title">{translate("tab.calendar")}</AppText>
-            {resolvedChildName ? (
-              <AppText variant="footnote" tone="secondary">
-                {resolvedChildName}
-              </AppText>
-            ) : null}
-          </View>
-          <TouchableOpacity
-            onPress={() => {
-              setCalendarSearchOpen((open) => !open);
-              setCalendarSearchTerm("");
-            }}
-            style={[styles.todayButton, { backgroundColor: theme.primarySoft }]}
-            accessibilityRole="button"
-            accessibilityLabel={translate(calendarSearchOpen ? "common.close" : "home.searchHint")}
-          >
-            <Ionicons
-              name={calendarSearchOpen ? "close-outline" : "search-outline"}
-              size={18}
-              color={theme.tint}
-            />
-          </TouchableOpacity>
-          <TouchableOpacity
-            onPress={() => {
-              setCurrentMonth(new Date());
-              setWeekStart(startOfWeek(new Date()));
-            }}
-            style={[styles.todayButton, { backgroundColor: theme.primarySoft }]}
-            accessibilityRole="button"
-            accessibilityLabel="Jump to today"
-          >
-            <Ionicons name="locate-outline" size={15} color={theme.tint} />
-            <AppText variant="caption" tone="primary">
-              {translate("date.today")}
-            </AppText>
-          </TouchableOpacity>
-        </View>
-
-        <View style={styles.monthControls}>
-          <TouchableOpacity
-            onPress={() => navigateMonth("prev")}
-            hitSlop={8}
-            style={styles.navButton}
-            accessibilityRole="button"
-            accessibilityLabel="Previous month"
-          >
-            <Ionicons name="chevron-back" size={20} color={theme.text} />
-          </TouchableOpacity>
-          <AppText variant="headline">
-            {monthNames[currentMonth.getMonth()]} {currentMonth.getFullYear()}
-          </AppText>
-          <TouchableOpacity
-            onPress={() => navigateMonth("next")}
-            hitSlop={8}
-            style={styles.navButton}
-            accessibilityRole="button"
-            accessibilityLabel="Next month"
-          >
-            <Ionicons name="chevron-forward" size={20} color={theme.text} />
-          </TouchableOpacity>
-        </View>
-
-        <View style={{ marginTop: spacing.md }}>
-          {/* Month + week cover the shared-calendar use cases. A year view was
-              considered for v1 and deliberately left out: the grid would show
-              no event detail on a phone and the month view already jumps by
-              month. Revisit if usage data asks for it. */}
-          <Segmented
-            compact
-            options={[
-              { value: "month", label: translate("calendar.month") },
-              { value: "week", label: translate("calendar.week") },
-            ]}
-            value={calendarMode}
-            onChange={(mode) => {
-              setCalendarMode(mode);
-              if (mode === "week") {
-                setWeekStart(startOfWeek(selectedDate ?? new Date()));
-              }
-            }}
-          />
-        </View>
-
-        {calendarMode === "week" ? (
-          <View style={styles.monthControls}>
-            <TouchableOpacity
-              onPress={() => navigateWeek("prev")}
-              hitSlop={8}
-              style={styles.navButton}
-              accessibilityRole="button"
-              accessibilityLabel="Previous week"
-            >
-              <Ionicons name="chevron-back" size={20} color={theme.text} />
-            </TouchableOpacity>
-            <AppText variant="subhead">
-              {weekStart.toLocaleDateString(getLocale(), {
-                day: "numeric",
-                month: "short",
-              })}
-              {" – "}
-              {new Date(
-                weekStart.getFullYear(),
-                weekStart.getMonth(),
-                weekStart.getDate() + 6,
-              ).toLocaleDateString(getLocale(), {
-                day: "numeric",
-                month: "short",
-                year: "numeric",
-              })}
-            </AppText>
-            <TouchableOpacity
-              onPress={() => navigateWeek("next")}
-              hitSlop={8}
-              style={styles.navButton}
-              accessibilityRole="button"
-              accessibilityLabel="Next week"
-            >
-              <Ionicons name="chevron-forward" size={20} color={theme.text} />
-            </TouchableOpacity>
-          </View>
-        ) : null}
-      </View>
-
-      {calendarSearchOpen ? (
-        <View
-          style={{
-            marginHorizontal: spacing.lg,
-            marginBottom: spacing.sm,
-            maxWidth: 760,
-            width: "100%",
-            alignSelf: "center",
-            gap: spacing.sm,
-          }}
-        >
-          <Field
-            label=""
-            value={calendarSearchTerm}
-            onChangeText={setCalendarSearchTerm}
-            placeholder={translate("home.searchHint")}
-            icon="search-outline"
-            autoCapitalize="none"
-            autoFocus
-            containerStyle={{ marginBottom: 0 }}
-          />
-          {calendarSearchTerm.trim() ? (
-            <ScrollView
-              style={{ maxHeight: 220 }}
-              keyboardShouldPersistTaps="handled"
-              contentContainerStyle={{
-                gap: 2,
-                padding: spacing.sm,
-                borderRadius: 12,
-                borderWidth: 1,
-                borderColor: theme.border,
-                backgroundColor: theme.background,
-              }}
-            >
-              {search.data?.events.map((event) => (
-                  <TouchableOpacity
-                    key={event.id}
-                    accessibilityRole="button"
-                    onPress={() => jumpCalendarToDate(new Date(event.startTime))}
-                    style={{
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: spacing.sm,
-                      paddingVertical: 8,
-                    }}
-                  >
-                    <Ionicons name={event.recurring ? "repeat-outline" : "calendar-outline"} size={16} color={theme.tint} />
-                    <AppText variant="footnote" style={{ flex: 1 }} numberOfLines={1}>
-                      {event.name}
-                    </AppText>
-                    <AppText variant="caption" tone="secondary">
-                      {new Date(event.startTime).toLocaleDateString(getLocale())}
-                    </AppText>
-                  </TouchableOpacity>
-              ))}
-              {search.data?.contacts.map((contact) => (
-                <TouchableOpacity
-                  key={`contact-${contact.id}`}
-                  accessibilityRole="button"
-                  onPress={() =>
-                    router.push({
-                      pathname: "/child/contacts",
-                      params: {
-                        childId: resolvedChildId,
-                        childName: resolvedChildName,
-                      },
-                    })
-                  }
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: spacing.sm,
-                    paddingVertical: 8,
-                  }}
-                >
-                  <Ionicons name="people-outline" size={16} color={theme.tint} />
-                  <AppText variant="footnote" style={{ flex: 1 }} numberOfLines={1}>
-                    {contact.name}
-                  </AppText>
-                  <AppText variant="caption" tone="secondary" numberOfLines={1}>
-                    {contact.role}
-                  </AppText>
-                </TouchableOpacity>
-              ))}
-              {search.message ? (
-                <AppText variant="footnote" tone="secondary">{translate(search.message)}</AppText>
-              ) : null}
-            </ScrollView>
-          ) : null}
-        </View>
-      ) : null}
-
-      <ActivityApprovals events={events} series={recurringActivities}
-        onApproved={() => { void fetchEvents(); void fetchRecurringActivities(); }} />
-      {/* Pending proposals surfaced on the calendar itself, not only deep
-          inside the custody modal (DOP-159). */}
-      {custodyChangeRequests.length > 0 ? (
-        <TouchableOpacity
-          accessibilityRole="button"
-          accessibilityLabel="Review a proposed custody schedule change"
-          onPress={() => setCustodyModalVisible(true)}
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: spacing.sm,
-            marginHorizontal: spacing.lg,
-            marginBottom: spacing.sm,
-            padding: spacing.md,
-            borderRadius: 12,
-            backgroundColor: colors.primarySoft,
-            borderWidth: 1,
-            borderColor: colors.primary,
-            maxWidth: 760,
-            width: "100%",
-            alignSelf: "center",
-          }}
-        >
-          <Ionicons name="clipboard-outline" size={20} color={colors.primary} />
-          <AppText variant="footnote" style={{ flex: 1 }}>
-            {custodyChangeRequests.length === 1
-              ? "A guardian proposed a new custody schedule."
-              : `${custodyChangeRequests.length} custody proposals are waiting for you.`}
-          </AppText>
-          <AppText variant="caption" tone="primary" weight="600">
-            Review
-          </AppText>
-        </TouchableOpacity>
-      ) : null}
-
-      {/* Calendar Grid */}
-      {calendarMode === "month" ? (
-        <>
-      <Animated.View
-        onTouchStart={handleMonthTouchStart}
-        onTouchEnd={handleMonthTouchEnd}
-        style={[
-          styles.calendarWrapper,
-          { opacity: monthFade, maxWidth: 760, width: "100%", alignSelf: "center" },
-        ]}
-      >
-        {/* Day Names */}
-        <View
-          style={[
-            styles.dayNamesRow,
-            { borderBottomColor: Colors[colorScheme ?? "light"].border },
-          ]}
-        >
-          {dayNames.map((day) => (
-            <View key={day} style={styles.dayNameCell}>
-              <Text
-                style={[
-                  styles.dayNameText,
-                  { color: Colors[colorScheme ?? "light"].textSecondary },
-                ]}
-              >
-                {day}
-              </Text>
-            </View>
-          ))}
-        </View>
-
-        {/* Calendar Days */}
-        <ScrollView
-          style={styles.calendarScroll}
-          showsVerticalScrollIndicator={false}
-        >
-          <View style={styles.calendarGrid}>
-            {Array.from({ length: 6 }).map((_, weekIndex) => (
-              <View key={weekIndex} style={styles.weekRow}>
-                {days
-                  .slice(weekIndex * 7, (weekIndex + 1) * 7)
-                  .map((dayObj, dayIndex) => {
-                    const dayEvents = getEventsForDate(dayObj.date);
-                    const custodySegments = getCustodyBarSegmentsForDate(
-                      dayObj.date,
-                    );
-                    const dayOverride = getCustodyOverrideForDate(dayObj.date);
-                    const isToday =
-                      dayObj.date.toDateString() === new Date().toDateString();
-
-                    return (
-                      <TouchableOpacity
-                        key={`${weekIndex}-${dayIndex}`}
-                        accessibilityRole="button"
-                        accessibilityLabel={`${dayObj.date.toLocaleDateString(
-                          getLocale(),
-                          { weekday: "long", month: "long", day: "numeric" },
-                        )}, ${
-                          dayEvents.length === 1
-                            ? translate("calendar.oneEvent")
-                            : translate("calendar.eventsCount", {
-                                count: `${dayEvents.length}`,
-                              })
-                        }`}
-                        style={[
-                          styles.dayCell,
-                          {
-                            borderColor: Colors[colorScheme ?? "light"].border,
-                          },
-                          !dayObj.isCurrentMonth && styles.otherMonthDay,
-                        ]}
-                        onPress={() => {
-                          setSelectedDate(dayObj.date);
-                          setDayViewModalVisible(true);
-                        }}
-                      >
-                        {/* Custody Bar */}
-                        {custodySegments.length > 0 && (
-                          <View
-                            style={[
-                              styles.custodyBarContainer,
-                              {
-                                height: Math.min(
-                                  custodySegments.length *
-                                    CUSTODY_BAR_ROW_HEIGHT,
-                                  CUSTODY_BAR_MAX_ROWS *
-                                    CUSTODY_BAR_ROW_HEIGHT,
-                                ),
-                              },
-                            ]}
-                            pointerEvents="none"
-                          >
-                            {custodySegments.map((segment) => (
-                              <View
-                                key={segment.id}
-                                style={[
-                                  styles.custodyBar,
-                                  // A one-off exception is drawn as an outlined
-                                  // bar so it reads differently from the solid
-                                  // bars of the recurring pattern.
-                                  segment.isOverride
-                                    ? styles.custodyBarOverride
-                                    : null,
-                                  {
-                                    backgroundColor: segment.isOverride
-                                      ? `${segment.color}4D`
-                                      : segment.color,
-                                    borderColor: segment.color,
-                                    left: `${segment.leftPercent}%`,
-                                    top:
-                                      (segment.rowIndex %
-                                        CUSTODY_BAR_MAX_ROWS) *
-                                      CUSTODY_BAR_ROW_HEIGHT,
-                                    width: `${segment.widthPercent}%`,
-                                  },
-                                ]}
-                              />
-                            ))}
-                          </View>
-                        )}
-
-                        {/* One-off exception marker */}
-                        {dayOverride ? (
-                          <View
-                            style={[
-                              styles.custodyOverrideMarker,
-                              {
-                                backgroundColor:
-                                  getCustodyOverrideColor(dayOverride),
-                                borderColor:
-                                  Colors[colorScheme ?? "light"]
-                                    .cardBackground,
-                              },
-                            ]}
-                            pointerEvents="none"
-                          />
-                        ) : null}
-
-                        {/* Date Number */}
-                        <View
-                          style={[
-                            styles.dateNumberContainer,
-                            isToday && {
-                              backgroundColor:
-                                Colors[colorScheme ?? "light"].tint,
-                            },
-                          ]}
-                        >
-                          <Text
-                            style={[
-                              styles.dateNumber,
-                              {
-                                color: dayObj.isCurrentMonth
-                                  ? Colors[colorScheme ?? "light"].text
-                                  : Colors[colorScheme ?? "light"].textLight,
-                              },
-                              isToday && styles.todayText,
-                            ]}
-                          >
-                            {dayObj.date.getDate()}
-                          </Text>
-                        </View>
-
-                        {/* Events */}
-                        <View style={styles.eventsContainer}>
-                          {dayEvents.slice(0, 3).map((event) => {
-                            const eventColor = event.color;
-
-                            return (
-                              <View
-                                key={event.id}
-                                style={[
-                                  styles.eventDot,
-                                  { backgroundColor: eventColor },
-                                ]}
-                              >
-                                <Text
-                                  style={[
-                                    styles.eventText,
-                                    { color: getReadableTextColor(eventColor) },
-                                  ]}
-                                  numberOfLines={1}
-                                >
-                                  {event.activity_name}
-                                </Text>
-                              </View>
-                            );
-                          })}
-                          {dayEvents.length > 3 && (
-                            <Text
-                              style={[
-                                styles.moreEvents,
-                                {
-                                  color:
-                                    Colors[colorScheme ?? "light"].textLight,
-                                },
-                              ]}
-                            >
-                              {translate("calendar.moreEvents", { count: String(dayEvents.length - 3) })}
-                            </Text>
-                          )}
-                        </View>
-                      </TouchableOpacity>
-                    );
-                  })}
-              </View>
-            ))}
-          </View>
-        </ScrollView>
-      </Animated.View>
-        </>
-      ) : (
-        renderWeekView()
-      )}
-
-        {/* Floating Action Button */}
-        <View style={[styles.fabContainer, { bottom: tabBarHeight + 16 }]}>
-          {fabMenuVisible && (
-            <View style={styles.fabMenu}>
-              <TouchableOpacity
-                style={[styles.fabMenuItem, { backgroundColor: theme.cardBackground }]}
-                onPress={() => {
-                  setFabMenuVisible(false);
-                  setSelectedDate(new Date());
-                  setAddEventModalVisible(true);
-                }}
-              >
-                <Ionicons name="add-circle-outline" size={20} color={theme.text} />
-                <Text style={[styles.fabMenuText, { color: theme.text }]}>
-                  {translate("calendar.add")}
-                </Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.fabMenuItem, { backgroundColor: theme.cardBackground }]}
-                onPress={() => {
-                  setFabMenuVisible(false);
-                  setCustodyModalVisible(true);
-                }}
-              >
-                <Ionicons name="people-outline" size={20} color={theme.text} />
-                <Text style={[styles.fabMenuText, { color: theme.text }]}>Custody schedule</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.fabMenuItem, { backgroundColor: theme.cardBackground }]}
-                onPress={() => {
-                  setFabMenuVisible(false);
-                  handleImportCalendar();
-                }}
-              >
-                <Ionicons name="download-outline" size={20} color={theme.text} />
-                <Text style={[styles.fabMenuText, { color: theme.text }]}>Import .ics</Text>
-              </TouchableOpacity>
-            </View>
-          )}
-          <TouchableOpacity
-            style={[styles.fab, { backgroundColor: theme.tint }]}
-            onPress={() => setFabMenuVisible(!fabMenuVisible)}
-            accessibilityRole="button"
-            accessibilityLabel={fabMenuVisible ? "Close actions" : "Add to calendar"}
-          >
-            <Ionicons name={fabMenuVisible ? "close" : "add"} size={28} color="#FFFFFF" />
-          </TouchableOpacity>
-        </View>
-
-      {/* Day View Modal */}
-      <Modal
-        visible={dayViewModalVisible}
-        animationType="slide"
-        transparent={false}
-      >
-        <PanGestureHandler
-          activeOffsetX={[-20, 20]}
-          onHandlerStateChange={handleDayViewPanStateChange}
-        >
-          <View
-            onTouchStart={handleDayViewTouchStart}
-            onTouchEnd={handleDayViewTouchEnd}
-            style={[
-              styles.container,
-              { backgroundColor: Colors[colorScheme ?? "light"].background },
-            ]}
-          >
-            <View
-              style={[
-                styles.dayViewHeader,
-                {
-                  paddingTop: insets.top + 8,
-                  backgroundColor:
-                    Colors[colorScheme ?? "light"].cardBackground,
-                },
-              ]}
-            >
-              <TouchableOpacity
-                style={styles.backButton}
-                onPress={() => setDayViewModalVisible(false)}
-              >
-                <Text
-                  style={[
-                    styles.backButtonText,
-                    { color: Colors[colorScheme ?? "light"].tint },
-                  ]}
-                >
-                  ← Back
-                </Text>
-              </TouchableOpacity>
-              <Text
-                style={[
-                  styles.dayViewTitle,
-                  { color: Colors[colorScheme ?? "light"].text },
-                ]}
-              >
-                {(transitionDate ?? selectedDate)
-                  ? (transitionDate ?? selectedDate)?.toLocaleDateString(
-                      "en-US",
-                      {
-                        weekday: "long",
-                        month: "long",
-                        day: "numeric",
-                      },
-                    )
-                  : ""}
-              </Text>
-              <TouchableOpacity
-                style={[
-                  styles.addEventButton,
-                  { backgroundColor: Colors[colorScheme ?? "light"].tint },
-                ]}
-                onPress={() => {
-                  if (isDayTransitioningRef.current) return;
-                  setDayViewModalVisible(false);
-                  setAddEventModalVisible(true);
-                }}
-              >
-                <Text style={styles.addEventButtonText}>+ Add</Text>
-              </TouchableOpacity>
-            </View>
-            {renderDayCustodyBanner()}
-            <View style={styles.dayViewContentViewport}>
-              <Animated.View
-                style={[
-                  styles.dayViewPage,
-                  { transform: [{ translateX: dayContentTranslateX }] },
-                ]}
-              >
-                <DayTimeline
-                  colorScheme={colorScheme}
-                  date={selectedDate}
-                  getEventsForDate={getEventsForDate}
-                  onEventPress={handleDayEventPress}
-                  onSlotPress={handleDaySlotPress}
-                  onEventMove={handleEventMove}
-                />
-              </Animated.View>
-              {transitionDate ? (
-                <Animated.View
-                  pointerEvents="none"
-                  style={[
-                    styles.dayViewPage,
-                    {
-                      transform: [{ translateX: transitionContentTranslateX }],
-                    },
-                  ]}
-                >
-                  <DayTimeline
-                    colorScheme={colorScheme}
-                    date={transitionDate}
-                    getEventsForDate={getEventsForDate}
-                    onEventPress={handleDayEventPress}
-                  />
-                </Animated.View>
-              ) : null}
-            </View>
-
-          </View>
-        </PanGestureHandler>
-        {renderCustodyOverrideOverlay()}
-      </Modal>
-
+  // iOS only presents a modal on top of another when it is nested inside it, so
+  // the forms move into the day/week modal while that one is open.
+  const sheets = (
+    <>
       {/* Add Event Modal */}
       <Sheet
         visible={addEventModalVisible}
@@ -4464,7 +3607,136 @@ export default function Calendar({
               </View>
             )}
       </Sheet>
-    </View>
+      {renderCustodyOverrideOverlay()}
+    </>
+  );
+
+  return (
+    <>
+      <Modal
+        visible={viewVisible}
+        animationType="slide"
+        onRequestClose={() =>
+          view === "day" ? closeDayView() : setViewVisible(false)
+        }
+      >
+        {loading ? (
+          <View style={[styles.container, styles.centered, { backgroundColor: theme.background }]}>
+            <ActivityIndicator color={theme.tint} />
+          </View>
+        ) : view === "week" ? (
+          <View style={[styles.container, { backgroundColor: theme.background }]}>
+            <ScreenHeader
+              title={`${weekStart.toLocaleDateString(getLocale(), {
+                day: "numeric",
+                month: "short",
+              })} – ${weekEnd.toLocaleDateString(getLocale(), {
+                day: "numeric",
+                month: "short",
+              })}`}
+              subtitle={resolvedChildName}
+              showBack
+              onBack={() => setViewVisible(false)}
+              right={
+                <>
+                  <IconButton
+                    icon="chevron-back"
+                    label={translate("calendar.prevWeek")}
+                    onPress={() => navigateWeek("prev")}
+                  />
+                  <IconButton
+                    icon="chevron-forward"
+                    label={translate("calendar.nextWeek")}
+                    onPress={() => navigateWeek("next")}
+                  />
+                </>
+              }
+              style={{ paddingTop: insets.top + spacing.sm }}
+            />
+            {renderWeekView()}
+          </View>
+        ) : (
+          <PanGestureHandler
+            activeOffsetX={[-20, 20]}
+            onHandlerStateChange={handleDayViewPanStateChange}
+          >
+            <View
+              onTouchStart={handleDayViewTouchStart}
+              onTouchEnd={handleDayViewTouchEnd}
+              style={[
+                styles.container,
+                { backgroundColor: Colors[colorScheme ?? "light"].background },
+              ]}
+            >
+              <ScreenHeader
+                title={
+                  (transitionDate ?? selectedDate)?.toLocaleDateString(getLocale(), {
+                    weekday: "long",
+                    month: "long",
+                    day: "numeric",
+                  }) ?? ""
+                }
+                subtitle={resolvedChildName}
+                showBack
+                onBack={closeDayView}
+                right={
+                  <IconButton
+                    icon="add"
+                    label={translate("calendar.add")}
+                    onPress={() => {
+                      if (isDayTransitioningRef.current) return;
+                      resetAddEventForm();
+                      setAddEventModalVisible(true);
+                    }}
+                  />
+                }
+                style={{ paddingTop: insets.top + spacing.sm }}
+              />
+              {renderDayCustodyBanner()}
+              <View style={styles.dayViewContentViewport}>
+                <Animated.View
+                  style={[
+                    styles.dayViewPage,
+                    { transform: [{ translateX: dayContentTranslateX }] },
+                  ]}
+                >
+                  <DayTimeline
+                    colorScheme={colorScheme}
+                    date={selectedDate}
+                    getEventsForDate={getEventsForDate}
+                    onEventPress={handleDayEventPress}
+                    onSlotPress={handleDaySlotPress}
+                    onEventMove={handleEventMove}
+                  />
+                </Animated.View>
+                {transitionDate ? (
+                  <Animated.View
+                    pointerEvents="none"
+                    style={[
+                      styles.dayViewPage,
+                      {
+                        transform: [{ translateX: transitionContentTranslateX }],
+                      },
+                    ]}
+                  >
+                    <DayTimeline
+                      colorScheme={colorScheme}
+                      date={transitionDate}
+                      getEventsForDate={getEventsForDate}
+                      onEventPress={handleDayEventPress}
+                    />
+                  </Animated.View>
+                ) : null}
+              </View>
+  
+            </View>
+          </PanGestureHandler>
+        )}
+        {viewVisible ? sheets : null}
+        <ToastHost />
+      </Modal>
+      {viewVisible ? null : sheets}
+    </>
   );
 }
 
@@ -4472,218 +3744,9 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
-  loadingContainer: {
-    flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  loadingText: {
-    fontSize: 16,
-  },
-  header: {
-    paddingHorizontal: 16,
-    paddingBottom: 6,
-    gap: 4,
-  },
-  headerTop: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-  },
-  headerLeft: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-  },
-  backButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+  centered: {
     alignItems: "center",
     justifyContent: "center",
-  },
-  backButtonText: {
-    fontSize: 15,
-    fontWeight: "600",
-  },
-  todayButton: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 999,
-  },
-  todayButtonText: {
-    fontSize: 12,
-    fontWeight: "600",
-  },
-  monthControls: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 4,
-  },
-  navButton: {
-    width: 36,
-    height: 36,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 18,
-  },
-  navButtonText: {
-    fontSize: 24,
-    fontWeight: "bold",
-    lineHeight: 24,
-  },
-  monthText: {
-    fontSize: 15,
-    fontWeight: "600",
-    minWidth: 130,
-    textAlign: "center",
-  },
-  calendarWrapper: {
-    flex: 1,
-    paddingHorizontal: 12,
-    paddingTop: 4,
-  },
-  dayNamesRow: {
-    flexDirection: "row",
-    paddingVertical: 6,
-  },
-  dayNameCell: {
-    flex: 1,
-    alignItems: "center",
-  },
-  dayNameText: {
-    fontSize: 11,
-    fontWeight: "600",
-  },
-  calendarScroll: {
-    flex: 1,
-  },
-  calendarGrid: {
-    flex: 1,
-  },
-  weekRow: {
-    flexDirection: "row",
-    height: 86,
-  },
-  dayCell: {
-    flex: 1,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 8,
-    margin: 1,
-    padding: 4,
-    position: "relative",
-    overflow: "hidden",
-  },
-  otherMonthDay: {
-    opacity: 0.35,
-  },
-  custodyBarContainer: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    height: 3,
-  },
-  custodyBar: {
-    position: "absolute",
-    top: 0,
-    height: 3,
-  },
-  custodyBarOverride: {
-    borderRadius: 2,
-    borderWidth: 1,
-    height: 4,
-  },
-  custodyOverrideMarker: {
-    position: "absolute",
-    top: 5,
-    right: 3,
-    width: 9,
-    height: 9,
-    borderRadius: 5,
-    borderWidth: 1.5,
-  },
-  dateNumberContainer: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: 2,
-  },
-  dateNumber: {
-    fontSize: 13,
-    fontWeight: "600",
-  },
-  todayText: {
-    color: "#fff",
-  },
-  eventsContainer: {
-    flex: 1,
-    gap: 3,
-  },
-  eventDot: {
-    paddingHorizontal: 5,
-    paddingVertical: 2,
-    borderRadius: 5,
-    minHeight: 16,
-    justifyContent: "center",
-  },
-  eventText: {
-    fontSize: 9.5,
-    fontWeight: "600",
-  },
-  moreEvents: {
-    fontSize: 9,
-    marginTop: 1,
-    paddingLeft: 3,
-  },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: "rgba(0, 0, 0, 0.5)",
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  modalContent: {
-    width: "85%",
-    borderRadius: 12,
-    padding: 24,
-  },
-  editEventModalShell: {
-    width: "85%",
-    maxHeight: "92%",
-    borderRadius: 12,
-  },
-  editEventModalContent: {
-    padding: 24,
-  },
-  overrideModalShell: {
-    width: "88%",
-    maxHeight: "92%",
-    borderRadius: 12,
-  },
-  overrideModalContent: {
-    padding: 20,
-  },
-  overrideChipRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-    marginBottom: 12,
-  },
-  overrideChip: {
-    borderWidth: 1,
-    borderRadius: 16,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
-  overrideChipText: {
-    fontSize: 13,
-    fontWeight: "600",
   },
   dayCustodyBanner: {
     borderBottomWidth: 1,
@@ -4741,351 +3804,21 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 17,
   },
-  addEventModalContent: {
-    width: "100%",
-    borderRadius: 12,
-    padding: 24,
-  },
-  addEventModalContentKeyboard: {
-    paddingBottom: 24,
-  },
-  addEventModalShell: {
-    width: "85%",
-    maxHeight: "92%",
-    borderRadius: 12,
-    position: "relative",
-  },
-  modalContentScroll: {
-    maxHeight: "100%",
-    width: "100%",
-  },
-  modalContentScrollKeyboardVisible: {
-    maxHeight: "100%",
-  },
-  modalOverlayKeyboardVisible: {
-    justifyContent: "center",
-    paddingTop: Platform.OS === "ios" ? 44 : 20,
-    paddingBottom: Platform.OS === "ios" ? 20 : 20,
-  },
-  keyboardAccessory: {
-    borderTopWidth: 1,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    alignItems: "flex-end",
-  },
-  keyboardAccessoryDoneButton: {
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-  },
-  keyboardAccessoryDoneText: {
-    fontSize: 17,
-    fontWeight: "600",
-  },
-  allDayToggleRow: {
-    marginBottom: 10,
-  },
-  allDayToggleButton: {
-    borderWidth: 1,
-    borderRadius: 10,
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  allDayToggleButtonText: {
-    fontSize: 14,
-    fontWeight: "700",
-  },
-  allDayHintText: {
-    fontSize: 12,
-    marginBottom: 12,
-  },
-  repeatSection: {
-    marginBottom: 12,
-  },
-  repeatOptionsRow: {
-    flexDirection: "row",
-    gap: 8,
-  },
-  repeatOptionButton: {
-    flex: 1,
-    borderWidth: 1,
-    borderRadius: 10,
-    paddingVertical: 10,
-    paddingHorizontal: 10,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  repeatOptionText: {
-    fontSize: 13,
-    fontWeight: "700",
-  },
   repeatHintText: {
     marginTop: 6,
     fontSize: 12,
   },
-  alertDropdownTrigger: {
-    borderWidth: 1,
-    borderRadius: 10,
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  alertDropdownTriggerText: {
-    fontSize: 13,
-    fontWeight: "600",
-  },
-  alertDropdownChevron: {
-    fontSize: 12,
-    marginLeft: 8,
-  },
-  alertDropdownList: {
-    borderWidth: 1,
-    borderRadius: 10,
-    marginTop: 8,
-    overflow: "hidden",
-  },
-  alertDropdownItem: {
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-  },
-  alertDropdownItemText: {
-    fontSize: 13,
-    fontWeight: "600",
-  },
-  modalTitle: {
-    fontSize: 20,
-    fontWeight: "600",
-    marginBottom: 8,
-  },
-  modalDate: {
-    fontSize: 14,
-    marginBottom: 16,
-  },
-  modalInput: {
-    borderWidth: 1,
-    borderRadius: 8,
-    padding: 12,
-    fontSize: 16,
-    marginBottom: 12,
-  },
-  modalMultilineInput: {
-    minHeight: 72,
-    paddingTop: 12,
-  },
-  timeInputsRow: {
-    flexDirection: "row",
-    gap: 12,
-    marginBottom: 20,
-  },
-  dateFieldContainer: {
-    marginBottom: 16,
-  },
-  timeInputContainer: {
-    flex: 1,
-  },
-  timeWheelContainer: {
-    flex: 1,
-  },
-  timeLabel: {
-    fontSize: 14,
-    fontWeight: "500",
-    marginBottom: 6,
-  },
-  timeInput: {
-    borderWidth: 1,
-    borderRadius: 8,
-    padding: 12,
-    fontSize: 16,
-    textAlign: "center",
-  },
-  timeWheelFrame: {
-    alignItems: "center",
-    borderRadius: 16,
-    borderWidth: 1,
-    flexDirection: "row",
-    height: TIME_WHEEL_ITEM_HEIGHT * TIME_WHEEL_VISIBLE_ITEMS,
-    justifyContent: "center",
-    overflow: "hidden",
-    paddingHorizontal: 10,
-    position: "relative",
-  },
-  timeWheelSelection: {
-    borderRadius: 14,
-    height: TIME_WHEEL_ITEM_HEIGHT,
-    left: 10,
-    position: "absolute",
-    right: 10,
-    top: TIME_WHEEL_VERTICAL_PADDING,
-  },
-  timeWheelContent: {
-    paddingVertical: TIME_WHEEL_VERTICAL_PADDING,
-  },
-  timeWheelItem: {
-    alignItems: "center",
-    height: TIME_WHEEL_ITEM_HEIGHT,
-    justifyContent: "center",
-    minWidth: 48,
-  },
-  timeWheelItemText: {
-    fontSize: 30,
-    fontWeight: "500",
-  },
-  timeWheelSeparator: {
-    fontSize: 30,
-    fontWeight: "500",
-    marginHorizontal: 2,
-    zIndex: 1,
-  },
-  modalButtons: {
-    flexDirection: "row",
-    gap: 12,
-  },
-  modalButton: {
-    flex: 1,
-    padding: 14,
-    borderRadius: 8,
-    alignItems: "center",
-  },
-  cancelButton: {
-    borderWidth: 1,
-  },
-  addButton: {},
-  modalButtonText: {
-    fontSize: 16,
-    fontWeight: "600",
-  },
-  addButtonText: {
-    color: "#fff",
-  },
-  deleteButton: {
-    backgroundColor: "#FF3B30",
-  },
   // Day View Styles
-  dayViewHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 16,
-    paddingBottom: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  dayViewTitle: {
-    fontSize: 18,
-    fontWeight: "600",
-    flex: 1,
-    textAlign: "center",
-  },
-  addEventButton: {
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: 8,
-  },
-  addEventButtonText: {
-    color: "#fff",
-    fontWeight: "600",
-    fontSize: 14,
-  },
   dayViewContentViewport: {
     flex: 1,
     overflow: "hidden",
     position: "relative",
   },
-  dayModalOverlayAbsolute: {
-    ...StyleSheet.absoluteFillObject,
-    zIndex: 20,
-  },
   dayViewPage: {
     ...StyleSheet.absoluteFillObject,
   },
   // FAB Styles
-  fabContainer: {
-    position: "absolute",
-    right: 20,
-    alignItems: "flex-end",
-  },
-  fabMenu: {
-    marginBottom: 10,
-    gap: 8,
-  },
-  fabMenuItem: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    paddingHorizontal: 16,
-    paddingVertical: 13,
-    borderRadius: 14,
-    shadowColor: "#0E1411",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.12,
-    shadowRadius: 12,
-    elevation: 4,
-    minWidth: 170,
-  },
-  fabMenuText: {
-    fontSize: 14,
-    fontWeight: "600",
-  },
-  fab: {
-    width: 58,
-    height: 58,
-    borderRadius: 20,
-    justifyContent: "center",
-    alignItems: "center",
-    shadowColor: "#0E1411",
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.24,
-    shadowRadius: 16,
-    elevation: 8,
-  },
-  fabText: {
-    color: "#fff",
-    fontSize: 32,
-    fontWeight: "300",
-    lineHeight: 32,
-  },
   // Custody Modal Styles
-  custodyModalContent: {
-    backgroundColor: "#fff",
-    borderRadius: 16,
-    borderWidth: 1,
-    padding: 16,
-    width: "94%",
-    maxHeight: "88%",
-  },
-  custodyModalHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    marginBottom: 8,
-  },
-  custodyBackButton: {
-    minWidth: 72,
-    paddingVertical: 8,
-    paddingRight: 8,
-  },
-  custodyBackButtonText: {
-    fontSize: 16,
-    fontWeight: "600",
-  },
-  custodyModalTitle: {
-    flex: 1,
-    marginBottom: 0,
-    textAlign: "center",
-  },
-  custodyHeaderSpacer: {
-    width: 72,
-  },
-  custodySubtitle: {
-    fontSize: 13,
-    marginBottom: 12,
-    textAlign: "center",
-  },
-  parentsContainer: {
-    maxHeight: 560,
-  },
   changeRequestPanel: {
     borderWidth: 1,
     borderRadius: 12,
@@ -5193,10 +3926,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  dayLetters: {
-    alignItems: "center",
-    justifyContent: "center",
-  },
   dayTimeRangesSection: {
     marginTop: 12,
     gap: 8,
@@ -5205,61 +3934,9 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: "600",
   },
-  timeRangeRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  timeRangeDayLabel: {
-    width: 34,
-    fontSize: 12,
-    fontWeight: "600",
-  },
-  timeRangeInput: {
-    borderWidth: 1,
-    borderRadius: 8,
-    paddingHorizontal: 8,
-    paddingVertical: 6,
-    minWidth: 70,
-    textAlign: "center",
-    fontSize: 12,
-  },
-  timeRangeButton: {
-    borderWidth: 1,
-    borderRadius: 8,
-    paddingHorizontal: 8,
-    paddingVertical: 8,
-    minWidth: 70,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  timeRangeButtonText: {
-    fontSize: 13,
-    fontWeight: "600",
-  },
-  custodyTimeWheelRow: {
-    marginTop: 8,
-    marginBottom: 4,
-    gap: 8,
-  },
-  custodyTimeWheelDone: {
-    alignSelf: "flex-end",
-    borderRadius: 8,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-  },
-  custodyTimeWheelDoneText: {
-    color: "#fff",
-    fontSize: 13,
-    fontWeight: "700",
-  },
   weekPatternHint: {
     marginTop: 0,
     marginBottom: 8,
-  },
-  timeRangeSeparator: {
-    fontSize: 12,
-    fontWeight: "500",
   },
   dayButtonText: {
     fontSize: 11,
@@ -5275,16 +3952,5 @@ const styles = StyleSheet.create({
     fontSize: 14,
     textAlign: "center",
     lineHeight: 20,
-  },
-  doneButton: {
-    padding: 14,
-    borderRadius: 12,
-    alignItems: "center",
-    marginTop: 12,
-  },
-  doneButtonText: {
-    color: "#fff",
-    fontSize: 16,
-    fontWeight: "700",
   },
 });

@@ -11,7 +11,6 @@ export default function ChildLayout() {
       <Stack.Screen name="activities" />
       <Stack.Screen name="child-settings" />
       <Stack.Screen name="calendar" />
-      <Stack.Screen name="calendar-details" />
       <Stack.Screen name="economics" />
       <Stack.Screen name="contacts" />
       <Stack.Screen name="settings" />

@@ -29,6 +29,7 @@ export function useCalendarRealtime() {
     };
     const refreshCustodyRequests = () => {
       void queryClient.invalidateQueries({ queryKey: ["custodyOverrideRequests"] });
+      void queryClient.invalidateQueries({ queryKey: ["custodyScheduleProposals"] });
     };
 
     for (const table of ["calendar_events", "recurring_activities", "recurring_activity_exceptions"]) {
@@ -41,6 +42,7 @@ export function useCalendarRealtime() {
     });
     watch("custody_schedules", refreshCalendar);
     watch("custody_override_requests", refreshCustodyRequests);
+    watch("custody_schedule_change_requests", refreshCustodyRequests);
     channel.subscribe((status) => {
       if (status === "SUBSCRIBED") {
         refreshEvents();

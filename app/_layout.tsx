@@ -10,7 +10,7 @@ import { Alert, Platform, StyleSheet, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import Auth from "../components/Auth";
-import { AppText, LogoMark } from "../components/ui";
+import { AppText, LogoMark, ToastHost } from "../components/ui";
 import { Colors } from "../constants/Colors";
 import { useColorScheme } from "../hooks/useColorScheme";
 import { usePushNotifications } from "../hooks/usePushNotifications";
@@ -303,6 +303,7 @@ export default function RootLayout() {
                   />
                 </Stack>
               </SubscriptionProvider>
+              <ToastHost />
             </View>
           </SafeAreaProvider>
         </GestureHandlerRootView>

@@ -22,7 +22,7 @@ function openTarget(target: PushTarget) {
       break;
     case "calendar":
       router.push({
-        pathname: "/child/calendar-details",
+        pathname: "/child/calendar",
         params: { childId: target.childId, date: target.date },
       });
       break;

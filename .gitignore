@@ -48,3 +48,4 @@ ios/
 
 # Local iOS build artifacts (archives, exported ipas, export options)
 build/
+*.ipa
