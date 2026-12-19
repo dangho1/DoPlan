@@ -1,5 +1,8 @@
 import { TabBarIcon } from "@/components/navigation/TabBarIcon";
+import { useCalendarInbox } from "@/hooks/queries/useCalendarInbox";
+import { useChildren } from "@/hooks/queries/useChildren";
 import { useCalendarRealtime } from "@/hooks/useCalendarRealtime";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useTheme } from "@/hooks/useTheme";
 import { useLanguage } from "@/lib/i18n";
 import { Tabs } from "expo-router";
@@ -9,6 +12,12 @@ export default function TabLayout() {
   useCalendarRealtime();
   const { colors } = useTheme();
   const { t } = useLanguage();
+  const { data: user } = useCurrentUser();
+  const { data: children = [] } = useChildren(user?.id);
+  const { toAnswer } = useCalendarInbox(
+    children.map((child) => child.id),
+    user?.id,
+  );
 
   return (
     <Tabs
@@ -61,6 +70,15 @@ export default function TabLayout() {
         name="combined-calendar"
         options={{
           title: t("tab.calendar"),
+          tabBarBadge: toAnswer > 0 ? toAnswer : undefined,
+          tabBarBadgeStyle: { backgroundColor: colors.danger, color: "#FFFFFF" },
+          tabBarAccessibilityLabel:
+            toAnswer > 0
+              ? `${t("tab.calendar")}, ${t(
+                  toAnswer === 1 ? "calendar.oneToAnswer" : "calendar.manyToAnswer",
+                  { count: String(toAnswer) },
+                )}`
+              : undefined,
           tabBarIcon: ({ color, focused }) => (
             <TabBarIcon name={focused ? "calendar" : "calendar-outline"} color={color} size={24} />
           ),

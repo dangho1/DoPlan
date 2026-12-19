@@ -49,7 +49,10 @@ export type FamilyCustodySchedule = {
   week_pattern: WeekPattern
 }
 
-export type FamilyGuardian = { id: string; name: string }
+export type FamilyGuardian = { id: string; name: string
+  /** Personal calendar colour from the Profile tab. */
+  color: string | null
+}
 
 export type FamilyCalendarData = {
   children: FamilyChild[]
@@ -92,7 +95,7 @@ export function useFamilyCalendar(
   const monthKey = `${month.getFullYear()}-${month.getMonth()}`
 
   return useQuery({
-    queryKey: ['familyCalendar', userId, childId ?? 'all', monthKey, 'rawGuardianNames'],
+    queryKey: ['familyCalendar', userId, childId ?? 'all', monthKey, 'guardianColors'],
     enabled: !!userId,
     staleTime: 60 * 1000,
     queryFn: async (): Promise<FamilyCalendarData> => {
@@ -199,7 +202,7 @@ export function useFamilyCalendar(
       if (guardianIds.length > 0) {
         const { data: profilesData } = await supabase
           .from('user_profiles')
-          .select('user_id, email, display_name, first_name, last_name')
+          .select('user_id, email, display_name, first_name, last_name, color')
           .in('user_id', guardianIds)
 
         guardians = (profilesData ?? []).map((profile) => {
@@ -208,7 +211,7 @@ export function useFamilyCalendar(
             [profile.first_name, profile.last_name].filter(Boolean).join(' ') ||
             profile.email ||
             ''
-          return { id: profile.user_id, name }
+          return { id: profile.user_id, name, color: profile.color }
         })
       }
 

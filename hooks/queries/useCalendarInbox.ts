@@ -1,0 +1,30 @@
+import { requestsAwaitingMe, requestsSentByMe } from '@/lib/calendar/custodyRequests'
+import { useCustodyOverrideRequests } from './useCustodyOverrideRequests'
+import { useCustodyScheduleProposals } from './useCustodyScheduleProposals'
+import { usePendingActivities } from './usePendingActivities'
+
+/**
+ * Everything in the calendar that waits for an answer. The calendar and the
+ * badge on its tab both read this, so they always agree (DOP-181).
+ */
+export function useCalendarInbox(childIds: readonly string[], userId: string | undefined) {
+  const proposals = useCustodyScheduleProposals(childIds, userId).data ?? []
+  const requests = useCustodyOverrideRequests(childIds).data ?? []
+  const pendingActivities = usePendingActivities(childIds).data ?? { events: [], series: [] }
+
+  const incomingRequests = requestsAwaitingMe(requests, userId)
+  const outgoingRequests = requestsSentByMe(requests, userId)
+  const pendingItems = [...pendingActivities.events, ...pendingActivities.series]
+  const myPendingItems = pendingItems.filter((item) => item.user_id === userId).length
+
+  return {
+    proposals,
+    pendingActivities,
+    incomingRequests,
+    outgoingRequests,
+    /** Things only this user can answer. */
+    toAnswer: proposals.length + incomingRequests.length + pendingItems.length - myPendingItems,
+    /** Things this user sent that a co-parent has not answered. */
+    waitingForOthers: outgoingRequests.length + myPendingItems,
+  }
+}

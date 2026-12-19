@@ -13,13 +13,9 @@ import {
   CUSTODY_OVERRIDE_NO_ONE_COLOR,
   CUSTODY_OVERRIDE_THIRD_PARTY_COLOR,
 } from "@/constants/ParentColors";
-import {
-  useCustodyOverrideRequests,
-  useOverrideRequestActions,
-} from "@/hooks/queries/useCustodyOverrideRequests";
-import { useCustodyScheduleProposals } from "@/hooks/queries/useCustodyScheduleProposals";
+import { useOverrideRequestActions } from "@/hooks/queries/useCustodyOverrideRequests";
 import { EMPTY_CALENDAR, useFamilyCalendar } from "@/hooks/queries/useFamilyCalendar";
-import { usePendingActivities } from "@/hooks/queries/usePendingActivities";
+import { useCalendarInbox } from "@/hooks/queries/useCalendarInbox";
 import { useFamilySearch } from "@/hooks/queries/useTodayFamily";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useTheme } from "@/hooks/useTheme";
@@ -30,7 +26,6 @@ import {
   OTHER_PREFIX,
   type CustodySlot,
 } from "@/lib/calendar/custodyDay";
-import { requestsAwaitingMe, requestsSentByMe } from "@/lib/calendar/custodyRequests";
 import { indexOccurrenceExceptions, resolveOccurrence } from "@/lib/calendar/exceptions";
 import {
   activityOccursOnDate,
@@ -122,9 +117,14 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
   const { children, events, recurringActivities, custodySchedules, guardians, overrides } =
     calendar.data ?? EMPTY_CALENDAR;
   const childIds = children.map((child) => child.id);
-  const proposals = useCustodyScheduleProposals(childIds, user?.id).data ?? [];
-  const pendingActivities = usePendingActivities(childIds).data ?? { events: [], series: [] };
-  const requests = useCustodyOverrideRequests(childIds).data ?? [];
+  const {
+    proposals,
+    pendingActivities,
+    incomingRequests,
+    outgoingRequests,
+    toAnswer,
+    waitingForOthers,
+  } = useCalendarInbox(childIds, user?.id);
   const { decide: decideRequest, cancel: cancelRequest } = useOverrideRequestActions();
   const search = useFamilySearch(
     children.map(({ id, name, color }) => ({ id, name, color })),
@@ -159,7 +159,12 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
     });
     guardians.forEach((guardian, index) => {
       map[guardian.id] = {
-        color: map[guardian.id]?.color || PARENT_FALLBACK_COLORS[index % PARENT_FALLBACK_COLORS.length],
+        // The colour picked in the Profile tab wins over the one saved with the
+        // schedule, which is only a copy from when it was made (DOP-179).
+        color:
+          guardian.color ||
+          map[guardian.id]?.color ||
+          PARENT_FALLBACK_COLORS[index % PARENT_FALLBACK_COLORS.length],
         name: guardian.name.trim() || t("child.guardian"),
       };
     });
@@ -441,13 +446,6 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
 
   // --- Waiting for an answer ------------------------------------------------
 
-  const incomingRequests = requestsAwaitingMe(requests, user?.id);
-  const outgoingRequests = requestsSentByMe(requests, user?.id);
-  const pendingItems = [...pendingActivities.events, ...pendingActivities.series];
-  const myPendingItems = pendingItems.filter((item) => item.user_id === user?.id).length;
-  const toAnswer =
-    proposals.length + incomingRequests.length + pendingItems.length - myPendingItems;
-  const waitingForOthers = outgoingRequests.length + myPendingItems;
   const requestActionsBusy = decideRequest.isPending || cancelRequest.isPending;
   const guardianName = (userId: string) => guardianColorMap[userId]?.name;
   const requestFailed = () => Alert.alert(t("custody.requestFailed"));

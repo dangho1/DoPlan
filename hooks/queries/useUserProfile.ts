@@ -35,8 +35,12 @@ export function useUpdateUserProfile(userId: string | undefined) {
       if (error) throw error
       return data as UserProfile
     },
-    onSuccess: (data) => {
+    onSuccess: (data, updates) => {
       queryClient.setQueryData(['userProfile', userId], data)
+      // The calendar draws this person's days in their own colour.
+      if (updates.color !== undefined) {
+        void queryClient.invalidateQueries({ queryKey: ['familyCalendar'] })
+      }
     },
   })
 }
