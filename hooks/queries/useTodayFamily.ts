@@ -31,19 +31,22 @@ const timeOf = (value: string) =>
       })
     : value.slice(0, 5);
 
-/** Today across every child: calendar events, weekly activities, custody. */
-export function useTodayFamily(children: ChildRef[]) {
+/**
+ * One day across every child: calendar events, weekly activities, custody.
+ * The cache key stays "todayFamily" for every day, so whatever refreshes today
+ * refreshes tomorrow as well.
+ */
+export function useFamilyDay(children: ChildRef[], date: Date) {
   const childIds = children.map((child) => child.id);
-  const today = new Date();
-  const dateKey = dayKey(today);
+  const dateKey = dayKey(date);
 
   return useQuery({
     queryKey: ["todayFamily", children, dateKey],
     queryFn: async () => {
       const start = new Date(
-        today.getFullYear(),
-        today.getMonth(),
-        today.getDate(),
+        date.getFullYear(),
+        date.getMonth(),
+        date.getDate(),
       );
       const end = new Date(start);
       end.setDate(end.getDate() + 1);
@@ -101,7 +104,7 @@ export function useTodayFamily(children: ChildRef[]) {
           .filter(
             (activity) =>
               activity.child_id === child.id &&
-              activityOccursOnDate(activity, today),
+              activityOccursOnDate(activity, date),
           )
           .flatMap((activity) => {
             const occurrence = resolveOccurrence(
