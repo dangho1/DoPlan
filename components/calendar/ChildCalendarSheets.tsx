@@ -55,6 +55,7 @@ import {
   Field,
   IconButton,
   ScreenHeader,
+  Segmented,
   Sheet,
   showToast,
   TimeField,
@@ -1529,6 +1530,12 @@ export function ChildCalendarSheets({
       return;
     }
 
+    // An empty window is read as the whole day, which is not what was asked.
+    if (!overrideDraft.allDay && overrideDraft.startTime === overrideDraft.endTime) {
+      Alert.alert(translate("custody.sameTimeTitle"), translate("custody.sameTimeBody"));
+      return;
+    }
+
     setOverrideSaving(true);
     try {
       const { data: userData } = await supabase.auth.getUser();
@@ -2788,40 +2795,41 @@ export function ChildCalendarSheets({
           </AppText>
         ) : null}
 
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            justifyContent: "space-between",
-            marginTop: spacing.lg,
-          }}
+        <AppText
+          variant="label"
+          tone="secondary"
+          style={{ marginTop: spacing.lg, marginBottom: 6 }}
         >
-          <AppText variant="label" tone="secondary">
-            All day
-          </AppText>
-          <Chip
-            label={overrideDraft.allDay ? "On" : "Off"}
-            selected={overrideDraft.allDay}
-            onPress={() => updateOverrideDraft({ allDay: !overrideDraft.allDay })}
-          />
-        </View>
+          {translate("custody.howLong")}
+        </AppText>
+        <Segmented
+          options={[
+            { value: "whole", label: translate("custody.wholeDay") },
+            { value: "part", label: translate("custody.partOfDay") },
+          ]}
+          value={overrideDraft.allDay ? "whole" : "part"}
+          onChange={(value) => updateOverrideDraft({ allDay: value === "whole" })}
+        />
 
         {overrideDraft.allDay ? null : (
-          <View style={{ flexDirection: "row", gap: spacing.md, marginTop: spacing.lg }}>
-            <View style={{ flex: 1 }}>
+          <View style={{ marginTop: spacing.md }}>
+            <View style={{ flexDirection: "row", gap: spacing.md }}>
               <TimeField
-                label="From"
+                label={translate("custody.fromTime")}
                 value={overrideDraft.startTime}
                 onChange={(value) => updateOverrideDraft({ startTime: value })}
+                style={{ flex: 1, marginBottom: spacing.sm }}
               />
-            </View>
-            <View style={{ flex: 1 }}>
               <TimeField
-                label="To"
+                label={translate("custody.toTime")}
                 value={overrideDraft.endTime}
                 onChange={(value) => updateOverrideDraft({ endTime: value })}
+                style={{ flex: 1, marginBottom: spacing.sm }}
               />
             </View>
+            <AppText variant="footnote" tone="secondary">
+              {translate("custody.partOfDayHint")}
+            </AppText>
           </View>
         )}
 
