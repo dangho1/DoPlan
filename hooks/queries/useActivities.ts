@@ -114,6 +114,7 @@ export function useApproveActivity() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['activities'] })
       queryClient.invalidateQueries({ queryKey: ['familyCalendar'] })
+      queryClient.invalidateQueries({ queryKey: ['pendingActivities'] })
     },
   })
 }

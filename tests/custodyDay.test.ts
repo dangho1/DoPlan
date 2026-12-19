@@ -1,0 +1,138 @@
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+import {
+  describeCustodyDay,
+  getCustodySlots,
+  NO_ONE_ID,
+  OTHER_PREFIX,
+} from "../lib/calendar/custodyDay";
+import type { CustodyOverride } from "../lib/calendar/types";
+
+const ALL = [0, 1, 2, 3, 4, 5, 6];
+const FRIDAY = new Date(2026, 11, 18);
+const SATURDAY = new Date(2026, 11, 19);
+const SUNDAY = new Date(2026, 11, 20); // ISO week 51, odd
+const MONDAY = new Date(2026, 11, 21); // ISO week 52, even
+
+const override = (patch: Partial<CustodyOverride>): CustodyOverride => ({
+  id: "o",
+  child_id: "c",
+  date: "2026-12-18",
+  assigned_user_id: "erik",
+  assigned_label: null,
+  start_time: null,
+  end_time: null,
+  note: null,
+  ...patch,
+});
+
+const alternating = [
+  { child_id: "c", user_id: "me", days_of_week: ALL, week_pattern: "odd" as const },
+  { child_id: "c", user_id: "erik", days_of_week: ALL, week_pattern: "even" as const },
+];
+
+describe("getCustodySlots", () => {
+  test("00:00–23:59 from the form is the whole day", () => {
+    const schedules = [
+      { child_id: "c", user_id: "me", days_of_week: [4], day_time_ranges: { 4: { start: "00:00", end: "23:59" } } },
+    ];
+    assert.deepEqual(getCustodySlots("c", FRIDAY, schedules, []), [
+      { start: 0, end: 1440, owners: ["me"] },
+    ]);
+  });
+
+  test("ignores other children and days without a schedule", () => {
+    assert.deepEqual(getCustodySlots("other", FRIDAY, alternating, []), []);
+    assert.deepEqual(
+      getCustodySlots("c", SATURDAY, [{ child_id: "c", user_id: "me", days_of_week: [4] }], []),
+      [],
+    );
+  });
+
+  test("two guardians scheduled at the same time share the slot", () => {
+    const schedules = [
+      { child_id: "c", user_id: "me", days_of_week: ALL },
+      { child_id: "c", user_id: "erik", days_of_week: ALL },
+    ];
+    assert.deepEqual(getCustodySlots("c", FRIDAY, schedules, []), [
+      { start: 0, end: 1440, owners: ["erik", "me"] },
+    ]);
+  });
+
+  test("a timed override only takes over its own hours", () => {
+    assert.deepEqual(
+      getCustodySlots("c", FRIDAY, alternating, [override({ start_time: "17:00", end_time: "20:00" })]),
+      [
+        { start: 0, end: 1020, owners: ["me"] },
+        { start: 1020, end: 1200, owners: ["erik"] },
+        { start: 1200, end: 1440, owners: ["me"] },
+      ],
+    );
+  });
+
+  test("overrides to somebody outside the app, or no one", () => {
+    const owners = (patch: Partial<CustodyOverride>) =>
+      getCustodySlots("c", FRIDAY, alternating, [override({ assigned_user_id: null, ...patch })])[0].owners;
+    assert.deepEqual(owners({ assigned_label: "Aunt Lisa" }), [`${OTHER_PREFIX}Aunt Lisa`]);
+    assert.deepEqual(owners({}), [NO_ONE_ID]);
+  });
+});
+
+describe("describeCustodyDay", () => {
+  const day = (date: Date, previous: Date, overrides: CustodyOverride[] = []) =>
+    describeCustodyDay(
+      getCustodySlots("c", date, alternating, overrides),
+      getCustodySlots("c", previous, alternating, overrides),
+    );
+
+  test("an ordinary day has no times and no handover", () => {
+    assert.deepEqual(day(SUNDAY, SATURDAY), {
+      owners: ["me"],
+      from: null,
+      until: null,
+      changedOvernight: false,
+      handovers: [],
+    });
+  });
+
+  test("week change at midnight is an overnight handover", () => {
+    const result = day(MONDAY, SUNDAY);
+    assert.deepEqual(result?.owners, ["erik"]);
+    assert.equal(result?.changedOvernight, true);
+    assert.deepEqual(result?.handovers, []);
+  });
+
+  test("a handover during the day has a time", () => {
+    const result = day(FRIDAY, new Date(2026, 11, 17), [
+      override({ start_time: "17:00", end_time: "20:00" }),
+    ]);
+    assert.equal(result?.until, 1020);
+    assert.deepEqual(result?.handovers, [
+      { minute: 1020, owners: ["erik"] },
+      { minute: 1200, owners: ["me"] },
+    ]);
+  });
+
+  test("a gap nobody covers is not a handover when the same person continues", () => {
+    const result = describeCustodyDay(
+      [
+        { start: 0, end: 480, owners: ["me"] },
+        { start: 900, end: 1440, owners: ["me"] },
+      ],
+      [],
+    );
+    assert.deepEqual(result?.handovers, []);
+  });
+
+  test("one of two guardians dropping out is not a handover", () => {
+    const result = describeCustodyDay(
+      [{ start: 0, end: 1440, owners: ["erik"] }],
+      [{ start: 0, end: 1440, owners: ["erik", "me"] }],
+    );
+    assert.equal(result?.changedOvernight, false);
+  });
+
+  test("nobody scheduled", () => {
+    assert.equal(describeCustodyDay([], [{ start: 0, end: 1440, owners: ["me"] }]), null);
+  });
+});

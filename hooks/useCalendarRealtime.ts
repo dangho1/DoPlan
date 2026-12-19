@@ -26,6 +26,7 @@ export function useCalendarRealtime() {
       refreshToday();
       void queryClient.invalidateQueries({ queryKey: ["activities"] });
       void queryClient.invalidateQueries({ queryKey: ["upcomingEvents"] });
+      void queryClient.invalidateQueries({ queryKey: ["pendingActivities"] });
     };
     const refreshCustodyRequests = () => {
       void queryClient.invalidateQueries({ queryKey: ["custodyOverrideRequests"] });

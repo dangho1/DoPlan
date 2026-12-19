@@ -209,6 +209,13 @@ export const getIsoWeekNumber = (date: Date): number => {
 export const getWeekPatternForDate = (date: Date): WeekPattern =>
   getIsoWeekNumber(date) % 2 === 0 ? "even" : "odd";
 
+/** Monday 00:00 of the week containing `date`. */
+export const startOfWeek = (date: Date) => {
+  const monday = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  monday.setDate(monday.getDate() - getDayOfWeekMondayIndex(monday));
+  return monday;
+};
+
 export const getShiftedDate = (baseDate: Date, direction: "prev" | "next") => {
   const nextDate = new Date(baseDate);
   if (direction === "prev") {

@@ -1,0 +1,149 @@
+import {
+  applyOverrideToSpans,
+  getOverrideAssignee,
+  getOverrideSpans,
+  type OwnedSpan,
+} from "./custodyRequests";
+import type { CustodyOverride, DayTimeRange, WeekPattern } from "./types";
+import {
+  formatLocalDateKey,
+  getDayOfWeekMondayIndex,
+  getWeekPatternForDate,
+  parseMinutes,
+} from "./utils";
+
+const MINUTES_PER_DAY = 24 * 60;
+
+/** Stand-in owner for an override that leaves nobody responsible. */
+export const NO_ONE_ID = "override:no-one";
+/** Prefix of the stand-in owner for someone who is not a guardian in the app. */
+export const OTHER_PREFIX = "override:label:";
+
+type Schedule = {
+  child_id: string;
+  user_id: string;
+  days_of_week: number[];
+  day_time_ranges?: Record<number, DayTimeRange>;
+  week_pattern?: WeekPattern;
+};
+
+/** A part of the day with the same people responsible throughout. */
+export type CustodySlot = { start: number; end: number; owners: string[] };
+
+export type CustodyDay = {
+  owners: string[];
+  /** Set when the first responsibility of the day does not start at midnight. */
+  from: number | null;
+  /** Set when it ends before midnight. */
+  until: number | null;
+  /** The child came to these owners as the day began. */
+  changedOvernight: boolean;
+  /** Changes of owner during the day. */
+  handovers: { minute: number; owners: string[] }[];
+};
+
+const sameOwners = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && a.every((owner, index) => owner === b[index]);
+
+const scheduleSpans = (schedule: Schedule, dayOfWeek: number): OwnedSpan[] => {
+  const span = (startMinutes: number, endMinutes: number) => ({
+    startMinutes,
+    endMinutes,
+    userId: schedule.user_id,
+  });
+  const range = schedule.day_time_ranges?.[dayOfWeek];
+  const start = range?.start ? parseMinutes(range.start) : null;
+  const end = range?.end ? parseMinutes(range.end) : null;
+
+  if (start === null || end === null || start === end) return [span(0, MINUTES_PER_DAY)];
+  // The schedule form can only say 23:59 for "until midnight".
+  if (end > start) return [span(start, end === MINUTES_PER_DAY - 1 ? MINUTES_PER_DAY : end)];
+  return [span(0, end), span(start, MINUTES_PER_DAY)].filter((s) => s.endMinutes > s.startMinutes);
+};
+
+/**
+ * Who has one child through one day: the weekly schedule with an approved
+ * one-off change on top (DOP-139). Hours nobody is scheduled for are left out.
+ */
+export function getCustodySlots(
+  childId: string,
+  date: Date,
+  schedules: readonly Schedule[],
+  overrides: readonly CustodyOverride[],
+): CustodySlot[] {
+  const dateKey = formatLocalDateKey(date);
+  const dayOfWeek = getDayOfWeekMondayIndex(date);
+  const weekPattern = getWeekPatternForDate(date);
+
+  let spans = schedules
+    .filter((schedule) => {
+      const pattern = schedule.week_pattern || "all";
+      return (
+        schedule.child_id === childId &&
+        schedule.days_of_week.includes(dayOfWeek) &&
+        (pattern === "all" || pattern === weekPattern)
+      );
+    })
+    .flatMap((schedule) => scheduleSpans(schedule, dayOfWeek));
+
+  for (const override of overrides) {
+    if (override.child_id !== childId || override.date.slice(0, 10) !== dateKey) continue;
+    const assignee = getOverrideAssignee(override, () => undefined);
+    const owner =
+      assignee.kind === "parent"
+        ? assignee.userId
+        : assignee.kind === "other"
+          ? `${OTHER_PREFIX}${assignee.name}`
+          : NO_ONE_ID;
+    spans = applyOverrideToSpans(spans, getOverrideSpans(override), owner);
+  }
+
+  // Cut the day wherever somebody starts or stops, then join equal neighbours.
+  const edges = [...new Set(spans.flatMap((s) => [s.startMinutes, s.endMinutes]))].sort(
+    (a, b) => a - b,
+  );
+  const slots: CustodySlot[] = [];
+  for (let index = 0; index < edges.length - 1; index += 1) {
+    const [start, end] = [edges[index], edges[index + 1]];
+    const owners = [
+      ...new Set(
+        spans
+          .filter((s) => s.startMinutes <= start && s.endMinutes >= end)
+          .map((s) => s.userId),
+      ),
+    ].sort();
+    if (owners.length === 0) continue;
+
+    const last = slots[slots.length - 1];
+    if (last && last.end === start && sameOwners(last.owners, owners)) last.end = end;
+    else slots.push({ start, end, owners });
+  }
+  return slots;
+}
+
+/** The day in words-ready form. `previous` is the day before, for handovers. */
+export function describeCustodyDay(
+  slots: readonly CustodySlot[],
+  previous: readonly CustodySlot[],
+): CustodyDay | null {
+  if (slots.length === 0) return null;
+  const [first] = slots;
+
+  const handovers: CustodyDay["handovers"] = [];
+  let before = previous[previous.length - 1]?.owners;
+  for (const slot of slots) {
+    // Somebody new takes over. One of two guardians dropping out is no handover.
+    if (before && slot.owners.some((owner) => !before?.includes(owner))) {
+      handovers.push({ minute: slot.start, owners: slot.owners });
+    }
+    before = slot.owners;
+  }
+
+  return {
+    owners: first.owners,
+    from: first.start > 0 ? first.start : null,
+    until: first.end < MINUTES_PER_DAY ? first.end : null,
+    changedOvernight: handovers[0]?.minute === 0,
+    handovers: handovers.filter((handover) => handover.minute > 0),
+  };
+}

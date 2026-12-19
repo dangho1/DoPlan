@@ -1,61 +1,56 @@
 import { ActivityApprovals } from "@/components/calendar/ActivityApprovals";
+import { ChildCalendarSheets, type ChildCalendarMode } from "@/components/calendar/ChildCalendarSheets";
+import {
+  DayAgenda,
+  type AgendaEvent,
+  type CustodyLine,
+  type HandoverLine,
+} from "@/components/calendar/DayAgenda";
+import { OverrideRequestCard } from "@/components/calendar/OverrideRequestCard";
+import { AppText, Button, Chip, EmptyState, Field, IconButton, ScreenHeader, Segmented, Sheet } from "@/components/ui";
 import { getChildCalendarColor } from "@/constants/ChildColors";
-import { useTheme } from "@/hooks/useTheme";
-import { Ionicons } from "@expo/vector-icons";
-import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Alert, Pressable, ScrollView, View } from "react-native";
-import { useFocusEffect } from "@react-navigation/native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { AppText, Button, Chip, EmptyState, Field, IconButton, ScreenHeader, Sheet } from "@/components/ui";
-import { useRouter } from "expo-router";
-import { useCurrentUser } from "@/hooks/useCurrentUser";
+import {
+  CUSTODY_OVERRIDE_NO_ONE_COLOR,
+  CUSTODY_OVERRIDE_THIRD_PARTY_COLOR,
+} from "@/constants/ParentColors";
 import {
   useCustodyOverrideRequests,
   useOverrideRequestActions,
 } from "@/hooks/queries/useCustodyOverrideRequests";
 import { useCustodyScheduleProposals } from "@/hooks/queries/useCustodyScheduleProposals";
-import { useFamilySearch } from "@/hooks/queries/useTodayFamily";
-import { ChildCalendarSheets, type ChildCalendarMode } from "@/components/calendar/ChildCalendarSheets";
-import { OverrideRequestCard } from "@/components/calendar/OverrideRequestCard";
-import {
-  applyOverrideToSpans,
-  getOverrideAssignee,
-  getOverrideSpans,
-  requestsAwaitingMe,
-  requestsSentByMe,
-  type OwnedSpan,
-} from "@/lib/calendar/custodyRequests";
-import {
-  CUSTODY_OVERRIDE_NO_ONE_COLOR,
-  CUSTODY_OVERRIDE_THIRD_PARTY_COLOR,
-} from "@/constants/ParentColors";
 import { EMPTY_CALENDAR, useFamilyCalendar } from "@/hooks/queries/useFamilyCalendar";
-import { useLanguage } from "@/lib/i18n";
-import { getHolidayForDate } from "@/lib/holidays";
-import { parseBirthDate } from "@/lib/dateUtils";
+import { usePendingActivities } from "@/hooks/queries/usePendingActivities";
+import { useFamilySearch } from "@/hooks/queries/useTodayFamily";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { useTheme } from "@/hooks/useTheme";
+import {
+  describeCustodyDay,
+  getCustodySlots,
+  NO_ONE_ID,
+  OTHER_PREFIX,
+  type CustodySlot,
+} from "@/lib/calendar/custodyDay";
+import { requestsAwaitingMe, requestsSentByMe } from "@/lib/calendar/custodyRequests";
 import { indexOccurrenceExceptions, resolveOccurrence } from "@/lib/calendar/exceptions";
-import { activityOccursOnDate, formatLocalDateKey, getDayOfWeekMondayIndex, getDaysInMonth, getIsoWeekNumber, getWeekPatternForDate, parseLocalDateInput, parseMinutes } from "@/lib/calendar/utils";
-
-type CombinedEvent = {
-  id: string;
-  childId: string;
-  childName: string;
-  title: string;
-  startLabel: string;
-  endLabel: string;
-  childColor: string;
-  isRecurring?: boolean;
-};
-
-type CustodyBarSegment = {
-  id: string;
-  userId: string;
-  leftPercent: number;
-  widthPercent: number;
-  color: string;
-  rowIndex: number;
-};
+import {
+  activityOccursOnDate,
+  formatLocalDateKey,
+  getDaysInMonth,
+  getIsoWeekNumber,
+  getShiftedDate,
+  parseLocalDateInput,
+  startOfWeek,
+} from "@/lib/calendar/utils";
+import { parseBirthDate } from "@/lib/dateUtils";
+import { getHolidayForDate } from "@/lib/holidays";
+import { useLanguage } from "@/lib/i18n";
+import { Ionicons } from "@expo/vector-icons";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { useFocusEffect } from "@react-navigation/native";
+import { useRouter } from "expo-router";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ActivityIndicator, Alert, PanResponder, Pressable, ScrollView, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 interface CombinedCalendarProps {
   onBack?: () => void;
@@ -65,61 +60,91 @@ interface CombinedCalendarProps {
   openOnLoad?: ChildCalendarMode;
 }
 
+type ChildRef = { id: string; name: string };
+type CalendarView = "week" | "month";
+type CalendarSheet = "menu" | "search" | "inbox" | { pickChildFor: ChildCalendarMode; date: Date };
+type CalendarAction = {
+  key: number;
+  mode: ChildCalendarMode;
+  /** Null when the form asks which child it is for. */
+  child: ChildRef | null;
+  date: Date;
+  event?: AgendaEvent["source"];
+};
+
 const PARENT_FALLBACK_COLORS = ["#1D3557", "#E76F51", "#2A9D8F", "#6A4C93"];
+/** The calendar reopens in the view this person used last. */
+const VIEW_STORAGE_KEY = "doplan-calendar-view";
 /**
  * How long a Sheet takes to slide away. iOS drops a modal that is presented
  * while another one is still being dismissed.
  */
 const SHEET_DISMISS_MS = 600;
+const MAX_CUSTODY_LANES = 3;
 
-type CalendarSheet = "menu" | "search" | { pickChildFor: ChildCalendarMode };
-type CalendarAction = { key: number; mode: ChildCalendarMode; child: { id: string; name: string }; date: Date };
+const timeLabel = (minutes: number) =>
+  `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 
 export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: CombinedCalendarProps) {
   const { colors, spacing, radius } = useTheme();
   const { language, t } = useLanguage();
   const locale = language === "sv" ? "sv-SE" : "en-GB";
-  const dayNames = Array.from({ length: 7 }, (_, index) =>
-    new Intl.DateTimeFormat(locale, { weekday: "short" }).format(
-      new Date(2024, 0, 1 + index),
-    ),
-  );
   const insets = useSafeAreaInsets();
-  const tabBarHeight = useBottomTabBarHeight();
-
   const router = useRouter();
   const { data: user } = useCurrentUser();
-  const [initialDate] = useState(() => parseLocalDateInput(date ?? "") ?? new Date());
-  const [currentMonth, setCurrentMonth] = useState(initialDate);
-  const [selectedDate, setSelectedDate] = useState(initialDate);
-  const [hiddenChildIds, setHiddenChildIds] = useState<Set<string>>(() => new Set());
+
+  const [view, setView] = useState<CalendarView | null>(null);
+  const [selectedDate, setSelectedDate] = useState(
+    () => parseLocalDateInput(date ?? "") ?? new Date(),
+  );
+  const [onlyChildId, setOnlyChildId] = useState<string | null>(null);
   const [sheet, setSheet] = useState<CalendarSheet>("menu");
   const [sheetVisible, setSheetVisible] = useState(false);
   const [action, setAction] = useState<CalendarAction | null>(null);
   const [searchTerm, setSearchTerm] = useState("");
-  const touchStart = useRef<{ x: number; y: number } | null>(null);
-  const calendar = useFamilyCalendar(user?.id, childId, currentMonth);
+
+  useEffect(() => {
+    AsyncStorage.getItem(VIEW_STORAGE_KEY)
+      .then((stored) => setView(stored === "month" ? "month" : "week"))
+      .catch(() => setView("week"));
+  }, []);
+
+  const changeView = (next: CalendarView) => {
+    followSelected.current = true;
+    setView(next);
+    void AsyncStorage.setItem(VIEW_STORAGE_KEY, next).catch(() => undefined);
+  };
+
+  const weekStart = startOfWeek(selectedDate);
+  // A month is loaded with the full weeks around it, so the month of the
+  // selected day always contains the whole week being shown.
+  const calendar = useFamilyCalendar(user?.id, childId, selectedDate);
   const { children, events, recurringActivities, custodySchedules, guardians, overrides } =
     calendar.data ?? EMPTY_CALENDAR;
-  const proposalsQuery = useCustodyScheduleProposals(children.map((child) => child.id), user?.id);
+  const childIds = children.map((child) => child.id);
+  const proposals = useCustodyScheduleProposals(childIds, user?.id).data ?? [];
+  const pendingActivities = usePendingActivities(childIds).data ?? { events: [], series: [] };
+  const requests = useCustodyOverrideRequests(childIds).data ?? [];
+  const { decide: decideRequest, cancel: cancelRequest } = useOverrideRequestActions();
   const search = useFamilySearch(
     children.map(({ id, name, color }) => ({ id, name, color })),
     searchTerm,
     false,
   );
-  const requestsQuery = useCustodyOverrideRequests(children.map((child) => child.id));
-  const { decide: decideRequest, cancel: cancelRequest } = useOverrideRequestActions();
   const exceptions = useMemo(
     () => indexOccurrenceExceptions(calendar.data?.exceptions),
     [calendar.data?.exceptions],
   );
+
+  const onlyChild = children.find((child) => child.id === onlyChildId);
+  const visibleChildren = onlyChild ? [onlyChild] : children;
 
   const childColorMap = useMemo(() => {
     const map: Record<string, { color: string; name: string }> = {};
     children.forEach((child) => {
       map[child.id] = {
         color: getChildCalendarColor(child.id, child.color),
-        name: child.name,
+        name: child.name.trim(),
       };
     });
     return map;
@@ -135,48 +160,54 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
     guardians.forEach((guardian, index) => {
       map[guardian.id] = {
         color: map[guardian.id]?.color || PARENT_FALLBACK_COLORS[index % PARENT_FALLBACK_COLORS.length],
-        name: (guardian.name || t("child.guardian")) + (guardian.id === user?.id ? t("childSettings.you") : ""),
+        name: guardian.name.trim() || t("child.guardian"),
       };
     });
     return map;
-  }, [custodySchedules, guardians, t, user?.id]);
+  }, [custodySchedules, guardians, t]);
 
   const { refetch } = calendar;
   useFocusEffect(useCallback(() => {
     void refetch();
   }, [refetch]));
 
+  // --- Events ---------------------------------------------------------------
 
-  const getCombinedEventsForDate = (date: Date): CombinedEvent[] => {
-    const dateKey = formatLocalDateKey(date);
+  const getEventsForDate = (day: Date): AgendaEvent[] => {
+    const dateKey = formatLocalDateKey(day);
+    const isVisible = (id: string) => !onlyChild || onlyChild.id === id;
+    const childMeta = (id: string) => ({
+      childId: id,
+      childName: childColorMap[id]?.name || t("child.unknown"),
+      childColor: childColorMap[id]?.color || colors.primary,
+    });
 
-    const regular = events
+    const oneOff = events
       .filter(
         (event) =>
-          !hiddenChildIds.has(event.child_id) &&
+          isVisible(event.child_id) &&
           formatLocalDateKey(new Date(event.start_time)) === dateKey,
       )
-      .map((event) => {
-        const meta = childColorMap[event.child_id];
-        return {
-          id: event.id,
-          childId: event.child_id,
-          childName: meta?.name || t("child.unknown"),
-          childColor: meta?.color || colors.primary,
-          title: event.activity_name,
-          startLabel: new Date(event.start_time).toTimeString().slice(0, 5),
-          endLabel: new Date(event.end_time).toTimeString().slice(0, 5),
-        };
-      });
+      .map((event): AgendaEvent => ({
+        ...childMeta(event.child_id),
+        id: event.id,
+        title: event.activity_name,
+        startLabel: new Date(event.start_time).toTimeString().slice(0, 5),
+        endLabel: new Date(event.end_time).toTimeString().slice(0, 5),
+        location: event.location,
+        isRecurring: false,
+        isPending: event.approval_status === "pending",
+        source: {
+          ...event,
+          location: event.location ?? undefined,
+          notes: event.notes ?? undefined,
+        },
+      }));
 
     const recurring = recurringActivities
-      .filter(
-        (activity) =>
-          !hiddenChildIds.has(activity.child_id) &&
-          activityOccursOnDate(activity, date),
-      )
-      .flatMap((activity): CombinedEvent[] => {
-        // A weekly activity cancelled (or changed) for this date only.
+      .filter((activity) => isVisible(activity.child_id) && activityOccursOnDate(activity, day))
+      .flatMap((activity): AgendaEvent[] => {
+        // A repeating activity cancelled (or changed) for this date only.
         const occurrence = resolveOccurrence(
           activity.id,
           dateKey,
@@ -189,178 +220,187 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
         );
         if (!occurrence) return [];
 
-        const meta = childColorMap[activity.child_id];
+        const id = `recurring-${activity.id}-${dateKey}`;
         return [
           {
-            id: `rec-${activity.id}-${dateKey}`,
-            childId: activity.child_id,
-            childName: meta?.name || t("child.unknown"),
-            childColor: meta?.color || activity.color || colors.primary,
+            ...childMeta(activity.child_id),
+            id,
             title: occurrence.name,
             startLabel: occurrence.start,
             endLabel: occurrence.end,
+            location: activity.location,
             isRecurring: true,
+            isPending: activity.approval_status === "pending",
+            source: {
+              id,
+              child_id: activity.child_id,
+              activity_name: occurrence.name,
+              start_time: occurrence.start,
+              end_time: occurrence.end,
+              isRecurring: true,
+              recurringActivityId: activity.id,
+              recurrenceDate: dateKey,
+            },
           },
         ];
       });
 
-    return [...regular, ...recurring].sort((a, b) => a.startLabel.localeCompare(b.startLabel));
+    return [...oneOff, ...recurring].sort((a, b) => a.startLabel.localeCompare(b.startLabel));
   };
 
-  const getChildrenWithEventsOnDate = (date: Date) =>
-    Array.from(new Set(getCombinedEventsForDate(date).map((event) => event.childId)));
+  // --- Custody --------------------------------------------------------------
 
-  // Synthetic "owners" for overrides that hand the child to someone who is not
-  // a guardian in the app, or to no one.
-  const NO_ONE_ID = "override:no-one";
-  const OTHER_PREFIX = "override:label:";
+  const slotsFor = (id: string, day: Date) => getCustodySlots(id, day, custodySchedules, overrides);
 
-  const custodyOwner = (userId: string) => {
-    if (userId === NO_ONE_ID) {
-      const label = t("custody.noOne");
-      return { name: label.charAt(0).toUpperCase() + label.slice(1), color: CUSTODY_OVERRIDE_NO_ONE_COLOR };
-    }
-    if (userId.startsWith(OTHER_PREFIX)) {
-      return { name: userId.slice(OTHER_PREFIX.length), color: CUSTODY_OVERRIDE_THIRD_PARTY_COLOR };
-    }
+  const ownerName = (owner: string) => {
+    if (owner === user?.id) return t("custody.you");
+    if (owner === NO_ONE_ID) return t("custody.noOne");
+    if (owner.startsWith(OTHER_PREFIX)) return owner.slice(OTHER_PREFIX.length);
+    return guardianColorMap[owner]?.name || t("child.guardian");
+  };
+
+  const ownerColor = (owner: string) => {
+    if (owner === NO_ONE_ID) return CUSTODY_OVERRIDE_NO_ONE_COLOR;
+    if (owner.startsWith(OTHER_PREFIX)) return CUSTODY_OVERRIDE_THIRD_PARTY_COLOR;
+    return guardianColorMap[owner]?.color || colors.primary;
+  };
+
+  const joinNames = (names: string[]) =>
+    names.length < 2
+      ? names.join("")
+      : t("custody.and", { first: names.slice(0, -1).join(", "), last: names[names.length - 1] });
+
+  const ownerNames = (owners: string[]) =>
+    joinNames([...owners].sort((a) => (a === user?.id ? -1 : 1)).map(ownerName));
+
+  /** Children in the same situation share one line, e.g. "Both with you". */
+  const getCustodyText = (day: Date): { custody: CustodyLine[]; handovers: HandoverLine[] } => {
+    const yesterday = getShiftedDate(day, "prev");
+    const groups = new Map<string, { names: string[]; info: NonNullable<ReturnType<typeof describeCustodyDay>> }>();
+    const handoverGroups = new Map<string, { names: string[]; minute: number; owners: string[] }>();
+
+    visibleChildren.forEach((child) => {
+      const info = describeCustodyDay(slotsFor(child.id, day), slotsFor(child.id, yesterday));
+      if (!info) return;
+      const { handovers: childHandovers, ...line } = info;
+      const key = JSON.stringify(line);
+      groups.set(key, { info, names: [...(groups.get(key)?.names ?? []), child.name.trim()] });
+      childHandovers.forEach((handover) => {
+        const handoverKey = JSON.stringify(handover);
+        handoverGroups.set(handoverKey, {
+          ...handover,
+          names: [...(handoverGroups.get(handoverKey)?.names ?? []), child.name.trim()],
+        });
+      });
+    });
+
+    const total = visibleChildren.length;
     return {
-      name: guardianColorMap[userId]?.name || t("child.guardian"),
-      color: guardianColorMap[userId]?.color || colors.primary,
+      custody: [...groups].map(([key, { names, info }]) => {
+        const who = ownerNames(info.owners);
+        const base =
+          names.length < total
+            ? t("custody.someWith", { names: joinNames(names), who })
+            : total === 1
+              ? t("custody.with", { who })
+              : t(total === 2 ? "custody.bothWith" : "custody.allWith", { who });
+        const text =
+          info.from !== null && info.until !== null
+            ? t("custody.between", { text: base, from: timeLabel(info.from), until: timeLabel(info.until) })
+            : info.until !== null
+              ? t("custody.until", { text: base, time: timeLabel(info.until) })
+              : info.from !== null
+                ? t("custody.from", { text: base, time: timeLabel(info.from) })
+                : base;
+        return {
+          key,
+          text,
+          mine: !!user && info.owners.includes(user.id),
+          changed: info.changedOvernight,
+        };
+      }),
+      handovers: [...handoverGroups].map(([key, { names, minute, owners }]) => {
+        const text = t("custody.handoverTo", { who: ownerNames(owners) });
+        return {
+          key,
+          timeLabel: timeLabel(minute),
+          text: names.length < total ? `${joinNames(names)}: ${text}` : text,
+        };
+      }),
     };
   };
 
-  const getCustodyBarSegmentsForDate = (date: Date): CustodyBarSegment[] => {
-    const dateKey = formatLocalDateKey(date);
-    const dayOfWeek = getDayOfWeekMondayIndex(date);
-    const weekPattern = getWeekPatternForDate(date);
-    // Weekly schedule spans per child, so a one-off override can take over
-    // just the child it belongs to.
-    const spansByChild = new Map<string, OwnedSpan[]>();
-    const addSpan = (childId: string, span: OwnedSpan) => {
-      spansByChild.set(childId, [...(spansByChild.get(childId) ?? []), span]);
-    };
-
-    custodySchedules.forEach((schedule) => {
-      if (hiddenChildIds.has(schedule.child_id) || !schedule.days_of_week.includes(dayOfWeek)) return;
-      const scheduleWeekPattern = schedule.week_pattern || "all";
-      if (scheduleWeekPattern !== "all" && scheduleWeekPattern !== weekPattern) return;
-
-      const add = (startMinutes: number, endMinutes: number) =>
-        addSpan(schedule.child_id, { startMinutes, endMinutes, userId: schedule.user_id });
-
-      const dayRange = (schedule.day_time_ranges || {})[dayOfWeek];
-      if (!dayRange?.start || !dayRange?.end) {
-        add(0, 24 * 60);
-        return;
-      }
-
-      const startMinutes = parseMinutes(dayRange.start);
-      const endMinutes = parseMinutes(dayRange.end);
-      if (startMinutes === null || endMinutes === null || startMinutes === endMinutes) {
-        add(0, 24 * 60);
-        return;
-      }
-      if (endMinutes > startMinutes) {
-        add(startMinutes, endMinutes);
-        return;
-      }
-      add(0, endMinutes);
-      add(startMinutes, 24 * 60);
+  /**
+   * The stripes of one month cell. Children with the same day share a lane;
+   * otherwise each gets its own, so nobody's guardian is hidden.
+   */
+  const getCustodyLanes = (day: Date): CustodySlot[][] => {
+    const lanes = new Map<string, CustodySlot[]>();
+    visibleChildren.forEach((child) => {
+      const slots = slotsFor(child.id, day);
+      if (slots.length > 0) lanes.set(JSON.stringify(slots), slots);
     });
-
-    // Approved one-off changes win inside their window (DOP-139).
-    overrides
-      .filter((override) => override.date.slice(0, 10) === dateKey && !hiddenChildIds.has(override.child_id))
-      .forEach((override) => {
-        const assignee = getOverrideAssignee(override, (id) => guardianColorMap[id]?.name);
-        const ownerId =
-          assignee.kind === "parent"
-            ? assignee.userId
-            : assignee.kind === "other"
-              ? `${OTHER_PREFIX}${assignee.name}`
-              : NO_ONE_ID;
-        spansByChild.set(
-          override.child_id,
-          applyOverrideToSpans(spansByChild.get(override.child_id) ?? [], getOverrideSpans(override), ownerId),
-        );
-      });
-
-    const rawSegments = Array.from(spansByChild.values()).flat();
-
-    const deduped = Array.from(
-      new Map(
-        rawSegments.map((segment) => [
-          `${segment.userId}-${segment.startMinutes}-${segment.endMinutes}`,
-          segment,
-        ]),
-      ).values(),
-    );
-
-    return deduped.map((segment, index) => ({
-      id: `${segment.userId}-${segment.startMinutes}-${segment.endMinutes}-${index}`,
-      userId: segment.userId,
-      leftPercent: (segment.startMinutes / (24 * 60)) * 100,
-      widthPercent: Math.max(1, ((segment.endMinutes - segment.startMinutes) / (24 * 60)) * 100),
-      color: custodyOwner(segment.userId).color,
-      rowIndex: index,
-    }));
+    return [...lanes.values()].slice(0, MAX_CUSTODY_LANES);
   };
 
-  const getGuardiansWithCustodyForDate = (date: Date) => {
-    const seen = new Set<string>();
-    const result: { userId: string; name: string; color: string }[] = [];
-    getCustodyBarSegmentsForDate(date).forEach((segment) => {
-      if (seen.has(segment.userId)) return;
-      seen.add(segment.userId);
-      result.push({
-        userId: segment.userId,
-        name: custodyOwner(segment.userId).name,
-        color: segment.color,
-      });
-    });
-    return result;
-  };
-
-  // Children whose birthday (month/day, any year) falls on `date`.
-  const getBirthdaysForDate = (date: Date): string[] =>
-    children
+  // Children whose birthday (month/day, any year) falls on `day`.
+  const getBirthdaysForDate = (day: Date): string[] =>
+    visibleChildren
       .filter((child) => {
-        if (hiddenChildIds.has(child.id)) return false;
         const dob = parseBirthDate(child.date_of_birth);
-        if (!dob) return false;
-        return (
-          dob.getMonth() === date.getMonth() && dob.getDate() === date.getDate()
-        );
+        return !!dob && dob.getMonth() === day.getMonth() && dob.getDate() === day.getDate();
       })
-      .map((child) => child.name);
+      .map((child) => child.name.trim());
 
-  const dayCells = getDaysInMonth(currentMonth);
-  const weeks = Array.from({ length: 6 }, (_, index) => dayCells.slice(index * 7, index * 7 + 7));
-  const selectedEvents = getCombinedEventsForDate(selectedDate);
-  const selectedCustody = getGuardiansWithCustodyForDate(selectedDate);
-  const selectedBirthdays = getBirthdaysForDate(selectedDate);
-  const visibleCount = children.filter((child) => !hiddenChildIds.has(child.id)).length;
-  const toggleChild = (childId: string) => {
-    setHiddenChildIds((previous) => {
-      const next = new Set(previous);
-      if (next.has(childId)) next.delete(childId);
-      else next.add(childId);
-      return next;
-    });
+  // --- Moving around --------------------------------------------------------
+
+  const weekScroll = useRef<ScrollView | null>(null);
+  // The week opens at the selected day. Once the user scrolls, leave it alone.
+  const followSelected = useRef(true);
+
+  const goToDate = (day: Date) => {
+    followSelected.current = true;
+    weekScroll.current?.scrollTo({ y: 0, animated: false });
+    setSelectedDate(day);
   };
 
-  const goToMonth = (offset: number) => {
-    const nextMonth = new Date(currentMonth.getFullYear(), currentMonth.getMonth() + offset, 1);
-    setCurrentMonth(nextMonth);
-    setSelectedDate(nextMonth);
+  const step = (direction: 1 | -1) => {
+    const today = new Date();
+    if (view === "month") {
+      const month = new Date(selectedDate.getFullYear(), selectedDate.getMonth() + direction, 1);
+      const isThisMonth =
+        month.getFullYear() === today.getFullYear() && month.getMonth() === today.getMonth();
+      goToDate(isThisMonth ? today : month);
+      return;
+    }
+    const monday = new Date(weekStart);
+    monday.setDate(monday.getDate() + 7 * direction);
+    const isThisWeek = formatLocalDateKey(startOfWeek(today)) === formatLocalDateKey(monday);
+    goToDate(isThisWeek ? today : monday);
   };
 
-  const openAction = (mode: ChildCalendarMode, child: { id: string; name: string }) =>
+  // Taking over the gesture also stops the press on whatever was under the
+  // finger, so a swipe never opens an event.
+  const swipe = PanResponder.create({
+    onMoveShouldSetPanResponderCapture: (_, { dx, dy }) =>
+      Math.abs(dx) > 16 && Math.abs(dx) > Math.abs(dy) * 2,
+    onPanResponderRelease: (_, { dx }) => {
+      if (Math.abs(dx) > 40) step(dx > 0 ? -1 : 1);
+    },
+  });
+
+  // --- Forms ----------------------------------------------------------------
+
+  const openAction = (
+    mode: ChildCalendarMode,
+    options: { child?: ChildRef; date?: Date; event?: AgendaEvent["source"] } = {},
+  ) =>
     setAction((previous) => ({
       key: (previous?.key ?? 0) + 1,
       mode,
-      child,
-      date: selectedDate,
+      child: options.child ?? null,
+      date: options.date ?? selectedDate,
+      event: options.event,
     }));
 
   const openSheet = (next: CalendarSheet) => {
@@ -373,84 +413,429 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
     setTimeout(next, SHEET_DISMISS_MS);
   };
 
-  const selectAction = (mode: ChildCalendarMode) => {
-    if (children.length > 1) openSheet({ pickChildFor: mode });
-    else if (sheetVisible) closeSheetThen(() => openAction(mode, children[0]));
-    else openAction(mode, children[0]);
+  /** Opens something that concerns one child, asking which one if needed. */
+  const selectAction = (mode: ChildCalendarMode, day: Date = selectedDate) => {
+    if (visibleChildren.length !== 1) {
+      openSheet({ pickChildFor: mode, date: day });
+      return;
+    }
+    const open = () => openAction(mode, { child: visibleChildren[0], date: day });
+    if (sheetVisible) closeSheetThen(open);
+    else open();
   };
+
+  /** These forms ask for the child themselves when several are shown. */
+  const openForm = (mode: "add" | "override", day: Date = selectedDate) =>
+    openAction(mode, {
+      child: visibleChildren.length === 1 ? visibleChildren[0] : undefined,
+      date: day,
+    });
 
   const [openOnLoadHandled, setOpenOnLoadHandled] = useState(false);
   useEffect(() => {
     if (!openOnLoad || openOnLoadHandled || children.length !== 1) return;
     setOpenOnLoadHandled(true);
-    openAction(openOnLoad, children[0]);
+    openAction(openOnLoad, { child: children[0] });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [children, openOnLoad, openOnLoadHandled]);
 
-  const holiday = getHolidayForDate(selectedDate);
+  // --- Waiting for an answer ------------------------------------------------
 
-  const pendingRequests = (requestsQuery.data ?? []).filter(
-    (request) => !hiddenChildIds.has(request.child_id),
-  );
-  const incomingRequests = requestsAwaitingMe(pendingRequests, user?.id);
-  const outgoingRequests = requestsSentByMe(pendingRequests, user?.id);
+  const incomingRequests = requestsAwaitingMe(requests, user?.id);
+  const outgoingRequests = requestsSentByMe(requests, user?.id);
+  const pendingItems = [...pendingActivities.events, ...pendingActivities.series];
+  const myPendingItems = pendingItems.filter((item) => item.user_id === user?.id).length;
+  const toAnswer =
+    proposals.length + incomingRequests.length + pendingItems.length - myPendingItems;
+  const waitingForOthers = outgoingRequests.length + myPendingItems;
   const requestActionsBusy = decideRequest.isPending || cancelRequest.isPending;
   const guardianName = (userId: string) => guardianColorMap[userId]?.name;
   const requestFailed = () => Alert.alert(t("custody.requestFailed"));
+
+  // --- Rendering ------------------------------------------------------------
+
+  const renderDay = (day: Date, isWeekRow = false) => {
+    const dateKey = formatLocalDateKey(day);
+    const isSelected = dateKey === formatLocalDateKey(selectedDate);
+    const { custody, handovers } = getCustodyText(day);
+
+    return (
+      <DayAgenda
+        key={dateKey}
+        date={day}
+        locale={locale}
+        isToday={dateKey === formatLocalDateKey(new Date())}
+        showChildNames={visibleChildren.length > 1}
+        events={getEventsForDate(day)}
+        custody={custody}
+        handovers={handovers}
+        notes={[
+          getHolidayForDate(day),
+          ...getBirthdaysForDate(day).map((name) => `🎂 ${t("calendar.birthday", { name })}`),
+        ].filter((note) => !!note) as string[]}
+        onOpenDay={() => selectAction("day", day)}
+        onChangeCustody={() => openForm("override", day)}
+        onOpenEvent={(event) =>
+          openAction("event", {
+            child: { id: event.childId, name: event.childName },
+            date: day,
+            event: event.source,
+          })
+        }
+        onAdd={() => openForm("add", day)}
+        onLayout={
+          isWeekRow && isSelected
+            ? ({ nativeEvent }) => {
+                if (!followSelected.current) return;
+                weekScroll.current?.scrollTo({ y: nativeEvent.layout.y, animated: false });
+              }
+            : undefined
+        }
+      />
+    );
+  };
+
+  const renderWeek = () => (
+    <ScrollView
+      key="week"
+      ref={weekScroll}
+      style={{ flex: 1 }}
+      contentContainerStyle={{ paddingHorizontal: spacing.xl, paddingBottom: 96 }}
+      showsVerticalScrollIndicator={false}
+      onScrollBeginDrag={() => { followSelected.current = false; }}
+    >
+      {Array.from({ length: 7 }, (_, index) => {
+        const day = new Date(weekStart);
+        day.setDate(day.getDate() + index);
+        return renderDay(day, true);
+      })}
+    </ScrollView>
+  );
+
+  const renderMonthCell = (day: Date, isCurrentMonth: boolean) => {
+    const dateKey = formatLocalDateKey(day);
+    if (!isCurrentMonth) return <View key={dateKey} style={{ flex: 1, height: 48 }} />;
+
+    const isSelected = formatLocalDateKey(selectedDate) === dateKey;
+    const isToday = formatLocalDateKey(new Date()) === dateKey;
+    const holiday = getHolidayForDate(day);
+    const dotChildIds = [...new Set(getEventsForDate(day).map((event) => event.childId))];
+
+    return (
+      <View key={dateKey} style={{ flex: 1, height: 48, padding: 2 }}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={[
+            day.toLocaleDateString(locale, { dateStyle: "full" }),
+            holiday,
+            ...getCustodyText(day).custody.map((line) => line.text),
+          ].filter(Boolean).join(", ")}
+          accessibilityState={{ selected: isSelected }}
+          onPress={() => setSelectedDate(day)}
+          style={{
+            flex: 1,
+            alignItems: "center",
+            justifyContent: "flex-end",
+            paddingBottom: 4,
+            borderRadius: 10,
+            backgroundColor: isSelected ? colors.primary : "transparent",
+            borderWidth: isToday && !isSelected ? 1.5 : 0,
+            borderColor: colors.primary,
+            overflow: "hidden",
+          }}
+        >
+          <View pointerEvents="none" style={{ position: "absolute", top: 0, left: 0, right: 0, gap: 1 }}>
+            {getCustodyLanes(day).map((slots) => (
+              <View key={JSON.stringify(slots)} style={{ height: 3 }}>
+                {slots.flatMap((slot) =>
+                  // Guardians who share a slot split its width.
+                  slot.owners.map((owner, index) => {
+                    const width = (slot.end - slot.start) / slot.owners.length / 14.4;
+                    return (
+                      <View
+                        key={`${slot.start}-${owner}`}
+                        style={{
+                          position: "absolute",
+                          top: 0,
+                          bottom: 0,
+                          left: `${slot.start / 14.4 + index * width}%`,
+                          width: `${width}%`,
+                          backgroundColor: ownerColor(owner),
+                        }}
+                      />
+                    );
+                  }),
+                )}
+              </View>
+            ))}
+          </View>
+
+          {getBirthdaysForDate(day).length > 0 ? (
+            <View pointerEvents="none" style={{ position: "absolute", top: 11, right: 2 }}>
+              <AppText style={{ fontSize: 9, lineHeight: 11 }}>🎂</AppText>
+            </View>
+          ) : null}
+
+          <AppText
+            variant="caption"
+            weight={isSelected || isToday ? "700" : "500"}
+            style={{
+              color: isSelected
+                ? colors.onPrimary
+                : day.getDay() === 0 || holiday
+                  ? colors.danger
+                  : colors.ink,
+            }}
+          >
+            {day.getDate()}
+          </AppText>
+
+          <View style={{ flexDirection: "row", gap: 2, height: 5, marginTop: 1 }}>
+            {dotChildIds.slice(0, 4).map((id) => (
+              <View
+                key={id}
+                style={{
+                  width: 4,
+                  height: 4,
+                  borderRadius: 2,
+                  backgroundColor: isSelected
+                    ? colors.onPrimary
+                    : childColorMap[id]?.color || colors.primary,
+                }}
+              />
+            ))}
+          </View>
+        </Pressable>
+      </View>
+    );
+  };
+
+  const renderMonth = () => {
+    const cells = getDaysInMonth(selectedDate);
+    const weeks = Array.from({ length: 6 }, (_, index) => cells.slice(index * 7, index * 7 + 7))
+      .filter((week) => week.some((cell) => cell.isCurrentMonth));
+    const monthOwners = [
+      ...new Set(
+        cells
+          .filter((cell) => cell.isCurrentMonth)
+          .flatMap((cell) => getCustodyLanes(cell.date).flat().flatMap((slot) => slot.owners)),
+      ),
+    ];
+
+    return (
+      <ScrollView
+        key="month"
+        style={{ flex: 1 }}
+        contentContainerStyle={{ paddingHorizontal: spacing.xl, paddingBottom: 96 }}
+        showsVerticalScrollIndicator={false}
+      >
+        <View
+          style={{
+            backgroundColor: colors.surface,
+            borderRadius: radius.lg,
+            borderWidth: 1,
+            borderColor: colors.line,
+            padding: spacing.md,
+          }}
+        >
+          <View style={{ flexDirection: "row", marginBottom: 4 }}>
+            <View style={{ width: 26, alignItems: "center" }}>
+              <AppText variant="caption" tone="muted">{t("calendar.weekShort")}</AppText>
+            </View>
+            {cells.slice(0, 7).map(({ date: day }) => (
+              <View key={day.getDay()} style={{ flex: 1, alignItems: "center" }}>
+                <AppText variant="caption" tone="muted">
+                  {day.toLocaleDateString(locale, { weekday: "short" })}
+                </AppText>
+              </View>
+            ))}
+          </View>
+          {weeks.map((week) => (
+            <View key={formatLocalDateKey(week[0].date)} style={{ flexDirection: "row" }}>
+              <View style={{ width: 26, alignItems: "center", justifyContent: "center" }}>
+                <AppText variant="caption" tone="muted">{getIsoWeekNumber(week[0].date)}</AppText>
+              </View>
+              {week.map((cell) => renderMonthCell(cell.date, cell.isCurrentMonth))}
+            </View>
+          ))}
+          {monthOwners.length > 0 ? (
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.md, marginTop: spacing.sm }}>
+              {monthOwners.map((owner) => (
+                <View key={owner} style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+                  <View style={{ width: 14, height: 3, borderRadius: 2, backgroundColor: ownerColor(owner) }} />
+                  <AppText variant="caption" tone="secondary">
+                    {owner === user?.id ? t("custody.youLabel") : ownerName(owner)}
+                  </AppText>
+                </View>
+              ))}
+            </View>
+          ) : null}
+        </View>
+        {renderDay(selectedDate)}
+      </ScrollView>
+    );
+  };
+
+  const weekEnd = new Date(weekStart);
+  weekEnd.setDate(weekEnd.getDate() + 6);
+  const shortDate = (day: Date) => day.toLocaleDateString(locale, { day: "numeric", month: "short" });
+  const title =
+    view === "month"
+      ? selectedDate.toLocaleDateString(locale, { month: "long", year: "numeric" })
+      : weekStart.getMonth() === weekEnd.getMonth()
+        ? `${weekStart.getDate()}–${weekEnd.getDate()} ${weekEnd.toLocaleDateString(locale, { month: "long" })}`
+        : `${shortDate(weekStart)} – ${shortDate(weekEnd)}`;
+  const owner = childId && children[0] ? children[0].name : t("calendar.family");
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.canvas }}>
       <View style={{ paddingTop: insets.top }}>
         <ScreenHeader
-          title={childId && children[0] ? children[0].name : t("calendar.family")}
+          title={title.charAt(0).toUpperCase() + title.slice(1)}
           subtitle={
-            childId
-              ? t("tab.calendar")
-              : children.length <= 1
-                ? t("calendar.countOne", { visible: String(visibleCount) })
-                : t("calendar.count", {
-                    visible: String(visibleCount),
-                    total: String(children.length),
-                  })
+            view === "month"
+              ? owner
+              : `${owner} · ${t("calendar.week")} ${getIsoWeekNumber(weekStart)}`
           }
           showBack={!!onBack}
           onBack={onBack}
-          large
+          large={!onBack}
           right={
             <>
-            {children.length > 0 ? (
-              <IconButton
-                icon="ellipsis-horizontal"
-                label={t("calendar.more")}
-                onPress={() => openSheet("menu")}
-              />
-            ) : null}
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={t("home.today")}
-              onPress={() => {
-                const today = new Date();
-                setCurrentMonth(today);
-                setSelectedDate(today);
-              }}
-              style={{
-                paddingHorizontal: 12,
-                paddingVertical: 7,
-                borderRadius: 999,
-                alignSelf: "center",
-                backgroundColor: colors.primarySoft,
-              }}
-            >
-              <AppText variant="caption" tone="primary">
-                {t("home.today")}
-              </AppText>
-            </Pressable>
+              {children.length > 0 ? (
+                <IconButton
+                  icon="ellipsis-horizontal"
+                  label={t("calendar.more")}
+                  onPress={() => openSheet("menu")}
+                />
+              ) : null}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t("home.today")}
+                onPress={() => goToDate(new Date())}
+                style={{
+                  paddingHorizontal: 12,
+                  paddingVertical: 7,
+                  borderRadius: 999,
+                  alignSelf: "center",
+                  backgroundColor: colors.primarySoft,
+                }}
+              >
+                <AppText variant="caption" tone="primary">
+                  {t("home.today")}
+                </AppText>
+              </Pressable>
             </>
           }
         />
       </View>
 
-      {calendar.isPending ? (
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          gap: spacing.xs,
+          paddingHorizontal: spacing.md,
+          marginBottom: spacing.md,
+        }}
+      >
+        <IconButton
+          icon="chevron-back"
+          label={t(view === "month" ? "date.prevMonth" : "calendar.prevWeek")}
+          onPress={() => step(-1)}
+        />
+        <View style={{ flex: 1 }}>
+          <Segmented
+            compact
+            options={[
+              { value: "week", label: t("calendar.week") },
+              { value: "month", label: t("calendar.month") },
+            ]}
+            value={view ?? "week"}
+            onChange={changeView}
+          />
+        </View>
+        <IconButton
+          icon="chevron-forward"
+          label={t(view === "month" ? "date.nextMonth" : "calendar.nextWeek")}
+          onPress={() => step(1)}
+        />
+      </View>
+
+      {children.length > 1 ? (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={{ flexGrow: 0, marginBottom: spacing.md }}
+          contentContainerStyle={{ paddingHorizontal: spacing.xl, gap: spacing.sm }}
+        >
+          <Chip
+            label={t("calendar.allChildren")}
+            selected={!onlyChild}
+            onPress={() => setOnlyChildId(null)}
+          />
+          {children.map((child) => (
+            <Chip
+              key={child.id}
+              label={child.name}
+              selected={onlyChild?.id === child.id}
+              color={childColorMap[child.id]?.color}
+              onPress={() => setOnlyChildId(onlyChild?.id === child.id ? null : child.id)}
+              icon={
+                <View
+                  style={{
+                    width: 7,
+                    height: 7,
+                    borderRadius: 4,
+                    backgroundColor: childColorMap[child.id]?.color || colors.primary,
+                  }}
+                />
+              }
+            />
+          ))}
+        </ScrollView>
+      ) : null}
+
+      {toAnswer + waitingForOthers > 0 ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => openSheet("inbox")}
+          style={({ pressed }) => ({
+            flexDirection: "row",
+            alignItems: "center",
+            gap: spacing.sm,
+            marginHorizontal: spacing.xl,
+            marginBottom: spacing.sm,
+            paddingHorizontal: spacing.md,
+            paddingVertical: spacing.sm,
+            minHeight: 40,
+            borderRadius: radius.md,
+            backgroundColor: toAnswer > 0 ? colors.warningSoft : colors.surfaceSunken,
+            opacity: pressed ? 0.7 : 1,
+          })}
+        >
+          <Ionicons
+            name={toAnswer > 0 ? "alert-circle" : "time-outline"}
+            size={18}
+            color={toAnswer > 0 ? colors.warning : colors.inkSecondary}
+          />
+          <AppText
+            variant="footnote"
+            weight="600"
+            tone={toAnswer > 0 ? "default" : "secondary"}
+            style={{ flex: 1 }}
+          >
+            {toAnswer > 0
+              ? t(toAnswer === 1 ? "calendar.oneToAnswer" : "calendar.manyToAnswer", { count: String(toAnswer) })
+              : t(waitingForOthers === 1 ? "calendar.oneWaiting" : "calendar.manyWaiting", {
+                  count: String(waitingForOthers),
+                })}
+          </AppText>
+          <Ionicons name="chevron-forward" size={16} color={colors.inkTertiary} />
+        </Pressable>
+      ) : null}
+
+      {calendar.isPending || view === null ? (
         <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
           <ActivityIndicator color={colors.primary} />
         </View>
@@ -462,422 +847,33 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
           actionLabel={t("calendar.retry")}
           onAction={() => void refetch()}
         />
-      ) : childId && children.length === 0 ? (
+      ) : children.length === 0 ? (
         <EmptyState
           icon="people-outline"
-          title={t("calendar.loadError")}
+          title={t(childId ? "calendar.loadError" : "calendar.addChildHint")}
         />
       ) : (
-        <>
-          <View style={{ paddingHorizontal: spacing.xl }}>
-            <View
-              onTouchStart={(event) => {
-                const { pageX, pageY } = event.nativeEvent;
-                touchStart.current = { x: pageX, y: pageY };
-              }}
-              onTouchEnd={(event) => {
-                const start = touchStart.current;
-                touchStart.current = null;
-                if (!start) return;
-                const dx = event.nativeEvent.pageX - start.x;
-                const dy = event.nativeEvent.pageY - start.y;
-                if (childId && Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) {
-                  goToMonth(dx > 0 ? -1 : 1);
-                } else if (Math.abs(dy) > 40 && Math.abs(dy) > Math.abs(dx)) {
-                  goToMonth(dy > 0 ? -1 : 1);
-                }
-              }}
-              onTouchCancel={() => { touchStart.current = null; }}
-              style={{
-                backgroundColor: colors.surface,
-                borderRadius: radius.lg,
-                borderWidth: 1,
-                borderColor: colors.line,
-                padding: spacing.md,
-              }}
-            >
-              <View
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  marginBottom: spacing.sm,
-                }}
-              >
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={t("date.prevMonth")}
-                  onPress={() => goToMonth(-1)}
-                  hitSlop={8}
-                  style={{ padding: 6 }}
-                >
-                  <Ionicons name="chevron-back" size={20} color={colors.ink} />
-                </Pressable>
-                <AppText variant="subhead">
-                  {currentMonth.toLocaleDateString(locale, { month: "long", year: "numeric" })}
-                </AppText>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={t("date.nextMonth")}
-                  onPress={() => goToMonth(1)}
-                  hitSlop={8}
-                  style={{ padding: 6 }}
-                >
-                  <Ionicons name="chevron-forward" size={20} color={colors.ink} />
-                </Pressable>
-              </View>
-
-              <View style={{ flexDirection: "row", marginBottom: 4 }}>
-                <View style={{ width: 26, alignItems: "center" }}>
-                  <AppText variant="caption" tone="muted">{t("calendar.weekShort")}</AppText>
-                </View>
-                {dayNames.map((day, index) => (
-                  <View key={`${day}-${index}`} style={{ flex: 1, alignItems: "center" }}>
-                    <AppText variant="caption" tone="muted">
-                      {new Date(2026, 0, index + 5).toLocaleDateString(locale, { weekday: "short" })}
-                    </AppText>
-                  </View>
-                ))}
-              </View>
-
-              {weeks.map((week) => (
-                <View key={formatLocalDateKey(week[0].date)} style={{ flexDirection: "row" }}>
-                  <View style={{ width: 26, alignItems: "center", justifyContent: "center" }}>
-                    <AppText variant="caption" tone="muted">{getIsoWeekNumber(week[0].date)}</AppText>
-                  </View>
-                  {week.map(({ date: day, isCurrentMonth }) => {
-                    if (!isCurrentMonth) {
-                      return <View key={formatLocalDateKey(day)} style={{ flex: 1, height: 46 }} />;
-                    }
-
-                  const dateKey = formatLocalDateKey(day);
-                  const isSelected = formatLocalDateKey(selectedDate) === dateKey;
-                  const isToday = formatLocalDateKey(new Date()) === dateKey;
-                  const childIds = getChildrenWithEventsOnDate(day);
-                  const custody = getCustodyBarSegmentsForDate(day);
-                  const birthdays = getBirthdaysForDate(day);
-
-                  return (
-                    <View key={dateKey} style={{ flex: 1, height: 46, padding: 2 }}>
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={[
-                          day.toLocaleDateString(locale, { dateStyle: "full" }),
-                          getHolidayForDate(day),
-                        ].filter(Boolean).join(", ")}
-                        accessibilityState={{ selected: isSelected }}
-                        onPress={() => setSelectedDate(day)}
-                        style={{
-                          flex: 1,
-                          alignItems: "center",
-                          justifyContent: "center",
-                          borderRadius: 10,
-                          backgroundColor: isSelected ? colors.primary : "transparent",
-                          borderWidth: isToday && !isSelected ? 1.5 : 0,
-                          borderColor: colors.primary,
-                          overflow: "hidden",
-                        }}
-                      >
-                        {custody.length > 0 ? (
-                          <View
-                            pointerEvents="none"
-                            style={{
-                              position: "absolute",
-                              top: 0,
-                              left: 0,
-                              right: 0,
-                              height: 3,
-                              flexDirection: "row",
-                            }}
-                          >
-                            {custody.slice(0, 4).map((segment) => (
-                              <View
-                                key={segment.id}
-                                style={{
-                                  width: `${segment.widthPercent}%`,
-                                  marginLeft: segment === custody[0] ? `${segment.leftPercent}%` : undefined,
-                                  backgroundColor: segment.color,
-                                }}
-                              />
-                            ))}
-                          </View>
-                        ) : null}
-
-                        {birthdays.length > 0 ? (
-                          <View
-                            pointerEvents="none"
-                            style={{ position: "absolute", top: 5, right: 3 }}
-                          >
-                            <AppText style={{ fontSize: 9, lineHeight: 11 }}>🎂</AppText>
-                          </View>
-                        ) : null}
-
-                        <AppText
-                          variant="caption"
-                          weight={isSelected || isToday ? "700" : "500"}
-                          style={{
-                            color: isSelected ? colors.onPrimary
-                              : day.getDay() === 0 || getHolidayForDate(day) ? colors.danger : colors.ink,
-                          }}
-                        >
-                          {day.getDate()}
-                        </AppText>
-
-                        <View style={{ flexDirection: "row", gap: 2, height: 5, marginTop: 2 }}>
-                          {childIds.slice(0, 3).map((childId) => (
-                            <View
-                              key={`${dateKey}-${childId}`}
-                              style={{
-                                width: 4,
-                                height: 4,
-                                borderRadius: 2,
-                                backgroundColor: isSelected
-                                  ? colors.onPrimary
-                                  : childColorMap[childId]?.color || colors.primary,
-                              }}
-                            />
-                          ))}
-                        </View>
-                      </Pressable>
-                    </View>
-                  );
-                  })}
-                </View>
-              ))}
-            </View>
-          </View>
-
-          {!childId && children.length > 0 ? <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            style={{ flexGrow: 0, marginTop: spacing.md }}
-            contentContainerStyle={{ paddingHorizontal: spacing.xl, gap: spacing.sm }}
-          >
-            {children.map((child) => {
-              const isVisible = !hiddenChildIds.has(child.id);
-              return (
-                <Chip
-                  key={child.id}
-                  label={child.name}
-                  selected={isVisible}
-                  color={childColorMap[child.id]?.color}
-                  onPress={() => toggleChild(child.id)}
-                  icon={
-                    <View
-                      style={{
-                        width: 7,
-                        height: 7,
-                        borderRadius: 4,
-                        backgroundColor: childColorMap[child.id]?.color || colors.primary,
-                        opacity: isVisible ? 1 : 0.4,
-                      }}
-                    />
-                  }
-                />
-              );
-            })}
-          </ScrollView> : null}
-
-          <View style={{ paddingHorizontal: spacing.xl, paddingTop: spacing.lg, flex: 1 }}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
-              <AppText variant="subhead" style={{ flex: 1 }}>
-                {selectedDate.toLocaleDateString(locale, {
-                  weekday: "long",
-                  month: "long",
-                  day: "numeric",
-                })}
-              </AppText>
-              {children.length > 0 ? (
-                <>
-                  <IconButton icon="time-outline" label={t("calendar.openDay")} onPress={() => selectAction("day")} />
-                  <IconButton icon="calendar-outline" label={t("calendar.openWeek")} onPress={() => selectAction("week")} />
-                  <IconButton icon="add" label={t("calendar.add")} onPress={() => selectAction("add")} />
-                </>
-              ) : null}
-            </View>
-            {holiday ? <AppText variant="caption" tone="danger">{holiday}</AppText> : null}
-
-            {selectedCustody.length > 0 ? (
-              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
-                {selectedCustody.map((guardian) => (
-                  <View
-                    key={guardian.userId}
-                    style={{ flexDirection: "row", alignItems: "center", gap: 5 }}
-                  >
-                    <View
-                      style={{
-                        width: 7,
-                        height: 7,
-                        borderRadius: 4,
-                        backgroundColor: guardian.color,
-                      }}
-                    />
-                    <AppText variant="caption" tone="secondary">
-                      {guardian.name}
-                    </AppText>
-                  </View>
-                ))}
-              </View>
-            ) : children.length > 0 ? (
-              <AppText variant="caption" tone="muted" style={{ marginTop: 4 }}>
-                {t("calendar.noCustody")}
-              </AppText>
-            ) : null}
-
-            {selectedBirthdays.length > 0 ? (
-              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
-                {selectedBirthdays.map((name) => (
-                  <View
-                    key={name}
-                    style={{ flexDirection: "row", alignItems: "center", gap: 5 }}
-                  >
-                    <AppText variant="caption">🎂</AppText>
-                    <AppText variant="caption" tone="secondary">
-                      {t("calendar.birthday", { name })}
-                    </AppText>
-                  </View>
-                ))}
-              </View>
-            ) : null}
-
-            <ScrollView
-              style={{ flex: 1, marginTop: spacing.md }}
-              contentContainerStyle={{ gap: spacing.sm, paddingBottom: tabBarHeight + 24 }}
-              showsVerticalScrollIndicator={false}
-            >
-              {(proposalsQuery.data ?? [])
-                .filter((proposal) => !hiddenChildIds.has(proposal.child_id))
-                .map((proposal) => {
-                  const child = { id: proposal.child_id, name: childColorMap[proposal.child_id]?.name ?? "" };
-                  return (
-                    <Pressable
-                      key={proposal.id}
-                      accessibilityRole="button"
-                      onPress={() => openAction("custody", child)}
-                      style={{
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: spacing.sm,
-                        padding: spacing.md,
-                        borderRadius: radius.md,
-                        borderWidth: 1,
-                        borderColor: colors.primary,
-                        backgroundColor: colors.primarySoft,
-                      }}
-                    >
-                      <Ionicons name="clipboard-outline" size={20} color={colors.primary} />
-                      <AppText variant="footnote" style={{ flex: 1 }}>
-                        {t("calendar.proposalWaiting", { child: child.name })}
-                      </AppText>
-                      <AppText variant="caption" tone="primary" weight="600">
-                        {t("calendar.review")}
-                      </AppText>
-                    </Pressable>
-                  );
-                })}
-              <ActivityApprovals
-                events={events.filter(item => !hiddenChildIds.has(item.child_id))}
-                series={recurringActivities.filter(item => !hiddenChildIds.has(item.child_id))}
-                childNames={Object.fromEntries(children.map(child => [child.id, child.name]))}
-              />
-              {incomingRequests.length + outgoingRequests.length > 0 ? (
-                <View style={{ gap: spacing.sm, marginBottom: spacing.sm }}>
-                  <AppText variant="footnote" weight="600" tone="secondary">
-                    {t("custody.requestsHeading")}
-                  </AppText>
-                  {incomingRequests.map((request) => (
-                    <OverrideRequestCard
-                      key={request.id}
-                      request={request}
-                      mode="incoming"
-                      childName={childColorMap[request.child_id]?.name ?? ""}
-                      requesterName={(request.requested_by && guardianName(request.requested_by)) || t("child.guardian")}
-                      nameOf={guardianName}
-                      busy={requestActionsBusy}
-                      onApprove={() =>
-                        decideRequest.mutate({ id: request.id, decision: "approved" }, { onError: requestFailed })
-                      }
-                      onDecline={() =>
-                        decideRequest.mutate({ id: request.id, decision: "rejected" }, { onError: requestFailed })
-                      }
-                    />
-                  ))}
-                  {outgoingRequests.map((request) => (
-                    <OverrideRequestCard
-                      key={request.id}
-                      request={request}
-                      mode="outgoing"
-                      childName={childColorMap[request.child_id]?.name ?? ""}
-                      requesterName=""
-                      nameOf={guardianName}
-                      busy={requestActionsBusy}
-                      onWithdraw={() => cancelRequest.mutate(request.id, { onError: requestFailed })}
-                    />
-                  ))}
-                </View>
-              ) : null}
-              {selectedEvents.length === 0 ? (
-                <View style={{ paddingVertical: spacing.xl, alignItems: "center" }}>
-                  <AppText variant="callout" tone="secondary">
-                    {children.length === 0 ? t("calendar.addChildHint") : t("home.nothingScheduled")}
-                  </AppText>
-                </View>
-              ) : (
-                selectedEvents.map((event) => (
-                  <Pressable
-                    key={event.id}
-                    accessibilityRole="button"
-                    onPress={() => openAction("day", { id: event.childId, name: event.childName })}
-                    style={{
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: spacing.md,
-                      backgroundColor: colors.surface,
-                      borderRadius: radius.md,
-                      borderWidth: 1,
-                      borderColor: colors.line,
-                      padding: spacing.md,
-                    }}
-                  >
-                    <View
-                      style={{
-                        width: 4,
-                        alignSelf: "stretch",
-                        borderRadius: 2,
-                        backgroundColor: event.childColor,
-                      }}
-                    />
-                    <View style={{ flex: 1 }}>
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
-                        <AppText variant="callout" weight="600" numberOfLines={1} style={{ flexShrink: 1 }}>
-                          {event.title}
-                        </AppText>
-                        <AppText
-                          variant="caption"
-                          weight="600"
-                          numberOfLines={1}
-                          style={{ color: event.childColor }}
-                        >
-                          {event.childName}
-                        </AppText>
-                      </View>
-                      <AppText variant="caption" tone="secondary">
-                        {event.startLabel}–{event.endLabel}
-                        {event.isRecurring ? ` · ${t("calendar.repeats")}` : ""}
-                      </AppText>
-                    </View>
-                  </Pressable>
-                ))
-              )}
-            </ScrollView>
-          </View>
-        </>
+        <View style={{ flex: 1 }} {...swipe.panHandlers}>
+          {view === "week" ? renderWeek() : renderMonth()}
+        </View>
       )}
+
+      {children.length > 0 ? (
+        <View style={{ position: "absolute", right: spacing.xl, bottom: spacing.lg }}>
+          <Button label={t("calendar.add")} icon="add" onPress={() => openForm("add")} />
+        </View>
+      ) : null}
 
       <Sheet
         visible={sheetVisible}
         title={t(
-          sheet === "menu" ? "tab.calendar" : sheet === "search" ? "calendar.search" : "calendar.chooseChild",
+          sheet === "menu"
+            ? "tab.calendar"
+            : sheet === "search"
+              ? "calendar.search"
+              : sheet === "inbox"
+                ? "calendar.waitingTitle"
+                : "calendar.chooseChild",
         )}
         onClose={() => setSheetVisible(false)}
         contentStyle={{ gap: spacing.sm }}
@@ -923,9 +919,9 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
                 key={event.id}
                 accessibilityRole="button"
                 onPress={() => {
-                  const day = new Date(event.startTime);
-                  setSelectedDate(day);
-                  setCurrentMonth(day);
+                  // Never land on a day where the filter hides what was found.
+                  if (onlyChild?.id !== event.childId) setOnlyChildId(null);
+                  goToDate(new Date(event.startTime));
                   setSheetVisible(false);
                 }}
                 style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingVertical: spacing.sm }}
@@ -965,13 +961,82 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
               <AppText variant="footnote" tone="secondary">{t(search.message)}</AppText>
             ) : null}
           </>
+        ) : sheet === "inbox" ? (
+          <>
+            {proposals.map((proposal) => {
+              const child = {
+                id: proposal.child_id,
+                name: childColorMap[proposal.child_id]?.name ?? "",
+              };
+              return (
+                <View
+                  key={proposal.id}
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: spacing.sm,
+                    padding: spacing.md,
+                    borderRadius: radius.md,
+                    backgroundColor: colors.primarySoft,
+                  }}
+                >
+                  <AppText variant="callout" style={{ flex: 1 }}>
+                    {t("calendar.proposalWaiting", { child: child.name })}
+                  </AppText>
+                  <Button
+                    label={t("calendar.review")}
+                    size="sm"
+                    onPress={() => closeSheetThen(() => openAction("custody", { child }))}
+                  />
+                </View>
+              );
+            })}
+            {incomingRequests.map((request) => (
+              <OverrideRequestCard
+                key={request.id}
+                request={request}
+                mode="incoming"
+                childName={childColorMap[request.child_id]?.name ?? ""}
+                requesterName={(request.requested_by && guardianName(request.requested_by)) || t("child.guardian")}
+                nameOf={guardianName}
+                busy={requestActionsBusy}
+                onApprove={() =>
+                  decideRequest.mutate({ id: request.id, decision: "approved" }, { onError: requestFailed })
+                }
+                onDecline={() =>
+                  decideRequest.mutate({ id: request.id, decision: "rejected" }, { onError: requestFailed })
+                }
+              />
+            ))}
+            <ActivityApprovals
+              events={pendingActivities.events}
+              series={pendingActivities.series}
+              childNames={Object.fromEntries(children.map((child) => [child.id, child.name]))}
+              maxHeight={null}
+            />
+            {outgoingRequests.map((request) => (
+              <OverrideRequestCard
+                key={request.id}
+                request={request}
+                mode="outgoing"
+                childName={childColorMap[request.child_id]?.name ?? ""}
+                requesterName=""
+                nameOf={guardianName}
+                busy={requestActionsBusy}
+                onWithdraw={() => cancelRequest.mutate(request.id, { onError: requestFailed })}
+              />
+            ))}
+            {toAnswer + waitingForOthers === 0 ? (
+              <AppText variant="callout" tone="secondary">{t("calendar.nothingWaiting")}</AppText>
+            ) : null}
+          </>
         ) : (
           children.map((child) => (
             <Button
               key={child.id}
               label={child.name}
               variant="secondary"
-              onPress={() => closeSheetThen(() => openAction(sheet.pickChildFor, child))}
+              onPress={() => closeSheetThen(() => openAction(sheet.pickChildFor, { child, date: sheet.date }))}
             />
           ))
         )}
@@ -980,10 +1045,11 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
       {action ? (
         <ChildCalendarSheets
           key={action.key}
-          childId={action.child.id}
-          childName={action.child.name}
+          child={action.child}
+          childOptions={children}
           initialDate={action.date}
           mode={action.mode}
+          event={action.event}
         />
       ) : null}
     </View>

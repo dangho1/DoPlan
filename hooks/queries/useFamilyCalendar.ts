@@ -2,7 +2,7 @@ import { supabase } from '@/lib/supabase'
 import type { CustodyOverride, DayTimeRange, WeekPattern } from '@/lib/calendar/types'
 import type { OccurrenceExceptionRow } from '@/lib/calendar/exceptions'
 import { fetchOccurrenceExceptions } from '@/lib/calendar/exceptionsApi'
-import { formatLocalDateKey, getDaysInMonth } from '@/lib/calendar/utils'
+import { formatLocalDateKey, getDaysInMonth, getShiftedDate } from '@/lib/calendar/utils'
 import { useQuery } from '@tanstack/react-query'
 
 export type FamilyChild = {
@@ -20,6 +20,8 @@ export type FamilyCalendarEvent = {
   activity_name: string
   start_time: string
   end_time: string
+  location?: string | null
+  notes?: string | null
 }
 
 export type FamilyRecurringActivity = {
@@ -34,6 +36,7 @@ export type FamilyRecurringActivity = {
   start_time: string
   end_time: string
   color?: string | null
+  location?: string | null
 }
 
 export type FamilyCustodySchedule = {
@@ -148,7 +151,8 @@ export function useFamilyCalendar(
         .from('custody_overrides')
         .select('id, child_id, date, assigned_user_id, assigned_label, start_time, end_time, note')
         .in('child_id', childIds)
-        .gte('date', formatLocalDateKey(firstDay))
+        // The day before too: the first day needs it to spot a handover.
+        .gte('date', formatLocalDateKey(getShiftedDate(firstDay, 'prev')))
         .lte('date', formatLocalDateKey(lastDay))
 
       let { data: custodyData, error: custodyError } = await supabase

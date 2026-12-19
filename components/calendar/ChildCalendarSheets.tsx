@@ -5,7 +5,7 @@ import { useChild } from "@/hooks/queries/useChildren";
 import { useQueryClient } from "@tanstack/react-query";
 import { useColorScheme } from "@/hooks/useColorScheme";
 import { useRouter } from "expo-router";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -121,13 +121,6 @@ const EMPTY_OVERRIDE_DRAFT: CustodyOverrideDraft = {
 
 const formatTimeUnit = (value: number) => value.toString().padStart(2, "0");
 
-/** Monday 00:00 of the week containing `date`. */
-const startOfWeek = (date: Date) => {
-  const monday = new Date(date.getFullYear(), date.getMonth(), date.getDate());
-  monday.setDate(monday.getDate() - getDayOfWeekMondayIndex(monday));
-  return monday;
-};
-
 const normalizeClockTime = (value: string) => {
   const [rawHour = "0", rawMinute = "0"] = value.split(":");
   const hour = Number.parseInt(rawHour, 10);
@@ -139,30 +132,45 @@ const normalizeClockTime = (value: string) => {
 };
 
 
-export type ChildCalendarMode = "add" | "day" | "week" | "custody" | "import";
+export type ChildCalendarMode =
+  | "add"
+  | "day"
+  | "event"
+  | "override"
+  | "custody"
+  | "import";
+
+type ChildRef = { id: string; name: string };
 
 interface ChildCalendarSheetsProps {
-  childId: string;
-  childName: string;
+  /** May be null for `add` and `override`; the form then asks which child. */
+  child: ChildRef | null;
+  childOptions: ChildRef[];
   initialDate: Date;
   /** What to open on mount. Remount with a new `key` to open something else. */
   mode: ChildCalendarMode;
+  /** The event to open when `mode` is `event`. */
+  event?: CalendarEvent;
 }
 
 /**
- * Everything you can do in one child's calendar: the event forms, the day and
- * week views and the custody schedule. It draws only modals, so it opens on
- * top of the calendar the user is already looking at and closing it, or saving
- * from it, never navigates.
+ * Everything you can do in one child's calendar: the event forms, the day view
+ * and the custody schedule. It draws only modals, so it opens on top of the
+ * calendar the user is already looking at and closing it, or saving from it,
+ * never navigates.
  */
 export function ChildCalendarSheets({
-  childId: resolvedChildId,
-  childName: resolvedChildName,
+  child: initialChild,
+  childOptions,
   initialDate,
   mode,
+  event: initialEvent,
 }: ChildCalendarSheetsProps) {
   const router = useRouter();
-  const { data: child } = useChild(resolvedChildId);
+  const [target, setTarget] = useState(initialChild);
+  const resolvedChildId = target?.id ?? "";
+  const resolvedChildName = target?.name.trim() ?? "";
+  const { data: child } = useChild(resolvedChildId || undefined);
   const childColor = getChildCalendarColor(resolvedChildId, child?.color);
   const queryClient = useQueryClient();
   const colorScheme = useColorScheme();
@@ -184,17 +192,13 @@ export function ChildCalendarSheets({
     RecurringActivityException[]
   >([]);
   const [loading, setLoading] = useState(true);
+  const [loadedChildId, setLoadedChildId] = useState<string | null>(null);
+  const overrideReady = !!target && loadedChildId === target.id;
   const [addEventModalVisible, setAddEventModalVisible] = useState(mode === "add");
-  // The day and week views share one full-screen modal. `view` keeps its value
-  // while that modal slides away.
-  const [viewVisible, setViewVisible] = useState(mode === "day" || mode === "week");
-  const [view, setView] = useState<"day" | "week">(mode === "week" ? "week" : "day");
+  const [dayVisible, setDayVisible] = useState(mode === "day");
   const [editEventModalVisible, setEditEventModalVisible] = useState(false);
   const [custodyModalVisible, setCustodyModalVisible] = useState(false);
   const [selectedDate, setSelectedDate] = useState<Date | null>(initialDate);
-  const [weekStart, setWeekStart] = useState<Date>(() =>
-    startOfWeek(initialDate),
-  );
   const [selectedEvent, setSelectedEvent] = useState<any>(null);
   const [occurrenceDraft, setOccurrenceDraft] = useState<{
     activityId: string;
@@ -240,7 +244,7 @@ export function ChildCalendarSheets({
   const [overrideRequestBusy, setOverrideRequestBusy] = useState(false);
   const [custodyOverridesUnavailable, setCustodyOverridesUnavailable] =
     useState(false);
-  const [overrideModalVisible, setOverrideModalVisible] = useState(false);
+  const [overrideModalVisible, setOverrideModalVisible] = useState(mode === "override");
   const [overrideDraft, setOverrideDraft] = useState<CustodyOverrideDraft>(
     EMPTY_OVERRIDE_DRAFT,
   );
@@ -324,8 +328,23 @@ export function ChildCalendarSheets({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resolvedChildId, currentMonth]);
 
+  // An event brings everything its form needs, so it opens straight away.
+  useEffect(() => {
+    if (mode === "event" && initialEvent) handleDayEventPress(initialEvent);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // The day-change sheet is already open and asks for the child itself. Fill it
+  // in each time a chosen child's guardians and changes have loaded, before the
+  // previous child's choices are drawn again.
+  useLayoutEffect(() => {
+    if (mode !== "override" || !overrideReady) return;
+    openCustodyOverrideModal();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, overrideReady]);
+
   // The custody schedule needs the guardians, and the file picker must open only
-  // once, so both start after the first load.
+  // once, so these start after the first load.
   const [initialModeHandled, setInitialModeHandled] = useState(false);
   useEffect(() => {
     if (loading || initialModeHandled) return;
@@ -345,7 +364,25 @@ export function ChildCalendarSheets({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialModeHandled, loading, mode, parents.length]);
 
+  // What the form showed last, kept on screen (dimmed) while another child
+  // loads, so the sheet does not shrink and grow on every choice.
+  const lastOverrideView = useRef<{ guardians: typeof parents; approval: string }>({
+    guardians: [],
+    approval: " ",
+  });
+
+  const chooseOverrideChild = (option: ChildRef) => {
+    if (option.id === target?.id) return;
+    // Drop the previous child's data so it can never end up in this request.
+    setParents([]);
+    setCustodySchedules([]);
+    setCustodyOverrides([]);
+    setOverrideRequests([]);
+    setTarget({ id: option.id, name: option.name });
+  };
+
   const loadData = async () => {
+    if (!resolvedChildId) return;
     await Promise.all([
       fetchEvents(),
       fetchCustodySchedules(),
@@ -356,6 +393,7 @@ export function ChildCalendarSheets({
       fetchOverrideRequests(),
     ]);
     setLoading(false);
+    setLoadedChildId(resolvedChildId);
   };
 
   const isMissingWeekPatternColumnError = (error: unknown) => {
@@ -1210,6 +1248,7 @@ export function ChildCalendarSheets({
     void queryClient.invalidateQueries({ queryKey: ["activities"] });
     void queryClient.invalidateQueries({ queryKey: ["custodyOverrideRequests"] });
     void queryClient.invalidateQueries({ queryKey: ["custodyScheduleProposals"] });
+    void queryClient.invalidateQueries({ queryKey: ["pendingActivities"] });
   };
 
   const saveCustodySchedules = async () => {
@@ -1422,6 +1461,7 @@ export function ChildCalendarSheets({
     if (!date) return;
 
     if (custodyOverridesUnavailable) {
+      setOverrideModalVisible(false);
       Alert.alert(
         "Database update needed",
         "Run supabase/custody_overrides_schema.sql in the Supabase SQL editor to enable one-off day changes.",
@@ -1646,13 +1686,6 @@ export function ChildCalendarSheets({
     }
   };
 
-  const navigateWeek = (direction: "prev" | "next") => {
-    const next = new Date(weekStart);
-    next.setDate(next.getDate() + (direction === "next" ? 7 : -7));
-    setWeekStart(next);
-    setCurrentMonth(next);
-  };
-
   const animateDaySwipe = (swipeDirection: "left" | "right") => {
     if (!selectedDate || isDayTransitioningRef.current) return;
 
@@ -1774,7 +1807,7 @@ export function ChildCalendarSheets({
             text: "Edit series",
             onPress: () => {
               // The modal would otherwise stay on top of the activities.
-              setViewVisible(false);
+              setDayVisible(false);
               router.push({
                 pathname: "/child/activities",
                 params: {
@@ -1802,18 +1835,13 @@ export function ChildCalendarSheets({
     activityId: string,
     dateKey: string,
   ) => {
-    const activity = recurringActivities.find((item) => item.id === activityId);
-    const exception = recurringExceptions.find(
-      (item) =>
-        item.activity_id === activityId && item.occurrence_date === dateKey,
-    );
-
     setOccurrenceDraft({
       activityId,
       date: dateKey,
-      name: exception?.activity_name ?? activity?.activity_name ?? event.activity_name ?? "",
-      start: (exception?.start_time ?? activity?.start_time ?? "09:00:00").slice(0, 5),
-      end: (exception?.end_time ?? activity?.end_time ?? "10:00:00").slice(0, 5),
+      // Already includes any earlier change to this date.
+      name: event.activity_name,
+      start: event.start_time.slice(0, 5),
+      end: event.end_time.slice(0, 5),
     });
   };
 
@@ -2013,6 +2041,10 @@ export function ChildCalendarSheets({
   };
 
   const handleAddEvent = async () => {
+    if (!target) {
+      Alert.alert(translate("calendar.chooseChild"));
+      return;
+    }
     if (!selectedDate || !newEventName.trim()) {
       Alert.alert("Error", "Please enter an event name");
       return;
@@ -2263,7 +2295,7 @@ export function ChildCalendarSheets({
     <Sheet
       visible={editEventModalVisible}
       onClose={closeEditEvent}
-      title={translate("calendar.editEvent")}
+      title={`${translate("calendar.editEvent")} · ${resolvedChildName}`}
       subtitle={translate("calendar.editEventSubtitle")}
       footer={
         <View style={{ flexDirection: "row", gap: spacing.md }}>
@@ -2486,7 +2518,7 @@ export function ChildCalendarSheets({
       <Sheet
         visible
         onClose={() => setOccurrenceDraft(null)}
-        title="This date only"
+        title={`This date only · ${resolvedChildName}`}
         subtitle={`Only ${new Date(
           `${occurrenceDraft.date}T12:00:00`,
         ).toLocaleDateString(getLocale(), {
@@ -2601,11 +2633,24 @@ export function ChildCalendarSheets({
       { value: "none", label: "No one" },
     ];
 
+    if (overrideReady) {
+      lastOverrideView.current = {
+        guardians: parents,
+        approval: approvalNeeded
+          ? translate("custody.needsApproval", { names: otherGuardianNames() })
+          : translate("custody.noApproval"),
+      };
+    }
+    const { guardians, approval } = lastOverrideView.current;
+
     return (
       <Sheet
         visible={overrideModalVisible}
         onClose={() => setOverrideModalVisible(false)}
-        title={approvalNeeded ? "Request a change" : "Change this day"}
+        title={
+          (approvalNeeded || !overrideReady ? "Request a change" : "Change this day") +
+          (target ? ` · ${resolvedChildName}` : "")
+        }
         subtitle={
           date
             ? `${date.toLocaleDateString(getLocale(), {
@@ -2623,7 +2668,7 @@ export function ChildCalendarSheets({
                 variant="danger"
                 style={{ flex: 1 }}
                 loading={overrideSaving}
-                disabled={blockedByOtherRequest}
+                disabled={blockedByOtherRequest || !overrideReady}
                 onPress={removeCustodyOverride}
               />
             ) : null}
@@ -2635,20 +2680,45 @@ export function ChildCalendarSheets({
               onPress={() => setOverrideModalVisible(false)}
             />
             <Button
-              label={approvalNeeded ? "Send request" : "Save"}
+              label={approvalNeeded || !overrideReady ? "Send request" : "Save"}
               style={{ flex: 2 }}
               loading={overrideSaving}
-              disabled={blockedByOtherRequest}
+              disabled={blockedByOtherRequest || !overrideReady}
               onPress={saveCustodyOverride}
             />
           </View>
         }
       >
-        {approvalNeeded ? (
-          <AppText variant="footnote" tone="secondary" style={{ marginBottom: spacing.md }}>
-            {otherGuardianNames()} has to approve this before it takes effect.
-          </AppText>
+        {mode === "override" && childOptions.length > 1 ? (
+          <View style={{ marginBottom: spacing.lg }}>
+            <AppText variant="label" tone="secondary" style={{ marginBottom: 6 }}>
+              {translate("calendar.chooseChild")}
+            </AppText>
+            <View
+              // One load at a time, so a slow one cannot overwrite the next.
+              pointerEvents={target && !overrideReady ? "none" : "auto"}
+              style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}
+            >
+              {childOptions.map((option) => (
+                <Chip
+                  key={option.id}
+                  label={option.name}
+                  selected={target?.id === option.id}
+                  onPress={() => chooseOverrideChild(option)}
+                />
+              ))}
+            </View>
+          </View>
         ) : null}
+        <View
+          pointerEvents={overrideReady ? "auto" : "none"}
+          accessibilityElementsHidden={!overrideReady}
+          importantForAccessibility={overrideReady ? "auto" : "no-hide-descendants"}
+          style={{ opacity: overrideReady ? 1 : 0.4 }}
+        >
+        <AppText variant="footnote" tone="secondary" style={{ marginBottom: spacing.md }}>
+          {approval}
+        </AppText>
         {pendingRequest ? (
           <View style={{ marginBottom: spacing.md }}>
             {renderPendingRequestCard(pendingRequest)}
@@ -2672,7 +2742,7 @@ export function ChildCalendarSheets({
         </View>
 
         {overrideDraft.assignment === "parent" ? (
-          parents.length === 0 ? (
+          overrideReady && guardians.length === 0 ? (
             <AppText variant="footnote" tone="secondary" style={{ marginTop: spacing.md }}>
               No guardians found for this child.
             </AppText>
@@ -2683,9 +2753,11 @@ export function ChildCalendarSheets({
                 flexWrap: "wrap",
                 gap: spacing.sm,
                 marginTop: spacing.md,
+                // One row of chips, also before there is a child to show.
+                minHeight: 32,
               }}
             >
-              {parents.map((parent) => (
+              {guardians.map((parent) => (
                 <Chip
                   key={parent.id}
                   label={parent.name}
@@ -2764,161 +2836,13 @@ export function ChildCalendarSheets({
             containerStyle={{ marginBottom: 0 }}
           />
         </View>
+        </View>
       </Sheet>
     );
   };
 
-  const renderWeekView = () => {
-    const weekDays = Array.from({ length: 7 }, (_, index) => {
-      const day = new Date(weekStart);
-      day.setDate(weekStart.getDate() + index);
-      return day;
-    });
-    const todayKey = formatLocalDateKey(new Date());
-
-    return (
-      <ScrollView
-        style={{ flex: 1 }}
-        contentContainerStyle={{
-          paddingHorizontal: spacing.lg,
-          paddingTop: spacing.sm,
-          paddingBottom: insets.bottom + spacing.xl,
-          maxWidth: 760,
-          width: "100%",
-          alignSelf: "center",
-        }}
-        showsVerticalScrollIndicator={false}
-      >
-        {weekDays.map((date) => {
-          const dayEvents = getEventsForDate(date);
-          const override = getCustodyOverrideForDate(date);
-          const isToday = formatLocalDateKey(date) === todayKey;
-
-          return (
-            <Pressable
-              key={formatLocalDateKey(date)}
-              accessibilityRole="button"
-              accessibilityLabel={translate("child.open", { name: date.toLocaleDateString(getLocale(), {
-                weekday: "long",
-                day: "numeric",
-                month: "long",
-              }) })}
-              onPress={() => {
-                setSelectedDate(date);
-                setCurrentMonth(date);
-                setView("day");
-              }}
-              style={({ pressed }) => ({
-                flexDirection: "row",
-                gap: spacing.md,
-                padding: spacing.md,
-                marginBottom: spacing.sm,
-                borderRadius: 16,
-                borderWidth: 1,
-                borderColor: isToday ? theme.tint : theme.border,
-                backgroundColor: pressed ? theme.primarySoft : theme.cardBackground,
-              })}
-            >
-              <View style={{ width: 48, alignItems: "center" }}>
-                <AppText variant="caption" tone="secondary">
-                  {date.toLocaleDateString(getLocale(), { weekday: "short" })}
-                </AppText>
-                <AppText
-                  variant="headline"
-                  tone={isToday ? "primary" : "default"}
-                >
-                  {date.getDate()}
-                </AppText>
-                {override ? (
-                  <View
-                    style={{
-                      width: 8,
-                      height: 8,
-                      borderRadius: 4,
-                      marginTop: 4,
-                      backgroundColor: getCustodyOverrideColor(override),
-                    }}
-                  />
-                ) : null}
-              </View>
-
-              <View style={{ flex: 1, gap: 4 }}>
-                {dayEvents.length === 0 ? (
-                  <AppText variant="footnote" tone="muted">
-                    {translate("home.nothingPlanned")}
-                  </AppText>
-                ) : (
-                  dayEvents.slice(0, 3).map((event) => {
-                    const eventColor = event.color;
-                    const time = getTimeFromEventValue(event.start_time);
-
-                    return (
-                      <View
-                        key={event.id}
-                        style={{
-                          flexDirection: "row",
-                          alignItems: "center",
-                          gap: 6,
-                        }}
-                      >
-                        <View
-                          style={{
-                            width: 3,
-                            height: 16,
-                            borderRadius: 2,
-                            backgroundColor: eventColor,
-                          }}
-                        />
-                        <AppText
-                          variant="footnote"
-                          numberOfLines={1}
-                          style={{ flex: 1 }}
-                        >
-                          {event.activity_name}
-                        </AppText>
-                        {time ? (
-                          <AppText variant="caption" tone="muted">
-                            {time}
-                          </AppText>
-                        ) : null}
-                      </View>
-                    );
-                  })
-                )}
-                {dayEvents.length > 3 ? (
-                  <AppText variant="caption" tone="muted">
-                    {translate("calendar.moreEvents", { count: String(dayEvents.length - 3) })}
-                  </AppText>
-                ) : null}
-                {override ? (
-                  <AppText variant="caption" tone="secondary" numberOfLines={1}>
-                    {translate("calendar.oneOffChange")} · {getCustodyOverrideAssigneeLabel(override)}
-                  </AppText>
-                ) : null}
-              </View>
-            </Pressable>
-          );
-        })}
-      </ScrollView>
-    );
-  };
-
-  // Day view opened from the week view goes back to the week.
-  const closeDayView = () => {
-    if (mode === "week") {
-      const date = selectedDate ?? initialDate;
-      setWeekStart(startOfWeek(date));
-      setView("week");
-    } else {
-      setViewVisible(false);
-    }
-  };
-
-  const weekEnd = new Date(weekStart);
-  weekEnd.setDate(weekEnd.getDate() + 6);
-
   // iOS only presents a modal on top of another when it is nested inside it, so
-  // the forms move into the day/week modal while that one is open.
+  // the forms move into the day view while that one is open.
   const sheets = (
     <>
       {/* Add Event Modal */}
@@ -2941,6 +2865,24 @@ export function ChildCalendarSheets({
         }
         footer={<Button label={translate("calendar.add")} onPress={handleAddEvent} />}
       >
+        {mode === "add" && childOptions.length > 1 ? (
+          <View style={{ marginBottom: spacing.lg }}>
+            <AppText variant="label" tone="secondary" style={{ marginBottom: 6 }}>
+              {translate("calendar.chooseChild")}
+            </AppText>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
+              {childOptions.map((option) => (
+                <Chip
+                  key={option.id}
+                  label={option.name}
+                  selected={target?.id === option.id}
+                  onPress={() => setTarget({ id: option.id, name: option.name })}
+                />
+              ))}
+            </View>
+          </View>
+        ) : null}
+
         <DateField
           label={translate("calendar.date")}
           value={selectedDate ? formatLocalDateInput(selectedDate) : ""}
@@ -3140,7 +3082,7 @@ export function ChildCalendarSheets({
       <Sheet
         visible={custodyModalVisible}
         onClose={closeCustodyModal}
-        title={translate("calendar.custodyTitle")}
+        title={`${translate("calendar.custodyTitle")} · ${resolvedChildName}`}
         subtitle={
           parents.length === 0
             ? translate("calendar.noGuardians")
@@ -3614,46 +3556,13 @@ export function ChildCalendarSheets({
   return (
     <>
       <Modal
-        visible={viewVisible}
+        visible={dayVisible}
         animationType="slide"
-        onRequestClose={() =>
-          view === "day" ? closeDayView() : setViewVisible(false)
-        }
+        onRequestClose={() => setDayVisible(false)}
       >
         {loading ? (
           <View style={[styles.container, styles.centered, { backgroundColor: theme.background }]}>
             <ActivityIndicator color={theme.tint} />
-          </View>
-        ) : view === "week" ? (
-          <View style={[styles.container, { backgroundColor: theme.background }]}>
-            <ScreenHeader
-              title={`${weekStart.toLocaleDateString(getLocale(), {
-                day: "numeric",
-                month: "short",
-              })} – ${weekEnd.toLocaleDateString(getLocale(), {
-                day: "numeric",
-                month: "short",
-              })}`}
-              subtitle={resolvedChildName}
-              showBack
-              onBack={() => setViewVisible(false)}
-              right={
-                <>
-                  <IconButton
-                    icon="chevron-back"
-                    label={translate("calendar.prevWeek")}
-                    onPress={() => navigateWeek("prev")}
-                  />
-                  <IconButton
-                    icon="chevron-forward"
-                    label={translate("calendar.nextWeek")}
-                    onPress={() => navigateWeek("next")}
-                  />
-                </>
-              }
-              style={{ paddingTop: insets.top + spacing.sm }}
-            />
-            {renderWeekView()}
           </View>
         ) : (
           <PanGestureHandler
@@ -3678,7 +3587,7 @@ export function ChildCalendarSheets({
                 }
                 subtitle={resolvedChildName}
                 showBack
-                onBack={closeDayView}
+                onBack={() => setDayVisible(false)}
                 right={
                   <IconButton
                     icon="add"
@@ -3732,10 +3641,10 @@ export function ChildCalendarSheets({
             </View>
           </PanGestureHandler>
         )}
-        {viewVisible ? sheets : null}
+        {dayVisible ? sheets : null}
         <ToastHost />
       </Modal>
-      {viewVisible ? null : sheets}
+      {dayVisible ? null : sheets}
     </>
   );
 }

@@ -10,11 +10,13 @@ import type { CalendarEvent, RecurringActivity } from "@/lib/calendar/types";
 type Item = Pick<CalendarEvent, "id" | "activity_name" | "user_id" | "approval_status" | "start_time" | "child_id">;
 type Series = Item & Pick<RecurringActivity, "days_of_week" | "recurrence" | "recurrence_start">;
 
-export function ActivityApprovals({ events = [], series, onApproved, childNames }: {
+export function ActivityApprovals({ events = [], series, onApproved, childNames, maxHeight = 140 }: {
   events?: Item[];
   series: Series[];
   onApproved?: () => void;
   childNames?: Record<string, string>;
+  /** `null` shows everything, for places that already scroll. */
+  maxHeight?: number | null;
 }) {
   const { data: user } = useCurrentUser();
   const { t } = useLanguage();
@@ -24,7 +26,7 @@ export function ActivityApprovals({ events = [], series, onApproved, childNames 
   if (!pending.length || !user) return null;
 
   return (
-    <ScrollView nestedScrollEnabled style={{ maxHeight: 140, flexGrow: 0 }}>
+    <ScrollView nestedScrollEnabled style={{ maxHeight: maxHeight ?? undefined, flexGrow: 0 }}>
       {pending.map(item => {
         const recurring = "days_of_week" in item;
         const date = recurring
