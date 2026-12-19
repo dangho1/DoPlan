@@ -23,6 +23,8 @@ import {
 import { useTypingIndicator } from "@/hooks/useTypingIndicator";
 import { AttachmentMessage } from "@/components/chat/AttachmentMessage";
 import { ChatAvatar } from "@/components/chat/ChatAvatar";
+import { ReportSheet, type ReportTarget } from "@/components/chat/ReportSheet";
+import { useBlockUser } from "@/hooks/queries/useModeration";
 import { QuotedMessage } from "@/components/chat/QuotedMessage";
 import {
   REACTION_EMOJIS,
@@ -87,6 +89,7 @@ export default function ChatConversationScreen() {
   const renameConversation = useRenameConversation(currentUserId);
   const setTheme = useSetConversationTheme(currentUserId);
   const setPhoto = useSetConversationPhoto(currentUserId);
+  const blockUser = useBlockUser(currentUserId);
 
   const effectiveFriendId =
     conversation?.participant_ids.find((id) => id !== currentUserId) ?? friendId ?? "";
@@ -184,6 +187,7 @@ export default function ChatConversationScreen() {
   const [titleDraft, setTitleDraft] = useState("");
   const [selectedFriendIds, setSelectedFriendIds] = useState<string[]>([]);
   const [actionMessage, setActionMessage] = useState<Message | null>(null);
+  const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
   const [replyingTo, setReplyingTo] = useState<Message | null>(null);
   const [pendingJumpId, setPendingJumpId] = useState<string | null>(null);
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
@@ -218,6 +222,58 @@ export default function ChatConversationScreen() {
       { onError: () => Alert.alert(t("chat.reactionFailed")) },
     );
     setActionMessage(null);
+  };
+
+  // Block someone from this chat. A two-person chat is deleted by the block, so
+  // leave the screen; in a group the chat stays and their messages disappear.
+  const confirmBlock = (userId: string, name: string) => {
+    Alert.alert(t("block.confirmTitle", { name }), t("block.confirmBody"), [
+      { text: t("common.cancel"), style: "cancel" },
+      {
+        text: t("block.confirm"),
+        style: "destructive",
+        onPress: () =>
+          blockUser.mutate(userId, {
+            onSuccess: () => {
+              setActionMessage(null);
+              setManageOpen(false);
+              if (!isGroup) router.replace("/(tabs)/friends");
+            },
+            onError: () => Alert.alert(t("block.failed", { name }), t("common.tryAgain")),
+          }),
+      },
+    ]);
+  };
+
+  const openReport = (target: ReportTarget) => {
+    setActionMessage(null);
+    setManageOpen(false);
+    setReportTarget(target);
+  };
+
+  // A report does not stop the messages, so offer to block right after it.
+  const handleReported = (target: ReportTarget) => {
+    setReportTarget(null);
+    Alert.alert(t("report.sentTitle"), t("report.sentBody"), [
+      { text: t("block.notNow"), style: "cancel" },
+      {
+        text: t("block.action", { name: target.name }),
+        style: "destructive",
+        onPress: () => confirmBlock(target.userId, target.name),
+      },
+    ]);
+  };
+
+  const showPersonActions = (userId: string, name: string) => {
+    Alert.alert(name, undefined, [
+      { text: t("report.action"), onPress: () => openReport({ userId, name }) },
+      {
+        text: t("block.action", { name }),
+        style: "destructive",
+        onPress: () => confirmBlock(userId, name),
+      },
+      { text: t("common.cancel"), style: "cancel" },
+    ]);
   };
 
   const handleDeleteMessage = (message: Message) => {
@@ -1378,6 +1434,29 @@ export default function ChatConversationScreen() {
               handleDeleteMessage(actionMessage);
             }}
           />
+        ) : actionMessage ? (
+          <>
+            <MessageActionRow
+              icon="flag-outline"
+              label={t("report.action")}
+              destructive
+              onPress={() =>
+                openReport({
+                  messageId: actionMessage.id,
+                  userId: actionMessage.sender_id,
+                  name: senderLabel(actionMessage),
+                })
+              }
+            />
+            <MessageActionRow
+              icon="ban-outline"
+              label={t("block.action", { name: senderLabel(actionMessage) })}
+              destructive
+              onPress={() =>
+                confirmBlock(actionMessage.sender_id, senderLabel(actionMessage))
+              }
+            />
+          </>
         ) : null}
       </Sheet>
 
@@ -1531,6 +1610,18 @@ export default function ChatConversationScreen() {
                   {member.username ? `@${member.username}` : "DoPlan member"}
                 </AppText>
               </View>
+              {member.user_id !== currentUserId ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={member.display_name}
+                  accessibilityHint={`${t("report.action")} / ${t("block.confirm")}`}
+                  onPress={() => showPersonActions(member.user_id, member.display_name)}
+                  hitSlop={8}
+                  style={{ marginRight: isGroup ? spacing.sm : 0 }}
+                >
+                  <Ionicons name="ellipsis-horizontal-circle-outline" size={22} color={colors.inkSecondary} />
+                </Pressable>
+              ) : null}
               {member.user_id !== currentUserId && isGroup ? (
                 <Pressable
                   accessibilityRole="button"
@@ -1594,6 +1685,12 @@ export default function ChatConversationScreen() {
           </>
         )}
       </Sheet>
+
+      <ReportSheet
+        target={reportTarget}
+        onClose={() => setReportTarget(null)}
+        onReported={handleReported}
+      />
     </View>
   );
 }

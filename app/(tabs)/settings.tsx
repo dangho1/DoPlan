@@ -22,6 +22,7 @@ import { getAuthRedirectUrl } from "../../lib/authRedirect";
 import { PRIVACY_URL, SUPPORT_EMAIL, TERMS_URL } from "../../lib/appLinks";
 import { useLanguage } from "../../lib/i18n";
 import { useSubscription } from "../../lib/subscription";
+import { BlockedUsersSheet } from "../../components/chat/BlockedUsersSheet";
 
 const DELETE_CONFIRMATION = "DELETE";
 
@@ -32,6 +33,7 @@ export default function SettingsScreen() {
   const { isPro, coveredBy } = useSubscription();
   const [loading, setLoading] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [blockedOpen, setBlockedOpen] = useState(false);
   const [confirmation, setConfirmation] = useState("");
   const [error, setError] = useState<string | null>(null);
 
@@ -201,6 +203,29 @@ export default function SettingsScreen() {
                 color={colors.inkTertiary}
               />
             </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t("settings.blocked")}
+              onPress={() => setBlockedOpen(true)}
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: spacing.md,
+                padding: spacing.lg,
+                borderTopWidth: 1,
+                borderTopColor: colors.line,
+              }}
+            >
+              <Ionicons name="ban-outline" size={20} color={colors.ink} />
+              <AppText variant="callout" style={{ flex: 1 }}>
+                {t("settings.blocked")}
+              </AppText>
+              <Ionicons
+                name="chevron-forward"
+                size={18}
+                color={colors.inkTertiary}
+              />
+            </Pressable>
           </Card>
         </Section>
 
@@ -244,6 +269,8 @@ export default function SettingsScreen() {
           DoPlan {version}
         </AppText>
       </KeyboardAwareScrollView>
+
+      <BlockedUsersSheet visible={blockedOpen} onClose={() => setBlockedOpen(false)} />
 
       <Sheet
         visible={deleteOpen}

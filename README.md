@@ -92,6 +92,7 @@ matters only where a file references another, e.g. invites depend on
 | 24 | `chat_reactions_replies.sql` | Message reactions, quoted replies and the `set_message_reaction` RPC |
 | 25 | `custody_schedule_change_requests.sql` (re-run) | Proposal push trigger, Realtime publication, atomic `approve_custody_schedule_change_request()`, cancel-own-proposal policy (DOP-159/164) |
 | 26 | `username_uniqueness.sql` | Stable unique usernames, 180-day `change_username()`, invite co-parent by user id (DOP-161/166) |
+| 27 | `chat_block_report.sql` | Block and report in chat: `user_blocks`, `content_reports`, `block_user()`, `submit_report()`; `create_conversation()` now requires friends and refuses blocked pairs. Review open reports in the SQL editor (query at the bottom of the file) |
 
 **Applied to production:** rows 1–17 were executed against the live project on
 2026-11-21 (RLS verified, data counts unchanged before/after). Any future change
