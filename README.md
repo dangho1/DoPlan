@@ -93,11 +93,15 @@ matters only where a file references another, e.g. invites depend on
 | 25 | `custody_schedule_change_requests.sql` (re-run) | Proposal push trigger, Realtime publication, atomic `approve_custody_schedule_change_request()`, cancel-own-proposal policy (DOP-159/164) |
 | 26 | `username_uniqueness.sql` | Stable unique usernames, 180-day `change_username()`, invite co-parent by user id (DOP-161/166) |
 | 27 | `chat_block_report.sql` | Block and report in chat: `user_blocks`, `content_reports`, `block_user()`, `submit_report()`; `create_conversation()` now requires friends and refuses blocked pairs. Review open reports in the SQL editor (query at the bottom of the file) |
+| 28 | `push_language.sql` | Pushes in the language of the receiving phone (Swedish/English). Replaces `send_push_to_users()` and every notification function, so re-run it after re-running an older file that defines one |
 
 **Applied to production:** rows 1–17 were executed against the live project on
 2026-11-21 (RLS verified, data counts unchanged before/after). Any future change
 to them needs the same one-time run; every file is idempotent. Row 18 (billing)
 was pending when this list was last verified.
+
+On 2026-12-19, row 27 was confirmed live (function bodies identical to the file)
+and row 28 was applied with the Supabase CLI.
 
 On 2026-12-06, a read-only check of the linked production project confirmed the
 group-message policy, attachment constraint and private bucket, calendar

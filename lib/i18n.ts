@@ -2117,6 +2117,11 @@ function subscribe(listener: () => void) {
   return () => listeners.delete(listener);
 }
 
+/** The app language right now, for code outside components. */
+export function getLanguage(): Language {
+  return currentLanguage;
+}
+
 /** BCP-47 locale for Intl formatting, following the app language. */
 export function getLocale(): string {
   return currentLanguage === "sv" ? "sv-SE" : "en-US";

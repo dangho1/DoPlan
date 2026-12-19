@@ -5,8 +5,10 @@ import {
   readPushTarget,
   registerPushNotifications,
   unregisterPushNotifications,
+  updatePushLanguage,
   type PushTarget,
 } from "@/lib/pushNotifications";
+import { useLanguage } from "@/lib/i18n";
 
 function openTarget(target: PushTarget) {
   switch (target.target) {
@@ -63,6 +65,7 @@ function openTarget(target: PushTarget) {
  * when a chat notification was tapped (DOP-151).
  */
 export function usePushNotifications(userId: string | undefined) {
+  const { language } = useLanguage();
   const rootNavigationState = useRootNavigationState();
   const navigationReady = Boolean(rootNavigationState?.key);
   const pendingTarget = useRef<PushTarget | null>(null);
@@ -76,6 +79,12 @@ export function usePushNotifications(userId: string | undefined) {
       unregisterPushNotifications(userId);
     };
   }, [userId]);
+
+  // Before registration finishes this does nothing: registering saves the
+  // language itself.
+  useEffect(() => {
+    if (userId) void updatePushLanguage(userId, language);
+  }, [userId, language]);
 
   const flushPendingTarget = useCallback(() => {
     if (!userId || !navigationReady) return;

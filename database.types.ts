@@ -969,6 +969,7 @@ export type Database = {
         Row: {
           created_at: string
           id: string
+          language: string
           platform: string
           token: string
           updated_at: string
@@ -978,6 +979,7 @@ export type Database = {
         Insert: {
           created_at?: string
           id?: string
+          language?: string
           platform: string
           token: string
           updated_at?: string
@@ -986,6 +988,7 @@ export type Database = {
         Update: {
           created_at?: string
           id?: string
+          language?: string
           platform?: string
           token?: string
           updated_at?: string
@@ -1594,15 +1597,6 @@ export type Database = {
       send_friend_request: { Args: { friend_email: string }; Returns: Json }
       set_message_reaction: {
         Args: { p_message_id: string; p_emoji: string | null }
-        Returns: undefined
-      }
-      send_push_to_users: {
-        Args: {
-          push_body: string
-          push_data?: Json
-          push_title: string
-          target_user_ids: string[]
-        }
         Returns: undefined
       }
       shares_child_with: { Args: { p_user: string }; Returns: boolean }

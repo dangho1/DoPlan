@@ -4,7 +4,7 @@ import * as Device from "expo-device";
 import * as Notifications from "expo-notifications";
 import { Platform } from "react-native";
 import { supabase } from "./supabase";
-import { translate } from "@/lib/i18n";
+import { getLanguage, translate, type Language } from "@/lib/i18n";
 
 /**
  * Expo push registration (DOP-92).
@@ -70,6 +70,8 @@ export async function registerPushNotifications(userId: string): Promise<void> {
         user_id: userId,
         token,
         platform: Platform.OS,
+        // The database writes each push in this language.
+        language: getLanguage(),
         updated_at: new Date().toISOString(),
       },
       { onConflict: "user_id,token" },
@@ -84,6 +86,20 @@ export async function registerPushNotifications(userId: string): Promise<void> {
   } catch (error) {
     console.warn("[push] registration skipped:", error);
   }
+}
+
+/** The language was changed in the app: later pushes should follow. */
+export async function updatePushLanguage(
+  userId: string,
+  language: Language,
+): Promise<void> {
+  if (!currentToken) return;
+  const { error } = await supabase
+    .from("push_tokens")
+    .update({ language })
+    .eq("user_id", userId)
+    .eq("token", currentToken);
+  if (error) console.warn("[push] could not save language:", error.message);
 }
 
 /** Remove this device's token so a signed-out phone stops receiving pushes. */
