@@ -6,6 +6,7 @@ import {
   type CustodyLine,
   type HandoverLine,
 } from "@/components/calendar/DayAgenda";
+import { MonthPicker } from "./MonthPicker";
 import { OverrideRequestCard } from "@/components/calendar/OverrideRequestCard";
 import { AppText, Button, Chip, EmptyState, Field, IconButton, ScreenHeader, Segmented, Sheet } from "@/components/ui";
 import { getChildCalendarColor } from "@/constants/ChildColors";
@@ -57,7 +58,7 @@ interface CombinedCalendarProps {
 
 type ChildRef = { id: string; name: string };
 type CalendarView = "week" | "month";
-type CalendarSheet = "menu" | "search" | "inbox" | { pickChildFor: ChildCalendarMode; date: Date };
+type CalendarSheet = "menu" | "month" | "search" | "inbox" | { pickChildFor: ChildCalendarMode; date: Date };
 type CalendarAction = {
   key: number;
   mode: ChildCalendarMode;
@@ -369,13 +370,18 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
     setSelectedDate(day);
   };
 
+  /** Opens a month at its first day, or at today when it is this month. */
+  const goToMonth = (month: Date) => {
+    const today = new Date();
+    const isThisMonth =
+      month.getFullYear() === today.getFullYear() && month.getMonth() === today.getMonth();
+    goToDate(isThisMonth ? today : month);
+  };
+
   const step = (direction: 1 | -1) => {
     const today = new Date();
     if (view === "month") {
-      const month = new Date(selectedDate.getFullYear(), selectedDate.getMonth() + direction, 1);
-      const isThisMonth =
-        month.getFullYear() === today.getFullYear() && month.getMonth() === today.getMonth();
-      goToDate(isThisMonth ? today : month);
+      goToMonth(new Date(selectedDate.getFullYear(), selectedDate.getMonth() + direction, 1));
       return;
     }
     const monday = new Date(weekStart);
@@ -693,8 +699,13 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
           subtitle={
             view === "month"
               ? owner
-              : `${owner} · ${t("calendar.week")} ${getIsoWeekNumber(weekStart)}`
+              : `${owner} · ${t("calendar.week")} ${getIsoWeekNumber(weekStart)}${
+                  // The week title has no year, so say so once it is not this one.
+                  weekEnd.getFullYear() === new Date().getFullYear() ? "" : `, ${weekEnd.getFullYear()}`
+                }`
           }
+          onTitlePress={() => openSheet("month")}
+          titleHint={t("calendar.chooseMonth")}
           showBack={!!onBack}
           onBack={onBack}
           large={!onBack}
@@ -867,11 +878,13 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
         title={t(
           sheet === "menu"
             ? "tab.calendar"
-            : sheet === "search"
-              ? "calendar.search"
-              : sheet === "inbox"
-                ? "calendar.waitingTitle"
-                : "calendar.chooseChild",
+            : sheet === "month"
+              ? "calendar.chooseMonth"
+              : sheet === "search"
+                ? "calendar.search"
+                : sheet === "inbox"
+                  ? "calendar.waitingTitle"
+                  : "calendar.chooseChild",
         )}
         onClose={() => setSheetVisible(false)}
         contentStyle={{ gap: spacing.sm }}
@@ -900,6 +913,16 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
               onPress={() => selectAction("import")}
             />
           </>
+        ) : sheet === "month" ? (
+          <MonthPicker
+            key={String(sheetVisible)}
+            value={selectedDate}
+            locale={locale}
+            onPick={(month) => {
+              goToMonth(month);
+              setSheetVisible(false);
+            }}
+          />
         ) : sheet === "search" ? (
           <>
             <Field

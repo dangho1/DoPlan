@@ -9,6 +9,9 @@ import { AppText } from "./AppText";
 interface ScreenHeaderProps {
   title: string;
   subtitle?: string;
+  /** Makes the title a button, e.g. to pick another month (DOP-185). */
+  onTitlePress?: () => void;
+  titleHint?: string;
   onBack?: () => void;
   showBack?: boolean;
   /**
@@ -29,6 +32,8 @@ interface ScreenHeaderProps {
 export function ScreenHeader({
   title,
   subtitle,
+  onTitlePress,
+  titleHint,
   onBack,
   showBack = false,
   backFallback,
@@ -92,16 +97,33 @@ export function ScreenHeader({
         </Pressable>
       ) : null}
 
-      <View style={{ flex: 1 }}>
-        <AppText variant={large ? "title" : "headline"} numberOfLines={1}>
-          {title}
-        </AppText>
+      <Pressable
+        style={{ flex: 1 }}
+        disabled={!onTitlePress}
+        accessible={!!onTitlePress}
+        accessibilityRole={onTitlePress ? "button" : undefined}
+        accessibilityLabel={onTitlePress ? [title, subtitle].filter(Boolean).join(", ") : undefined}
+        accessibilityHint={titleHint}
+        onPress={onTitlePress}
+      >
+        <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs }}>
+          <AppText
+            variant={large ? "title" : "headline"}
+            numberOfLines={1}
+            style={{ flexShrink: 1 }}
+          >
+            {title}
+          </AppText>
+          {onTitlePress ? (
+            <Ionicons name="chevron-down" size={18} color={colors.inkSecondary} />
+          ) : null}
+        </View>
         {subtitle ? (
           <AppText variant="footnote" tone="secondary" numberOfLines={1} style={{ marginTop: 2 }}>
             {subtitle}
           </AppText>
         ) : null}
-      </View>
+      </Pressable>
 
       {right ? <View style={{ flexDirection: "row", gap: spacing.xs }}>{right}</View> : null}
     </View>
