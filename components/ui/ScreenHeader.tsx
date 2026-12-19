@@ -42,15 +42,16 @@ export function ScreenHeader({
 
   const handleBack = () => {
     if (onBack) return onBack();
-    // Ask the current navigator, not the global history: a screen opened
-    // straight from a notification sits alone in a synthesized stack, where
-    // router.canGoBack() is true but back() pops nothing (DOP-157).
-    if (navigation.canGoBack()) {
-      navigation.goBack();
+    // A screen opened straight from a notification can sit alone in its stack.
+    // canGoBack() is still true there, because it also asks the tabs around the
+    // stack, and goBack() then switches tab instead of leaving the screen. So
+    // look at this stack's own position first (DOP-157).
+    if (backFallback && navigation.getState()?.index === 0) {
+      router.replace(backFallback as never);
       return;
     }
-    if (backFallback) {
-      router.replace(backFallback as never);
+    if (navigation.canGoBack()) {
+      navigation.goBack();
       return;
     }
     if (router.canGoBack()) router.back();

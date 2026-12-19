@@ -12,10 +12,14 @@ function openTarget(target: PushTarget) {
   switch (target.target) {
     case "chat":
       if (target.conversationId) {
-        router.push({
-          pathname: "/(tabs)/friends/[conversationId]",
-          params: { conversationId: target.conversationId },
-        });
+        router.push(
+          {
+            pathname: "/(tabs)/friends/[conversationId]",
+            params: { conversationId: target.conversationId },
+          },
+          // Keep the message list underneath, so Back has somewhere to go.
+          { withAnchor: true },
+        );
       } else {
         router.push("/(tabs)/friends");
       }
