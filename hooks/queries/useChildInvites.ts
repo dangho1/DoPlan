@@ -218,7 +218,7 @@ export function useRespondChildInvite() {
       queryClient.invalidateQueries({ queryKey: ["childInvites"] });
       queryClient.invalidateQueries({ queryKey: ["children"] });
       queryClient.invalidateQueries({ queryKey: ["familyCalendar"] });
-      queryClient.invalidateQueries({ queryKey: ["guardianCounts"] });
+      queryClient.invalidateQueries({ queryKey: ["childGuardians"] });
     },
   });
 }
@@ -241,25 +241,44 @@ export function useRevokeChildInvite(childId: string | undefined) {
   });
 }
 
-/** Number of guardians per child, used by the Home onboarding nudge. */
-export function useGuardianCounts(childIds: string[]) {
+export type ChildGuardian = {
+  userId: string;
+  name: string;
+  avatarUrl: string | null;
+  color: string | null;
+};
+
+/** Everyone who shares each child, the signed-in user included. */
+export function useChildGuardians(childIds: string[]) {
   const key = [...childIds].sort().join(",");
 
   return useQuery({
-    queryKey: ["guardianCounts", key],
+    queryKey: ["childGuardians", key],
     queryFn: async () => {
-      const { data, error } = await supabase
+      const { data: links, error } = await supabase
         .from("user_children")
-        .select("child_id")
+        .select("child_id, user_id")
         .in("child_id", childIds);
-
       if (error) throw error;
 
-      const counts: Record<string, number> = {};
-      for (const row of data ?? []) {
-        counts[row.child_id] = (counts[row.child_id] ?? 0) + 1;
+      const { data: profiles, error: profilesError } = await supabase
+        .from("user_profiles")
+        .select("user_id, first_name, display_name, email, avatar_url, color")
+        .in("user_id", [...new Set((links ?? []).map((link) => link.user_id))]);
+      if (profilesError) throw profilesError;
+
+      const byId = new Map((profiles ?? []).map((profile) => [profile.user_id, profile]));
+      const guardians: Record<string, ChildGuardian[]> = {};
+      for (const { child_id, user_id } of links ?? []) {
+        const profile = byId.get(user_id);
+        (guardians[child_id] ??= []).push({
+          userId: user_id,
+          name: (profile?.first_name || profile?.display_name || profile?.email || "").trim(),
+          avatarUrl: profile?.avatar_url ?? null,
+          color: profile?.color ?? null,
+        });
       }
-      return counts;
+      return guardians;
     },
     enabled: childIds.length > 0,
     staleTime: 60 * 1000,

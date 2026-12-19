@@ -1,6 +1,10 @@
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useAddChild, useChildren } from "@/hooks/queries/useChildren";
-import { useChildGuardianInvites, useGuardianCounts } from "@/hooks/queries/useChildInvites";
+import {
+  useChildGuardianInvites,
+  useChildGuardians,
+  type ChildGuardian,
+} from "@/hooks/queries/useChildInvites";
 import { useQueryClient } from "@tanstack/react-query";
 import { useUpcomingEvents } from "@/hooks/queries/useUpcomingEvents";
 import { useUserProfile } from "@/hooks/queries/useUserProfile";
@@ -41,10 +45,12 @@ import { ageLabel, isValidBirthDate, toDate } from "../../lib/dateUtils";
 
 interface ChildCardProps {
   child: Child;
+  /** The other guardians, so it is clear who the child is shared with. */
+  coParents: ChildGuardian[];
   onPress: () => void;
 }
 
-function ChildCard({ child, onPress }: ChildCardProps) {
+function ChildCard({ child, coParents, onPress }: ChildCardProps) {
   const { colors, radius, spacing } = useTheme();
   const { t } = useLanguage();
   const { data: upcoming } = useUpcomingEvents(child.id);
@@ -52,6 +58,9 @@ function ChildCard({ child, onPress }: ChildCardProps) {
   const color = getChildCalendarColor(child.id, child.color);
 
   const age = ageLabel(child.date_of_birth);
+  const coParentNames = coParents
+    .map((parent) => parent.name || t("child.guardian"))
+    .join(", ");
 
   const nextStart = toDate(next?.startTime);
   const nextLabel = nextStart
@@ -66,7 +75,12 @@ function ChildCard({ child, onPress }: ChildCardProps) {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={t("child.open", { name: child.name })}
+      accessibilityLabel={[
+        t("child.open", { name: child.name }),
+        coParentNames && t("home.sharedWith", { names: coParentNames }),
+      ]
+        .filter(Boolean)
+        .join(". ")}
       onPress={onPress}
       style={({ pressed }) => ({
         backgroundColor: colors.surface,
@@ -91,6 +105,26 @@ function ChildCard({ child, onPress }: ChildCardProps) {
               {age}
             </AppText>
           </View>
+          {coParents.length > 0 ? (
+            <View style={{ alignItems: "center", maxWidth: 104, gap: 2 }}>
+              <View style={{ flexDirection: "row" }}>
+                {coParents.slice(0, 3).map((parent, index) => (
+                  <Avatar
+                    key={parent.userId}
+                    uri={parent.avatarUrl}
+                    name={parent.name}
+                    size={30}
+                    color={parent.color ?? undefined}
+                    ring={coParents.length > 1}
+                    style={{ marginLeft: index === 0 ? 0 : -10 }}
+                  />
+                ))}
+              </View>
+              <AppText variant="caption" tone="secondary" numberOfLines={1}>
+                {coParentNames}
+              </AppText>
+            </View>
+          ) : null}
           <Ionicons name="chevron-forward" size={18} color={colors.inkTertiary} />
         </View>
 
@@ -155,7 +189,7 @@ export default function HomeScreen() {
     isRefetching,
   } = useChildren(userId);
   const addChild = useAddChild(userId);
-  const { data: guardianCounts = {} } = useGuardianCounts(
+  const { data: guardians = {} } = useChildGuardians(
     children.map((child) => child.id),
   );
 
@@ -180,7 +214,7 @@ export default function HomeScreen() {
   );
 
   const childWithoutCoParent = children.find(
-    (child) => (guardianCounts[child.id] ?? 1) <= 1,
+    (child) => (guardians[child.id]?.length ?? 1) <= 1,
   );
   const { data: pending = [] } = useChildGuardianInvites(childWithoutCoParent?.id);
   const queryClient = useQueryClient();
@@ -292,7 +326,7 @@ export default function HomeScreen() {
             onRefresh={() => {
               void refetch();
               void queryClient.invalidateQueries({ queryKey: ["childInvites"] });
-              void queryClient.invalidateQueries({ queryKey: ["guardianCounts"] });
+              void queryClient.invalidateQueries({ queryKey: ["childGuardians"] });
             }}
             tintColor={colors.primary}
           />
@@ -377,6 +411,9 @@ export default function HomeScreen() {
               <ChildCard
                 key={child.id}
                 child={child}
+                coParents={(guardians[child.id] ?? []).filter(
+                  (parent) => parent.userId !== userId,
+                )}
                 onPress={() =>
                   router.push({
                     pathname: "/child/menu",

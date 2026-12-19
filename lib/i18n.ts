@@ -131,6 +131,7 @@ const en = {
     "Their calendar, activities, contacts and shared costs live here.",
   "home.addChild": "Add a child",
   "home.sharedWithYou": "Shared with you",
+  "home.sharedWith": "Shared with {names}",
   "home.shareWith": "Share {name} with a co-parent",
   "home.shareBody":
     "They see the calendar, expenses and custody plan — after they accept.",
@@ -795,6 +796,7 @@ const sv: Record<TranslationKey, string> = {
     "Kalender, aktiviteter, kontakter och delade kostnader samlas här.",
   "home.addChild": "Lägg till barn",
   "home.sharedWithYou": "Delat med dig",
+  "home.sharedWith": "Delas med {names}",
   "home.shareWith": "Dela {name} med en medförälder",
   "home.shareBody":
     "De ser kalendern, kostnaderna och vårdnadsplanen — efter att de tackat ja.",
