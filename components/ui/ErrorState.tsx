@@ -2,6 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import React from "react";
 import { View } from "react-native";
 import { useTheme } from "@/hooks/useTheme";
+import { useLanguage } from "@/lib/i18n";
 import { AppText } from "./AppText";
 import { Button } from "./Button";
 
@@ -19,12 +20,13 @@ interface ErrorStateProps {
  * nothing to show or the app could not reach the server.
  */
 export function ErrorState({
-  title = "Couldn't load this",
-  message = "Check your connection and try again.",
+  title,
+  message,
   onRetry,
   compact = false,
 }: ErrorStateProps) {
   const { colors, spacing } = useTheme();
+  const { t } = useLanguage();
 
   return (
     <View
@@ -52,7 +54,7 @@ export function ErrorState({
         />
       </View>
       <AppText variant={compact ? "footnote" : "subhead"} align="center">
-        {title}
+        {title ?? t("common.loadFailed")}
       </AppText>
       <AppText
         variant="footnote"
@@ -60,11 +62,11 @@ export function ErrorState({
         align="center"
         style={{ maxWidth: 300 }}
       >
-        {message}
+        {message ?? t("common.checkConnection")}
       </AppText>
       {onRetry ? (
         <Button
-          label="Try again"
+          label={t("common.retry")}
           variant="secondary"
           size="sm"
           icon="refresh"

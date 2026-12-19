@@ -64,7 +64,7 @@ export default function NextEventCard({ childId, onPress }: NextEventCardProps) 
     return (
       <Card style={{ alignItems: "center", paddingVertical: spacing.xxl }}>
         <AppText variant="footnote" tone="secondary">
-          Couldn&apos;t load upcoming events.
+          {translate("event.loadFailed")}
         </AppText>
       </Card>
     );
@@ -97,10 +97,10 @@ export default function NextEventCard({ childId, onPress }: NextEventCardProps) 
           </View>
           <View style={{ flex: 1 }}>
             <AppText variant="callout" weight="600">
-              No upcoming events
+              {translate("event.noneUpcoming")}
             </AppText>
             <AppText variant="caption" tone="secondary">
-              Tap to open the calendar
+              {translate("event.openCalendarHint")}
             </AppText>
           </View>
           <Ionicons name="chevron-forward" size={18} color={colors.inkTertiary} />

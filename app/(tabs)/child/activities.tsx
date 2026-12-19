@@ -710,7 +710,7 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
             const selected = reminderMinutes === option.minutesBefore;
             return (
               <Pressable
-                key={option.label}
+                key={`${option.minutesBefore}`}
                 accessibilityRole="button"
                 accessibilityLabel={formatAlertLabel(option.minutesBefore)}
                 accessibilityState={{ selected }}

@@ -3,6 +3,7 @@ import React from "react";
 import { Image, Modal, Pressable, View } from "react-native";
 import { AppText } from "@/components/ui/AppText";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useLanguage } from "@/lib/i18n";
 
 /**
  * Full-screen in-app image viewer (DOP-158). Tapping an image used to hand
@@ -18,6 +19,7 @@ export function ImageViewer({
   name?: string;
   onClose: () => void;
 }) {
+  const { t } = useLanguage();
   const insets = useSafeAreaInsets();
 
   return (
@@ -29,7 +31,7 @@ export function ImageViewer({
     >
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Close image"
+        accessibilityLabel={t("chat.closeImage")}
         onPress={onClose}
         style={{
           flex: 1,

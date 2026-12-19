@@ -77,6 +77,13 @@ export async function createOverrideRequest(
 }
 
 /** Approve or reject a request someone else sent. Throws if already decided. */
+/** The request was decided, or stopped being yours, while you had it open. */
+export class AlreadyDecidedError extends Error {
+  constructor() {
+    super("custody-request-already-decided");
+  }
+}
+
 export async function decideOverrideRequest(
   requestId: string,
   decision: "approved" | "rejected",
@@ -89,7 +96,7 @@ export async function decideOverrideRequest(
     .select("id");
   if (error) throw error;
   if (!data || data.length === 0) {
-    throw new Error("This request was already decided or is no longer yours to decide.");
+    throw new AlreadyDecidedError();
   }
 }
 

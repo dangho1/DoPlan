@@ -6,6 +6,7 @@ import { useTheme } from "@/hooks/useTheme";
 import { reportError } from "@/lib/crashReporting";
 import { AppText } from "./ui/AppText";
 import { LogoMark } from "./ui/Logo";
+import { useLanguage } from "@/lib/i18n";
 
 /**
  * Route-level error boundary. Expo Router renders this instead of the screen
@@ -15,6 +16,7 @@ import { LogoMark } from "./ui/Logo";
  * when the surrounding tree, including the root layout, failed.
  */
 export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
+  const { t } = useLanguage();
   const { colors, spacing, radius } = useTheme();
   const [retrying, setRetrying] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
@@ -57,7 +59,7 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
         style={{ marginTop: spacing.xl }}
         accessibilityRole="header"
       >
-        Something went wrong
+        {t("error.title")}
       </AppText>
       <AppText
         variant="callout"
@@ -65,15 +67,14 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
         align="center"
         style={{ marginTop: spacing.sm, maxWidth: 320 }}
       >
-        The screen could not load. Your family data is safe — try again, and if
-        it keeps happening, close and reopen the app.
+        {t("error.body")}
       </AppText>
 
       <Pressable
         onPress={handleRetry}
         disabled={retrying}
         accessibilityRole="button"
-        accessibilityLabel="Try again"
+        accessibilityLabel={t("common.retry")}
         accessibilityState={{ disabled: retrying, busy: retrying }}
         style={({ pressed }) => ({
           marginTop: spacing.xl,
@@ -95,7 +96,7 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
           <Ionicons name="refresh" size={18} color={colors.onPrimary} />
         )}
         <AppText variant="subhead" style={{ color: colors.onPrimary }}>
-          {retrying ? "Retrying…" : "Try again"}
+          {retrying ? t("error.retrying") : t("common.retry")}
         </AppText>
       </Pressable>
 
@@ -104,10 +105,10 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
           <Pressable
             onPress={() => setShowDetails((shown) => !shown)}
             accessibilityRole="button"
-            accessibilityLabel="Toggle error details"
+            accessibilityLabel={t("error.toggleDetails")}
           >
             <AppText variant="footnote" tone="muted" align="center">
-              {showDetails ? "Hide details" : "Show details"}
+              {showDetails ? t("error.hideDetails") : t("error.showDetails")}
             </AppText>
           </Pressable>
           {showDetails ? (

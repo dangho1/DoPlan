@@ -1,5 +1,5 @@
 import { useCurrentUser } from "@/hooks/useCurrentUser";
-import { getLocale } from "@/lib/i18n";
+import { getLocale, translate, useLanguage } from "@/lib/i18n";
 import { useTheme } from "@/hooks/useTheme";
 import { useChild } from "@/hooks/queries/useChildren";
 import {
@@ -51,19 +51,28 @@ interface EconomicsProps {
 }
 
 const EXPENSE_CATEGORIES = [
-  { value: "school", label: "School" },
-  { value: "activities", label: "Activities" },
-  { value: "health", label: "Health" },
-  { value: "clothes", label: "Clothes" },
-  { value: "food", label: "Food" },
-  { value: "travel", label: "Travel" },
-  { value: "gifts", label: "Gifts" },
-  { value: "other", label: "Other" },
+  { value: "school", labelKey: "expenses.catSchool" },
+  { value: "activities", labelKey: "expenses.catActivities" },
+  { value: "health", labelKey: "expenses.catHealth" },
+  { value: "clothes", labelKey: "expenses.catClothes" },
+  { value: "food", labelKey: "expenses.catFood" },
+  { value: "travel", labelKey: "expenses.catTravel" },
+  { value: "gifts", labelKey: "expenses.catGifts" },
+  { value: "other", labelKey: "expenses.catOther" },
 ] as const;
 
 const categoryLabel = (value: string | null | undefined) =>
-  EXPENSE_CATEGORIES.find((category) => category.value === value)?.label ??
-  "Other";
+  translate(
+    EXPENSE_CATEGORIES.find((category) => category.value === value)?.labelKey ??
+      "expenses.catOther",
+  );
+
+const SPENT_KEYS = {
+  week: "expenses.spentWeek",
+  month: "expenses.spentMonth",
+  year: "expenses.spentYear",
+  total: "expenses.spentTotal",
+} as const;
 
 const CURRENCY_OPTIONS = ["SEK", "USD", "EUR", "GBP", "NOK", "DKK"] as const;
 type CurrencyCode = (typeof CURRENCY_OPTIONS)[number];
@@ -114,6 +123,7 @@ const computeSettlements = (balances: ParentBalance[]): Settlement[] => {
 };
 
 export default function Economics({ childName, childId, onBack }: EconomicsProps) {
+  const { t } = useLanguage();
   const router = useRouter();
   const { colors, spacing, radius } = useTheme();
   const insets = useSafeAreaInsets();
@@ -310,20 +320,20 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
   const handleSave = () => {
     if (!ensurePro()) return;
     if (!description.trim()) {
-      setFormError("What was this expense for?");
+      setFormError(t("expenses.needDescription"));
       return;
     }
     const numericAmount = Number.parseFloat(amount.replace(",", "."));
     if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
-      setFormError("Enter an amount greater than zero.");
+      setFormError(t("expenses.needAmount"));
       return;
     }
     if (!date) {
-      setFormError("Choose a date.");
+      setFormError(t("expenses.needDate"));
       return;
     }
     if (!payer.trim()) {
-      setFormError("Choose who paid.");
+      setFormError(t("expenses.needPayer"));
       return;
     }
     if (!userId) return;
@@ -346,22 +356,22 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
         onSuccess: () => {
           setSheetOpen(false);
         },
-        onError: () => setFormError("Couldn't save this expense. Try again."),
+        onError: () => setFormError(t("expenses.saveFailed")),
       },
     );
   };
 
   const confirmDelete = () => {
     if (!editing) return;
-    Alert.alert("Delete expense?", "This removes it for everyone sharing this child.", [
-      { text: "Cancel", style: "cancel" },
+    Alert.alert(t("expenses.deleteTitle"), t("expenses.deleteBody"), [
+      { text: t("common.cancel"), style: "cancel" },
       {
-        text: "Delete",
+        text: t("common.delete"),
         style: "destructive",
         onPress: () =>
           deleteExpense.mutate(editing.id, {
             onSuccess: () => setSheetOpen(false),
-            onError: () => Alert.alert("Couldn't delete", "Please try again."),
+            onError: () => Alert.alert(t("common.deleteFailed"), t("common.tryAgain")),
           }),
       },
     ]);
@@ -399,7 +409,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
       if (error) throw error;
       setReceiptUrl(path);
     } catch {
-      Alert.alert("Couldn't attach the photo", "Please try again.");
+      Alert.alert(t("expenses.receiptFailed"), t("common.tryAgain"));
     } finally {
       setUploadingReceipt(false);
     }
@@ -414,7 +424,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
       if (error || !data?.signedUrl) throw error;
       await Linking.openURL(data.signedUrl);
     } catch {
-      Alert.alert("Couldn't open the receipt", "Please try again.");
+      Alert.alert(t("expenses.receiptOpenFailed"), t("common.tryAgain"));
     }
   };
 
@@ -425,12 +435,16 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
     if (!from || !to || !userId) return;
 
     Alert.alert(
-      "Record a payment?",
-      `${settlement.from} paid ${settlement.to} ${formatCurrency(settlement.amount)}. This is added to the settle-up history.`,
+      t("expenses.recordTitle"),
+      t("expenses.recordBody", {
+        from: settlement.from,
+        to: settlement.to,
+        amount: formatCurrency(settlement.amount),
+      }),
       [
-        { text: "Cancel", style: "cancel" },
+        { text: t("common.cancel"), style: "cancel" },
         {
-          text: "Record",
+          text: t("expenses.record"),
           onPress: () =>
             recordSettlement.mutate(
               {
@@ -441,7 +455,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
               },
               {
                 onError: () =>
-                  Alert.alert("Couldn't record the payment", "Please try again."),
+                  Alert.alert(t("expenses.recordFailed"), t("common.tryAgain")),
               },
             ),
         },
@@ -451,17 +465,17 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
 
   const saveRecurring = () => {
     if (!recDescription.trim()) {
-      Alert.alert("Name needed", "What is this recurring cost for?");
+      Alert.alert(t("expenses.recurringNameTitle"), t("expenses.recurringNameBody"));
       return;
     }
     const amount = Number.parseFloat(recAmount.replace(",", "."));
     if (!Number.isFinite(amount) || amount <= 0) {
-      Alert.alert("Check the amount", "Enter an amount greater than zero.");
+      Alert.alert(t("expenses.checkAmount"), t("expenses.needAmount"));
       return;
     }
     const day = Number.parseInt(recDay, 10);
     if (!Number.isFinite(day) || day < 1 || day > 28) {
-      Alert.alert("Check the day", "Choose a day between 1 and 28.");
+      Alert.alert(t("expenses.checkDay"), t("expenses.checkDayBody"));
       return;
     }
     if (!userId) return;
@@ -472,7 +486,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
           description: recDescription.trim(),
           amount,
           category: recCategory,
-          payer: payer || parentNames[0] || "Guardian",
+          payer: payer || parentNames[0] || t("child.guardian"),
           payer_user_id: payerUserId ?? parents[0]?.user_id ?? null,
           day_of_month: day,
           start_date: new Date().toISOString().split("T")[0],
@@ -487,7 +501,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
           setRecCategory("other");
         },
         onError: () =>
-          Alert.alert("Couldn't save", "Please try again."),
+          Alert.alert(t("common.saveFailed"), t("common.tryAgain")),
       },
     );
   };
@@ -497,20 +511,20 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
     if (balance) return balance.name;
 
     const parent = parents.find((entry) => entry.user_id === id);
-    return parent ? getParentDisplayName(parent) : "Guardian";
+    return parent ? getParentDisplayName(parent) : t("child.guardian");
   };
 
   const handleCurrency = (code: CurrencyCode) => {
     if (code === currency) return;
     updateChildCurrency.mutate(code, {
-      onError: () => Alert.alert("Couldn't update currency", "Please try again."),
+      onError: () => Alert.alert(t("expenses.currencyFailed"), t("common.tryAgain")),
     });
   };
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.canvas, paddingTop: insets.top }}>
       <ScreenHeader
-        title="Expenses"
+        title={t("expenses.title")}
         subtitle={resolvedChildName || undefined}
         showBack
         onBack={handleBack}
@@ -518,12 +532,12 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
           <View style={{ flexDirection: "row", gap: spacing.sm }}>
             <IconButton
               icon="repeat"
-              label="Recurring expenses"
+              label={t("expenses.recurring")}
               onPress={() => {
                 if (ensurePro()) setRecurringOpen(true);
               }}
             />
-            <IconButton icon="add" label="Add expense" onPress={openAdd} filled />
+            <IconButton icon="add" label={t("expenses.add")} onPress={openAdd} filled />
           </View>
         }
       />
@@ -531,7 +545,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
       {isLoading ? (
         <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
           <AppText variant="callout" tone="secondary">
-            Loading expenses…
+            {t("expenses.loading")}
           </AppText>
         </View>
       ) : (
@@ -558,19 +572,20 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
             >
               <View>
                 <AppText variant="footnote" tone="secondary">
-                  Spent this {timeFilter === "total" ? "period" : timeFilter}
+                  {t(SPENT_KEYS[timeFilter])}
                 </AppText>
                 <AppText variant="title" style={{ marginTop: 2 }}>
                   {formatCurrency(periodTotal)}
                 </AppText>
                 <AppText variant="caption" tone="secondary">
-                  {filteredByPeriod.length}{" "}
-                  {filteredByPeriod.length === 1 ? "expense" : "expenses"}
+                  {filteredByPeriod.length === 1
+                    ? t("expenses.countOne")
+                    : t("expenses.countMany", { count: `${filteredByPeriod.length}` })}
                 </AppText>
               </View>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Change currency"
+                accessibilityLabel={t("expenses.changeCurrency")}
                 onPress={() => {
                   const index = CURRENCY_OPTIONS.indexOf(currency);
                   const next = CURRENCY_OPTIONS[(index + 1) % CURRENCY_OPTIONS.length];
@@ -594,10 +609,10 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
             <View style={{ marginTop: spacing.lg }}>
               <Segmented
                 options={[
-                  { value: "week", label: "Week" },
-                  { value: "month", label: "Month" },
-                  { value: "year", label: "Year" },
-                  { value: "total", label: "All" },
+                  { value: "week", label: t("expenses.week") },
+                  { value: "month", label: t("expenses.month") },
+                  { value: "year", label: t("expenses.year") },
+                  { value: "total", label: t("expenses.allTime") },
                 ]}
                 value={timeFilter}
                 onChange={setTimeFilter}
@@ -607,20 +622,22 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
           </Card>
 
           <Card style={{ marginBottom: spacing.lg }}>
-            <AppText variant="subhead">Balance</AppText>
+            <AppText variant="subhead">{t("expenses.balance")}</AppText>
             {parents.length < 2 ? (
               <AppText variant="footnote" tone="secondary" style={{ marginTop: 4 }}>
-                Add another parent to this child to split costs.
+                {t("expenses.needParent")}
               </AppText>
             ) : balances.fairShare === 0 ? (
               <AppText variant="footnote" tone="secondary" style={{ marginTop: 4 }}>
-                No expenses yet.
+                {t("expenses.noneYet")}
               </AppText>
             ) : (
               <>
                 <AppText variant="footnote" tone="secondary" style={{ marginTop: 4 }}>
-                  Fair share {formatCurrency(balances.fairShare)} each ·{" "}
-                  {formatCurrency(unpaidTotal)} unpaid
+                  {t("expenses.fairShare", {
+                    share: formatCurrency(balances.fairShare),
+                    unpaid: formatCurrency(unpaidTotal),
+                  })}
                 </AppText>
 
                 <View style={{ gap: spacing.sm, marginTop: spacing.md }}>
@@ -628,7 +645,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
                     <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                       <Ionicons name="checkmark-circle" size={18} color={colors.success} />
                       <AppText variant="callout" tone="primary">
-                        All settled up
+                        {t("expenses.allSettled")}
                       </AppText>
                     </View>
                   ) : (
@@ -649,13 +666,13 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
                           <AppText variant="callout" weight="600">
                             {settlement.from}
                           </AppText>{" "}
-                          owes {settlement.to}
+                          {t("expenses.owes", { name: settlement.to })}
                         </AppText>
                         <AppText variant="callout" weight="600" tone="danger">
                           {formatCurrency(settlement.amount)}
                         </AppText>
                         <Button
-                          label="Settle"
+                          label={t("expenses.settle")}
                           size="sm"
                           variant="secondary"
                           onPress={() => confirmSettlement(settlement)}
@@ -670,7 +687,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
 
           {settlementsHistory.length > 0 ? (
             <Card style={{ marginBottom: spacing.lg }}>
-              <AppText variant="subhead">Settled up</AppText>
+              <AppText variant="subhead">{t("expenses.settledUp")}</AppText>
               {settlementsHistory.slice(0, 5).map((settlement) => (
                 <View
                   key={settlement.id}
@@ -686,11 +703,17 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
                 >
                   <View style={{ flex: 1 }}>
                     <AppText variant="callout">
-                      {settlementName(settlement.from_user_id)} paid{" "}
-                      {settlementName(settlement.to_user_id)}
+                      {t("expenses.paidTo", {
+                        from: settlementName(settlement.from_user_id),
+                        to: settlementName(settlement.to_user_id),
+                      })}
                     </AppText>
                     <AppText variant="caption" tone="secondary">
-                      {new Date(`${settlement.date}T00:00:00`).toLocaleDateString()}
+                      {new Date(`${settlement.date}T00:00:00`).toLocaleDateString(getLocale(), {
+                        year: "numeric",
+                        month: "short",
+                        day: "numeric",
+                      })}
                     </AppText>
                   </View>
                   <AppText variant="callout" weight="600">
@@ -704,9 +727,9 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
           <View style={{ marginBottom: spacing.md }}>
             <Segmented
               options={[
-                { value: "all", label: "All" },
-                { value: "unpaid", label: "Unpaid" },
-                { value: "paid", label: "Paid" },
+                { value: "all", label: t("expenses.all") },
+                { value: "unpaid", label: t("expenses.unpaid") },
+                { value: "paid", label: t("expenses.paid") },
               ]}
               value={paidFilter}
               onChange={setPaidFilter}
@@ -716,19 +739,19 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
 
           {expensesFailed && expenses.length === 0 ? (
             <ErrorState
-              title="Couldn't load expenses"
+              title={t("expenses.loadFailed")}
               onRetry={() => refetchExpenses()}
             />
           ) : visibleExpenses.length === 0 ? (
             <EmptyState
               icon="wallet-outline"
-              title={expenses.length === 0 ? "No expenses yet" : "Nothing here"}
+              title={expenses.length === 0 ? t("expenses.emptyTitle") : t("expenses.emptyFiltered")}
               message={
                 expenses.length === 0
-                  ? "Track shared costs and DoPlan works out who owes whom."
-                  : "Try another filter."
+                  ? t("expenses.emptyMessage")
+                  : t("expenses.emptyFilteredMessage")
               }
-              actionLabel={expenses.length === 0 ? "Add an expense" : undefined}
+              actionLabel={expenses.length === 0 ? t("expenses.emptyAction") : undefined}
               onAction={expenses.length === 0 ? openAdd : undefined}
             />
           ) : (
@@ -756,7 +779,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
                   <Pressable
                     accessibilityRole="checkbox"
                     accessibilityState={{ checked: paid }}
-                    accessibilityLabel={paid ? "Mark as unpaid" : "Mark as paid"}
+                    accessibilityLabel={paid ? t("expenses.markUnpaid") : t("expenses.markPaid")}
                     onPress={() =>
                       toggleExpensePaid.mutate({ expenseId: expense.id, paid: !paid })
                     }
@@ -795,7 +818,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
                   {expense.receipt_url ? (
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel="View receipt"
+                      accessibilityLabel={t("expenses.viewReceipt")}
                       onPress={() => openReceipt(expense.receipt_url!)}
                       hitSlop={8}
                     >
@@ -820,38 +843,38 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
       <Sheet
         visible={sheetOpen}
         onClose={() => setSheetOpen(false)}
-        title={editing ? "Edit expense" : "New expense"}
+        title={editing ? t("expenses.editTitle") : t("expenses.newTitle")}
         subtitle={resolvedChildName || undefined}
         footer={
           editing ? (
             <View style={{ flexDirection: "row", gap: spacing.md }}>
-              <Button label="Delete" variant="ghost" onPress={confirmDelete} style={{ flex: 1 }} />
+              <Button label={t("common.delete")} variant="ghost" onPress={confirmDelete} style={{ flex: 1 }} />
               <Button
-                label="Save"
+                label={t("common.save")}
                 loading={saveExpense.isPending}
                 onPress={handleSave}
                 style={{ flex: 2 }}
               />
             </View>
           ) : (
-            <Button label="Add expense" loading={saveExpense.isPending} onPress={handleSave} />
+            <Button label={t("expenses.add")} loading={saveExpense.isPending} onPress={handleSave} />
           )
         }
       >
         <Field
-          label="Description"
+          label={t("expenses.description")}
           value={description}
           onChangeText={(value) => {
             setDescription(value);
             setFormError(null);
           }}
-          placeholder="What was it for?"
+          placeholder={t("expenses.descriptionPlaceholder")}
           autoCapitalize="sentences"
           autoFocus={!editing}
         />
 
         <Field
-          label={`Amount (${currency})`}
+          label={t("expenses.amountIn", { currency })}
           value={amount}
           onChangeText={(value) => {
             setAmount(value);
@@ -862,10 +885,10 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
           icon="cash-outline"
         />
 
-        <DateField label="Date" value={date} onChange={setDate} maximumDate={new Date()} />
+        <DateField label={t("expenses.date")} value={date} onChange={setDate} maximumDate={new Date()} />
 
         <AppText variant="label" tone="secondary" style={{ marginBottom: 6 }}>
-          Category
+          {t("expenses.category")}
         </AppText>
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
           {EXPENSE_CATEGORIES.map((option) => {
@@ -886,7 +909,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
                 }}
               >
                 <AppText variant="caption" tone={selected ? "primary" : "secondary"}>
-                  {option.label}
+                  {t(option.labelKey)}
                 </AppText>
               </Pressable>
             );
@@ -894,7 +917,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
         </View>
 
         <AppText variant="label" tone="secondary" style={{ marginBottom: 6 }}>
-          Who paid?
+          {t("expenses.whoPaid")}
         </AppText>
         {parentNames.length > 0 ? (
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
@@ -937,7 +960,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
               setPayer(value);
               setPayerUserId(null);
             }}
-            placeholder="Name of the person who paid"
+            placeholder={t("expenses.payerPlaceholder")}
             autoCapitalize="words"
             containerStyle={{ marginBottom: 0 }}
           />
@@ -952,7 +975,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
           }}
         >
           <Button
-            label={receiptUrl ? "Replace receipt" : "Attach receipt"}
+            label={receiptUrl ? t("expenses.replaceReceipt") : t("expenses.attachReceipt")}
             variant="secondary"
             size="sm"
             icon="camera-outline"
@@ -962,13 +985,13 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
           {receiptUrl ? (
             <>
               <Button
-                label="View"
+                label={t("expenses.view")}
                 variant="ghost"
                 size="sm"
                 onPress={() => openReceipt(receiptUrl)}
               />
               <Button
-                label="Remove"
+                label={t("common.remove")}
                 variant="ghost"
                 size="sm"
                 onPress={() => setReceiptUrl(null)}
@@ -987,12 +1010,12 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
       <Sheet
         visible={recurringOpen}
         onClose={() => setRecurringOpen(false)}
-        title="Recurring expenses"
-        subtitle="Added to the list once a month. Each month stays editable."
+        title={t("expenses.recurring")}
+        subtitle={t("expenses.recurringSubtitle")}
       >
         {recurringExpenses.length === 0 ? (
           <AppText variant="footnote" tone="secondary" style={{ marginBottom: spacing.lg }}>
-            Nothing recurring yet.
+            {t("expenses.recurringEmpty")}
           </AppText>
         ) : (
           recurringExpenses.map((template) => (
@@ -1010,17 +1033,20 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
               <View style={{ flex: 1 }}>
                 <AppText variant="callout">{template.description}</AppText>
                 <AppText variant="caption" tone="secondary">
-                  {categoryLabel(template.category)} · day {template.day_of_month} ·{" "}
-                  {formatCurrency(template.amount)}
+                  {t("expenses.recurringLine", {
+                    category: categoryLabel(template.category),
+                    day: `${template.day_of_month}`,
+                    amount: formatCurrency(template.amount),
+                  })}
                 </AppText>
               </View>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={`Delete ${template.description}`}
+                accessibilityLabel={t("common.deleteItem", { name: template.description })}
                 onPress={() =>
                   deleteRecurringExpense.mutate(template.id, {
                     onError: () =>
-                      Alert.alert("Couldn't delete", "Please try again."),
+                      Alert.alert(t("common.deleteFailed"), t("common.tryAgain")),
                   })
                 }
                 hitSlop={8}
@@ -1032,18 +1058,18 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
         )}
 
         <AppText variant="label" tone="secondary" style={{ marginTop: spacing.lg, marginBottom: 6 }}>
-          Add a recurring cost
+          {t("expenses.recurringAddTitle")}
         </AppText>
         <Field
-          label="What for?"
+          label={t("expenses.recurringWhat")}
           value={recDescription}
           onChangeText={setRecDescription}
-          placeholder="e.g. Piano lessons"
+          placeholder={t("expenses.recurringPlaceholder")}
         />
         <View style={{ flexDirection: "row", gap: spacing.md }}>
           <View style={{ flex: 1 }}>
             <Field
-              label="Amount"
+              label={t("expenses.amount")}
               value={recAmount}
               onChangeText={setRecAmount}
               keyboardType="decimal-pad"
@@ -1052,7 +1078,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
           </View>
           <View style={{ flex: 1 }}>
             <Field
-              label="Day of month"
+              label={t("expenses.dayOfMonth")}
               value={recDay}
               onChangeText={setRecDay}
               keyboardType="number-pad"
@@ -1079,14 +1105,14 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
                 }}
               >
                 <AppText variant="caption" tone={selected ? "primary" : "secondary"}>
-                  {option.label}
+                  {t(option.labelKey)}
                 </AppText>
               </Pressable>
             );
           })}
         </View>
         <Button
-          label="Add recurring cost"
+          label={t("expenses.recurringAdd")}
           variant="secondary"
           loading={saveRecurringExpense.isPending}
           onPress={saveRecurring}

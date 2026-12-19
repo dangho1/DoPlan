@@ -678,22 +678,22 @@ export default function ChatConversationScreen() {
       { conversationId, participantIds: selectedFriendIds },
       {
         onSuccess: () => setSelectedFriendIds([]),
-        onError: () => Alert.alert("Couldn't add them", "Please try again."),
+        onError: () => Alert.alert(t("chat.addFailed"), t("common.tryAgain")),
       },
     );
   };
 
   const handleRemove = (participantId: string, name: string) => {
     if (!conversationId) return;
-    Alert.alert("Remove from chat?", `${name} will no longer see this conversation.`, [
-      { text: "Cancel", style: "cancel" },
+    Alert.alert(t("chat.removeTitle"), t("chat.removeBody", { name }), [
+      { text: t("common.cancel"), style: "cancel" },
       {
-        text: "Remove",
+        text: t("common.remove"),
         style: "destructive",
         onPress: () =>
           removeParticipant.mutate(
             { conversationId, participantId },
-            { onError: () => Alert.alert("Couldn't remove them", "Please try again.") },
+            { onError: () => Alert.alert(t("chat.removeFailed"), t("common.tryAgain")) },
           ),
       },
     ]);
@@ -702,14 +702,14 @@ export default function ChatConversationScreen() {
   const handleLeave = () => {
     if (!conversationId) return;
     Alert.alert(
-      isGroup ? "Leave chat?" : "Delete chat?",
+      isGroup ? t("chat.leaveTitle") : t("chat.deleteTitle"),
       isGroup
-        ? "You will stop receiving messages from this chat."
-        : "This deletes the conversation and its messages for both of you.",
+        ? t("chat.leaveBody")
+        : t("chat.deleteBody"),
       [
-        { text: "Cancel", style: "cancel" },
+        { text: t("common.cancel"), style: "cancel" },
         {
-          text: isGroup ? "Leave" : "Delete",
+          text: isGroup ? t("chat.leave") : t("common.delete"),
           style: "destructive",
           onPress: () =>
             leaveConversation.mutate(conversationId, {
@@ -717,7 +717,7 @@ export default function ChatConversationScreen() {
                 setManageOpen(false);
                 router.replace("/(tabs)/friends");
               },
-              onError: () => Alert.alert("Couldn't update the chat", "Please try again."),
+              onError: () => Alert.alert(t("chat.updateFailed"), t("common.tryAgain")),
             }),
         },
       ],
@@ -805,7 +805,7 @@ export default function ChatConversationScreen() {
           >
             {item.reply_to_id ? (
               <QuotedMessage
-                label={quoted ? senderLabel(quoted) : "Message"}
+                label={quoted ? senderLabel(quoted) : t("chat.messagePlaceholder")}
                 text={quoted ? messagePreview(quoted) : t("chat.attachmentPreview")}
                 mine={mine}
                 onBubbleColor={onBubbleColor}
@@ -905,7 +905,7 @@ export default function ChatConversationScreen() {
             />
             <IconButton
               icon="settings-outline"
-              label="Chat details"
+              label={t("chat.details")}
               onPress={() => {
                 setTitleDraft(conversation?.title ?? "");
                 setManageOpen(true);
@@ -996,7 +996,7 @@ export default function ChatConversationScreen() {
                 style={{ alignSelf: "center", paddingVertical: spacing.md }}
               >
                 <AppText variant="caption" tone="primary">
-                  Load earlier messages
+                  {t("chat.loadEarlier")}
                 </AppText>
               </Pressable>
             ) : null
@@ -1011,7 +1011,7 @@ export default function ChatConversationScreen() {
                 <AppText variant="callout" tone="secondary">
                   {search
                     ? t("chat.noMatches")
-                    : "No messages yet. Say hello."}
+                    : t("chat.sayHello")}
                 </AppText>
               </View>
             )
@@ -1040,7 +1040,7 @@ export default function ChatConversationScreen() {
         {typingLabel ? (
           <View style={{ paddingHorizontal: spacing.lg, paddingTop: 4 }}>
             <AppText variant="caption" tone="secondary">
-              {typingLabel} is typing…
+              {t("chat.typing", { name: typingLabel })}
             </AppText>
           </View>
         ) : null}
@@ -1114,7 +1114,7 @@ export default function ChatConversationScreen() {
                   {media.type.startsWith("image/") ? (
                     <Image
                       source={{ uri: media.uri }}
-                      accessibilityLabel={`Photo to send: ${media.name}`}
+                      accessibilityLabel={t("chat.photoToSend", { name: media.name })}
                       style={{
                         width: 64,
                         height: 64,
@@ -1149,7 +1149,7 @@ export default function ChatConversationScreen() {
                   )}
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={`Remove ${media.name}`}
+                    accessibilityLabel={t("common.removeItem", { name: media.name })}
                     onPress={() =>
                       setPendingMedia((current) =>
                         current.filter((_, position) => position !== index),
@@ -1220,7 +1220,7 @@ export default function ChatConversationScreen() {
             <>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Discard voice message"
+                accessibilityLabel={t("chat.discardVoice")}
                 onPress={voice.cancel}
                 hitSlop={6}
                 style={{
@@ -1258,7 +1258,7 @@ export default function ChatConversationScreen() {
               </View>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Send voice message"
+                accessibilityLabel={t("chat.sendVoice")}
                 onPress={sendVoiceMessage}
                 disabled={!voice.isRecording}
                 style={{
@@ -1463,11 +1463,11 @@ export default function ChatConversationScreen() {
       <Sheet
         visible={manageOpen}
         onClose={() => setManageOpen(false)}
-        title="Chat details"
+        title={t("chat.details")}
         subtitle={participantLabel}
         footer={
           <Button
-            label={isGroup ? "Leave chat" : "Delete chat"}
+            label={isGroup ? t("chat.leaveChat") : t("chat.deleteChat")}
             variant="danger"
             loading={leaveConversation.isPending}
             onPress={handleLeave}
@@ -1475,13 +1475,13 @@ export default function ChatConversationScreen() {
         }
       >
         <Field
-          label="Chat name"
+          label={t("chat.name")}
           value={titleDraft}
           onChangeText={setTitleDraft}
-          placeholder="e.g. Family plans"
+          placeholder={t("chat.namePlaceholder")}
         />
         <Button
-          label="Save name"
+          label={t("chat.saveName")}
           variant="secondary"
           loading={renameConversation.isPending}
           disabled={!conversationId || titleDraft === (conversation?.title ?? "")}
@@ -1491,7 +1491,7 @@ export default function ChatConversationScreen() {
               { conversationId, title: titleDraft },
               {
                 onError: () =>
-                  Alert.alert("Couldn't rename the chat", "Please try again."),
+                  Alert.alert(t("chat.renameFailed"), t("common.tryAgain")),
               },
             );
           }}
@@ -1585,7 +1585,7 @@ export default function ChatConversationScreen() {
           })}
         </View>
         <AppText variant="label" tone="secondary" style={{ marginBottom: 6 }}>
-          Members
+          {t("chat.membersTitle")}
         </AppText>
         <View style={{ marginBottom: spacing.xl }}>
           {conversation?.members.map((member) => (
@@ -1604,10 +1604,10 @@ export default function ChatConversationScreen() {
               <View style={{ flex: 1 }}>
                 <AppText variant="callout">
                   {member.display_name}
-                  {member.user_id === currentUserId ? " (you)" : ""}
+                  {member.user_id === currentUserId ? t("childSettings.you") : ""}
                 </AppText>
                 <AppText variant="caption" tone="secondary" numberOfLines={1}>
-                  {member.username ? `@${member.username}` : "DoPlan member"}
+                  {member.username ? `@${member.username}` : t("messages.member")}
                 </AppText>
               </View>
               {member.user_id !== currentUserId ? (
@@ -1625,7 +1625,7 @@ export default function ChatConversationScreen() {
               {member.user_id !== currentUserId && isGroup ? (
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={`Remove ${member.display_name}`}
+                  accessibilityLabel={t("common.removeItem", { name: member.display_name })}
                   onPress={() => handleRemove(member.user_id, member.display_name)}
                   hitSlop={8}
                 >
@@ -1637,11 +1637,11 @@ export default function ChatConversationScreen() {
         </View>
 
         <AppText variant="label" tone="secondary" style={{ marginBottom: 6 }}>
-          Add someone
+          {t("chat.addSomeone")}
         </AppText>
         {availableFriends.length === 0 ? (
           <AppText variant="footnote" tone="secondary">
-            All your friends are already in this chat.
+            {t("chat.everyoneAdded")}
           </AppText>
         ) : (
           <>
@@ -1675,7 +1675,11 @@ export default function ChatConversationScreen() {
               );
             })}
             <Button
-              label={`Add ${selectedFriendIds.length || ""}`.trim()}
+              label={
+                selectedFriendIds.length > 0
+                  ? t("chat.addCount", { count: `${selectedFriendIds.length}` })
+                  : t("common.add")
+              }
               variant="secondary"
               disabled={selectedFriendIds.length === 0}
               loading={addParticipants.isPending}

@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
   billingErrorKind,
-  billingErrorMessage,
-  billingMessageForKind,
+  billingErrorMessageKey,
+  billingMessageKeyForKind,
   isProCustomerInfo,
   periodCount,
   periodUnit,
@@ -123,8 +123,8 @@ describe("billing errors", () => {
   });
 
   test("cancellation stays silent and everything else has copy", () => {
-    assert.equal(billingErrorMessage({ code: "PURCHASE_CANCELLED_ERROR" }), null);
-    assert.match(billingErrorMessage({ code: "NETWORK_ERROR" }) ?? "", /offline/i);
-    assert.match(billingMessageForKind("pending") ?? "", /pending/i);
+    assert.equal(billingErrorMessageKey({ code: "PURCHASE_CANCELLED_ERROR" }), null);
+    assert.equal(billingErrorMessageKey({ code: "NETWORK_ERROR" }), "billing.network");
+    assert.equal(billingMessageKeyForKind("pending"), "billing.pending");
   });
 });

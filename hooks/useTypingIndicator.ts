@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
+import { translate } from "@/lib/i18n";
 
 const TYPING_TIMEOUT_MS = 3000;
 const TYPING_THROTTLE_MS = 1500;
@@ -33,7 +34,7 @@ export function useTypingIndicator(
 
       setTypingUsers((current) => ({
         ...current,
-        [typingUserId]: (payload?.name as string) || "Someone",
+        [typingUserId]: (payload?.name as string) || translate("chat.someone"),
       }));
 
       if (timeoutsRef.current[typingUserId]) {
@@ -71,7 +72,7 @@ export function useTypingIndicator(
     channelRef.current.send({
       type: "broadcast",
       event: "typing",
-      payload: { userId, name: displayName || "Someone" },
+      payload: { userId, name: displayName || "" },
     });
   }, [displayName, userId]);
 

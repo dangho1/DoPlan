@@ -2,6 +2,7 @@ import React from 'react'
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native'
 import { Colors } from '@/constants/Colors'
 import { useColorScheme } from '@/hooks/useColorScheme'
+import { useLanguage } from '@/lib/i18n'
 
 interface SettingsScreenProps {
   onBack?: () => void
@@ -9,6 +10,7 @@ interface SettingsScreenProps {
 
 export default function SettingsScreen({ onBack }: SettingsScreenProps) {
   const colorScheme = useColorScheme()
+  const { t } = useLanguage()
   const colors = Colors[colorScheme ?? 'light']
 
   return (
@@ -16,19 +18,16 @@ export default function SettingsScreen({ onBack }: SettingsScreenProps) {
       {onBack && (
         <View style={styles.header}>
           <TouchableOpacity onPress={onBack} style={styles.backButton}>
-            <Text style={[styles.backButtonText, { color: colors.tint }]}>‹ Back</Text>
+            <Text style={[styles.backButtonText, { color: colors.tint }]}>‹ {t("common.back")}</Text>
           </TouchableOpacity>
         </View>
       )}
       <View style={styles.content}>
         <Text style={[styles.title, { color: colors.text }]}>
-          Settings
+          {t("child.settings")}
         </Text>
         <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
-          Coming Soon...
-        </Text>
-        <Text style={[styles.description, { color: colors.textSecondary }]}>
-          This page will contain app settings and preferences.
+          {t("common.comingSoon")}
         </Text>
       </View>
     </View>
@@ -68,11 +67,5 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     marginBottom: 12,
     textAlign: 'center',
-  },
-  description: {
-    fontSize: 16,
-    textAlign: 'center',
-    lineHeight: 24,
-    maxWidth: 300,
   },
 })

@@ -1,0 +1,7 @@
+{
+  "ios": {
+    "NSContactsUsageDescription": "DoPlan importerar kontakter som du väljer, så att du slipper skriva in uppgifterna igen.",
+    "NSMicrophoneUsageDescription": "DoPlan använder mikrofonen för att spela in röstmeddelanden som du skickar i chatten.",
+    "NSPhotoLibraryUsageDescription": "DoPlan öppnar dina bilder så att du kan välja en att dela eller lägga till i en profil."
+  }
+}

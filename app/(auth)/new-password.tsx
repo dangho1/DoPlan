@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText, Button, Field, LogoMark } from "../../components/ui";
 import { useTheme } from "../../hooks/useTheme";
 import { useLanguage } from "../../lib/i18n";
+import { authErrorKey } from "../../lib/authErrors";
 import { supabase } from "../../lib/supabase";
 
 interface NewPasswordProps {
@@ -44,9 +45,9 @@ export default function NewPassword({ onSuccess, onBack }: NewPasswordProps) {
 
     if (error) {
       if (error.message.toLowerCase().includes("password")) {
-        setPasswordError(error.message);
+        setPasswordError(t(authErrorKey(error.message)));
       } else {
-        setFormError(error.message);
+        setFormError(t(authErrorKey(error.message)));
       }
       return;
     }

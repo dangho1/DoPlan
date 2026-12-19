@@ -245,7 +245,7 @@ export default function RootLayout() {
                 tone="secondary"
                 style={{ marginTop: 16 }}
               >
-                Getting your family organised…
+                {translate("app.loading")}
               </AppText>
             </View>
           </SafeAreaProvider>

@@ -14,6 +14,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText, Button, LogoMark } from "../../components/ui";
 import { useTheme } from "../../hooks/useTheme";
+import { authErrorKey } from "../../lib/authErrors";
 import { supabase } from "../../lib/supabase";
 
 interface WelcomeScreenProps {
@@ -35,8 +36,8 @@ export default function WelcomeScreen({ onEmailSignUp, onLogin }: WelcomeScreenP
       const isAvailable = await AppleAuthentication.isAvailableAsync();
       if (!isAvailable) {
         Alert.alert(
-          "Apple sign in unavailable",
-          "Apple sign in only works on supported Apple devices.",
+          t("auth.appleUnavailable"),
+          t("auth.appleUnavailableBody"),
         );
         return;
       }
@@ -49,7 +50,7 @@ export default function WelcomeScreen({ onEmailSignUp, onLogin }: WelcomeScreenP
       });
 
       if (!credential.identityToken) {
-        Alert.alert("Apple sign in failed", "Apple did not return a sign-in token. Try again.");
+        Alert.alert(t("auth.appleFailed"), t("auth.appleNoToken"));
         return;
       }
 
@@ -59,7 +60,7 @@ export default function WelcomeScreen({ onEmailSignUp, onLogin }: WelcomeScreenP
       });
 
       if (error) {
-        Alert.alert("Apple sign in failed", error.message);
+        Alert.alert(t("auth.appleFailed"), t(authErrorKey(error.message)));
         return;
       }
 
@@ -80,8 +81,8 @@ export default function WelcomeScreen({ onEmailSignUp, onLogin }: WelcomeScreenP
       const code = error instanceof Error ? (error as Error & { code?: string }).code : undefined;
       if (code !== "ERR_REQUEST_CANCELED") {
         Alert.alert(
-          "Apple sign in failed",
-          error instanceof Error ? error.message : "Something went wrong. Try again.",
+          t("auth.appleFailed"),
+          t(authErrorKey(error instanceof Error ? error.message : "")),
         );
       }
     } finally {

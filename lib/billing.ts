@@ -5,6 +5,7 @@
  * error mapping) pure means they can be unit tested in `node:test` without a
  * simulator, and the paywall never has to know RevenueCat's object model.
  */
+import type { TranslationKey } from "./i18n";
 
 /** Entitlement configured in the RevenueCat dashboard. Keep in sync there. */
 export const PRO_ENTITLEMENT_ID = "pro";
@@ -200,24 +201,22 @@ export function billingErrorKind(error: unknown): BillingErrorKind {
   return "unknown";
 }
 
-/** Turns a RevenueCat error into a message the paywall can show. */
-export function billingErrorMessage(error: unknown): string | null {
-  return billingMessageForKind(billingErrorKind(error));
+/** Turns a RevenueCat error into the text key the paywall can show. */
+export function billingErrorMessageKey(error: unknown): TranslationKey | null {
+  return billingMessageKeyForKind(billingErrorKind(error));
 }
 
-const BILLING_MESSAGES: Record<BillingErrorKind, string | null> = {
+const BILLING_MESSAGE_KEYS: Record<BillingErrorKind, TranslationKey | null> = {
   cancelled: null,
-  network: "You appear to be offline. Check your connection and try again.",
-  pending:
-    "Your payment is pending approval. Pro unlocks as soon as the store confirms it.",
-  alreadyOwned: "This subscription is already on your account. Tap Restore purchases.",
-  notAllowed:
-    "Purchases aren't available on this device right now. Please try again later.",
-  store: "The App Store couldn't load this plan. Please try again in a moment.",
-  unknown: "Something went wrong with the purchase. Please try again.",
+  network: "billing.network",
+  pending: "billing.pending",
+  alreadyOwned: "billing.alreadyOwned",
+  notAllowed: "billing.notAllowed",
+  store: "billing.store",
+  unknown: "billing.unknown",
 };
 
 /** Same messages, for the already-classified result returned by the provider. */
-export function billingMessageForKind(kind: BillingErrorKind): string | null {
-  return BILLING_MESSAGES[kind];
+export function billingMessageKeyForKind(kind: BillingErrorKind): TranslationKey | null {
+  return BILLING_MESSAGE_KEYS[kind];
 }

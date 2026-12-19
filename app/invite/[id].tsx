@@ -14,6 +14,7 @@ import {
   useRespondChildInvite,
 } from "@/hooks/queries/useChildInvites";
 import { useTheme } from "@/hooks/useTheme";
+import { useLanguage } from "@/lib/i18n";
 
 /**
  * Universal-link landing page for `/invite/<id>` (DOP-118). Accepting here is
@@ -21,6 +22,7 @@ import { useTheme } from "@/hooks/useTheme";
  * in account is the invitee.
  */
 export default function InviteScreen() {
+  const { t } = useLanguage();
   const router = useRouter();
   const { colors, spacing } = useTheme();
   const { id } = useLocalSearchParams<{ id?: string }>();
@@ -41,7 +43,7 @@ export default function InviteScreen() {
 
   return (
     <Screen>
-      <ScreenHeader title="Invitation" showBack onBack={() => router.back()} />
+      <ScreenHeader title={t("invite.title")} showBack onBack={() => router.back()} />
 
       <View style={{ flex: 1, justifyContent: "center", paddingHorizontal: spacing.xl }}>
         {isLoading ? (
@@ -62,19 +64,19 @@ export default function InviteScreen() {
               <Ionicons name="people-outline" size={26} color={colors.primary} />
             </View>
             <AppText variant="headline">
-              {invite.inviter_name} invited you
+              {t("home.invited", { name: invite.inviter_name })}
             </AppText>
             <AppText variant="body" tone="secondary" style={{ marginTop: spacing.xs }}>
-              Share {invite.child_name}&apos;s calendar, expenses and custody plan.
+              {t("invite.body", { name: invite.child_name })}
             </AppText>
             <Button
-              label="Accept invitation"
+              label={t("invite.accept")}
               loading={respond.isPending}
               onPress={() => handleRespond(true)}
               style={{ marginTop: spacing.xl }}
             />
             <Button
-              label="Decline"
+              label={t("messages.decline")}
               variant="ghost"
               disabled={respond.isPending}
               onPress={() => handleRespond(false)}
@@ -83,14 +85,12 @@ export default function InviteScreen() {
           </Card>
         ) : (
           <Card>
-            <AppText variant="subhead">This invitation isn&apos;t available</AppText>
+            <AppText variant="subhead">{t("invite.unavailable")}</AppText>
             <AppText variant="body" tone="secondary" style={{ marginTop: spacing.xs }}>
-              It was already answered, cancelled, or belongs to a different
-              account. Sign in with the address that received the invite and try
-              again.
+              {t("invite.unavailableBody")}
             </AppText>
             <Button
-              label="Go home"
+              label={t("common.goHome")}
               variant="secondary"
               onPress={() => router.replace("/(tabs)")}
               style={{ marginTop: spacing.lg }}

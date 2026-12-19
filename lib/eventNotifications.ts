@@ -15,7 +15,6 @@ type EventAlertMap = Record<
 >;
 
 export type EventAlertOption = {
-  label: string;
   minutesBefore: number | null;
 };
 
@@ -42,17 +41,17 @@ export function formatAlertLabel(minutesBefore: number | null): string {
 }
 
 export const EVENT_ALERT_OPTIONS: EventAlertOption[] = [
-  { label: "None", minutesBefore: null },
-  { label: "At time of event", minutesBefore: 0 },
-  { label: "5 minutes before", minutesBefore: 5 },
-  { label: "10 minutes before", minutesBefore: 10 },
-  { label: "15 minutes before", minutesBefore: 15 },
-  { label: "30 minutes before", minutesBefore: 30 },
-  { label: "1 hour before", minutesBefore: 60 },
-  { label: "2 hours before", minutesBefore: 120 },
-  { label: "1 day before", minutesBefore: 1440 },
-  { label: "2 days before", minutesBefore: 2880 },
-  { label: "1 week before", minutesBefore: 10080 },
+  { minutesBefore: null },
+  { minutesBefore: 0 },
+  { minutesBefore: 5 },
+  { minutesBefore: 10 },
+  { minutesBefore: 15 },
+  { minutesBefore: 30 },
+  { minutesBefore: 60 },
+  { minutesBefore: 120 },
+  { minutesBefore: 1440 },
+  { minutesBefore: 2880 },
+  { minutesBefore: 10080 },
 ];
 
 let didInitNotificationConfig = false;
@@ -92,7 +91,7 @@ const ensureNotificationPermission = async () => {
 
     if (Platform.OS === "android") {
       await Notifications.setNotificationChannelAsync("event-alerts", {
-        name: "Event alerts",
+        name: translate("notifications.channelEvents"),
         importance: Notifications.AndroidImportance.HIGH,
       });
     }
@@ -272,7 +271,7 @@ export const scheduleEventAlert = async ({
 
   const notificationId = await Notifications.scheduleNotificationAsync({
     content: {
-      title: `Upcoming event for ${childName}`,
+      title: translate("notifications.eventTitle", { name: childName }),
       body: title,
       sound: true,
       data: { eventId, startTimeISO },
@@ -344,8 +343,8 @@ export const scheduleActivityAlert = async ({
 
   const notificationId = await Notifications.scheduleNotificationAsync({
     content: {
-      title: `${title} for ${childName}`,
-      body: "Recurring activity",
+      title: translate("notifications.activityTitle", { activity: title, name: childName }),
+      body: translate("notifications.activityBody"),
       sound: true,
       data: { activityId, startTimeISO },
     },

@@ -137,7 +137,7 @@ const expandRule = (
   return occurrences;
 };
 
-export function parseIcs(text: string): ImportedEvent[] {
+export function parseIcs(text: string, fallbackName = "Imported event"): ImportedEvent[] {
   const lines = unfold(text);
   const events: ImportedEvent[] = [];
 
@@ -164,7 +164,7 @@ export function parseIcs(text: string): ImportedEvent[] {
       // All-day events (no DTEND time) become the whole day.
       if (!end) end = new Date(start.getTime() + durationMs);
 
-      const name = current.SUMMARY?.trim() || "Imported event";
+      const name = current.SUMMARY?.trim() || fallbackName;
       const location = current.LOCATION?.trim() || null;
       const notes = current.DESCRIPTION?.trim() || null;
 

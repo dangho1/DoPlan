@@ -19,6 +19,7 @@ import {
   ScreenHeader,
   Sheet,
 } from "../../../components/ui";
+import { useLanguage } from "@/lib/i18n";
 
 interface ContactsProps {
   childName?: string;
@@ -27,6 +28,7 @@ interface ContactsProps {
 }
 
 export default function Contacts({ childName, childId, onBack }: ContactsProps) {
+  const { t } = useLanguage();
   const router = useRouter();
   const { colors, spacing, radius } = useTheme();
   const insets = useSafeAreaInsets();
@@ -102,7 +104,7 @@ export default function Contacts({ childName, childId, onBack }: ContactsProps) 
 
   const handleSave = () => {
     if (!name.trim()) {
-      setError("Add a name.");
+      setError(t("contacts.nameRequired"));
       return;
     }
     if (!userId) return;
@@ -125,7 +127,7 @@ export default function Contacts({ childName, childId, onBack }: ContactsProps) 
           setOpen(false);
           resetForm();
         },
-        onError: () => setError("Couldn't save this contact. Try again."),
+        onError: () => setError(t("contacts.saveFailed")),
       },
     );
   };
@@ -138,8 +140,8 @@ export default function Contacts({ childName, childId, onBack }: ContactsProps) 
       const permission = await PhoneContacts.requestPermissionsAsync();
       if (permission.status !== "granted") {
         Alert.alert(
-          "Contacts access needed",
-          "Allow contact access in the system settings to import people.",
+          t("contacts.accessTitle"),
+          t("contacts.accessBody"),
         );
         return;
       }
@@ -164,7 +166,7 @@ export default function Contacts({ childName, childId, onBack }: ContactsProps) 
       setSelectedPhones(new Set());
       setSyncOpen(true);
     } catch {
-      Alert.alert("Couldn't open contacts", "Please try again.");
+      Alert.alert(t("contacts.openFailed"), t("common.tryAgain"));
     } finally {
       setImporting(false);
     }
@@ -197,18 +199,18 @@ export default function Contacts({ childName, childId, onBack }: ContactsProps) 
       {
         onSuccess: (imported) => {
           setSyncOpen(false);
-          if (imported === 0) Alert.alert("These contacts are already saved.");
+          if (imported === 0) Alert.alert(t("contacts.alreadySaved"));
         },
-        onError: () => Alert.alert("Couldn't import contacts", "Please try again."),
+        onError: () => Alert.alert(t("contacts.importFailed"), t("common.tryAgain")),
       },
     );
   };
 
   const confirmDelete = (contact: Contact) => {
-    Alert.alert("Delete contact?", `${contact.name} will be removed from ${resolvedChildName}'s contacts.`, [
-      { text: "Cancel", style: "cancel" },
+    Alert.alert(t("contacts.deleteTitle"), t("contacts.deleteBody", { name: contact.name, child: resolvedChildName }), [
+      { text: t("common.cancel"), style: "cancel" },
       {
-        text: "Delete",
+        text: t("common.delete"),
         style: "destructive",
         onPress: () => deleteContact.mutate(contact.id),
       },
@@ -216,15 +218,15 @@ export default function Contacts({ childName, childId, onBack }: ContactsProps) 
   };
 
   const call = (number: string) =>
-    Linking.openURL(`tel:${number}`).catch(() => Alert.alert("Couldn't start a call"));
+    Linking.openURL(`tel:${number}`).catch(() => Alert.alert(t("contacts.callFailed")));
 
   const mail = (address: string) =>
-    Linking.openURL(`mailto:${address}`).catch(() => Alert.alert("Couldn't open email"));
+    Linking.openURL(`mailto:${address}`).catch(() => Alert.alert(t("contacts.emailFailed")));
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.canvas, paddingTop: insets.top }}>
       <ScreenHeader
-        title="Contacts"
+        title={t("contacts.title")}
         subtitle={resolvedChildName || undefined}
         showBack
         onBack={handleBack}
@@ -232,11 +234,11 @@ export default function Contacts({ childName, childId, onBack }: ContactsProps) 
           <View style={{ flexDirection: "row", gap: spacing.sm }}>
             <IconButton
               icon="download-outline"
-              label="Import from phone contacts"
+              label={t("contacts.importLabel")}
               onPress={importFromPhone}
               disabled={importing}
             />
-            <IconButton icon="add" label="Add contact" onPress={openAdd} filled />
+            <IconButton icon="add" label={t("contacts.add")} onPress={openAdd} filled />
           </View>
         }
       />
@@ -244,7 +246,7 @@ export default function Contacts({ childName, childId, onBack }: ContactsProps) 
       {isLoading ? (
         <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
           <AppText variant="callout" tone="secondary">
-            Loading contacts…
+            {t("contacts.loading")}
           </AppText>
         </View>
       ) : (
@@ -264,7 +266,7 @@ export default function Contacts({ childName, childId, onBack }: ContactsProps) 
               label=""
               value={search}
               onChangeText={setSearch}
-              placeholder="Search contacts"
+              placeholder={t("contacts.search")}
               icon="search-outline"
               autoCapitalize="none"
               containerStyle={{ marginBottom: spacing.md }}
@@ -274,16 +276,20 @@ export default function Contacts({ childName, childId, onBack }: ContactsProps) 
           {contacts.length === 0 ? (
             <EmptyState
               icon="people-outline"
-              title="No contacts yet"
-              message={`Keep ${resolvedChildName ? `${resolvedChildName}'s ` : ""}teachers, coaches and doctors in one place.`}
-              actionLabel="Add a contact"
+              title={t("contacts.emptyTitle")}
+              message={
+                resolvedChildName
+                  ? t("contacts.emptyMessageNamed", { name: resolvedChildName })
+                  : t("contacts.emptyMessage")
+              }
+              actionLabel={t("contacts.emptyAction")}
               onAction={openAdd}
             />
           ) : visibleContacts.length === 0 ? (
             <EmptyState
               icon="search-outline"
-              title="No matches"
-              message="Try a different name, role or phone number."
+              title={t("contacts.noMatches")}
+              message={t("contacts.noMatchesMessage")}
             />
           ) : (
             visibleContacts.map((contact) => (
@@ -310,10 +316,10 @@ export default function Contacts({ childName, childId, onBack }: ContactsProps) 
                       </AppText>
                     ) : null}
                   </View>
-                  <IconButton icon="pencil" label={`Edit ${contact.name}`} onPress={() => openEdit(contact)} size={18} />
+                  <IconButton icon="pencil" label={t("common.editItem", { name: contact.name })} onPress={() => openEdit(contact)} size={18} />
                   <IconButton
                     icon="trash-outline"
-                    label={`Delete ${contact.name}`}
+                    label={t("common.deleteItem", { name: contact.name })}
                     onPress={() => confirmDelete(contact)}
                     size={18}
                     tint={colors.danger}
@@ -336,7 +342,7 @@ export default function Contacts({ childName, childId, onBack }: ContactsProps) 
                     {contact.phone_number ? (
                       <Pressable
                         accessibilityRole="button"
-                        accessibilityLabel={`Call ${contact.phone_number}`}
+                        accessibilityLabel={t("contacts.call", { number: contact.phone_number })}
                         onPress={() => call(contact.phone_number!)}
                         style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}
                       >
@@ -349,7 +355,7 @@ export default function Contacts({ childName, childId, onBack }: ContactsProps) 
                     {contact.email ? (
                       <Pressable
                         accessibilityRole="button"
-                        accessibilityLabel={`Email ${contact.email}`}
+                        accessibilityLabel={t("contacts.emailTo", { address: contact.email })}
                         onPress={() => mail(contact.email!)}
                         style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}
                       >
@@ -362,7 +368,7 @@ export default function Contacts({ childName, childId, onBack }: ContactsProps) 
                     {contact.address ? (
                       <Pressable
                         accessibilityRole="link"
-                        accessibilityLabel={`Open map for ${contact.address}`}
+                        accessibilityLabel={t("contacts.openMap", { address: contact.address })}
                         onPress={() =>
                           Linking.openURL(
                             `https://maps.apple.com/?q=${encodeURIComponent(contact.address!)}`,
@@ -401,63 +407,63 @@ export default function Contacts({ childName, childId, onBack }: ContactsProps) 
       <Sheet
         visible={open}
         onClose={() => setOpen(false)}
-        title={editing ? "Edit contact" : "New contact"}
+        title={editing ? t("contacts.editTitle") : t("contacts.newTitle")}
         subtitle={resolvedChildName || undefined}
         footer={
           <Button
-            label={editing ? "Save changes" : "Add contact"}
+            label={editing ? t("contacts.saveChanges") : t("contacts.add")}
             loading={saveContact.isPending}
             onPress={handleSave}
           />
         }
       >
         <Field
-          label="Name"
+          label={t("common.name")}
           value={name}
           onChangeText={(value) => {
             setName(value);
             setError(null);
           }}
           error={error}
-          placeholder="e.g. Ms. Johnson"
+          placeholder={t("contacts.namePlaceholder")}
           autoCapitalize="words"
           autoFocus={!editing}
         />
         <Field
-          label="Role"
+          label={t("contacts.role")}
           value={role}
           onChangeText={setRole}
-          placeholder="Teacher, coach, doctor…"
+          placeholder={t("contacts.rolePlaceholder")}
           autoCapitalize="sentences"
         />
         <Field
-          label="Phone"
+          label={t("contacts.phone")}
           value={phone}
           onChangeText={setPhone}
-          placeholder="Optional"
+          placeholder={t("common.optional")}
           keyboardType="phone-pad"
         />
         <Field
-          label="Email"
+          label={t("contacts.email")}
           value={email}
           onChangeText={setEmail}
-          placeholder="Optional"
+          placeholder={t("common.optional")}
           keyboardType="email-address"
           autoCapitalize="none"
           autoCorrect={false}
         />
         <Field
-          label="Address"
+          label={t("contacts.address")}
           value={address}
           onChangeText={setAddress}
-          placeholder="Optional"
+          placeholder={t("common.optional")}
           autoCapitalize="words"
         />
         <Field
-          label="Notes"
+          label={t("contacts.notes")}
           value={notes}
           onChangeText={setNotes}
-          placeholder="Anything worth remembering"
+          placeholder={t("contacts.notesPlaceholder")}
           multiline
         />
       </Sheet>
@@ -465,11 +471,19 @@ export default function Contacts({ childName, childId, onBack }: ContactsProps) 
       <Sheet
         visible={syncOpen}
         onClose={() => setSyncOpen(false)}
-        title="Import from phone"
-        subtitle={`${selectedPhones.size} selected`}
+        title={t("contacts.importTitle")}
+        subtitle={
+          selectedPhones.size === 1
+            ? t("contacts.oneSelected")
+            : t("contacts.selected", { count: `${selectedPhones.size}` })
+        }
         footer={
           <Button
-            label={`Import ${selectedPhones.size} ${selectedPhones.size === 1 ? "contact" : "contacts"}`}
+            label={
+              selectedPhones.size === 1
+                ? t("contacts.importOne")
+                : t("contacts.importMany", { count: `${selectedPhones.size}` })
+            }
             loading={importContacts.isPending}
             disabled={selectedPhones.size === 0}
             onPress={importSelected}
@@ -478,7 +492,7 @@ export default function Contacts({ childName, childId, onBack }: ContactsProps) 
       >
         {phoneContacts.length === 0 ? (
           <AppText variant="footnote" tone="secondary">
-            No contacts found on this device.
+            {t("contacts.noneOnDevice")}
           </AppText>
         ) : (
           <ScrollView style={{ maxHeight: 420 }} showsVerticalScrollIndicator={false}>

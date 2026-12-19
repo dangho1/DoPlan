@@ -1,4 +1,5 @@
 import type { ImagePickerAsset } from "expo-image-picker";
+import { translate } from "@/lib/i18n";
 
 /**
  * Avatar/image upload guardrails (DOP-110).
@@ -39,15 +40,15 @@ export class ImageUploadError extends Error {
 export function describeImageUploadError(error: unknown): string {
   if (error instanceof ImageUploadError) {
     if (error.reason === "too-large") {
-      return "That photo is too large (8 MB max). Try a smaller one, or take a new photo.";
+      return translate("upload.tooLarge");
     }
     if (error.reason === "unsupported-type") {
-      return "That file type isn't supported. Use a JPEG, PNG or HEIC photo.";
+      return translate("upload.unsupported");
     }
-    return "Couldn't read that photo. Try another one.";
+    return translate("upload.unreadable");
   }
 
-  return "Couldn't upload the photo. Please try again.";
+  return translate("upload.failed");
 }
 
 export async function prepareImageUpload(

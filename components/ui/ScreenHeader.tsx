@@ -5,6 +5,7 @@ import { useNavigation } from "@react-navigation/native";
 import { useRouter } from "expo-router";
 import { useTheme } from "@/hooks/useTheme";
 import { AppText } from "./AppText";
+import { useLanguage } from "@/lib/i18n";
 
 interface ScreenHeaderProps {
   title: string;
@@ -41,6 +42,7 @@ export function ScreenHeader({
   large = false,
   style,
 }: ScreenHeaderProps) {
+  const { t } = useLanguage();
   const { colors, spacing } = useTheme();
   const router = useRouter();
   const navigation = useNavigation();
@@ -80,7 +82,7 @@ export function ScreenHeader({
       {showBack ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Go back"
+          accessibilityLabel={t("common.goBack")}
           onPress={handleBack}
           hitSlop={12}
           style={({ pressed }) => ({

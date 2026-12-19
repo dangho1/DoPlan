@@ -10,7 +10,7 @@ import React, {
 import { AppState, Linking } from "react-native";
 import type { CustomerInfo, PurchasesOffering, PurchasesPackage } from "react-native-purchases";
 import {
-  billingErrorMessage,
+  billingErrorMessageKey,
   billingErrorKind,
   isProCustomerInfo,
   proStatusFromCustomerInfo,
@@ -368,4 +368,4 @@ export function useSubscription(): SubscriptionContextValue {
 }
 
 /** Re-exported so the paywall can show the same friendly error text. */
-export { billingErrorMessage };
+export { billingErrorMessageKey };

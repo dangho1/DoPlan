@@ -84,11 +84,11 @@ export default function NotificationSettingsScreen() {
     if (!granted) {
       await refreshPermission();
       Alert.alert(
-        "Notifications are blocked",
-        "Allow notifications for DoPlan in the system settings, then come back here.",
+        t("notifications.blockedTitle"),
+        t("notifications.blockedBody"),
         [
-          { text: "Not now", style: "cancel" },
-          { text: "Open settings", onPress: () => Linking.openSettings() },
+          { text: t("chat.notNow"), style: "cancel" },
+          { text: t("chat.openSettings"), onPress: () => Linking.openSettings() },
         ],
       );
       return;
@@ -144,7 +144,7 @@ export default function NotificationSettingsScreen() {
               </AppText>
             </View>
             <Switch
-              accessibilityLabel="Push notifications"
+              accessibilityLabel={t("notifications.pushLabel")}
               value={preferences?.push_enabled ?? true}
               onValueChange={handlePushToggle}
               trackColor={{ true: colors.primary, false: colors.lineStrong }}
@@ -163,7 +163,7 @@ export default function NotificationSettingsScreen() {
               </AppText>
             </View>
             <Switch
-              accessibilityLabel="Event reminders"
+              accessibilityLabel={t("notifications.remindersLabel")}
               value={preferences?.event_alerts_enabled ?? true}
               onValueChange={handleEventAlertsToggle}
               trackColor={{ true: colors.primary, false: colors.lineStrong }}
@@ -235,7 +235,7 @@ export default function NotificationSettingsScreen() {
 
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Refresh permission status"
+          accessibilityLabel={t("notifications.refreshPermission")}
           onPress={refreshPermission}
           style={{ alignSelf: "center", paddingVertical: spacing.lg }}
         >

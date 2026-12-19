@@ -3,6 +3,13 @@ import { searchProfiles } from '@/lib/profileSearch'
 import type { FriendRequest, FriendWithMessages } from '@/lib/types'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
+/** There is already a friendship row between the two people. */
+export class FriendshipExistsError extends Error {
+  constructor(readonly status: string | null) {
+    super('friendship-exists')
+  }
+}
+
 export function useFriends(userId: string | undefined) {
   return useQuery({
     queryKey: ['friends', userId],
@@ -187,7 +194,7 @@ export function useSendFriendRequest(userId: string | undefined) {
         .single()
 
       if (existing) {
-        throw new Error(`Already have a ${existing.status} friendship with this user`)
+        throw new FriendshipExistsError(existing.status)
       }
 
       const { error } = await supabase.from('friendships').insert({

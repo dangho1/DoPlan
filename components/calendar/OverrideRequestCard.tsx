@@ -47,7 +47,10 @@ export function OverrideRequestCard({
     ? day.toLocaleDateString(locale, { weekday: "short", day: "numeric", month: "short" })
     : request.date;
 
-  const assignee = getOverrideAssignee(request, nameOf);
+  const assignee = getOverrideAssignee(
+    request,
+    (userId) => nameOf(userId) ?? t("child.guardian"),
+  );
   const who = assignee.kind === "none" ? t("custody.noOne") : assignee.name;
   const windowLabel =
     request.start_time && request.end_time

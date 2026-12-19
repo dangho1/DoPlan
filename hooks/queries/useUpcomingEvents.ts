@@ -7,6 +7,7 @@ import {
 import { fetchOccurrenceExceptions } from '@/lib/calendar/exceptionsApi'
 import { activityOccursOnDate, formatLocalDateKey } from '@/lib/calendar/utils'
 import { useQuery } from '@tanstack/react-query'
+import { translate } from '@/lib/i18n'
 
 // How many days ahead to expand recurring activities into individual occurrences.
 // Keeps the "rolling" upcoming list populated even for children whose only
@@ -159,7 +160,7 @@ export function useUpcomingEvents(childId: string | undefined) {
         (eventsResult.data ?? []) as RawCalendarEvent[]
       ).map((event) => ({
         id: event.id,
-        activityName: event.activity_name || 'Untitled event',
+        activityName: event.activity_name || translate("event.untitled"),
         startTime: new Date(event.start_time),
         endTime: new Date(event.end_time),
         isRecurring: false,

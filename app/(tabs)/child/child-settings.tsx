@@ -439,14 +439,14 @@ export default function ChildSettings({
               }}
             >
               <AppText variant="caption" tone="secondary">
-                Auto
+                {t("childSettings.auto")}
               </AppText>
             </Pressable>
             {CHILD_COLOR_SWATCHES.map((swatch) => (
               <Pressable
                 key={swatch}
                 accessibilityRole="button"
-                accessibilityLabel={`Colour ${swatch}`}
+                accessibilityLabel={t("childSettings.colourOption", { colour: swatch })}
                 accessibilityState={{ selected: childColor === swatch }}
                 onPress={() => handleSelectChildColor(swatch)}
                 disabled={savingColor}
@@ -585,7 +585,7 @@ export default function ChildSettings({
 
         <Section title={t("childSettings.removeChild")}>
           <Button
-            label={`Delete ${currentChildName}`}
+            label={t("common.deleteItem", { name: currentChildName })}
             variant="danger"
             icon="trash-outline"
             loading={deleteChild.isPending}

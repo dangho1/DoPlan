@@ -7,6 +7,7 @@ import { ImageViewer } from "@/components/chat/ImageViewer";
 import { useTheme } from "@/hooks/useTheme";
 import type { Message } from "@/lib/types";
 import { supabase } from "@/lib/supabase";
+import { useLanguage } from "@/lib/i18n";
 
 /**
  * Attachment inside a chat bubble (DOP-112). The bucket is private, so the
@@ -23,6 +24,7 @@ export function AttachmentMessage({
   /** Text colour on your own bubble when the chat has a theme (DOP-137). */
   onBubbleColor?: string;
 }) {
+  const { t } = useLanguage();
   const { colors, radius, spacing } = useTheme();
   const [signedUrl, setSignedUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
@@ -64,7 +66,7 @@ export function AttachmentMessage({
   }
 
   const isImage = (message.attachment_type ?? "").startsWith("image/");
-  const name = message.attachment_name || "Attachment";
+  const name = message.attachment_name || t("chat.attachmentPreview");
 
   const openFile = async () => {
     if (!signedUrl) return;
@@ -81,8 +83,8 @@ export function AttachmentMessage({
       <>
         <Pressable
           accessibilityRole="imagebutton"
-          accessibilityLabel={`Open image ${name}`}
-          accessibilityHint="Shows the image full screen"
+          accessibilityLabel={t("chat.openImage", { name })}
+          accessibilityHint={t("chat.openImageHint")}
           onPress={() => signedUrl && setViewerUrl(signedUrl)}
           disabled={!signedUrl}
           style={{ marginBottom: message.content ? spacing.sm : 0 }}
@@ -129,7 +131,7 @@ export function AttachmentMessage({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`Open file ${name}`}
+      accessibilityLabel={t("chat.openFile", { name })}
       onPress={openFile}
       disabled={!signedUrl}
       style={{
@@ -179,6 +181,7 @@ function VoicePlayer({
   textColor: string;
   hasText: boolean;
 }) {
+  const { t } = useLanguage();
   const { spacing } = useTheme();
   const player = useAudioPlayer(url ? { uri: url } : null);
   const status = useAudioPlayerStatus(player);
@@ -199,7 +202,7 @@ function VoicePlayer({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={status.playing ? "Pause voice message" : "Play voice message"}
+      accessibilityLabel={status.playing ? t("chat.pauseVoice") : t("chat.playVoice")}
       onPress={toggle}
       disabled={!ready}
       style={{

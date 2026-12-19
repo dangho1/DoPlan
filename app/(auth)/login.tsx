@@ -5,6 +5,7 @@ import { KeyboardAwareScrollView, KeyboardToolbar } from "react-native-keyboard-
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText, Button, DateField, Field, LogoMark } from "../../components/ui";
 import { useTheme } from "../../hooks/useTheme";
+import { authErrorKey } from "../../lib/authErrors";
 import { useLanguage } from "../../lib/i18n";
 import { supabase } from "../../lib/supabase";
 import { getAuthRedirectUrl } from "../../lib/authRedirect";
@@ -139,10 +140,7 @@ export default function AuthForm({
     }
 
     setErrors({
-      password: error.message.toLowerCase().includes("password")
-        ? error.message
-        : undefined,
-      email: error.message.toLowerCase().includes("password") ? undefined : error.message,
+      [normalized.includes("password") ? "password" : "email"]: t(authErrorKey(error.message)),
     });
   }
 
@@ -181,7 +179,7 @@ export default function AuthForm({
       if (error.message.toLowerCase().includes("already registered")) {
         setErrors({ email: t("auth.emailRegistered") });
       } else {
-        Alert.alert(t("auth.createFailed"), error.message);
+        Alert.alert(t("auth.createFailed"), t(authErrorKey(error.message)));
       }
       return;
     }

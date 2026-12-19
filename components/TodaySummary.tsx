@@ -116,7 +116,7 @@ function DaySummary({
             )}
             {item.events.length > 3 ? (
               <AppText variant="caption" tone="muted">
-                +{item.events.length - 3} more
+                {t("common.more", { count: `${item.events.length - 3}` })}
               </AppText>
             ) : null}
             {item.custodyLabel ? (

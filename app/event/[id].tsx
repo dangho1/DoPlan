@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import { getLocale } from "@/lib/i18n";
+import { getLocale, useLanguage } from "@/lib/i18n";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useEffect, useState } from "react";
 import { ActivityIndicator, View } from "react-native";
@@ -26,6 +26,7 @@ type SharedEvent = {
 
 /** Universal-link landing page for `/event/<id>` (DOP-118). */
 export default function SharedEventScreen() {
+  const { t } = useLanguage();
   const router = useRouter();
   const { colors, spacing } = useTheme();
   const { id } = useLocalSearchParams<{ id?: string }>();
@@ -64,23 +65,23 @@ export default function SharedEventScreen() {
       month: "long",
       day: "numeric",
     });
-    const time = `${start.toLocaleTimeString(undefined, {
+    const time = `${start.toLocaleTimeString(getLocale(), {
       hour: "2-digit",
       minute: "2-digit",
-    })} – ${end.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}`;
+    })} – ${end.toLocaleTimeString(getLocale(), { hour: "2-digit", minute: "2-digit" })}`;
     return `${date} · ${time}`;
   };
 
   return (
     <Screen>
-      <ScreenHeader title="Shared event" showBack onBack={() => router.back()} />
+      <ScreenHeader title={t("event.shared")} showBack onBack={() => router.back()} />
 
       <View style={{ flex: 1, justifyContent: "center", paddingHorizontal: spacing.xl }}>
         {loading ? (
           <ActivityIndicator color={colors.primary} />
         ) : event ? (
           <Card>
-            <AppText variant="headline">{event.activity_name || "Event"}</AppText>
+            <AppText variant="headline">{event.activity_name || t("calendar.event")}</AppText>
             <AppText variant="callout" tone="secondary" style={{ marginTop: spacing.xs }}>
               {formatRange()}
             </AppText>
@@ -111,7 +112,7 @@ export default function SharedEventScreen() {
             ) : null}
             {event.child_id ? (
               <Button
-                label="Open the calendar"
+                label={t("event.openCalendar")}
                 variant="secondary"
                 onPress={() =>
                   router.push({
@@ -125,13 +126,12 @@ export default function SharedEventScreen() {
           </Card>
         ) : (
           <Card>
-            <AppText variant="subhead">This event isn&apos;t available</AppText>
+            <AppText variant="subhead">{t("event.unavailable")}</AppText>
             <AppText variant="body" tone="secondary" style={{ marginTop: spacing.xs }}>
-              It may have been deleted, or your account doesn&apos;t share that
-              child&apos;s calendar.
+              {t("event.unavailableBody")}
             </AppText>
             <Button
-              label="Go home"
+              label={t("common.goHome")}
               variant="secondary"
               onPress={() => router.replace("/(tabs)")}
               style={{ marginTop: spacing.lg }}

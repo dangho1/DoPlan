@@ -4,6 +4,7 @@ import * as Device from "expo-device";
 import * as Notifications from "expo-notifications";
 import { Platform } from "react-native";
 import { supabase } from "./supabase";
+import { translate } from "@/lib/i18n";
 
 /**
  * Expo push registration (DOP-92).
@@ -38,7 +39,7 @@ export async function registerPushNotifications(userId: string): Promise<void> {
 
     if (Platform.OS === "android") {
       await Notifications.setNotificationChannelAsync("default", {
-        name: "Family updates",
+        name: translate("notifications.channelFamily"),
         importance: Notifications.AndroidImportance.DEFAULT,
         lightColor: "#2E6B55",
       });

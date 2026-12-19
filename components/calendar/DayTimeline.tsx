@@ -19,6 +19,7 @@ import {
 
 import type { CalendarEvent } from "@/lib/calendar/types";
 import { isAllDayEvent, layoutDayEvents } from "@/lib/calendar/utils";
+import { useLanguage } from "@/lib/i18n";
 
 /**
  * Event blocks are laid out at 1px per minute, which makes a 15 minute event a
@@ -52,6 +53,7 @@ export function DayTimeline({
   onSlotPress,
   onEventMove,
 }: DayTimelineProps) {
+  const { t } = useLanguage();
   const [overlayWidth, setOverlayWidth] = useState(0);
   const scrollRef = useRef<ScrollView | null>(null);
   const pixelsPerMinute = 1;
@@ -95,14 +97,14 @@ export function DayTimeline({
               { color: Colors[colorScheme ?? "light"].textLight },
             ]}
           >
-            All day
+            {t("calendar.allDay")}
           </Text>
           <View style={styles.allDayChipWrap}>
             {allDayEvents.map((event) => (
               <TouchableOpacity
                 key={event.id}
                 accessibilityRole="button"
-                accessibilityLabel={`All day: ${event.activity_name}`}
+                accessibilityLabel={t("calendar.allDayEvent", { name: event.activity_name })}
                 style={[
                   styles.allDayChip,
                   {
@@ -140,7 +142,7 @@ export function DayTimeline({
                 </View>
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={`Add an event at ${hourString}`}
+                  accessibilityLabel={t("calendar.addAt", { time: hourString })}
                   onPress={() => (date ? onSlotPress?.(date, i) : undefined)}
                   style={[
                     styles.hourContent,
@@ -260,6 +262,7 @@ function TimelineEventBlock({
   onPress,
   onMove,
 }: TimelineEventBlockProps) {
+  const { t } = useLanguage();
   const translateY = useRef(new Animated.Value(0)).current;
   const [dragging, setDragging] = useState(false);
 
@@ -310,7 +313,11 @@ function TimelineEventBlock({
     return (
       <TouchableOpacity
         accessibilityRole="button"
-        accessibilityLabel={`${event.activity_name}, ${startLabel} to ${endLabel}`}
+        accessibilityLabel={t("calendar.eventLabel", {
+          name: event.activity_name,
+          start: startLabel,
+          end: endLabel,
+        })}
         style={blockStyle}
         hitSlop={EVENT_BLOCK_HIT_SLOP}
         onPress={onPress}
@@ -352,7 +359,11 @@ function TimelineEventBlock({
       >
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`${event.activity_name}, ${startLabel} to ${endLabel}. Long-press and drag to move.`}
+          accessibilityLabel={t("calendar.eventDragLabel", {
+            name: event.activity_name,
+            start: startLabel,
+            end: endLabel,
+          })}
           onPress={onPress}
           style={{ flex: 1 }}
         >

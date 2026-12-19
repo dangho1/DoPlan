@@ -4,8 +4,10 @@ import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText, Button, LogoMark } from "@/components/ui";
 import { useTheme } from "@/hooks/useTheme";
+import { useLanguage } from "@/lib/i18n";
 
 export default function NotFoundScreen() {
+  const { t } = useLanguage();
   const { colors, spacing } = useTheme();
   const insets = useSafeAreaInsets();
 
@@ -25,13 +27,13 @@ export default function NotFoundScreen() {
       >
         <LogoMark size={56} />
         <AppText variant="headline" align="center" style={{ marginTop: spacing.xl }}>
-          This page doesn&apos;t exist
+          {t("error.notFoundTitle")}
         </AppText>
         <AppText variant="body" tone="secondary" align="center" style={{ marginTop: spacing.sm }}>
-          The link may be old, or the screen has moved. If it still doesn&apos;t work, go home.
+          {t("error.notFoundBody")}
         </AppText>
         <Button
-          label="Go to home"
+          label={t("common.goHome")}
           onPress={() => router.replace("/(tabs)")}
           style={{ marginTop: spacing.xxl, maxWidth: 280 }}
         />

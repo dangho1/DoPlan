@@ -13,13 +13,13 @@ import {
 import { useTheme } from "../hooks/useTheme";
 import { PRIVACY_URL, TERMS_URL } from "../lib/appLinks";
 import {
-  billingMessageForKind,
+  billingMessageKeyForKind,
   planCadence,
   trialLabel,
   type BillingErrorKind,
   type PlanCadence,
 } from "../lib/billing";
-import { useLanguage } from "../lib/i18n";
+import { getLocale, useLanguage } from "../lib/i18n";
 import { useSubscription } from "../lib/subscription";
 import type { PurchasesPackage } from "react-native-purchases";
 
@@ -120,7 +120,7 @@ export default function PaywallScreen() {
   const errorMessageFor = (error: BillingErrorKind | "unavailable" | undefined) => {
     if (!error) return t("paywall.retry");
     if (error === "unavailable") return t("paywall.unavailableBody");
-    return billingMessageForKind(error) ?? t("paywall.retry");
+    return t(billingMessageKeyForKind(error) ?? "paywall.retry");
   };
 
   const handlePurchase = async () => {
@@ -135,7 +135,7 @@ export default function PaywallScreen() {
         // confirmed it yet. Do not claim Pro is active.
         Alert.alert(
           t("paywall.errorTitle"),
-          billingMessageForKind("pending") ?? t("paywall.retry"),
+          t(billingMessageKeyForKind("pending") ?? "paywall.retry"),
         );
         return;
       }
@@ -251,7 +251,11 @@ export default function PaywallScreen() {
             {expiresAt ? (
               <AppText variant="caption" tone="muted">
                 {isOwnPro && proStatus.willRenew ? t("paywall.renews") : t("paywall.ends")}{" "}
-                {new Date(expiresAt).toLocaleDateString()}
+                {new Date(expiresAt).toLocaleDateString(getLocale(), {
+                  year: "numeric",
+                  month: "long",
+                  day: "numeric",
+                })}
               </AppText>
             ) : null}
             {isOwnPro ? (

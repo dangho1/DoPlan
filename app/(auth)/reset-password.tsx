@@ -64,7 +64,7 @@ export default function ResetPassword({ onBack }: ResetPasswordProps) {
       >
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Go back"
+          accessibilityLabel={t("common.goBack")}
           onPress={onBack}
           hitSlop={12}
           style={{ width: 40, height: 40, justifyContent: "center", marginLeft: -8 }}
@@ -127,7 +127,7 @@ export default function ResetPassword({ onBack }: ResetPasswordProps) {
                 autoCapitalize="none"
                 autoCorrect={false}
                 textContentType="emailAddress"
-                placeholder="you@example.com"
+                placeholder={t("auth.emailPlaceholder")}
                 icon="mail-outline"
                 returnKeyType="send"
                 onSubmitEditing={handleResetPassword}

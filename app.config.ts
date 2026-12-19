@@ -32,6 +32,11 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   scheme: "doplan",
   userInterfaceStyle: "automatic",
   newArchEnabled: true,
+  // The permission pop-ups come from iOS, not from lib/i18n.ts.
+  locales: {
+    en: "./locales/en.json",
+    sv: "./locales/sv.json",
+  },
   ios: {
     supportsTablet: true,
     usesAppleSignIn: true,

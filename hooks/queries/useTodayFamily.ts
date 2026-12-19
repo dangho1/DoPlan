@@ -5,6 +5,7 @@ import { fetchOccurrenceExceptions } from "@/lib/calendar/exceptionsApi";
 import { activityOccursOnDate } from "@/lib/calendar/utils";
 import { nextSearchHit } from "@/lib/calendar/eventSearch";
 import { useEffect, useState } from "react";
+import { getLocale, translate } from "@/lib/i18n";
 import type { TranslationKey } from "@/lib/i18n";
 import { useQuery } from "@tanstack/react-query";
 
@@ -25,7 +26,7 @@ const dayKey = (date: Date) =>
 
 const timeOf = (value: string) =>
   value.includes("T")
-    ? new Date(value).toLocaleTimeString(undefined, {
+    ? new Date(value).toLocaleTimeString(getLocale(), {
         hour: "2-digit",
         minute: "2-digit",
       })
@@ -86,7 +87,7 @@ export function useFamilyDay(children: ChildRef[], date: Date) {
       const overrides = new Map(
         (overridesResult.data ?? []).map((row) => [
           row.child_id,
-          row.assigned_label ?? "A guardian",
+          row.assigned_label ?? translate("custody.aGuardian"),
         ]),
       );
 
@@ -95,7 +96,7 @@ export function useFamilyDay(children: ChildRef[], date: Date) {
           .filter((event) => event.child_id === child.id)
           .map((event) => ({
             id: event.id,
-            name: event.activity_name ?? "Event",
+            name: event.activity_name ?? translate("calendar.event"),
             start: timeOf(event.start_time),
             end: timeOf(event.end_time),
           }));

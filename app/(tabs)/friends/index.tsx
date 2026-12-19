@@ -12,6 +12,7 @@ import {
   useRemoveFriend,
   useSendFriendRequest,
   useSentRequests,
+  FriendshipExistsError,
 } from "@/hooks/queries/useFriendships";
 import { useConversations, useCreateConversation } from "@/hooks/queries/useConversations";
 import { useMarkAllMessagesRead } from "@/hooks/queries/useMessages";
@@ -221,7 +222,13 @@ export default function FriendshipsScreen() {
         setMode("requests");
       },
       onError: (error) =>
-        setSearchError(error instanceof Error ? error.message : t("messages.requestFailed")),
+        setSearchError(
+          error instanceof FriendshipExistsError && error.status === "accepted"
+            ? t("messages.alreadyFriends")
+            : error instanceof FriendshipExistsError && error.status === "pending"
+              ? t("messages.alreadyRequested")
+              : t("messages.requestFailed"),
+        ),
     });
   };
 
@@ -339,7 +346,7 @@ export default function FriendshipsScreen() {
             style={{ alignSelf: "flex-end", paddingVertical: spacing.sm }}
           >
             <AppText variant="caption" tone="primary">
-              Mark all read
+              {t("messages.markAllReadShort")}
             </AppText>
           </Pressable>
         ) : null}
@@ -369,7 +376,7 @@ export default function FriendshipsScreen() {
             />
           ) : visibleConversations.length === 0 ? (
             <AppText variant="footnote" tone="secondary" style={{ paddingVertical: spacing.md }}>
-              No chats match “{listFilter.trim()}”.
+              {t("messages.noChatMatch", { query: listFilter.trim() })}
             </AppText>
           ) : (
             visibleConversations.map((conversation) => {
@@ -379,7 +386,7 @@ export default function FriendshipsScreen() {
                 <Pressable
                   key={conversation.conversation_id}
                   accessibilityRole="button"
-                  accessibilityLabel={`Chat with ${name}`}
+                  accessibilityLabel={t("messages.chatWith", { name })}
                   onPress={() => openConversation(conversation)}
                   style={({ pressed }) => ({
                     flexDirection: "row",
@@ -470,14 +477,14 @@ export default function FriendshipsScreen() {
             visibleSentRequests.length === 0 &&
             requestsCount > 0 ? (
               <AppText variant="footnote" tone="secondary" style={{ paddingVertical: spacing.md }}>
-                No requests match “{listFilter.trim()}”.
+                {t("messages.noRequestMatch", { query: listFilter.trim() })}
               </AppText>
             ) : null}
 
             {requests.length > 0 ? (
               <>
                 <AppText variant="subhead" style={{ marginBottom: spacing.md }}>
-                  Received
+                  {t("messages.received")}
                 </AppText>
                 {visibleRequests.map((request: FriendRequest) => (
                   <View
@@ -532,7 +539,7 @@ export default function FriendshipsScreen() {
                   variant="subhead"
                   style={{ marginTop: spacing.lg, marginBottom: spacing.md }}
                 >
-                  Sent
+                  {t("messages.sentTitle")}
                 </AppText>
                 {visibleSentRequests.map((request: FriendRequest) => (
                   <View
@@ -553,7 +560,7 @@ export default function FriendshipsScreen() {
                     <View style={{ flex: 1 }}>
                       <AppText variant="callout">{request.display_name}</AppText>
                       <AppText variant="caption" tone="secondary">
-                        Waiting for them to accept
+                        {t("messages.waiting")}
                       </AppText>
                     </View>
                     <Button
@@ -577,7 +584,7 @@ export default function FriendshipsScreen() {
           />
         ) : visibleFriends.length === 0 ? (
           <AppText variant="footnote" tone="secondary" style={{ paddingVertical: spacing.md }}>
-            No people match “{listFilter.trim()}”.
+            {t("messages.noPeopleMatch", { query: listFilter.trim() })}
           </AppText>
         ) : (
           visibleFriends.map((friend) => (
@@ -633,10 +640,10 @@ export default function FriendshipsScreen() {
           label={t("messages.chatName")}
           value={chatTitle}
           onChangeText={setChatTitle}
-          placeholder="e.g. Weekend plans"
+          placeholder={t("messages.chatNamePlaceholder")}
         />
         <AppText variant="label" tone="secondary" style={{ marginBottom: 6 }}>
-          With
+          {t("messages.with")}
         </AppText>
         <View style={{ gap: spacing.sm }}>
           {friends.map((friend) => {
@@ -688,7 +695,7 @@ export default function FriendshipsScreen() {
             setSearchError(null);
           }}
           error={searchError}
-          placeholder="e.g. Anna, @anna24 or anna@example.com"
+          placeholder={t("messages.searchPlaceholder")}
           autoCapitalize="none"
           autoCorrect={false}
           autoFocus
@@ -727,7 +734,7 @@ export default function FriendshipsScreen() {
 
         {!searching && searchResults.length === 0 ? (
           <AppText variant="footnote" tone="muted" style={{ marginTop: spacing.md }}>
-            Search by name, or enter the exact email they signed up with.
+            {t("messages.searchHint")}
           </AppText>
         ) : null}
       </Sheet>
