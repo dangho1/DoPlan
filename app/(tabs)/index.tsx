@@ -332,6 +332,9 @@ export default function HomeScreen() {
           />
         }
       >
+        {/* Invitations need an answer, so they go above everything (DOP-193). */}
+        <CoParentInvites />
+
         {!isLoading ? (
           <TodaySummary
             childRefs={children.map((child) => ({
@@ -341,8 +344,6 @@ export default function HomeScreen() {
             }))}
           />
         ) : null}
-
-        <CoParentInvites />
 
         {!isLoading && childWithoutCoParent ? (
           <Card style={{ marginBottom: spacing.xl }}>

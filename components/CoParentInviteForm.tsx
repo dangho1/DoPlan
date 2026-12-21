@@ -7,7 +7,7 @@ import {
   useInviteChildGuardianById,
 } from "@/hooks/queries/useChildInvites";
 import { Ionicons } from "@expo/vector-icons";
-import React, { useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Pressable, View } from "react-native";
 import { useLanguage } from "@/lib/i18n";
 import { looksLikeEmail, searchProfiles } from "@/lib/profileSearch";
@@ -82,8 +82,42 @@ export function CoParentInviteForm({
     }
   };
 
-  const people: (UserSearchResult & Partial<Pick<CoParentSuggestion, "reason">>)[] =
-    input.trim() ? matches : suggestions;
+  // Search while typing (DOP-166): keep the suggestions that match the text
+  // on top, then other DoPlan users whose name or username matches.
+  const query = input.trim();
+  useEffect(() => {
+    if (query.length < 2) {
+      setMatches([]);
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      searchProfiles(query, userId ?? "")
+        .then((results) => {
+          if (!cancelled) setMatches(results);
+        })
+        .catch(() => {
+          if (!cancelled) setMatches([]);
+        });
+    }, 300);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [query, userId]);
+
+  type Person = UserSearchResult & Partial<Pick<CoParentSuggestion, "reason">>;
+  const people = useMemo((): Person[] => {
+    if (!query) return suggestions;
+    const needle = query.replace(/^@/, "").toLocaleLowerCase();
+    const suggested: Person[] = suggestions.filter(
+        (person) =>
+          person.display_name.toLocaleLowerCase().includes(needle) ||
+          (person.username ?? "").toLocaleLowerCase().includes(needle),
+      );
+    const seen = new Set(suggested.map((person) => person.user_id));
+    return [...suggested, ...matches.filter((person) => !seen.has(person.user_id))];
+  }, [matches, query, suggestions]);
   return (
     <View style={{ gap: spacing.sm }}>
       <AppText variant="footnote" tone="secondary">
@@ -98,7 +132,6 @@ export function CoParentInviteForm({
           setInput(text);
           setError(null);
           setSent(null);
-          setMatches([]);
         }}
         error={error}
         autoCapitalize="none"

@@ -53,6 +53,15 @@ const queryPersister = createAsyncStoragePersister({
 const persistOptions = {
   persister: queryPersister,
   maxAge: 7 * 24 * 60 * 60 * 1000,
+  // Queries whose data isn't plain JSON (Dates, Maps) opt out with
+  // `meta: { persist: false }`; they come back from disk in another shape.
+  dehydrateOptions: {
+    // Same as React Query's default (successful queries only), plus the opt-out.
+    shouldDehydrateQuery: (query: {
+      state: { status: string };
+      meta?: Record<string, unknown>;
+    }) => query.state.status === "success" && query.meta?.persist !== false,
+  },
 };
 
 // The persisted React Query cache is shared across accounts: without an

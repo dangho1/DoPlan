@@ -18,10 +18,11 @@ import {
   scheduleActivityAlert,
 } from "@/lib/eventNotifications";
 import {
-  formatLocalDateKey, getDayOfWeekMondayIndex, parseLocalDateInput, nextOccurrence, suggestedEnd, activityOccursOnDate,
+  formatLocalDateKey, getDayOfWeekMondayIndex, parseLocalDateInput, nextOccurrence, suggestedEnd,
 } from "@/lib/calendar/utils";
 import { Ionicons } from "@expo/vector-icons";
 import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
+import { confirmClashes, fetchClashes } from "@/lib/calendar/clashesApi";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useMemo, useRef, useState } from "react";
 import { Alert, Pressable, ScrollView, View } from "react-native";
@@ -253,7 +254,7 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
     );
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
     if (!activityName.trim()) {
       setError(t("activities.nameRequired"));
       return;
@@ -268,29 +269,15 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
     }
     if (!userId) return;
 
-    // Warn about double-bookings before writing (DOP-111): same child, shared
-    // day and overlapping time with another active activity.
-    const conflicts = activities.filter(
-      (activity) =>
-        activity.id !== editing?.id &&
-        activity.is_active &&
-        activity.start_time.slice(0, 5) < endTime &&
-        activity.end_time.slice(0, 5) > startTime &&
-        nextOccurrence(schedule, (date) => activityOccursOnDate(activity, date) ? startTime : null) !== null,
-    );
-
-    if (conflicts.length > 0) {
-      Alert.alert(
-        t("activities.conflictTitle"),
-        t("activities.conflictBody", {
-          names: conflicts.map((activity) => activity.activity_name).join(", "),
-        }),
-        [
-          { text: t("common.cancel"), style: "cancel" },
-          { text: t("activities.saveAnyway"), onPress: performSave },
-        ],
+    // Warn about double-bookings before writing (DOP-111, DOP-194): any other
+    // activity or one-off event for this child at an overlapping time.
+    if (resolvedChildId) {
+      const clashes = await fetchClashes(
+        resolvedChildId,
+        { kind: "series", schedule, startTime, endTime },
+        { seriesId: editing?.id },
       );
-      return;
+      if (!(await confirmClashes(clashes, t("activities.saveAnyway")))) return;
     }
 
     performSave();
@@ -520,7 +507,7 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
           <Button
             label={editing ? t("activities.saveChanges") : t("activities.save")}
             loading={saveActivity.isPending}
-            onPress={handleSave}
+            onPress={() => void handleSave()}
           />
         }
       >

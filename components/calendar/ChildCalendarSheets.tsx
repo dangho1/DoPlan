@@ -64,6 +64,7 @@ import {
 } from "@/components/ui";
 import { spacing } from "@/constants/theme";
 import { ActivityDecision } from "@/components/calendar/ActivityDecision";
+import { confirmClashes, fetchClashes } from "@/lib/calendar/clashesApi";
 import { DayTimeline } from "@/components/calendar/DayTimeline";
 import { OverrideRequestCard } from "@/components/calendar/OverrideRequestCard";
 import { needsOverrideApproval } from "@/lib/calendar/custodyRequests";
@@ -2097,6 +2098,30 @@ export function ChildCalendarSheets({
         return;
       }
 
+      // Warn before double-booking the child (DOP-194).
+      if (!newEventAllDay && resolvedChildId) {
+        const clashes = await fetchClashes(
+          resolvedChildId,
+          newEventRepeat !== "none"
+            ? {
+                kind: "series",
+                schedule: {
+                  days_of_week: [getDayOfWeekMondayIndex(selectedDate)],
+                  recurrence: newEventRepeat,
+                  recurrence_start: formatLocalDateKey(selectedDate),
+                },
+                startTime,
+                endTime,
+              }
+            : {
+                kind: "event",
+                start: new Date(selectedDate.getFullYear(), selectedDate.getMonth(), selectedDate.getDate(), startHour, startMinute),
+                end: new Date(selectedDate.getFullYear(), selectedDate.getMonth(), selectedDate.getDate(), endHour, endMinute),
+              },
+        );
+        if (!(await confirmClashes(clashes, translate("calendar.addAnyway")))) return;
+      }
+
       let error: { message?: string } | null = null;
 
       if (newEventRepeat !== "none") {
@@ -2290,6 +2315,21 @@ export function ChildCalendarSheets({
     }
 
     try {
+      // Moving an event to a new time can double-book the child (DOP-194).
+      const original = events.find((event) => event.id === selectedEvent.id);
+      const moved =
+        !original ||
+        original.start_time !== selectedEvent.start_time ||
+        original.end_time !== selectedEvent.end_time;
+      if (moved && resolvedChildId) {
+        const clashes = await fetchClashes(
+          resolvedChildId,
+          { kind: "event", start: new Date(selectedEvent.start_time), end: new Date(selectedEvent.end_time) },
+          { eventId: selectedEvent.id },
+        );
+        if (!(await confirmClashes(clashes, translate("activities.saveAnyway")))) return;
+      }
+
       const { error } = await supabase
         .from("calendar_events")
         .update({

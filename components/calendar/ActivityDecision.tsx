@@ -6,6 +6,7 @@ import { useApproveActivity } from "@/hooks/queries/useActivities";
 import { useTheme } from "@/hooks/useTheme";
 import { getLocale, useLanguage } from "@/lib/i18n";
 import { supabase } from "@/lib/supabase";
+import { confirmClashes, describeClashes, fetchClashesForActivity } from "@/lib/calendar/clashesApi";
 import { useQuery } from "@tanstack/react-query";
 
 type Props = {
@@ -44,14 +45,18 @@ export function ActivityDecision({
     (userId): userId is string => !!userId && userId !== currentUserId && !nameFor?.(userId),
   );
   const { data: profileNames } = useQuery({
-    queryKey: ["profileNames", [...people].sort().join(",")],
+    queryKey: ["guardianNames", [...people].sort().join(",")],
     queryFn: async () => {
       const { data, error } = await supabase
         .from("user_profiles")
         .select("user_id, display_name")
         .in("user_id", people);
       if (error) throw error;
-      return new Map((data ?? []).map((row) => [row.user_id, row.display_name?.trim() || undefined]));
+      // A plain object, not a Map: the query cache is saved to disk as JSON
+      // and a Map comes back from it as an empty object.
+      return Object.fromEntries(
+        (data ?? []).map((row) => [row.user_id, row.display_name?.trim() || ""]),
+      ) as Record<string, string>;
     },
     enabled: people.length > 0,
     staleTime: 5 * 60 * 1000,
@@ -62,7 +67,7 @@ export function ActivityDecision({
       ? undefined
       : userId === currentUserId
         ? t("custody.you")
-        : nameFor?.(userId) || profileNames?.get(userId) || t("child.guardian");
+        : nameFor?.(userId) || profileNames?.[userId] || t("child.guardian");
 
   const when = decidedAt
     ? new Date(decidedAt).toLocaleDateString(getLocale(), { day: "numeric", month: "short" })
@@ -79,7 +84,23 @@ export function ActivityDecision({
         ? t("activities.declined")
         : null;
 
-  const answer = (decision: "approved" | "declined") =>
+  // Tell whoever answers when it double-books the child (DOP-194).
+  const { data: clashes = [] } = useQuery({
+    queryKey: ["activityClashes", table, id],
+    queryFn: () => fetchClashesForActivity(table, id),
+    enabled: isPending,
+    // Holds Dates, which don't survive the JSON cache on disk.
+    meta: { persist: false },
+    staleTime: 30 * 1000,
+  });
+
+  const answer = async (decision: "approved" | "declined") => {
+    if (
+      decision === "approved" &&
+      !(await confirmClashes(clashes, t("activities.approveAnyway")))
+    ) {
+      return;
+    }
     decide.mutate(
       { id, table, decision },
       {
@@ -87,6 +108,7 @@ export function ActivityDecision({
         onError: () => Alert.alert(t("activities.saveFailed")),
       },
     );
+  };
 
   if (!authorId && !statusLine) return null;
 
@@ -119,6 +141,14 @@ export function ActivityDecision({
           </AppText>
         </View>
       ) : null}
+      {isPending && clashes.length > 0 ? (
+        <View style={{ flexDirection: "row", alignItems: "flex-start", gap: spacing.sm }}>
+          <Ionicons name="warning-outline" size={16} color={colors.danger} style={{ marginTop: 1 }} />
+          <AppText variant="footnote" weight="600" style={{ flexShrink: 1, color: colors.danger }}>
+            {t("activities.clashesWith", { list: describeClashes(clashes, ", ") })}
+          </AppText>
+        </View>
+      ) : null}
       {isDeclined && authorId === currentUserId ? (
         <AppText variant="caption" tone="secondary">
           {t("activities.declinedHint")}
@@ -132,14 +162,14 @@ export function ActivityDecision({
             size="sm"
             style={{ flex: 1 }}
             disabled={decide.isPending}
-            onPress={() => answer("declined")}
+            onPress={() => void answer("declined")}
           />
           <Button
             label={t("activities.approve")}
             size="sm"
             style={{ flex: 1 }}
             loading={decide.isPending}
-            onPress={() => answer("approved")}
+            onPress={() => void answer("approved")}
           />
         </View>
       ) : null}

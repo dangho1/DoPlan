@@ -5,6 +5,7 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useTheme } from "@/hooks/useTheme";
 import { getLocale, useLanguage } from "@/lib/i18n";
 import { nextOccurrence } from "@/lib/calendar/utils";
+import { confirmClashes, fetchClashesForActivity } from "@/lib/calendar/clashesApi";
 import type { CalendarEvent, RecurringActivity } from "@/lib/calendar/types";
 
 type Item = Pick<CalendarEvent, "id" | "activity_name" | "user_id" | "approval_status" | "start_time" | "child_id">;
@@ -51,12 +52,17 @@ export function ActivityApprovals({ events = [], series, onApproved, childNames,
                 variant={decision === "approved" ? "primary" : "secondary"}
                 loading={approve.isPending && approve.variables?.id === item.id && approve.variables?.decision === decision}
                 disabled={approve.isPending}
-                onPress={() => approve.mutate({
-                  id: item.id, table: recurring ? "recurring_activities" : "calendar_events", decision,
-                }, {
-                  onSuccess: onApproved,
-                  onError: () => Alert.alert(t("activities.saveFailed")),
-                })} />
+                onPress={async () => {
+                  const table = recurring ? "recurring_activities" : "calendar_events";
+                  // Warn before approving a double-booking (DOP-194).
+                  if (decision === "approved" && !(await confirmClashes(
+                    await fetchClashesForActivity(table, item.id), t("activities.approveAnyway"),
+                  ))) return;
+                  approve.mutate({ id: item.id, table, decision }, {
+                    onSuccess: onApproved,
+                    onError: () => Alert.alert(t("activities.saveFailed")),
+                  });
+                }} />
             ))}
           </View>
         );
