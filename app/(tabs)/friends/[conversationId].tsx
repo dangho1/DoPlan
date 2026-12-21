@@ -18,10 +18,12 @@ import {
   messageQueryKeyBase,
   useDeleteMessage,
   useMarkMessagesRead,
+  useMessageMatches,
   useMessages,
   useSendMessage,
   useSetMessageReaction,
 } from "@/hooks/queries/useMessages";
+import { splitMatches } from "@/lib/chat/searchHighlight";
 import { useTypingIndicator } from "@/hooks/useTypingIndicator";
 import { AttachmentMessage } from "@/components/chat/AttachmentMessage";
 import { ChatAvatar } from "@/components/chat/ChatAvatar";
@@ -137,21 +139,42 @@ export default function ChatConversationScreen() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [search, setSearch] = useState("");
-  const [searchOffset, setSearchOffset] = useState(0);
+  // The hit being shown; null means the newest one. Kept by id so a new
+  // matching message does not pull the chat away from it.
+  const [selectedMatchId, setSelectedMatchId] = useState<string | null>(null);
   const searchPending = searchQuery.trim() !== search;
-  const { data: messages = [], isLoading, isError, refetch } = useMessages(
+  const chatReady = !conversationId || !!conversation;
+  const { data: messages = [], isLoading } = useMessages(
     currentUserId,
     effectiveFriendId,
     conversationId,
-    search ? MESSAGE_PAGE_SIZE + 1 : messageLimit,
-    search,
-    searchOffset,
+    messageLimit,
+    "",
+    0,
     conversation?.cleared_at ?? null,
-    !conversationId || !!conversation,
+    chatReady,
   );
-  const visibleMessages = searchPending
-    ? []
-    : search ? messages.slice(-MESSAGE_PAGE_SIZE) : messages;
+  // Search keeps the whole chat on screen and highlights the hits in place.
+  const {
+    data: matches = [],
+    isFetching: matchesLoading,
+    isError: matchesError,
+    refetch: refetchMatches,
+  } = useMessageMatches(
+    currentUserId,
+    effectiveFriendId,
+    conversationId,
+    search,
+    conversation?.cleared_at ?? null,
+    chatReady,
+  );
+  const matchIds = useMemo(
+    () => new Set(search ? matches.map((match) => match.id) : []),
+    [matches, search],
+  );
+  const selectedIndex = matches.findIndex((match) => match.id === selectedMatchId);
+  const matchIndex = selectedIndex >= 0 ? selectedIndex : 0;
+  const currentMatch = search && !searchPending ? matches[matchIndex] : undefined;
   const sendMessage = useSendMessage(
     currentUserId,
     effectiveFriendId,
@@ -314,10 +337,9 @@ export default function ChatConversationScreen() {
     ]);
   };
 
-  // Search results live in a small page. Find out how many messages arrived
-  // after the hit, grow the history window to include it, then scroll to it in
-  // context (DOP-155).
-  const jumpToMessage = async (message: Message) => {
+  // Find out how many messages arrived after the hit, grow the history window
+  // to include it, then scroll to it in context (DOP-155).
+  const jumpToMessage = async (message: Pick<Message, "id" | "created_at">) => {
     if (!currentUserId) return;
     try {
       let newerQuery = supabase
@@ -348,10 +370,6 @@ export default function ChatConversationScreen() {
       stickToBottomRef.current = false;
       setPendingJumpId(message.id);
       setMessageLimit(needed);
-      setSearchOpen(false);
-      setSearchQuery("");
-      setSearch("");
-      setSearchOffset(0);
     } catch {
       jumpInProgressRef.current = false;
       Alert.alert(t("chat.jumpFailed"));
@@ -398,11 +416,21 @@ export default function ChatConversationScreen() {
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      setSearchOffset(0);
+      setSelectedMatchId(null);
       setSearch(searchQuery.trim());
     }, 250);
     return () => clearTimeout(timer);
   }, [searchQuery]);
+
+  // Bring the current hit into view whenever it changes.
+  const currentMatchId = currentMatch?.id;
+  useEffect(() => {
+    if (!currentMatchId) return;
+    const match = matches.find((item) => item.id === currentMatchId);
+    if (match) void jumpToMessage(match);
+    // jumpToMessage is recreated every render; only a new hit should scroll.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentMatchId]);
 
   useEffect(() => {
     // A chat opened from a push has a conversationId but no friendId until
@@ -789,8 +817,9 @@ export default function ChatConversationScreen() {
       ? messagesById.get(item.reply_to_id)
       : undefined;
     const reactionSummary = summarizeReactions(item.reactions);
-    const highlighted = highlightedId === item.id;
-    const canJump = Boolean(search) && !searchPending;
+    const isMatch = matchIds.has(item.id);
+    const highlighted =
+      highlightedId === item.id || (searchOpen && currentMatch?.id === item.id);
 
     return (
       <View
@@ -826,9 +855,7 @@ export default function ChatConversationScreen() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`${sender}: ${messagePreview(item)}`}
-            accessibilityHint={
-              canJump ? t("chat.jumpHint") : t("chat.messageActionsHint")
-            }
+            accessibilityHint={t("chat.messageActionsHint")}
             accessibilityActions={[
               { name: "actions", label: t("chat.messageActions") },
             ]}
@@ -844,7 +871,11 @@ export default function ChatConversationScreen() {
             onLongPress={() => {
               if (!item.id.startsWith("optimistic-")) setActionMessage(item);
             }}
-            onPress={canJump ? () => void jumpToMessage(item) : undefined}
+            onPress={
+              isMatch
+                ? () => setSelectedMatchId(item.id)
+                : undefined
+            }
             style={{
               backgroundColor: mine ? bubbleColor : colors.surface,
               borderWidth: mine ? 0 : 1,
@@ -871,7 +902,25 @@ export default function ChatConversationScreen() {
                 variant="callout"
                 style={{ color: mine ? onBubbleColor : colors.ink }}
               >
-                {item.content}
+                {isMatch
+                  ? splitMatches(item.content, search).map((part, index) =>
+                      part.match ? (
+                        <AppText
+                          key={index}
+                          variant="callout"
+                          style={{
+                            color: "#1F1A10",
+                            backgroundColor: highlighted ? "#F5C451" : "#FBE3A1",
+                            fontWeight: "600",
+                          }}
+                        >
+                          {part.text}
+                        </AppText>
+                      ) : (
+                        part.text
+                      ),
+                    )
+                  : item.content}
               </AppText>
             ) : null}
           </Pressable>
@@ -951,10 +1000,12 @@ export default function ChatConversationScreen() {
               label={t(searchOpen ? "chat.closeSearch" : "chat.search")}
               onPress={() => {
                 stickToBottomRef.current = true;
+                // Closing the search returns to the newest messages.
+                if (searchOpen) listRef.current?.scrollToEnd({ animated: true });
                 setSearchOpen((open) => !open);
                 setSearchQuery("");
                 setSearch("");
-                setSearchOffset(0);
+                setSelectedMatchId(null);
               }}
             />
             <IconButton
@@ -983,6 +1034,7 @@ export default function ChatConversationScreen() {
               alignSelf: "center",
             }}
           >
+            <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs }}>
             <TextInput
               value={searchQuery}
               onChangeText={setSearchQuery}
@@ -1002,13 +1054,58 @@ export default function ChatConversationScreen() {
                 borderColor: colors.line,
                 color: colors.ink,
                 fontSize: 15,
+                flex: 1,
               }}
             />
+            {search ? (
+              <>
+                <AppText
+                  variant="caption"
+                  tone="secondary"
+                  accessibilityLiveRegion="polite"
+                  style={{ minWidth: 52, textAlign: "center" }}
+                >
+                  {searchPending || (matchesLoading && matches.length === 0)
+                    ? t("chat.searching")
+                    : matchesError
+                      ? t("chat.searchFailed")
+                      : matches.length === 0
+                        ? t("chat.noMatchesShort")
+                        : t("chat.matchCount", {
+                            current: `${matchIndex + 1}`,
+                            total: `${matches.length}`,
+                          })}
+                </AppText>
+                {matchesError ? (
+                  <IconButton
+                    icon="refresh-outline"
+                    label={t("chat.retrySearch")}
+                    onPress={() => void refetchMatches()}
+                  />
+                ) : (
+                  <>
+                    <IconButton
+                      icon="chevron-up"
+                      label={t("chat.olderMatch")}
+                      disabled={searchPending || matchIndex >= matches.length - 1}
+                      onPress={() => setSelectedMatchId(matches[matchIndex + 1]?.id ?? null)}
+                    />
+                    <IconButton
+                      icon="chevron-down"
+                      label={t("chat.newerMatch")}
+                      disabled={searchPending || matchIndex <= 0}
+                      onPress={() => setSelectedMatchId(matches[matchIndex - 1]?.id ?? null)}
+                    />
+                  </>
+                )}
+              </>
+            ) : null}
+            </View>
           </View>
         ) : null}
         <FlatList
           ref={listRef}
-          data={visibleMessages}
+          data={messages}
           renderItem={renderMessage}
           keyExtractor={(item) => item.id}
           contentContainerStyle={{
@@ -1024,7 +1121,7 @@ export default function ChatConversationScreen() {
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="interactive"
           showsVerticalScrollIndicator={false}
-          extraData={`${highlightedId ?? ""}:${search}:${currentUserId ?? ""}`}
+          extraData={`${highlightedId ?? ""}:${search}:${currentMatch?.id ?? ""}:${matches.length}:${currentUserId ?? ""}`}
           onScroll={({ nativeEvent }) => {
             if (jumpInProgressRef.current) return;
             const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
@@ -1050,7 +1147,7 @@ export default function ChatConversationScreen() {
             }, 120);
           }}
           ListHeaderComponent={
-            !search && !searchPending && messages.length >= messageLimit && messageLimit < 400 ? (
+            messages.length >= messageLimit && messageLimit < 400 ? (
               <Pressable
                 accessibilityRole="button"
                 onPress={() => setMessageLimit((limit) => limit + MESSAGE_PAGE_SIZE)}
@@ -1063,40 +1160,15 @@ export default function ChatConversationScreen() {
             ) : null
           }
           ListEmptyComponent={
-            searchPending || isLoading ? (
-              searchOpen ? <AppText tone="secondary">{t("chat.searching")}</AppText> : null
-            ) : isError && search ? (
-              <Button label={t("chat.retrySearch")} onPress={() => void refetch()} />
-            ) : (
+            isLoading ? null : (
               <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
                 <AppText variant="callout" tone="secondary">
-                  {search
-                    ? t("chat.noMatches")
-                    : t("chat.sayHello")}
+                  {t("chat.sayHello")}
                 </AppText>
               </View>
             )
           }
         />
-
-        {search && !searchPending ? (
-          <View style={{ flexDirection: "row", justifyContent: "center", gap: spacing.sm }}>
-            {messages.length > MESSAGE_PAGE_SIZE ? (
-              <Button
-                label={t("chat.olderMatches")}
-                variant="ghost"
-                onPress={() => setSearchOffset((offset) => offset + MESSAGE_PAGE_SIZE)}
-              />
-            ) : null}
-            {searchOffset > 0 ? (
-              <Button
-                label={t("chat.newerMatches")}
-                variant="ghost"
-                onPress={() => setSearchOffset((offset) => offset - MESSAGE_PAGE_SIZE)}
-              />
-            ) : null}
-          </View>
-        ) : null}
 
         {typingLabel ? (
           <View style={{ paddingHorizontal: spacing.lg, paddingTop: 4 }}>

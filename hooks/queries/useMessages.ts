@@ -50,10 +50,7 @@ export function useMessages(
       }
 
       if (search) {
-        // Escape the literal for PostgreSQL, then quote it for PostgREST's OR grammar.
-        const pattern = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        const filter = '"' + pattern.replace(/["\\]/g, '\\$&') + '"';
-        query = query.or(`content.imatch.${filter},attachment_name.imatch.${filter}`);
+        query = query.or(searchFilter(search));
       }
 
       const { data, error } = await query
@@ -66,7 +63,77 @@ export function useMessages(
       // Newest first from the database, oldest first for the list.
       return (data ?? []).reverse() as Message[]
     },
+    // Paging back (or jumping to a search hit) changes the key; keep the
+    // messages on screen meanwhile, but never carry them into another chat.
+    placeholderData: (previous, previousQuery) => {
+      const base = messageQueryKeyBase(currentUserId, friendId, conversationId)
+      const key = previousQuery?.queryKey
+      const sameChat =
+        !!key &&
+        base.every((part, index) => key[index] === part) &&
+        key[base.length + 1] === search &&
+        key[base.length + 3] === since
+      return sameChat ? previous : undefined
+    },
     enabled: ready && !!(currentUserId && (conversationId || friendId)),
+    staleTime: 0,
+  })
+}
+
+export type MessageMatch = Pick<Message, 'id' | 'created_at'>;
+
+/** Escape a search for PostgreSQL's regex, then quote it for PostgREST's OR grammar. */
+const searchFilter = (search: string) => {
+  const pattern = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const filter = '"' + pattern.replace(/["\\]/g, '\\$&') + '"';
+  return `content.imatch.${filter},attachment_name.imatch.${filter}`;
+};
+
+/**
+ * Ids of the messages that match a search, newest first. The chat keeps
+ * showing the whole history and only highlights these.
+ */
+export function useMessageMatches(
+  currentUserId: string | undefined,
+  friendId: string | undefined,
+  conversationId: string | null | undefined,
+  search: string,
+  since: string | null = null,
+  ready = true,
+) {
+  return useQuery({
+    queryKey: [
+      ...messageQueryKeyBase(currentUserId, friendId, conversationId),
+      'matches',
+      search,
+      since,
+    ],
+    queryFn: async () => {
+      let query = supabase.from('messages').select('id, created_at')
+
+      if (conversationId) {
+        query = query.eq('conversation_id', conversationId)
+      } else if (currentUserId && friendId) {
+        query = query.or(
+          `and(sender_id.eq.${currentUserId},receiver_id.eq.${friendId}),and(sender_id.eq.${friendId},receiver_id.eq.${currentUserId})`,
+        )
+      }
+
+      if (since) {
+        query = query.gt('created_at', since)
+      }
+
+      const { data, error } = await query
+        .or(searchFilter(search))
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
+        .limit(500)
+
+      if (error) throw error
+      return (data ?? []) as MessageMatch[]
+    },
+    enabled:
+      ready && !!search && !!(currentUserId && (conversationId || friendId)),
     staleTime: 0,
   })
 }
