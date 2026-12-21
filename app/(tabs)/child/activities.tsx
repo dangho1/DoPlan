@@ -1,4 +1,4 @@
-import { ActivityApprovals } from "@/components/calendar/ActivityApprovals";
+import { ActivityDecision } from "@/components/calendar/ActivityDecision";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useTheme } from "@/hooks/useTheme";
 import {
@@ -389,7 +389,6 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
           ) : (
             visibleActivities.map((activity) => {
               const color = activity.color ?? ACTIVITY_COLORS[0];
-              const isPending = activity.approval_status === "pending";
               return (
                 <View
                   key={activity.id}
@@ -403,7 +402,17 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
                     opacity: activity.is_active ? 1 : 0.55,
                   }}
                 >
-                  {isPending && <ActivityApprovals series={[activity]} />}
+                  <View style={{ marginBottom: spacing.md }}>
+                    <ActivityDecision
+                      id={activity.id}
+                      table="recurring_activities"
+                      authorId={activity.user_id}
+                      status={activity.approval_status}
+                      decidedBy={activity.decided_by}
+                      decidedAt={activity.decided_at}
+                      currentUserId={userId}
+                    />
+                  </View>
                   <View style={{ flexDirection: "row", alignItems: "flex-start", gap: spacing.md }}>
                     <View
                       style={{

@@ -16,6 +16,8 @@ export type AgendaEvent = {
   location?: string | null;
   isRecurring: boolean;
   isPending: boolean;
+  /** A co-parent declined it; it stays visible, marked (DOP-189). */
+  isDeclined?: boolean;
   /** What the edit form needs, in the shape it already understands. */
   source: {
     id: string;
@@ -86,6 +88,7 @@ export function DayAgenda({
 
   function renderEvent(event: AgendaEvent) {
     const details = [
+      event.isDeclined && t("calendar.declined"),
       event.isPending && t("calendar.notApproved"),
       event.isRecurring && t("calendar.repeats"),
       event.location?.trim(),
@@ -105,9 +108,17 @@ export function DayAgenda({
           paddingVertical: spacing.sm,
           borderRadius: radius.md,
           borderWidth: 1,
-          borderStyle: event.isPending ? "dashed" : "solid",
-          borderColor: event.isPending ? colors.lineStrong : colors.line,
-          backgroundColor: event.isPending ? "transparent" : colors.surface,
+          borderStyle: event.isPending || event.isDeclined ? "dashed" : "solid",
+          borderColor: event.isDeclined
+            ? colors.danger
+            : event.isPending
+              ? colors.lineStrong
+              : colors.line,
+          backgroundColor: event.isDeclined
+            ? colors.dangerSoft
+            : event.isPending
+              ? "transparent"
+              : colors.surface,
           opacity: pressed ? 0.7 : 1,
         })}
       >
@@ -128,7 +139,12 @@ export function DayAgenda({
           )}
         </View>
         <View style={{ flex: 1 }}>
-          <AppText variant="callout" weight="600" numberOfLines={2}>
+          <AppText
+            variant="callout"
+            weight="600"
+            numberOfLines={2}
+            style={event.isDeclined ? { textDecorationLine: "line-through" } : undefined}
+          >
             {event.title}
           </AppText>
           {details.length > 0 ? (

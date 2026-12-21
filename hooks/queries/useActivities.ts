@@ -100,10 +100,19 @@ export function useApproveActivity() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: async ({ id, table }: { id: string; table: 'calendar_events' | 'recurring_activities' }) => {
+    mutationFn: async ({
+      id,
+      table,
+      decision = 'approved',
+    }: {
+      id: string
+      table: 'calendar_events' | 'recurring_activities'
+      /** A pending activity can be approved or declined (DOP-189). */
+      decision?: 'approved' | 'declined'
+    }) => {
       const { error } = await supabase
         .from(table)
-        .update({ approval_status: 'approved' })
+        .update({ approval_status: decision })
         .eq('id', id)
         .eq('approval_status', 'pending')
         .select('id')

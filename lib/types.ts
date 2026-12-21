@@ -39,6 +39,8 @@ export type ConversationMember = {
 
 export type ConversationDetails = Conversation & {
   members: ConversationMember[]
+  /** When this user left a two-person chat; older messages stay hidden. */
+  cleared_at?: string | null
 }
 
 // View types

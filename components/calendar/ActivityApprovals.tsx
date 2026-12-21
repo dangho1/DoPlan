@@ -44,13 +44,20 @@ export function ActivityApprovals({ events = [], series, onApproved, childNames,
                   mine && t("activities.pendingApproval")].filter(Boolean).join(" · ")}
               </AppText>
             </View>
-            {!mine && <Button label={t("activities.approve")} size="sm" loading={approve.isPending}
-              onPress={() => approve.mutate({
-                id: item.id, table: recurring ? "recurring_activities" : "calendar_events",
-              }, {
-                onSuccess: onApproved,
-                onError: () => Alert.alert(t("activities.saveFailed")),
-              })} />}
+            {!mine && (["declined", "approved"] as const).map(decision => (
+              <Button key={decision}
+                label={t(decision === "approved" ? "activities.approve" : "activities.decline")}
+                size="sm"
+                variant={decision === "approved" ? "primary" : "secondary"}
+                loading={approve.isPending && approve.variables?.id === item.id && approve.variables?.decision === decision}
+                disabled={approve.isPending}
+                onPress={() => approve.mutate({
+                  id: item.id, table: recurring ? "recurring_activities" : "calendar_events", decision,
+                }, {
+                  onSuccess: onApproved,
+                  onError: () => Alert.alert(t("activities.saveFailed")),
+                })} />
+            ))}
           </View>
         );
       })}

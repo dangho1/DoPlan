@@ -23,9 +23,25 @@ export function useConversations(userId: string | undefined) {
         (overview ?? []).map((row) => [row.conversation_id, row]),
       )
 
+      // Two-person chats this user has left stay hidden until a new message
+      // arrives (DOP-183); the overview only counts messages after that.
+      const { data: ownRows, error: ownRowsError } = await supabase
+        .from('conversation_participants')
+        .select('conversation_id, cleared_at')
+        .eq('user_id', userId!)
+      if (ownRowsError) throw ownRowsError
+      const clearedById = new Map(
+        (ownRows ?? []).map((row) => [row.conversation_id, row.cleared_at]),
+      )
+      const visibleConversations = (conversations ?? []).filter(
+        (conversation) =>
+          !clearedById.get(conversation.id) ||
+          !!overviewById.get(conversation.id)?.last_message_time,
+      )
+
       const otherParticipantIds = Array.from(
         new Set(
-          (conversations ?? []).flatMap((conversation) =>
+          visibleConversations.flatMap((conversation) =>
             conversation.participant_ids.filter((id: string) => id !== userId),
           ),
         ),
@@ -52,9 +68,7 @@ export function useConversations(userId: string | undefined) {
         }
       }
 
-      const conversationsWithDetails: ConversationWithDetails[] = (
-        conversations ?? []
-      ).map((conversation) => {
+      const conversationsWithDetails: ConversationWithDetails[] = visibleConversations.map((conversation) => {
         const otherParticipantId = conversation.participant_ids.find(
           (id: string) => id !== userId,
         )
@@ -178,9 +192,17 @@ export function useConversation(
 
       if (profilesError) throw profilesError
 
+      const { data: ownRow } = await supabase
+        .from('conversation_participants')
+        .select('cleared_at')
+        .eq('conversation_id', conversationId!)
+        .eq('user_id', userId!)
+        .maybeSingle()
+
       return {
         ...conversation,
         members: profiles ?? [],
+        cleared_at: ownRow?.cleared_at ?? null,
       } as ConversationDetails
     },
     enabled: !!conversationId && !!userId,
@@ -295,19 +317,53 @@ export function useLeaveConversation(userId: string | undefined) {
   })
 }
 
+/** Deletes a chat and its messages for everyone. Only admins may (DOP-183). */
 export function useDeleteConversation(userId: string | undefined) {
   const queryClient = useQueryClient()
 
   return useMutation({
     mutationFn: async (conversationId: string) => {
-      const { error } = await supabase
+      const { data, error } = await supabase
         .from('conversations')
         .delete()
         .eq('id', conversationId)
+        .select('id')
 
       if (error) throw error
+      // RLS turns a refused delete into "nothing deleted", not an error.
+      if (!data?.length) throw new Error('Only a chat admin can delete this chat')
     },
-    onSuccess: () => {
+    onSuccess: (_data, conversationId) => {
+      queryClient.removeQueries({ queryKey: ['conversation', conversationId] })
+      queryClient.removeQueries({ queryKey: ['messages', conversationId] })
+      queryClient.invalidateQueries({ queryKey: ['conversations', userId] })
+    },
+  })
+}
+
+/** Make a member admin of a chat, or take it back (DOP-183). */
+export function useSetConversationAdmin(userId: string | undefined) {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: async ({
+      conversationId,
+      memberId,
+      isAdmin,
+    }: {
+      conversationId: string
+      memberId: string
+      isAdmin: boolean
+    }) => {
+      const { error } = await supabase.rpc('set_conversation_admin', {
+        p_conversation_id: conversationId,
+        p_user_id: memberId,
+        p_is_admin: isAdmin,
+      })
+      if (error) throw error
+    },
+    onSuccess: (_data, { conversationId }) => {
+      queryClient.invalidateQueries({ queryKey: ['conversation', conversationId] })
       queryClient.invalidateQueries({ queryKey: ['conversations', userId] })
     },
   })

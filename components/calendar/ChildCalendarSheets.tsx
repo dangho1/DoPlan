@@ -2,6 +2,7 @@ import { Colors } from "@/constants/Colors";
 import { getLocale, translate } from "@/lib/i18n";
 import { getChildCalendarColor } from "@/constants/ChildColors";
 import { useChild } from "@/hooks/queries/useChildren";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useQueryClient } from "@tanstack/react-query";
 import { useColorScheme } from "@/hooks/useColorScheme";
 import { useRouter } from "expo-router";
@@ -62,6 +63,7 @@ import {
   ToastHost,
 } from "@/components/ui";
 import { spacing } from "@/constants/theme";
+import { ActivityDecision } from "@/components/calendar/ActivityDecision";
 import { DayTimeline } from "@/components/calendar/DayTimeline";
 import { OverrideRequestCard } from "@/components/calendar/OverrideRequestCard";
 import { needsOverrideApproval } from "@/lib/calendar/custodyRequests";
@@ -243,6 +245,7 @@ export function ChildCalendarSheets({
     CustodyOverrideRequest[]
   >([]);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
+  const { data: authUser } = useCurrentUser();
   const [overrideRequestBusy, setOverrideRequestBusy] = useState(false);
   const [custodyOverridesUnavailable, setCustodyOverridesUnavailable] =
     useState(false);
@@ -2337,6 +2340,33 @@ export function ChildCalendarSheets({
         </View>
       }
     >
+      {selectedEvent?.id ? (
+        <View style={{ marginBottom: spacing.md }}>
+          <ActivityDecision
+            id={selectedEvent.id}
+            table="calendar_events"
+            authorId={selectedEvent.user_id}
+            status={selectedEvent.approval_status}
+            decidedBy={selectedEvent.decided_by}
+            decidedAt={selectedEvent.decided_at}
+            currentUserId={authUser?.id ?? currentUserId}
+            nameFor={(userId) => parents.find((parent) => parent.id === userId)?.name}
+            onDecided={(decision) => {
+              setSelectedEvent((previous: CalendarEvent | null) =>
+                previous
+                  ? {
+                      ...previous,
+                      approval_status: decision,
+                      decided_by: authUser?.id ?? currentUserId,
+                      decided_at: new Date().toISOString(),
+                    }
+                  : previous,
+              );
+              refreshFamilyViews();
+            }}
+          />
+        </View>
+      ) : null}
       <DateField
         label={translate("calendar.date")}
         value={

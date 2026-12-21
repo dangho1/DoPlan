@@ -16,10 +16,12 @@ export type Database = {
     Tables: {
       calendar_events: {
         Row: {
-          approval_status: string
           activity_name: string | null
+          approval_status: string
           child_id: string | null
           created_at: string | null
+          decided_at: string | null
+          decided_by: string | null
           end_time: string
           event_type: string | null
           id: string
@@ -30,10 +32,12 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
-          approval_status?: string
           activity_name?: string | null
+          approval_status?: string
           child_id?: string | null
           created_at?: string | null
+          decided_at?: string | null
+          decided_by?: string | null
           end_time: string
           event_type?: string | null
           id?: string
@@ -43,10 +47,12 @@ export type Database = {
           user_id?: string | null
         }
         Update: {
-          approval_status?: string
           activity_name?: string | null
+          approval_status?: string
           child_id?: string | null
           created_at?: string | null
+          decided_at?: string | null
+          decided_by?: string | null
           end_time?: string
           event_type?: string | null
           id?: string
@@ -62,6 +68,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "children"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "calendar_events_decided_by_fkey"
+            columns: ["decided_by"]
+            isOneToOne: false
+            referencedRelation: "users_with_profiles"
+            referencedColumns: ["auth_id"]
           },
           {
             foreignKeyName: "calendar_events_user_id_fkey"
@@ -228,8 +241,79 @@ export type Database = {
           },
         ]
       }
+      content_reports: {
+        Row: {
+          attachment_type: string | null
+          attachment_url: string | null
+          conversation_id: string | null
+          created_at: string
+          details: string | null
+          id: string
+          message_content: string | null
+          message_id: string | null
+          message_sent_at: string | null
+          reason: string
+          reported_user_id: string | null
+          reported_user_name: string | null
+          reporter_id: string | null
+          reviewed_at: string | null
+          status: string
+        }
+        ComputedFields: never
+        Insert: {
+          attachment_type?: string | null
+          attachment_url?: string | null
+          conversation_id?: string | null
+          created_at?: string
+          details?: string | null
+          id?: string
+          message_content?: string | null
+          message_id?: string | null
+          message_sent_at?: string | null
+          reason: string
+          reported_user_id?: string | null
+          reported_user_name?: string | null
+          reporter_id?: string | null
+          reviewed_at?: string | null
+          status?: string
+        }
+        Update: {
+          attachment_type?: string | null
+          attachment_url?: string | null
+          conversation_id?: string | null
+          created_at?: string
+          details?: string | null
+          id?: string
+          message_content?: string | null
+          message_id?: string | null
+          message_sent_at?: string | null
+          reason?: string
+          reported_user_id?: string | null
+          reported_user_name?: string | null
+          reporter_id?: string | null
+          reviewed_at?: string | null
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "content_reports_reported_user_id_fkey"
+            columns: ["reported_user_id"]
+            isOneToOne: false
+            referencedRelation: "users_with_profiles"
+            referencedColumns: ["auth_id"]
+          },
+          {
+            foreignKeyName: "content_reports_reporter_id_fkey"
+            columns: ["reporter_id"]
+            isOneToOne: false
+            referencedRelation: "users_with_profiles"
+            referencedColumns: ["auth_id"]
+          },
+        ]
+      }
       conversation_participants: {
         Row: {
+          cleared_at: string | null
           conversation_id: string
           id: string
           joined_at: string | null
@@ -237,12 +321,14 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          cleared_at?: string | null
           conversation_id: string
           id?: string
           joined_at?: string | null
           user_id: string
         }
         Update: {
+          cleared_at?: string | null
           conversation_id?: string
           id?: string
           joined_at?: string | null
@@ -267,6 +353,7 @@ export type Database = {
       }
       conversations: {
         Row: {
+          admin_ids: string[]
           avatar_path: string | null
           created_at: string | null
           created_by: string
@@ -278,6 +365,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          admin_ids?: string[]
           avatar_path?: string | null
           created_at?: string | null
           created_by: string
@@ -288,6 +376,7 @@ export type Database = {
           updated_at?: string | null
         }
         Update: {
+          admin_ids?: string[]
           avatar_path?: string | null
           created_at?: string | null
           created_by?: string
@@ -870,7 +959,7 @@ export type Database = {
           conversation_id: string | null
           created_at: string | null
           id: string
-          reactions: Json
+          reactions: NonNullable<Json>
           read: boolean | null
           receiver_id: string | null
           reply_to_id: string | null
@@ -886,7 +975,7 @@ export type Database = {
           conversation_id?: string | null
           created_at?: string | null
           id?: string
-          reactions?: Json
+          reactions?: NonNullable<Json>
           read?: boolean | null
           receiver_id?: string | null
           reply_to_id?: string | null
@@ -901,7 +990,7 @@ export type Database = {
           conversation_id?: string | null
           created_at?: string | null
           id?: string
-          reactions?: Json
+          reactions?: NonNullable<Json>
           read?: boolean | null
           receiver_id?: string | null
           reply_to_id?: string | null
@@ -922,6 +1011,20 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "users_with_profiles"
             referencedColumns: ["auth_id"]
+          },
+          {
+            foreignKeyName: "messages_reply_to_id_fkey"
+            columns: ["reply_to_id"]
+            isOneToOne: false
+            referencedRelation: "conversation_list"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "messages_reply_to_id_fkey"
+            columns: ["reply_to_id"]
+            isOneToOne: false
+            referencedRelation: "messages"
+            referencedColumns: ["id"]
           },
           {
             foreignKeyName: "messages_sender_id_fkey"
@@ -1013,16 +1116,18 @@ export type Database = {
           color: string | null
           created_at: string | null
           days_of_week: number[]
+          decided_at: string | null
+          decided_by: string | null
           end_time: string
           id: string
           is_active: boolean | null
           location: string | null
           notes: string | null
           recurrence: string
+          recurrence_start: string | null
           start_time: string
           updated_at: string | null
           user_id: string
-          recurrence_start: string | null
         }
         ComputedFields: never
         Insert: {
@@ -1033,16 +1138,18 @@ export type Database = {
           color?: string | null
           created_at?: string | null
           days_of_week: number[]
+          decided_at?: string | null
+          decided_by?: string | null
           end_time: string
           id?: string
           is_active?: boolean | null
           location?: string | null
           notes?: string | null
           recurrence?: string
+          recurrence_start?: string | null
           start_time: string
           updated_at?: string | null
           user_id: string
-          recurrence_start?: string | null
         }
         Update: {
           activity_name?: string
@@ -1052,16 +1159,18 @@ export type Database = {
           color?: string | null
           created_at?: string | null
           days_of_week?: number[]
+          decided_at?: string | null
+          decided_by?: string | null
           end_time?: string
           id?: string
           is_active?: boolean | null
           location?: string | null
           notes?: string | null
           recurrence?: string
+          recurrence_start?: string | null
           start_time?: string
           updated_at?: string | null
           user_id?: string
-          recurrence_start?: string | null
         }
         Relationships: [
           {
@@ -1070,6 +1179,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "children"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "recurring_activities_decided_by_fkey"
+            columns: ["decided_by"]
+            isOneToOne: false
+            referencedRelation: "users_with_profiles"
+            referencedColumns: ["auth_id"]
           },
           {
             foreignKeyName: "recurring_activities_user_id_fkey"
@@ -1206,6 +1322,40 @@ export type Database = {
           },
         ]
       }
+      user_blocks: {
+        Row: {
+          blocked_id: string
+          blocker_id: string
+          created_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          blocked_id: string
+          blocker_id: string
+          created_at?: string
+        }
+        Update: {
+          blocked_id?: string
+          blocker_id?: string
+          created_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "user_blocks_blocked_id_fkey"
+            columns: ["blocked_id"]
+            isOneToOne: false
+            referencedRelation: "users_with_profiles"
+            referencedColumns: ["auth_id"]
+          },
+          {
+            foreignKeyName: "user_blocks_blocker_id_fkey"
+            columns: ["blocker_id"]
+            isOneToOne: false
+            referencedRelation: "users_with_profiles"
+            referencedColumns: ["auth_id"]
+          },
+        ]
+      }
       user_children: {
         Row: {
           child_id: string
@@ -1262,6 +1412,7 @@ export type Database = {
           updated_at: string | null
           user_id: string
           username: string
+          username_updated_at: string | null
         }
         ComputedFields: never
         Insert: {
@@ -1282,6 +1433,7 @@ export type Database = {
           updated_at?: string | null
           user_id: string
           username: string
+          username_updated_at?: string | null
         }
         Update: {
           age?: number
@@ -1301,6 +1453,7 @@ export type Database = {
           updated_at?: string | null
           user_id?: string
           username?: string
+          username_updated_at?: string | null
         }
         Relationships: [
           {
@@ -1482,6 +1635,10 @@ export type Database = {
         Args: { friendship_uuid: string }
         Returns: Json
       }
+      activity_needs_approval: {
+        Args: { p_author: string; p_child_id: string }
+        Returns: boolean
+      }
       add_conversation_participant: {
         Args: { p_conversation_id: string; p_user_id: string }
         Returns: undefined
@@ -1490,7 +1647,13 @@ export type Database = {
         Args: { p_conversation_id: string; p_user_ids: string[] }
         Returns: undefined
       }
+      approve_custody_schedule_change_request: {
+        Args: { p_request: string }
+        Returns: Json
+      }
+      block_user: { Args: { p_user_id: string }; Returns: undefined }
       can_view_profile: { Args: { target_user: string }; Returns: boolean }
+      change_username: { Args: { p_username: string }; Returns: Json }
       child_guardian_count: { Args: { target_child: string }; Returns: number }
       conversation_overview: {
         Args: Record<PropertyKey, never>
@@ -1554,8 +1717,13 @@ export type Database = {
         Args: { user1_id: string; user2_id: string }
         Returns: string
       }
+      has_block_with_any: { Args: { p_user_ids: string[] }; Returns: boolean }
       invite_child_guardian: {
         Args: { p_child: string; p_email: string }
+        Returns: Json
+      }
+      invite_child_guardian_by_user: {
+        Args: { p_child: string; p_user: string }
         Returns: Json
       }
       is_child_guardian: { Args: { target_child: string }; Returns: boolean }
@@ -1566,6 +1734,16 @@ export type Database = {
       leave_conversation: {
         Args: { p_conversation_id: string }
         Returns: undefined
+      }
+      list_blocked_users: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          avatar_url: string
+          blocked_at: string
+          display_name: string
+          user_id: string
+          username: string
+        }[]
       }
       list_my_child_invites: {
         Args: Record<PropertyKey, never>
@@ -1581,7 +1759,15 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: number
       }
+      message_blocked: {
+        Args: { p_conversation_id: string; p_receiver_id: string }
+        Returns: boolean
+      }
       normalize_username: { Args: { input_text: string }; Returns: string }
+      remind_pending_custody_requests: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
       remove_conversation_participant: {
         Args: { p_conversation_id: string; p_user_id: string }
         Returns: undefined
@@ -1595,15 +1781,44 @@ export type Database = {
         Returns: Json
       }
       send_friend_request: { Args: { friend_email: string }; Returns: Json }
+      send_translated_push: {
+        Args: {
+          body_en: string
+          body_sv: string
+          push_data?: Json
+          target_user_ids: string[]
+          title_en: string
+          title_sv: string
+        }
+        Returns: undefined
+      }
+      set_conversation_admin: {
+        Args: {
+          p_conversation_id: string
+          p_is_admin: boolean
+          p_user_id: string
+        }
+        Returns: undefined
+      }
       set_message_reaction: {
-        Args: { p_message_id: string; p_emoji: string | null }
+        Args: { p_emoji: string | null; p_message_id: string }
         Returns: undefined
       }
       shares_child_with: { Args: { p_user: string }; Returns: boolean }
+      submit_report: {
+        Args: {
+          p_details?: string
+          p_message_id: string
+          p_reason: string
+          p_user_id: string
+        }
+        Returns: string
+      }
       subscription_is_live: {
         Args: { p_expires_at: string; p_status: string }
         Returns: boolean
       }
+      swedish_day: { Args: { day: string }; Returns: string }
       sync_family_subscription: {
         Args: {
           p_active: boolean

@@ -21,6 +21,10 @@ export function useMessages(
   limit = MESSAGE_PAGE_SIZE,
   search = '',
   searchOffset = 0,
+  /** Only messages after this time: the chat was left and came back (DOP-183). */
+  since: string | null = null,
+  /** False while it is not yet known whether older messages are hidden. */
+  ready = true,
 ) {
   return useQuery({
     queryKey: [
@@ -28,6 +32,7 @@ export function useMessages(
       limit,
       search,
       searchOffset,
+      since,
     ],
     queryFn: async () => {
       let query = supabase.from('messages').select('*')
@@ -38,6 +43,10 @@ export function useMessages(
         query = query.or(
           `and(sender_id.eq.${currentUserId},receiver_id.eq.${friendId}),and(sender_id.eq.${friendId},receiver_id.eq.${currentUserId})`,
         )
+      }
+
+      if (since) {
+        query = query.gt('created_at', since)
       }
 
       if (search) {
@@ -57,7 +66,7 @@ export function useMessages(
       // Newest first from the database, oldest first for the list.
       return (data ?? []).reverse() as Message[]
     },
-    enabled: !!(currentUserId && (conversationId || friendId)),
+    enabled: ready && !!(currentUserId && (conversationId || friendId)),
     staleTime: 0,
   })
 }

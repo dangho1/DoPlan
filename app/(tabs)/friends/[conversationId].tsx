@@ -5,6 +5,8 @@ import {
   useConversation,
   useLeaveConversation,
   useRemoveConversationParticipant,
+  useDeleteConversation,
+  useSetConversationAdmin,
   useRenameConversation,
   useSetConversationPhoto,
   useSetConversationTheme,
@@ -86,6 +88,8 @@ export default function ChatConversationScreen() {
   const addParticipants = useAddConversationParticipants(currentUserId);
   const removeParticipant = useRemoveConversationParticipant(currentUserId);
   const leaveConversation = useLeaveConversation(currentUserId);
+  const deleteConversation = useDeleteConversation(currentUserId);
+  const setAdmin = useSetConversationAdmin(currentUserId);
   const renameConversation = useRenameConversation(currentUserId);
   const setTheme = useSetConversationTheme(currentUserId);
   const setPhoto = useSetConversationPhoto(currentUserId);
@@ -101,6 +105,9 @@ export default function ChatConversationScreen() {
   const onBubbleColor = chatTheme?.onBubble ?? colors.onPrimary;
   const participantCount = conversation?.participant_ids.length ?? 0;
   const isGroup = participantCount > 2;
+  // Whoever started the chat is its admin and can hand that on (DOP-183).
+  const adminIds = conversation?.admin_ids ?? [];
+  const amAdmin = !!currentUserId && adminIds.includes(currentUserId);
   const participantLabel =
     participantCount > 0
       ? participantCount === 1
@@ -139,6 +146,8 @@ export default function ChatConversationScreen() {
     search ? MESSAGE_PAGE_SIZE + 1 : messageLimit,
     search,
     searchOffset,
+    conversation?.cleared_at ?? null,
+    !conversationId || !!conversation,
   );
   const visibleMessages = searchPending
     ? []
@@ -192,6 +201,10 @@ export default function ChatConversationScreen() {
   const [pendingJumpId, setPendingJumpId] = useState<string | null>(null);
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const jumpInProgressRef = useRef(false);
+  // Follow new messages only while the reader is at the bottom. Rows rendered
+  // while scrolling also change the content size, and must not throw someone
+  // reading older messages back to the end (DOP-155).
+  const stickToBottomRef = useRef(true);
   const composerRef = useRef<TextInput>(null);
   const listRef = useRef<FlatList<Message>>(null);
 
@@ -266,6 +279,14 @@ export default function ChatConversationScreen() {
 
   const showPersonActions = (userId: string, name: string) => {
     Alert.alert(name, undefined, [
+      ...(amAdmin && conversationId
+        ? [
+            {
+              text: t(adminIds.includes(userId) ? "chat.removeAdmin" : "chat.makeAdmin"),
+              onPress: () => toggleAdmin(userId),
+            },
+          ]
+        : []),
       { text: t("report.action"), onPress: () => openReport({ userId, name }) },
       {
         text: t("block.action", { name }),
@@ -324,6 +345,7 @@ export default function ChatConversationScreen() {
       );
 
       jumpInProgressRef.current = true;
+      stickToBottomRef.current = false;
       setPendingJumpId(message.id);
       setMessageLimit(needed);
       setSearchOpen(false);
@@ -356,9 +378,18 @@ export default function ChatConversationScreen() {
       });
       setHighlightedId(target.id);
       setPendingJumpId(null);
+      // The first scroll lands on estimated row heights; once the rows around
+      // the hit are drawn, land on it again so it sits mid-screen.
+      setTimeout(() => {
+        listRef.current?.scrollToItem({
+          item: target,
+          animated: true,
+          viewPosition: 0.4,
+        });
+      }, 450);
       setTimeout(() => {
         jumpInProgressRef.current = false;
-      }, 700);
+      }, 1000);
       setTimeout(() => setHighlightedId(null), 3200);
     }, 150);
 
@@ -629,6 +660,7 @@ export default function ChatConversationScreen() {
 
     const replyTarget = replyingTo;
     const media = pendingMedia;
+    stickToBottomRef.current = true;
     setDraft("");
     setReplyingTo(null);
     setPendingMedia([]);
@@ -699,28 +731,49 @@ export default function ChatConversationScreen() {
     ]);
   };
 
+  const leaveScreen = () => {
+    setManageOpen(false);
+    router.replace("/(tabs)/friends");
+  };
+
+  // Leaving never deletes the chat for the others (DOP-183).
   const handleLeave = () => {
     if (!conversationId) return;
-    Alert.alert(
-      isGroup ? t("chat.leaveTitle") : t("chat.deleteTitle"),
-      isGroup
-        ? t("chat.leaveBody")
-        : t("chat.deleteBody"),
-      [
-        { text: t("common.cancel"), style: "cancel" },
-        {
-          text: isGroup ? t("chat.leave") : t("common.delete"),
-          style: "destructive",
-          onPress: () =>
-            leaveConversation.mutate(conversationId, {
-              onSuccess: () => {
-                setManageOpen(false);
-                router.replace("/(tabs)/friends");
-              },
-              onError: () => Alert.alert(t("chat.updateFailed"), t("common.tryAgain")),
-            }),
-        },
-      ],
+    Alert.alert(t("chat.leaveTitle"), isGroup ? t("chat.leaveBody") : t("chat.hideBody"), [
+      { text: t("common.cancel"), style: "cancel" },
+      {
+        text: t("chat.leave"),
+        style: "destructive",
+        onPress: () =>
+          leaveConversation.mutate(conversationId, {
+            onSuccess: leaveScreen,
+            onError: () => Alert.alert(t("chat.updateFailed"), t("common.tryAgain")),
+          }),
+      },
+    ]);
+  };
+
+  const handleDeleteForEveryone = () => {
+    if (!conversationId) return;
+    Alert.alert(t("chat.deleteTitle"), t("chat.deleteBody"), [
+      { text: t("common.cancel"), style: "cancel" },
+      {
+        text: t("common.delete"),
+        style: "destructive",
+        onPress: () =>
+          deleteConversation.mutate(conversationId, {
+            onSuccess: leaveScreen,
+            onError: () => Alert.alert(t("chat.updateFailed"), t("common.tryAgain")),
+          }),
+      },
+    ]);
+  };
+
+  const toggleAdmin = (memberId: string) => {
+    if (!conversationId) return;
+    setAdmin.mutate(
+      { conversationId, memberId, isAdmin: !adminIds.includes(memberId) },
+      { onError: () => Alert.alert(t("chat.adminFailed"), t("common.tryAgain")) },
     );
   };
 
@@ -897,6 +950,7 @@ export default function ChatConversationScreen() {
               icon={searchOpen ? "close-outline" : "search-outline"}
               label={t(searchOpen ? "chat.closeSearch" : "chat.search")}
               onPress={() => {
+                stickToBottomRef.current = true;
                 setSearchOpen((open) => !open);
                 setSearchQuery("");
                 setSearch("");
@@ -971,8 +1025,15 @@ export default function ChatConversationScreen() {
           keyboardDismissMode="interactive"
           showsVerticalScrollIndicator={false}
           extraData={`${highlightedId ?? ""}:${search}:${currentUserId ?? ""}`}
+          onScroll={({ nativeEvent }) => {
+            if (jumpInProgressRef.current) return;
+            const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
+            stickToBottomRef.current =
+              contentSize.height - contentOffset.y - layoutMeasurement.height < 80;
+          }}
+          scrollEventThrottle={32}
           onContentSizeChange={() => {
-            if (jumpInProgressRef.current || pendingJumpId || highlightedId) return;
+            if (jumpInProgressRef.current || pendingJumpId || !stickToBottomRef.current) return;
             listRef.current?.scrollToEnd({ animated: false });
           }}
           onScrollToIndexFailed={(info) => {
@@ -1466,12 +1527,22 @@ export default function ChatConversationScreen() {
         title={t("chat.details")}
         subtitle={participantLabel}
         footer={
-          <Button
-            label={isGroup ? t("chat.leaveChat") : t("chat.deleteChat")}
-            variant="danger"
-            loading={leaveConversation.isPending}
-            onPress={handleLeave}
-          />
+          <View style={{ gap: spacing.sm }}>
+            <Button
+              label={t("chat.leaveChat")}
+              variant={amAdmin ? "secondary" : "danger"}
+              loading={leaveConversation.isPending}
+              onPress={handleLeave}
+            />
+            {amAdmin ? (
+              <Button
+                label={t("chat.deleteForEveryone")}
+                variant="danger"
+                loading={deleteConversation.isPending}
+                onPress={handleDeleteForEveryone}
+              />
+            ) : null}
+          </View>
         }
       >
         <Field
@@ -1607,7 +1678,12 @@ export default function ChatConversationScreen() {
                   {member.user_id === currentUserId ? t("childSettings.you") : ""}
                 </AppText>
                 <AppText variant="caption" tone="secondary" numberOfLines={1}>
-                  {member.username ? `@${member.username}` : t("messages.member")}
+                  {[
+                    adminIds.includes(member.user_id) && t("chat.admin"),
+                    member.username ? `@${member.username}` : t("messages.member"),
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
                 </AppText>
               </View>
               {member.user_id !== currentUserId ? (
@@ -1617,12 +1693,12 @@ export default function ChatConversationScreen() {
                   accessibilityHint={`${t("report.action")} / ${t("block.confirm")}`}
                   onPress={() => showPersonActions(member.user_id, member.display_name)}
                   hitSlop={8}
-                  style={{ marginRight: isGroup ? spacing.sm : 0 }}
+                  style={{ marginRight: isGroup && amAdmin ? spacing.sm : 0 }}
                 >
                   <Ionicons name="ellipsis-horizontal-circle-outline" size={22} color={colors.inkSecondary} />
                 </Pressable>
               ) : null}
-              {member.user_id !== currentUserId && isGroup ? (
+              {member.user_id !== currentUserId && isGroup && amAdmin ? (
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={t("common.removeItem", { name: member.display_name })}

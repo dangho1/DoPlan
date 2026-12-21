@@ -4,6 +4,9 @@ export interface CalendarEvent {
   end_time: string;
   user_id?: string | null;
   approval_status?: string;
+  /** Who approved or declined it, when someone has (DOP-189). */
+  decided_by?: string | null;
+  decided_at?: string | null;
   activity_name: string;
   child_id: string;
   notes?: string;

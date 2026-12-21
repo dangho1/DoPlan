@@ -10,10 +10,6 @@ import { MonthPicker } from "./MonthPicker";
 import { OverrideRequestCard } from "@/components/calendar/OverrideRequestCard";
 import { AppText, Button, Chip, EmptyState, Field, IconButton, ScreenHeader, Segmented, Sheet } from "@/components/ui";
 import { getChildCalendarColor } from "@/constants/ChildColors";
-import {
-  CUSTODY_OVERRIDE_NO_ONE_COLOR,
-  CUSTODY_OVERRIDE_THIRD_PARTY_COLOR,
-} from "@/constants/ParentColors";
 import { useOverrideRequestActions } from "@/hooks/queries/useCustodyOverrideRequests";
 import { EMPTY_CALENDAR, useFamilyCalendar } from "@/hooks/queries/useFamilyCalendar";
 import { useCalendarInbox } from "@/hooks/queries/useCalendarInbox";
@@ -203,6 +199,7 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
         location: event.location,
         isRecurring: false,
         isPending: event.approval_status === "pending",
+        isDeclined: event.approval_status === "declined",
         source: {
           ...event,
           location: event.location ?? undefined,
@@ -237,6 +234,7 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
             location: activity.location,
             isRecurring: true,
             isPending: activity.approval_status === "pending",
+            isDeclined: activity.approval_status === "declined",
             source: {
               id,
               child_id: activity.child_id,
@@ -263,12 +261,6 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
     if (owner === NO_ONE_ID) return t("custody.noOne");
     if (owner.startsWith(OTHER_PREFIX)) return owner.slice(OTHER_PREFIX.length);
     return guardianColorMap[owner]?.name || t("child.guardian");
-  };
-
-  const ownerColor = (owner: string) => {
-    if (owner === NO_ONE_ID) return CUSTODY_OVERRIDE_NO_ONE_COLOR;
-    if (owner.startsWith(OTHER_PREFIX)) return CUSTODY_OVERRIDE_THIRD_PARTY_COLOR;
-    return guardianColorMap[owner]?.color || colors.primary;
   };
 
   const joinNames = (names: string[]) =>
@@ -337,16 +329,19 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
   };
 
   /**
-   * The stripes of one month cell. Children with the same day share a lane;
-   * otherwise each gets its own, so nobody's guardian is hidden.
+   * The stripes of one month cell: one per child, drawn only for the hours that
+   * child is with you, in the child's colour. Other guardians' days are left
+   * out, which keeps the month readable with several children (DOP-190).
    */
-  const getCustodyLanes = (day: Date): CustodySlot[][] => {
-    const lanes = new Map<string, CustodySlot[]>();
-    visibleChildren.forEach((child) => {
-      const slots = slotsFor(child.id, day);
-      if (slots.length > 0) lanes.set(JSON.stringify(slots), slots);
-    });
-    return [...lanes.values()].slice(0, MAX_CUSTODY_LANES);
+  const getMyCustodyLanes = (day: Date): { childId: string; spans: CustodySlot[] }[] => {
+    if (!user) return [];
+    return visibleChildren
+      .map((child) => ({
+        childId: child.id,
+        spans: slotsFor(child.id, day).filter((slot) => slot.owners.includes(user.id)),
+      }))
+      .filter((lane) => lane.spans.length > 0)
+      .slice(0, MAX_CUSTODY_LANES);
   };
 
   // Children whose birthday (month/day, any year) falls on `day`.
@@ -363,10 +358,19 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
   const weekScroll = useRef<ScrollView | null>(null);
   // The week opens at the selected day. Once the user scrolls, leave it alone.
   const followSelected = useRef(true);
+  // Where each day of the shown week sits in the scroll view, so a day of the
+  // same week can be scrolled to without waiting for a new layout (DOP-187).
+  const dayOffsets = useRef(new Map<string, number>());
 
   const goToDate = (day: Date) => {
     followSelected.current = true;
-    weekScroll.current?.scrollTo({ y: 0, animated: false });
+    const offset = dayOffsets.current.get(formatLocalDateKey(day));
+    const sameWeek = formatLocalDateKey(startOfWeek(day)) === formatLocalDateKey(weekStart);
+    // A new week lays its days out again and scrolls from there.
+    weekScroll.current?.scrollTo({
+      y: sameWeek && offset !== undefined ? offset : 0,
+      animated: sameWeek,
+    });
     setSelectedDate(day);
   };
 
@@ -488,9 +492,10 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
         }
         onAdd={() => openForm("add", day)}
         onLayout={
-          isWeekRow && isSelected
+          isWeekRow
             ? ({ nativeEvent }) => {
-                if (!followSelected.current) return;
+                dayOffsets.current.set(dateKey, nativeEvent.layout.y);
+                if (!isSelected || !followSelected.current) return;
                 weekScroll.current?.scrollTo({ y: nativeEvent.layout.y, animated: false });
               }
             : undefined
@@ -549,27 +554,21 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
           }}
         >
           <View pointerEvents="none" style={{ position: "absolute", top: 0, left: 0, right: 0, gap: 1 }}>
-            {getCustodyLanes(day).map((slots) => (
-              <View key={JSON.stringify(slots)} style={{ height: 3 }}>
-                {slots.flatMap((slot) =>
-                  // Guardians who share a slot split its width.
-                  slot.owners.map((owner, index) => {
-                    const width = (slot.end - slot.start) / slot.owners.length / 14.4;
-                    return (
-                      <View
-                        key={`${slot.start}-${owner}`}
-                        style={{
-                          position: "absolute",
-                          top: 0,
-                          bottom: 0,
-                          left: `${slot.start / 14.4 + index * width}%`,
-                          width: `${width}%`,
-                          backgroundColor: ownerColor(owner),
-                        }}
-                      />
-                    );
-                  }),
-                )}
+            {getMyCustodyLanes(day).map(({ childId: laneChildId, spans }) => (
+              <View key={laneChildId} style={{ height: 3 }}>
+                {spans.map((slot) => (
+                  <View
+                    key={slot.start}
+                    style={{
+                      position: "absolute",
+                      top: 0,
+                      bottom: 0,
+                      left: `${slot.start / 14.4}%`,
+                      width: `${(slot.end - slot.start) / 14.4}%`,
+                      backgroundColor: childColorMap[laneChildId]?.color || colors.primary,
+                    }}
+                  />
+                ))}
               </View>
             ))}
           </View>
@@ -618,11 +617,11 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
     const cells = getDaysInMonth(selectedDate);
     const weeks = Array.from({ length: 6 }, (_, index) => cells.slice(index * 7, index * 7 + 7))
       .filter((week) => week.some((cell) => cell.isCurrentMonth));
-    const monthOwners = [
+    const childrenWithYou = [
       ...new Set(
         cells
           .filter((cell) => cell.isCurrentMonth)
-          .flatMap((cell) => getCustodyLanes(cell.date).flat().flatMap((slot) => slot.owners)),
+          .flatMap((cell) => getMyCustodyLanes(cell.date).map((lane) => lane.childId)),
       ),
     ];
 
@@ -662,13 +661,31 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
               {week.map((cell) => renderMonthCell(cell.date, cell.isCurrentMonth))}
             </View>
           ))}
-          {monthOwners.length > 0 ? (
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.md, marginTop: spacing.sm }}>
-              {monthOwners.map((owner) => (
-                <View key={owner} style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-                  <View style={{ width: 14, height: 3, borderRadius: 2, backgroundColor: ownerColor(owner) }} />
+          {childrenWithYou.length > 0 ? (
+            <View
+              style={{
+                flexDirection: "row",
+                flexWrap: "wrap",
+                alignItems: "center",
+                gap: spacing.md,
+                marginTop: spacing.sm,
+              }}
+            >
+              <AppText variant="caption" tone="secondary">
+                {t("calendar.withYouLegend")}
+              </AppText>
+              {childrenWithYou.map((id) => (
+                <View key={id} style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+                  <View
+                    style={{
+                      width: 14,
+                      height: 3,
+                      borderRadius: 2,
+                      backgroundColor: childColorMap[id]?.color || colors.primary,
+                    }}
+                  />
                   <AppText variant="caption" tone="secondary">
-                    {owner === user?.id ? t("custody.youLabel") : ownerName(owner)}
+                    {childColorMap[id]?.name}
                   </AppText>
                 </View>
               ))}

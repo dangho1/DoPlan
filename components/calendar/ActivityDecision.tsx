@@ -1,0 +1,148 @@
+import { Ionicons } from "@expo/vector-icons";
+import React from "react";
+import { Alert, View } from "react-native";
+import { AppText, Button } from "@/components/ui";
+import { useApproveActivity } from "@/hooks/queries/useActivities";
+import { useTheme } from "@/hooks/useTheme";
+import { getLocale, useLanguage } from "@/lib/i18n";
+import { supabase } from "@/lib/supabase";
+import { useQuery } from "@tanstack/react-query";
+
+type Props = {
+  id: string;
+  table: "calendar_events" | "recurring_activities";
+  authorId?: string | null;
+  status?: string | null;
+  decidedBy?: string | null;
+  decidedAt?: string | null;
+  currentUserId?: string | null;
+  /** A guardian's name when the screen already knows it; else it is looked up. */
+  nameFor?: (userId: string) => string | undefined;
+  onDecided?: (decision: "approved" | "declined") => void;
+};
+
+/**
+ * Who added an activity, and who approved or declined it (DOP-189). A guardian
+ * other than the author answers a pending activity from here.
+ */
+export function ActivityDecision({
+  id,
+  table,
+  authorId,
+  status,
+  decidedBy,
+  decidedAt,
+  currentUserId,
+  nameFor,
+  onDecided,
+}: Props) {
+  const { t } = useLanguage();
+  const { colors, spacing, radius } = useTheme();
+  const decide = useApproveActivity();
+
+  const people = [authorId, decidedBy].filter(
+    (userId): userId is string => !!userId && userId !== currentUserId && !nameFor?.(userId),
+  );
+  const { data: profileNames } = useQuery({
+    queryKey: ["profileNames", [...people].sort().join(",")],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("user_profiles")
+        .select("user_id, display_name")
+        .in("user_id", people);
+      if (error) throw error;
+      return new Map((data ?? []).map((row) => [row.user_id, row.display_name?.trim() || undefined]));
+    },
+    enabled: people.length > 0,
+    staleTime: 5 * 60 * 1000,
+  });
+
+  const name = (userId: string | null | undefined) =>
+    !userId
+      ? undefined
+      : userId === currentUserId
+        ? t("custody.you")
+        : nameFor?.(userId) || profileNames?.get(userId) || t("child.guardian");
+
+  const when = decidedAt
+    ? new Date(decidedAt).toLocaleDateString(getLocale(), { day: "numeric", month: "short" })
+    : null;
+  const isPending = status === "pending";
+  const isDeclined = status === "declined";
+  const canAnswer = isPending && !!currentUserId && !!authorId && authorId !== currentUserId;
+
+  const statusLine = isPending
+    ? t("activities.waitingForAnswer")
+    : decidedBy
+      ? t(isDeclined ? "activities.declinedBy" : "activities.approvedBy", { name: name(decidedBy) ?? "" })
+      : isDeclined
+        ? t("activities.declined")
+        : null;
+
+  const answer = (decision: "approved" | "declined") =>
+    decide.mutate(
+      { id, table, decision },
+      {
+        onSuccess: () => onDecided?.(decision),
+        onError: () => Alert.alert(t("activities.saveFailed")),
+      },
+    );
+
+  if (!authorId && !statusLine) return null;
+
+  return (
+    <View
+      style={{
+        gap: spacing.sm,
+        padding: spacing.md,
+        borderRadius: radius.md,
+        backgroundColor: isDeclined ? colors.dangerSoft : isPending ? colors.warningSoft : colors.surfaceSunken,
+      }}
+    >
+      {authorId ? (
+        <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
+          <Ionicons name="person-outline" size={16} color={colors.inkSecondary} />
+          <AppText variant="footnote" tone="secondary">
+            {t("activities.createdBy", { name: name(authorId) ?? "" })}
+          </AppText>
+        </View>
+      ) : null}
+      {statusLine ? (
+        <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
+          <Ionicons
+            name={isPending ? "time-outline" : isDeclined ? "close-circle-outline" : "checkmark-circle-outline"}
+            size={16}
+            color={isDeclined ? colors.danger : isPending ? colors.warning : colors.primary}
+          />
+          <AppText variant="footnote" weight="600" style={{ flexShrink: 1 }}>
+            {[statusLine, !isPending && when].filter(Boolean).join(" · ")}
+          </AppText>
+        </View>
+      ) : null}
+      {isDeclined && authorId === currentUserId ? (
+        <AppText variant="caption" tone="secondary">
+          {t("activities.declinedHint")}
+        </AppText>
+      ) : null}
+      {canAnswer ? (
+        <View style={{ flexDirection: "row", gap: spacing.sm }}>
+          <Button
+            label={t("activities.decline")}
+            variant="secondary"
+            size="sm"
+            style={{ flex: 1 }}
+            disabled={decide.isPending}
+            onPress={() => answer("declined")}
+          />
+          <Button
+            label={t("activities.approve")}
+            size="sm"
+            style={{ flex: 1 }}
+            loading={decide.isPending}
+            onPress={() => answer("approved")}
+          />
+        </View>
+      ) : null}
+    </View>
+  );
+}
