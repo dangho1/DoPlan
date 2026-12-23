@@ -10,6 +10,7 @@ export default function ChatTabLayout() {
     <Stack screenOptions={{ headerShown: false }}>
       <Stack.Screen name="index" />
       <Stack.Screen name="[conversationId]" options={{ headerShown: false }} />
+      <Stack.Screen name="media" />
     </Stack>
   );
 }

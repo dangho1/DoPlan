@@ -806,6 +806,18 @@ export default function ChatConversationScreen() {
     router.replace("/(tabs)/friends");
   };
 
+  const openMedia = () => {
+    setManageOpen(false);
+    router.push({
+      pathname: "/(tabs)/friends/media",
+      params: {
+        ...(conversationId ? { conversationId } : {}),
+        friendId: effectiveFriendId,
+        title: displayTitle,
+      },
+    });
+  };
+
   // Leaving never deletes the chat for the others (DOP-183).
   const handleLeave = () => {
     if (!conversationId) return;
@@ -1677,6 +1689,32 @@ export default function ChatConversationScreen() {
           </View>
         }
       >
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t("chat.media")}
+          onPress={openMedia}
+          style={({ pressed }) => ({
+            flexDirection: "row",
+            alignItems: "center",
+            gap: spacing.md,
+            padding: spacing.md,
+            marginBottom: spacing.xl,
+            borderRadius: radius.md,
+            borderWidth: 1,
+            borderColor: colors.line,
+            backgroundColor: colors.surface,
+            opacity: pressed ? 0.6 : 1,
+          })}
+        >
+          <Ionicons name="images-outline" size={22} color={colors.primary} />
+          <View style={{ flex: 1 }}>
+            <AppText variant="callout">{t("chat.media")}</AppText>
+            <AppText variant="caption" tone="secondary">
+              {t("chat.mediaHint")}
+            </AppText>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={colors.inkTertiary} />
+        </Pressable>
         <Field
           label={t("chat.name")}
           value={titleDraft}
