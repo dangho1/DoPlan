@@ -8,7 +8,6 @@ import { useOpenPhoneEvent, useWithPhoneEvents } from "@/hooks/queries/usePhoneC
 import { useIsOffline } from "@/lib/network";
 import { askAboutWaitingRow, useWithWaiting } from "@/hooks/queries/useOutbox";
 import { useTodos } from "@/hooks/queries/useTodos";
-import { useCalendarInbox } from "@/hooks/queries/useCalendarInbox";
 import { useFamilySearch } from "@/hooks/queries/useTodayFamily";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useTheme } from "@/hooks/useTheme";
@@ -123,7 +122,6 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
   const data = useWithPhoneEvents(withWaiting, user?.id, selectedDate, !childId);
   const { children } = data;
   const childIds = children.map((child) => child.id);
-  const { toAnswer, waitingForOthers } = useCalendarInbox(childIds, user?.id);
   const search = useFamilySearch(
     children.map(({ id, name, color }) => ({ id, name, color })),
     searchTerm,
@@ -333,7 +331,6 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
         handovers={handovers}
         notes={getNotesForDate(day)}
         onOpenDay={() => selectAction("day", day)}
-        onChangeCustody={() => openForm("override", day)}
         onOpenEvent={(event) => {
           if (event.isWaiting) {
             askAboutWaitingRow(event.source.recurringActivityId ?? event.id, event.title);
@@ -615,30 +612,6 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
         />
       </View>
 
-      <View
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          gap: spacing.xs,
-          paddingHorizontal: spacing.md,
-          marginBottom: spacing.md,
-        }}
-      >
-        <IconButton
-          icon="chevron-back"
-          label={t("date.prevMonth")}
-          onPress={() => step(-1)}
-        />
-        <AppText variant="caption" tone="secondary" style={{ flex: 1, textAlign: "center" }}>
-          {t("calendar.dragHint")}
-        </AppText>
-        <IconButton
-          icon="chevron-forward"
-          label={t("date.nextMonth")}
-          onPress={() => step(1)}
-        />
-      </View>
-
       {children.length > 1 || (children.length > 0 && !childId) ? (
         <ScrollView
           horizontal
@@ -689,45 +662,6 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
             />
           )}
         </ScrollView>
-      ) : null}
-
-      {toAnswer + waitingForOthers > 0 ? (
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => router.push("/inbox")}
-          style={({ pressed }) => ({
-            flexDirection: "row",
-            alignItems: "center",
-            gap: spacing.sm,
-            marginHorizontal: spacing.xl,
-            marginBottom: spacing.sm,
-            paddingHorizontal: spacing.md,
-            paddingVertical: spacing.sm,
-            minHeight: 40,
-            borderRadius: radius.md,
-            backgroundColor: toAnswer > 0 ? colors.warningSoft : colors.surfaceSunken,
-            opacity: pressed ? 0.7 : 1,
-          })}
-        >
-          <Ionicons
-            name={toAnswer > 0 ? "alert-circle" : "time-outline"}
-            size={18}
-            color={toAnswer > 0 ? colors.warning : colors.inkSecondary}
-          />
-          <AppText
-            variant="footnote"
-            weight="600"
-            tone={toAnswer > 0 ? "default" : "secondary"}
-            style={{ flex: 1 }}
-          >
-            {toAnswer > 0
-              ? t(toAnswer === 1 ? "calendar.oneToAnswer" : "calendar.manyToAnswer", { count: String(toAnswer) })
-              : t(waitingForOthers === 1 ? "calendar.oneWaiting" : "calendar.manyWaiting", {
-                  count: String(waitingForOthers),
-                })}
-          </AppText>
-          <Ionicons name="chevron-forward" size={16} color={colors.inkTertiary} />
-        </Pressable>
       ) : null}
 
       {calendar.isPending && offline ? (

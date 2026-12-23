@@ -54,7 +54,6 @@ interface DayAgendaProps {
   /** Holiday and birthdays. */
   notes: string[];
   onOpenDay: () => void;
-  onChangeCustody: () => void;
   onOpenEvent: (event: AgendaEvent) => void;
   onAdd: () => void;
   /** What has to be done by this day. */
@@ -72,7 +71,6 @@ export function DayAgenda({
   handovers,
   notes,
   onOpenDay,
-  onChangeCustody,
   onOpenEvent,
   onAdd,
   todos,
@@ -240,33 +238,18 @@ export function DayAgenda({
 
       <View style={{ flex: 1, gap: 6 }}>
         {custody.length > 0 ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`${custody.map((line) => line.text).join(". ")}. ${t("calendar.changeCustody")}`}
-            onPress={onChangeCustody}
-            hitSlop={{ top: 6, bottom: 6 }}
-            style={({ pressed }) => ({
-              flexDirection: "row",
-              alignItems: "center",
-              gap: spacing.sm,
-              minHeight: 28,
-              opacity: pressed ? 0.6 : 1,
-            })}
-          >
-            <View style={{ flex: 1 }}>
-              {custody.map((line) => (
-                <AppText
-                  key={line.key}
-                  variant="footnote"
-                  weight="600"
-                  tone={line.mine ? "primary" : "secondary"}
-                >
-                  {line.changed ? t("calendar.handoverDay", { text: line.text }) : line.text}
-                </AppText>
-              ))}
-            </View>
-            <Ionicons name="create-outline" size={16} color={colors.inkTertiary} />
-          </Pressable>
+          <View style={{ minHeight: 28, justifyContent: "center" }}>
+            {custody.map((line) => (
+              <AppText
+                key={line.key}
+                variant="footnote"
+                weight="600"
+                tone={line.mine ? "primary" : "secondary"}
+              >
+                {line.changed ? t("calendar.handoverDay", { text: line.text }) : line.text}
+              </AppText>
+            ))}
+          </View>
         ) : null}
 
         {notes.map((note) => (
