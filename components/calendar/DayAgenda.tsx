@@ -204,81 +204,81 @@ export function DayAgenda({
   }
 
   return (
-    <View
-      style={{ flexDirection: "row", gap: spacing.md, paddingVertical: spacing.md }}
-    >
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`${date.toLocaleDateString(locale, { dateStyle: "full" })}. ${t("calendar.openDay")}`}
-        onPress={onOpenDay}
-        hitSlop={6}
-        style={({ pressed }) => ({
-          width: 44,
-          height: 52,
-          alignItems: "center",
-          justifyContent: "center",
-          borderRadius: radius.sm,
-          backgroundColor: isToday ? colors.primary : pressed ? colors.surfaceSunken : "transparent",
-        })}
-      >
-        <AppText
-          variant="caption"
-          tone="secondary"
-          style={isToday ? { color: colors.onPrimary } : undefined}
+    <View style={{ gap: spacing.sm, paddingVertical: spacing.md }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${date.toLocaleDateString(locale, { dateStyle: "full" })}. ${t("calendar.openDay")}`}
+          onPress={onOpenDay}
+          hitSlop={6}
+          style={({ pressed }) => ({
+            width: 44,
+            height: 52,
+            alignItems: "center",
+            justifyContent: "center",
+            borderRadius: radius.sm,
+            backgroundColor: isToday ? colors.primary : pressed ? colors.surfaceSunken : "transparent",
+          })}
         >
-          {date.toLocaleDateString(locale, { weekday: "short" })}
-        </AppText>
-        <AppText
-          variant="subhead"
-          style={isToday ? { color: colors.onPrimary } : undefined}
-        >
-          {date.getDate()}
-        </AppText>
-      </Pressable>
-
-      <View style={{ flex: 1, gap: 6 }}>
-        {custody.length > 0 ? (
-          <View style={{ minHeight: 28, justifyContent: "center" }}>
-            {custody.map((line) => (
-              <AppText
-                key={line.key}
-                variant="footnote"
-                weight="600"
-                tone={line.mine ? "primary" : "secondary"}
-              >
-                {line.changed ? t("calendar.handoverDay", { text: line.text }) : line.text}
-              </AppText>
-            ))}
-          </View>
-        ) : null}
-
-        {notes.map((note) => (
-          <AppText key={note} variant="footnote" tone="danger">
-            {note}
-          </AppText>
-        ))}
-
-        {todos}
-
-        {rows.map((row) => row.node)}
-
-        {events.length === 0 && !todos ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`${t("home.nothingPlanned")}. ${t("calendar.addOrChange")}`}
-            onPress={onAdd}
-            style={({ pressed }) => ({
-              minHeight: 32,
-              justifyContent: "center",
-              opacity: pressed ? 0.6 : 1,
-            })}
+          <AppText
+            variant="caption"
+            tone="secondary"
+            style={isToday ? { color: colors.onPrimary } : undefined}
           >
-            <AppText variant="footnote" tone="muted">
-              {t("home.nothingPlanned")}
+            {date.toLocaleDateString(locale, { weekday: "short" })}
+          </AppText>
+          <AppText
+            variant="subhead"
+            style={isToday ? { color: colors.onPrimary } : undefined}
+          >
+            {date.getDate()}
+          </AppText>
+        </Pressable>
+
+        <View style={{ flex: 1, gap: 2 }}>
+          {custody.length > 0 ? (
+            <View>
+              {custody.map((line) => (
+                <AppText
+                  key={line.key}
+                  variant="footnote"
+                  weight="600"
+                  tone={line.mine ? "primary" : "secondary"}
+                >
+                  {line.changed ? t("calendar.handoverDay", { text: line.text }) : line.text}
+                </AppText>
+              ))}
+            </View>
+          ) : null}
+
+          {notes.map((note) => (
+            <AppText key={note} variant="footnote" tone="danger">
+              {note}
             </AppText>
-          </Pressable>
-        ) : null}
+          ))}
+
+          {events.length === 0 && !todos ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${t("home.nothingPlanned")}. ${t("calendar.addOrChange")}`}
+              onPress={onAdd}
+              style={({ pressed }) => ({
+                minHeight: 32,
+                justifyContent: "center",
+                opacity: pressed ? 0.6 : 1,
+              })}
+            >
+              <AppText variant="footnote" tone="muted">
+                {t("home.nothingPlanned")}
+              </AppText>
+            </Pressable>
+          ) : null}
+        </View>
       </View>
+
+      {/* Below the date and not beside it, so they get the whole width. */}
+      {todos}
+      {rows.map((row) => row.node)}
     </View>
   );
 }
