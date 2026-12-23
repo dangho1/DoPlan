@@ -8,7 +8,9 @@ import { usePendingActivities } from './usePendingActivities'
  * badge on its tab both read this, so they always agree (DOP-181).
  */
 export function useCalendarInbox(childIds: readonly string[], userId: string | undefined) {
-  const proposals = useCustodyScheduleProposals(childIds, userId).data ?? []
+  const allProposals = useCustodyScheduleProposals(childIds, userId).data ?? []
+  const proposals = allProposals.filter((proposal) => proposal.requested_by !== userId)
+  const sentProposals = allProposals.filter((proposal) => proposal.requested_by === userId)
   const requests = useCustodyOverrideRequests(childIds).data ?? []
   const pendingActivities = usePendingActivities(childIds).data ?? { events: [], series: [] }
 
@@ -19,12 +21,13 @@ export function useCalendarInbox(childIds: readonly string[], userId: string | u
 
   return {
     proposals,
+    sentProposals,
     pendingActivities,
     incomingRequests,
     outgoingRequests,
     /** Things only this user can answer. */
     toAnswer: proposals.length + incomingRequests.length + pendingItems.length - myPendingItems,
     /** Things this user sent that a co-parent has not answered. */
-    waitingForOthers: outgoingRequests.length + myPendingItems,
+    waitingForOthers: outgoingRequests.length + sentProposals.length + myPendingItems,
   }
 }

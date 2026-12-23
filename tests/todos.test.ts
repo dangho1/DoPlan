@@ -1,0 +1,117 @@
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+import {
+  addDays,
+  daysBetween,
+  groupTodos,
+  planTodoReminders,
+  suggestStart,
+  type Holder,
+  type Todo,
+} from "../lib/todos";
+
+const todo = (patch: Partial<Todo> = {}): Todo => ({
+  id: "t1",
+  child_id: "c1",
+  title: "Book review",
+  notes: null,
+  start_date: "2026-12-28",
+  due_date: "2027-01-07",
+  status: "open",
+  status_by: null,
+  status_at: null,
+  ...patch,
+});
+const now = new Date(2026, 11, 23, 12);
+const anyone = (): Holder => "unknown";
+const plan = (item: Todo, holder: (day: string) => Holder = anyone, at = now) =>
+  planTodoReminders(item, holder, at).map(({ kind, day }) => `${kind} ${day}`);
+
+describe("when to begin", () => {
+  test("five days before it is due", () => {
+    assert.equal(suggestStart("2027-01-07", "2026-12-23"), "2027-01-02");
+  });
+
+  test("never before today, nor after it is due", () => {
+    assert.equal(suggestStart("2026-12-26", "2026-12-23"), "2026-12-23");
+    assert.equal(suggestStart("2026-12-20", "2026-12-23"), "2026-12-20");
+  });
+
+  test("days are counted across a year and a change of clocks", () => {
+    assert.equal(addDays("2026-12-31", 1), "2027-01-01");
+    assert.equal(daysBetween("2026-12-28", "2027-01-07"), 10);
+    assert.equal(daysBetween("2027-03-27", "2027-03-29"), 2);
+    assert.equal(addDays("2027-03-27", 2), "2027-03-29");
+  });
+});
+
+describe("the list", () => {
+  test("splits into now, later and done, soonest first", () => {
+    const groups = groupTodos(
+      [
+        todo({ id: "later" }),
+        todo({ id: "now", start_date: "2026-12-23" }),
+        todo({ id: "late", start_date: "2026-12-10", due_date: "2026-12-20" }),
+        todo({ id: "early", status: "started", due_date: "2027-01-08" }),
+        todo({ id: "done", status: "done" }),
+      ],
+      "2026-12-23",
+    );
+    assert.deepEqual(groups.now.map(({ id }) => id), ["late", "now", "early"]);
+    assert.deepEqual(groups.later.map(({ id }) => id), ["later"]);
+    assert.deepEqual(groups.done.map(({ id }) => id), ["done"]);
+  });
+});
+
+describe("reminders", () => {
+  test("at the start, halfway and the day before", () => {
+    assert.deepEqual(plan(todo()), [
+      "start 2026-12-28",
+      "halfway 2027-01-02",
+      "last 2027-01-06",
+    ]);
+    assert.equal(planTodoReminders(todo(), anyone, now)[0].at.getHours(), 17);
+  });
+
+  test("a short task has none halfway", () => {
+    assert.deepEqual(plan(todo({ start_date: "2027-01-05" })), [
+      "start 2027-01-05",
+      "last 2027-01-06",
+    ]);
+    assert.deepEqual(plan(todo({ start_date: "2027-01-06" })), ["last 2027-01-06"]);
+  });
+
+  test("once begun only the last remains, and none when done", () => {
+    assert.deepEqual(plan(todo({ status: "started" })), ["last 2027-01-06"]);
+    assert.deepEqual(plan(todo({ status: "done" })), []);
+  });
+
+  test("something for a single day is brought up that morning", () => {
+    const item = todo({ start_date: "2026-12-24", due_date: "2026-12-24" });
+    assert.deepEqual(plan(item), ["due 2026-12-24"]);
+    assert.equal(planTodoReminders(item, anyone, now)[0].at.getHours(), 8);
+  });
+
+  test("what has passed is left out", () => {
+    assert.deepEqual(plan(todo(), anyone, new Date(2027, 0, 3)), ["last 2027-01-06"]);
+    assert.deepEqual(plan(todo(), anyone, new Date(2027, 0, 9)), []);
+  });
+
+  test("only whoever has the child is reminded, also when taking over", () => {
+    const mineFrom = (first: string) => (day: string): Holder => (day >= first ? "mine" : "theirs");
+    assert.deepEqual(plan(todo(), () => "theirs"), []);
+    assert.deepEqual(plan(todo(), mineFrom("2027-01-04")), [
+      "handover 2027-01-04",
+      "last 2027-01-06",
+    ]);
+    assert.deepEqual(plan(todo({ status: "started" }), mineFrom("2027-01-04")), [
+      "handover 2027-01-04",
+      "last 2027-01-06",
+    ]);
+    // Taking over on a day that has a reminder of its own gives one, not two.
+    assert.deepEqual(plan(todo(), mineFrom("2027-01-02")), [
+      "halfway 2027-01-02",
+      "last 2027-01-06",
+    ]);
+  });
+});

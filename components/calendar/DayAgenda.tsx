@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import React from "react";
-import { Pressable, View, type LayoutChangeEvent } from "react-native";
+import { Pressable, View } from "react-native";
 import { AppText } from "@/components/ui";
 import { useTheme } from "@/hooks/useTheme";
 import { useLanguage } from "@/lib/i18n";
@@ -13,11 +13,15 @@ export type AgendaEvent = {
   title: string;
   startLabel: string;
   endLabel: string;
+  /** From when to when, for an event over several days. */
+  daysLabel?: string;
   location?: string | null;
   isRecurring: boolean;
   isPending: boolean;
   /** A co-parent declined it; it stays visible, marked (DOP-189). */
   isDeclined?: boolean;
+  /** Added without internet; nobody else sees it yet. */
+  isWaiting?: boolean;
   /** What the edit form needs, in the shape it already understands. */
   source: {
     id: string;
@@ -27,6 +31,8 @@ export type AgendaEvent = {
     end_time: string;
     location?: string;
     notes?: string;
+    /** In the phone's own calendar, which is where it is changed. */
+    phone_event_id?: string;
     isRecurring?: boolean;
     recurringActivityId?: string;
     recurrenceDate?: string;
@@ -51,7 +57,8 @@ interface DayAgendaProps {
   onChangeCustody: () => void;
   onOpenEvent: (event: AgendaEvent) => void;
   onAdd: () => void;
-  onLayout?: (event: LayoutChangeEvent) => void;
+  /** What has to be done by this day. */
+  todos?: React.ReactNode;
 }
 
 /** One day as it reads: who has the children, then what happens, in order. */
@@ -68,7 +75,7 @@ export function DayAgenda({
   onChangeCustody,
   onOpenEvent,
   onAdd,
-  onLayout,
+  todos,
 }: DayAgendaProps) {
   const { colors, radius, spacing } = useTheme();
   const { t } = useLanguage();
@@ -88,9 +95,12 @@ export function DayAgenda({
 
   function renderEvent(event: AgendaEvent) {
     const details = [
+      event.isWaiting && t("offline.waiting"),
       event.isDeclined && t("calendar.declined"),
       event.isPending && t("calendar.notApproved"),
+      event.daysLabel,
       event.isRecurring && t("calendar.repeats"),
+      event.source.phone_event_id && t("phoneCalendar.title"),
       event.location?.trim(),
     ].filter(Boolean);
 
@@ -108,7 +118,7 @@ export function DayAgenda({
           paddingVertical: spacing.sm,
           borderRadius: radius.md,
           borderWidth: 1,
-          borderStyle: event.isPending || event.isDeclined ? "dashed" : "solid",
+          borderStyle: event.isPending || event.isDeclined || event.isWaiting ? "dashed" : "solid",
           borderColor: event.isDeclined
             ? colors.danger
             : event.isPending
@@ -197,7 +207,6 @@ export function DayAgenda({
 
   return (
     <View
-      onLayout={onLayout}
       style={{ flexDirection: "row", gap: spacing.md, paddingVertical: spacing.md }}
     >
       <Pressable
@@ -266,12 +275,14 @@ export function DayAgenda({
           </AppText>
         ))}
 
+        {todos}
+
         {rows.map((row) => row.node)}
 
-        {events.length === 0 ? (
+        {events.length === 0 && !todos ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`${t("home.nothingPlanned")}. ${t("calendar.add")}`}
+            accessibilityLabel={`${t("home.nothingPlanned")}. ${t("calendar.addOrChange")}`}
             onPress={onAdd}
             style={({ pressed }) => ({
               minHeight: 32,

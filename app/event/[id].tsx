@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import { getEventRange } from "@/lib/calendar/eventDays";
 import { getLocale, useLanguage } from "@/lib/i18n";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useEffect, useState } from "react";
@@ -60,11 +61,23 @@ export default function SharedEventScreen() {
     if (!event) return "";
     const start = new Date(event.start_time);
     const end = new Date(event.end_time);
+    const range = getEventRange(event);
     const date = start.toLocaleDateString(getLocale(), {
       weekday: "long",
       month: "long",
       day: "numeric",
     });
+    if (range.from !== range.to) {
+      const moment = (value: Date) =>
+        value.toLocaleString(getLocale(), {
+          weekday: "short",
+          day: "numeric",
+          month: "short",
+          hour: "2-digit",
+          minute: "2-digit",
+        });
+      return `${moment(start)} – ${moment(end)}`;
+    }
     const time = `${start.toLocaleTimeString(getLocale(), {
       hour: "2-digit",
       minute: "2-digit",

@@ -30,8 +30,10 @@ export { ErrorBoundary } from "../components/ErrorBoundary";
 initCrashReporting();
 hydrateLanguage();
 
+const CACHE_MAX_AGE = 7 * 24 * 60 * 60 * 1000;
+
 // Retry transient failures a couple of times, then show an explicit error
-// state. Queries are kept for a day so a cold start can paint cached data
+// state. Queries are kept for a week so a cold start can paint cached data
 // before the network answers (DOP-113).
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -39,7 +41,12 @@ const queryClient = new QueryClient({
       retry: 2,
       retryDelay: (attempt) => Math.min(1000 * 2 ** attempt, 8000),
       staleTime: 30 * 1000,
-      gcTime: 24 * 60 * 60 * 1000,
+      // As long as the copy on disk, or it would be thrown away first.
+      gcTime: CACHE_MAX_AGE,
+    },
+    mutations: {
+      // Without internet, say so at once. What can wait goes in the outbox.
+      networkMode: "always",
     },
   },
 });
@@ -52,15 +59,16 @@ const queryPersister = createAsyncStoragePersister({
 
 const persistOptions = {
   persister: queryPersister,
-  maxAge: 7 * 24 * 60 * 60 * 1000,
+  maxAge: CACHE_MAX_AGE,
   // Queries whose data isn't plain JSON (Dates, Maps) opt out with
   // `meta: { persist: false }`; they come back from disk in another shape.
   dehydrateOptions: {
-    // Same as React Query's default (successful queries only), plus the opt-out.
+    // Whatever has data, also when the latest try to refresh it failed: that is
+    // when it is needed the most.
     shouldDehydrateQuery: (query: {
-      state: { status: string };
+      state: { data: unknown };
       meta?: Record<string, unknown>;
-    }) => query.state.status === "success" && query.meta?.persist !== false,
+    }) => query.state.data !== undefined && query.meta?.persist !== false,
   },
 };
 
@@ -189,6 +197,9 @@ export default function RootLayout() {
       const { data: subscription } = supabase.auth.onAuthStateChange(
         (event: string, session: Session | null) => {
           console.log("Main layout - Auth state change:", event);
+          // Also sent when the sign-in could not be renewed without internet.
+          // `loadSession` knows the difference.
+          if (event === "INITIAL_SESSION" && !session) return;
 
           if (event === "SIGNED_OUT") {
             // Field diagnostic: this is the only path that drops the user to

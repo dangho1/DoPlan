@@ -1,10 +1,12 @@
 import { supabase } from '@/lib/supabase'
 import { newPhoneContacts } from '@/lib/contactImport'
 import type { Contact, ContactInsert } from '@/lib/types'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { newId } from '@/lib/outbox'
+import { saveOrQueue } from '@/lib/outboxStore'
+import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
-export function useContacts(childId: string | undefined) {
-  return useQuery({
+export const contactsQuery = (childId: string | undefined) =>
+  queryOptions({
     queryKey: ['contacts', childId],
     queryFn: async () => {
       const { data, error } = await supabase
@@ -19,6 +21,9 @@ export function useContacts(childId: string | undefined) {
     enabled: !!childId,
     staleTime: 2 * 60 * 1000,
   })
+
+export function useContacts(childId: string | undefined) {
+  return useQuery(contactsQuery(childId))
 }
 
 export function useSaveContact(childId: string | undefined) {
@@ -42,11 +47,12 @@ export function useSaveContact(childId: string | undefined) {
 
         if (error) throw error
       } else {
-        const { error } = await supabase.from('contacts').insert([
-          { ...contact, child_id: childId!, created_by: userId },
-        ])
-
-        if (error) throw error
+        await saveOrQueue(
+          userId,
+          'contacts',
+          [{ ...contact, id: newId(), child_id: childId!, created_by: userId }],
+          contact.name,
+        )
       }
     },
     onSuccess: () => {

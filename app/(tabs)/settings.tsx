@@ -1,5 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { deleteCurrentUserAccount } from "@/lib/accountService";
+import { phoneCalendarSupported } from "@/hooks/queries/usePhoneCalendar";
 import { useTheme } from "@/hooks/useTheme";
 import { version } from "@/app-version";
 import { router } from "expo-router";
@@ -203,6 +204,27 @@ export default function SettingsScreen() {
                 color={colors.inkTertiary}
               />
             </Pressable>
+            {phoneCalendarSupported ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t("phoneCalendar.title")}
+                onPress={() => router.push("/phone-calendar")}
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: spacing.md,
+                  padding: spacing.lg,
+                  borderTopWidth: 1,
+                  borderTopColor: colors.line,
+                }}
+              >
+                <Ionicons name="phone-portrait-outline" size={20} color={colors.ink} />
+                <AppText variant="callout" style={{ flex: 1 }}>
+                  {t("phoneCalendar.title")}
+                </AppText>
+                <Ionicons name="chevron-forward" size={18} color={colors.inkTertiary} />
+              </Pressable>
+            ) : null}
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={t("settings.blocked")}

@@ -1,0 +1,136 @@
+import { useWaitingRows } from "@/hooks/queries/useOutbox";
+import { ensureNotificationPermission } from "@/lib/eventNotifications";
+import { PERSONAL_ID } from "@/lib/calendar/personal";
+import { newId } from "@/lib/outbox";
+import { saveOrQueue } from "@/lib/outboxStore";
+import { supabase } from "@/lib/supabase";
+import type { Todo, TodoStatus } from "@/lib/todos";
+import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMemo } from "react";
+
+/** How long something done stays in the list. */
+const DONE_DAYS = 14;
+
+/** todos.sql has not been run yet. */
+export const isTodosMissing = (error: unknown) =>
+  ["42P01", "PGRST205"].includes((error as { code?: string } | null)?.code ?? "");
+
+/** Null when the database has no to-do list yet. */
+export const todosQuery = (userId: string | undefined) =>
+  queryOptions({
+    queryKey: ["todos", userId],
+    enabled: !!userId,
+    staleTime: 60 * 1000,
+    queryFn: async (): Promise<Todo[] | null> => {
+      const since = new Date();
+      since.setDate(since.getDate() - DONE_DAYS);
+      // The database only gives out your own and those of the children you share.
+      const { data, error } = await supabase
+        .from("todos")
+        .select("id, child_id, title, notes, start_date, due_date, status, status_by, status_at")
+        .or(`status.neq.done,status_at.gte.${since.toISOString()}`);
+      if (isTodosMissing(error)) return null;
+      if (error) throw error;
+      return data as Todo[];
+    },
+  });
+
+/** Every to-do for your children, with what was added without internet. */
+export function useTodos(userId: string | undefined) {
+  const query = useQuery(todosQuery(userId));
+  const waiting = useWaitingRows("todos");
+  const loaded = query.data;
+
+  const todos = useMemo(
+    () => [
+      ...(loaded ?? []),
+      ...waiting
+        .filter(({ row }) => !loaded?.some(({ id }) => id === row.id))
+        .map(
+          ({ row, item }) =>
+            ({
+              status: "open",
+              status_by: null,
+              status_at: null,
+              ...row,
+              waiting: !item.sent,
+            }) as unknown as Todo,
+        ),
+    ],
+    [loaded, waiting],
+  );
+
+  return { ...query, todos, unavailable: loaded === null };
+}
+
+export type TodoInput = Pick<Todo, "title" | "notes" | "start_date" | "due_date">;
+
+/** `childIds` may have `PERSONAL_ID` in it, for one of your own. */
+export function useTodoActions(userId: string | undefined) {
+  const queryClient = useQueryClient();
+  const { queryKey } = todosQuery(userId);
+  const refresh = () => queryClient.invalidateQueries({ queryKey });
+
+  const add = useMutation({
+    mutationFn: async ({ todo, childIds }: { todo: TodoInput; childIds: string[] }) => {
+      const result = await saveOrQueue(
+        userId!,
+        "todos",
+        childIds.map((childId) => ({
+          ...todo,
+          id: newId(),
+          ...(childId === PERSONAL_ID
+            ? { child_id: null, user_id: userId }
+            : { child_id: childId, user_id: null }),
+          created_by: userId,
+        })),
+        todo.title,
+      );
+      // Now it is clear what notifications would be for.
+      void ensureNotificationPermission().then(refresh);
+      return result;
+    },
+    onSettled: refresh,
+  });
+
+  const change = useMutation({
+    mutationFn: async ({ id, patch }: { id: string; patch: TodoInput | { status: TodoStatus } }) => {
+      const { data, error } = await supabase.from("todos").update(patch).eq("id", id).select("id");
+      if (error) throw error;
+      if (data.length === 0) throw new Error("todo is gone");
+    },
+    // A tick shows at once; a failure takes it back.
+    onMutate: async ({ id, patch }) => {
+      await queryClient.cancelQueries({ queryKey });
+      const before = queryClient.getQueryData<Todo[] | null>(queryKey);
+      queryClient.setQueryData<Todo[] | null>(queryKey, (todos) =>
+        todos?.map((todo) =>
+          todo.id === id
+            ? {
+                ...todo,
+                ...patch,
+                ...("status" in patch
+                  ? { status_by: userId ?? null, status_at: new Date().toISOString() }
+                  : {}),
+              }
+            : todo,
+        ),
+      );
+      return { before };
+    },
+    onError: (_error, _input, context) => {
+      if (context) queryClient.setQueryData(queryKey, context.before);
+    },
+    onSettled: refresh,
+  });
+
+  const remove = useMutation({
+    mutationFn: async (id: string) => {
+      const { error } = await supabase.from("todos").delete().eq("id", id);
+      if (error) throw error;
+    },
+    onSettled: refresh,
+  });
+
+  return { add, change, remove };
+}

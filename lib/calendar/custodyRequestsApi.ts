@@ -39,6 +39,27 @@ export async function fetchPendingOverrideRequests(
   return (data ?? []) as CustodyOverrideRequest[];
 }
 
+/** Answered requests for the given children, sent by anyone since `since`. */
+export async function fetchAnsweredOverrideRequests(
+  childIds: readonly string[],
+  since: Date,
+): Promise<CustodyOverrideRequest[]> {
+  if (childIds.length === 0) return [];
+
+  const { data, error } = await supabase
+    .from("custody_override_requests")
+    .select(`${REQUEST_COLUMNS}, reviewed_by, reviewed_at`)
+    .in("child_id", [...childIds])
+    .neq("status", "pending")
+    .gte("reviewed_at", since.toISOString());
+
+  if (error) {
+    if (isMissingRequestsTableError(error)) return [];
+    throw error;
+  }
+  return (data ?? []) as CustodyOverrideRequest[];
+}
+
 export type NewOverrideRequest = Pick<
   CustodyOverrideRequest,
   | "child_id"
@@ -76,7 +97,6 @@ export async function createOverrideRequest(
   if (error) throw error;
 }
 
-/** Approve or reject a request someone else sent. Throws if already decided. */
 /** The request was decided, or stopped being yours, while you had it open. */
 export class AlreadyDecidedError extends Error {
   constructor() {
@@ -84,6 +104,7 @@ export class AlreadyDecidedError extends Error {
   }
 }
 
+/** Approve or reject a request someone else sent. Throws if already decided. */
 export async function decideOverrideRequest(
   requestId: string,
   decision: "approved" | "rejected",
@@ -108,4 +129,34 @@ export async function cancelOverrideRequest(requestId: string) {
     .eq("id", requestId)
     .eq("status", "pending");
   if (error) throw error;
+}
+
+/**
+ * Close a request and send a new one for the same child and day: another time
+ * back to whoever asked, or the same question to somebody else. Safe to repeat
+ * when the first attempt closed the old request but could not send the new one.
+ */
+export async function replaceOverrideRequest(
+  old: Pick<CustodyOverrideRequest, "id" | "requested_by">,
+  next: NewOverrideRequest,
+  userId: string,
+) {
+  const mine = old.requested_by === userId;
+  const { data: current, error } = await supabase
+    .from("custody_override_requests")
+    .select("status, reviewed_by")
+    .eq("id", old.id)
+    .maybeSingle();
+  if (error) throw error;
+
+  const closed = current
+    ? current.status === "rejected" && (mine || current.reviewed_by === userId)
+    : mine;
+  if (current?.status === "pending") {
+    // createOverrideRequest withdraws your own pending request itself.
+    if (!mine) await decideOverrideRequest(old.id, "rejected");
+  } else if (!closed) {
+    throw new AlreadyDecidedError();
+  }
+  await createOverrideRequest(next, userId);
 }

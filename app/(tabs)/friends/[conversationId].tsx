@@ -40,6 +40,8 @@ import * as ImagePicker from "expo-image-picker";
 import { ensurePhotoPermission } from "@/lib/photoPermission";
 import { useVoiceRecorder } from "@/hooks/useVoiceRecorder";
 import { getLocale, useLanguage } from "@/lib/i18n";
+import { askAboutWaitingRow, useWaitingRows } from "@/hooks/queries/useOutbox";
+import { isOffline } from "@/lib/network";
 import { supabase } from "@/lib/supabase";
 import type { Message } from "@/lib/types";
 import { Ionicons } from "@expo/vector-icons";
@@ -69,6 +71,8 @@ import {
   ScreenHeader,
   Sheet,
 } from "../../../components/ui";
+
+const NO_MESSAGES: Message[] = [];
 
 export default function ChatConversationScreen() {
   const { colors, spacing, radius, isDark } = useTheme();
@@ -144,7 +148,7 @@ export default function ChatConversationScreen() {
   const [selectedMatchId, setSelectedMatchId] = useState<string | null>(null);
   const searchPending = searchQuery.trim() !== search;
   const chatReady = !conversationId || !!conversation;
-  const { data: messages = [], isLoading } = useMessages(
+  const { data: loadedMessages = NO_MESSAGES, isLoading } = useMessages(
     currentUserId,
     effectiveFriendId,
     conversationId,
@@ -154,6 +158,33 @@ export default function ChatConversationScreen() {
     conversation?.cleared_at ?? null,
     chatReady,
   );
+  // Written without internet: last in the chat until they have been sent.
+  const waitingRows = useWaitingRows("messages");
+  const waitingMessages = useMemo(
+    () =>
+      waitingRows.filter(
+        ({ row }) =>
+          (conversationId
+            ? row.conversation_id === conversationId
+            : !row.conversation_id && row.receiver_id === effectiveFriendId) &&
+          !loadedMessages.some((message) => message.id === row.id),
+      ),
+    [conversationId, effectiveFriendId, loadedMessages, waitingRows],
+  );
+  const messages = useMemo(
+    () =>
+      waitingMessages.length === 0
+        ? loadedMessages
+        : [
+            ...loadedMessages,
+            ...waitingMessages.map(
+              ({ row, item }) =>
+                ({ reactions: {}, reply_to_id: null, ...row, created_at: item.createdAt }) as unknown as Message,
+            ),
+          ],
+    [loadedMessages, waitingMessages],
+  );
+  const waitingItem = (id: string) => waitingMessages.find(({ row }) => row.id === id)?.item;
   // Search keeps the whole chat on screen and highlights the hits in place.
   const {
     data: matches = [],
@@ -228,6 +259,7 @@ export default function ChatConversationScreen() {
   // while scrolling also change the content size, and must not throw someone
   // reading older messages back to the end (DOP-155).
   const stickToBottomRef = useRef(true);
+  const draggedRef = useRef(false);
   const composerRef = useRef<TextInput>(null);
   const listRef = useRef<FlatList<Message>>(null);
 
@@ -645,6 +677,11 @@ export default function ChatConversationScreen() {
       Alert.alert(t("chat.voiceNeedsChat"), t("chat.voiceNeedsChatBody"));
       return;
     }
+    // A recording cannot wait on the phone, so do not let anyone make one in vain.
+    if (isOffline()) {
+      Alert.alert(t("offline.needsInternet"), t("offline.needsInternetBody"));
+      return;
+    }
     const result = await voice.start();
     if (result === "denied") {
       Alert.alert(t("chat.micOffTitle"), t("chat.micOffBody"), [
@@ -683,6 +720,11 @@ export default function ChatConversationScreen() {
     if (!content && pendingMedia.length === 0) return;
     if (pendingMedia.length > 0 && !conversationId) {
       Alert.alert(t("chat.attachmentsNeedChat"), t("chat.attachmentsNeedChatBody"));
+      return;
+    }
+
+    if (isOffline() && (pendingMedia.length > 0 || (conversationId && !conversation))) {
+      Alert.alert(t("offline.needsInternet"), t("offline.needsInternetBody"));
       return;
     }
 
@@ -805,6 +847,11 @@ export default function ChatConversationScreen() {
     );
   };
 
+  const followNewest = () => {
+    if (jumpInProgressRef.current || pendingJumpId || !stickToBottomRef.current) return;
+    listRef.current?.scrollToEnd({ animated: false });
+  };
+
   const renderMessage = ({ item }: { item: Message }) => {
     const mine = item.sender_id === currentUserId;
     const sender = senderLabel(item);
@@ -818,6 +865,7 @@ export default function ChatConversationScreen() {
       : undefined;
     const reactionSummary = summarizeReactions(item.reactions);
     const isMatch = matchIds.has(item.id);
+    const waiting = waitingItem(item.id);
     const highlighted =
       highlightedId === item.id || (searchOpen && currentMatch?.id === item.id);
 
@@ -861,6 +909,7 @@ export default function ChatConversationScreen() {
             ]}
             onAccessibilityAction={(event) => {
               if (
+                !waiting &&
                 event.nativeEvent.actionName === "actions" &&
                 !item.id.startsWith("optimistic-")
               ) {
@@ -869,12 +918,15 @@ export default function ChatConversationScreen() {
             }}
             delayLongPress={280}
             onLongPress={() => {
-              if (!item.id.startsWith("optimistic-")) setActionMessage(item);
+              if (waiting) askAboutWaitingRow(item.id, messagePreview(item));
+              else if (!item.id.startsWith("optimistic-")) setActionMessage(item);
             }}
             onPress={
               isMatch
                 ? () => setSelectedMatchId(item.id)
-                : undefined
+                : waiting && !waiting.sent
+                  ? () => askAboutWaitingRow(item.id, messagePreview(item))
+                  : undefined
             }
             style={{
               backgroundColor: mine ? bubbleColor : colors.surface,
@@ -978,7 +1030,9 @@ export default function ChatConversationScreen() {
             tone="muted"
             style={{ marginTop: 3, alignSelf: mine ? "flex-end" : "flex-start", paddingHorizontal: 4 }}
           >
-            {sentAt}
+            {waiting && !waiting.sent
+              ? t(waiting.failed ? "offline.failed" : "offline.waiting")
+              : sentAt}
             {mine ? (item.read ? ` · ${t("chat.read")}` : "") : ""}
           </AppText>
         </View>
@@ -1121,18 +1175,24 @@ export default function ChatConversationScreen() {
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="interactive"
           showsVerticalScrollIndicator={false}
-          extraData={`${highlightedId ?? ""}:${search}:${currentMatch?.id ?? ""}:${matches.length}:${currentUserId ?? ""}`}
+          extraData={`${highlightedId ?? ""}:${search}:${currentMatch?.id ?? ""}:${matches.length}:${currentUserId ?? ""}:${waitingMessages.map(({ item }) => `${item.sent}${item.failed}`).join()}`}
           onScroll={({ nativeEvent }) => {
             if (jumpInProgressRef.current) return;
             const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
-            stickToBottomRef.current =
+            const atBottom =
               contentSize.height - contentOffset.y - layoutMeasurement.height < 80;
+            // Rows filling in while a saved chat opens also end up here. Only
+            // the reader's own scrolling lets go of the newest message.
+            if (atBottom) stickToBottomRef.current = true;
+            else if (draggedRef.current) stickToBottomRef.current = false;
+          }}
+          onScrollBeginDrag={() => {
+            draggedRef.current = true;
           }}
           scrollEventThrottle={32}
-          onContentSizeChange={() => {
-            if (jumpInProgressRef.current || pendingJumpId || !stickToBottomRef.current) return;
-            listRef.current?.scrollToEnd({ animated: false });
-          }}
+          onContentSizeChange={followNewest}
+          // A saved chat has its messages before the list knows its own height.
+          onLayout={() => requestAnimationFrame(followNewest)}
           onScrollToIndexFailed={(info) => {
             listRef.current?.scrollToOffset({
               offset: info.averageItemLength * info.index,

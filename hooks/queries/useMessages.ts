@@ -1,8 +1,10 @@
 import { supabase } from '@/lib/supabase'
 import { track } from '@/lib/analytics'
 import type { Message } from '@/lib/types'
+import { newId } from '@/lib/outbox'
+import { saveOrQueue } from '@/lib/outboxStore'
 import { applyReaction } from '@/lib/chat/reactions'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 export const MESSAGE_PAGE_SIZE = 40;
 
@@ -13,7 +15,7 @@ export const messageQueryKeyBase = (
   conversationId?: string | null,
 ) => ['messages', conversationId ?? friendId, currentUserId, friendId] as const;
 
-export function useMessages(
+export const messagesQuery = (
   currentUserId: string | undefined,
   friendId: string | undefined,
   conversationId?: string | null,
@@ -25,8 +27,8 @@ export function useMessages(
   since: string | null = null,
   /** False while it is not yet known whether older messages are hidden. */
   ready = true,
-) {
-  return useQuery({
+) =>
+  queryOptions({
     queryKey: [
       ...messageQueryKeyBase(currentUserId, friendId, conversationId),
       limit,
@@ -65,7 +67,10 @@ export function useMessages(
     },
     // Paging back (or jumping to a search hit) changes the key; keep the
     // messages on screen meanwhile, but never carry them into another chat.
-    placeholderData: (previous, previousQuery) => {
+    placeholderData: (
+      previous: Message[] | undefined,
+      previousQuery: { queryKey: readonly unknown[] } | undefined,
+    ) => {
       const base = messageQueryKeyBase(currentUserId, friendId, conversationId)
       const key = previousQuery?.queryKey
       const sameChat =
@@ -78,6 +83,9 @@ export function useMessages(
     enabled: ready && !!(currentUserId && (conversationId || friendId)),
     staleTime: 0,
   })
+
+export function useMessages(...args: Parameters<typeof messagesQuery>) {
+  return useQuery(messagesQuery(...args))
 }
 
 export type MessageMatch = Pick<Message, 'id' | 'created_at'>;
@@ -165,12 +173,12 @@ export function useSendMessage(
   }
 
   return useMutation({
-    mutationFn: async (payload: string | OutgoingMessage) => {
+    /** Null while the message waits for internet. */
+    mutationFn: async (payload: string | OutgoingMessage): Promise<Message | null> => {
       const outgoing =
         typeof payload === 'string' ? { content: payload } : payload;
-      const { data, error } = await supabase
-        .from('messages')
-        .insert({
+      const row = {
+          id: newId(),
           sender_id: currentUserId!,
           receiver_id: isDirect ? receiverId! : null,
           content: outgoing.content ?? '',
@@ -182,13 +190,21 @@ export function useSendMessage(
           ...(outgoing.replyToId ? { reply_to_id: outgoing.replyToId } : {}),
           read: false,
           conversation_id: conversationId || null,
-        })
-        .select()
-        .single()
-
-      if (error) throw error
+      }
+      let saved: Message | null = null
+      await saveOrQueue(
+        currentUserId!,
+        'messages',
+        [row],
+        row.content || row.attachment_name || '',
+        async () => {
+          const { data, error } = await supabase.from('messages').insert(row).select().single()
+          if (error) throw error
+          saved = data as Message
+        },
+      )
       track('chat_message_sent', { attachment: !!outgoing.attachment })
-      return data as Message
+      return saved
     },
     onMutate: async (payload) => {
       const outgoing =
@@ -214,6 +230,7 @@ export function useSendMessage(
     onSuccess: (data, _vars, context) => {
       updateCachedMessages((old) => {
         const filtered = old.filter((m) => m.id !== context?.optimisticId)
+        if (!data) return filtered
         if (filtered.some((m) => m.id === data.id)) return filtered
         return [...filtered, data]
       })

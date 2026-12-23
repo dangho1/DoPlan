@@ -1,3 +1,4 @@
+import { WaitingRows } from "@/components/WaitingRows";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useTheme } from "@/hooks/useTheme";
 import { useContacts, useDeleteContact, useImportContacts, useSaveContact } from "@/hooks/queries/useContacts";
@@ -273,6 +274,7 @@ export default function Contacts({ childName, childId, onBack }: ContactsProps) 
             />
           ) : null}
 
+          <WaitingRows table="contacts" childId={resolvedChildId} loaded={contacts} />
           {contacts.length === 0 ? (
             <EmptyState
               icon="people-outline"

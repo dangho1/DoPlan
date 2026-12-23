@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
   describeCustodyDay,
+  getCurrentHolders,
   getCustodySlots,
   NO_ONE_ID,
   OTHER_PREFIX,
@@ -134,5 +135,30 @@ describe("describeCustodyDay", () => {
 
   test("nobody scheduled", () => {
     assert.equal(describeCustodyDay([], [{ start: 0, end: 1440, owners: ["me"] }]), null);
+  });
+});
+
+describe("who has the child before a change", () => {
+  const holders = (dates: Date[], overrides: CustodyOverride[] = [], schedules: Parameters<typeof getCurrentHolders>[2] = alternating) =>
+    getCurrentHolders("c", dates, schedules, overrides);
+
+  test("one person all of the time", () => {
+    assert.deepEqual(holders([FRIDAY, SATURDAY]), { holders: ["me"], sole: "me" });
+    assert.deepEqual(holders([MONDAY]), { holders: ["erik"], sole: "erik" });
+  });
+
+  test("nobody is the only one when it changes, overlaps or is part of the day", () => {
+    assert.deepEqual(holders([SUNDAY, MONDAY]), { holders: ["me", "erik"], sole: null });
+    const both = alternating.map((schedule) => ({ ...schedule, week_pattern: "all" as const }));
+    assert.equal(holders([FRIDAY], [], both).sole, null);
+    const evening = [
+      { child_id: "c", user_id: "me", days_of_week: ALL, day_time_ranges: { 4: { start: "17:00", end: "23:59" } } },
+    ];
+    assert.deepEqual(holders([FRIDAY], [], evening), { holders: ["me"], sole: null });
+  });
+
+  test("an approved change counts, and an empty schedule has nobody", () => {
+    assert.equal(holders([FRIDAY], [override({})]).sole, "erik");
+    assert.deepEqual(holders([FRIDAY], [], []), { holders: [], sole: null });
   });
 });

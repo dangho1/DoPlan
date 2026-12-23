@@ -70,8 +70,11 @@ export default function NextEventCard({ childId, onPress }: NextEventCardProps) 
     );
   }
 
+  // Without internet and never loaded: say nothing rather than "nothing planned".
+  if (!upcomingEvents) return null;
+
   // The persisted query cache restores Dates as ISO strings (see toDate).
-  const events: UpcomingEventItem[] = (upcomingEvents ?? []).map((event) => ({
+  const events: UpcomingEventItem[] = upcomingEvents.map((event) => ({
     ...event,
     startTime: toDate(event.startTime) ?? new Date(),
     endTime: toDate(event.endTime) ?? new Date(),

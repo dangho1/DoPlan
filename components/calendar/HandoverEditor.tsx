@@ -19,10 +19,21 @@ interface HandoverEditorProps {
   /** An example of a handover: who has the child before it, and who after. */
   from: Person;
   to: Person;
+  /** Off where the form already has a note of its own. */
+  withNote?: boolean;
+  /** The time in the rule comes from the form around this, and is chosen there. */
+  timeGiven?: boolean;
 }
 
 /** What moves the responsibility, and what that means if the child gets sick at school. */
-export function HandoverEditor({ rule, onChange, from, to }: HandoverEditorProps) {
+export function HandoverEditor({
+  rule,
+  onChange,
+  from,
+  to,
+  withNote = true,
+  timeGiven = false,
+}: HandoverEditorProps) {
   const { colors, radius, spacing } = useTheme();
   const { t } = useLanguage();
   const [moreOpen, setMoreOpen] = useState(false);
@@ -41,8 +52,10 @@ export function HandoverEditor({ rule, onChange, from, to }: HandoverEditorProps
       after: t("custody.afterSchoolDay"),
     },
     custom: {
-      label: t("custody.handoverCustom"),
-      hint: t("custody.handoverCustomHint"),
+      label: timeGiven
+        ? t("custody.handoverAtTime", { time: rule.time })
+        : t("custody.handoverCustom"),
+      hint: t(timeGiven ? "custody.handoverAtTimeHint" : "custody.handoverCustomHint"),
       after: t("custody.afterTime", { time: rule.time }),
     },
     afterCare: {
@@ -145,7 +158,7 @@ export function HandoverEditor({ rule, onChange, from, to }: HandoverEditorProps
 
       {rule.kind === "none" ? null : (
         <>
-          {rule.kind === "custom" ? (
+          {rule.kind === "custom" && !timeGiven ? (
             <TimeField
               label={t("custody.handoverTime")}
               value={rule.time}
@@ -153,17 +166,19 @@ export function HandoverEditor({ rule, onChange, from, to }: HandoverEditorProps
               style={{ marginTop: spacing.sm, marginBottom: 0 }}
             />
           ) : null}
-          <View style={{ marginTop: spacing.sm }}>
-            <Field
-              label={t("custody.handoverAgreed")}
-              value={rule.note}
-              onChangeText={(note) => onChange({ ...rule, note })}
-              placeholder={t("custody.handoverAgreedPlaceholder")}
-              hint={t("custody.handoverNoSchool")}
-              multiline
-              maxLength={500}
-            />
-          </View>
+          {withNote ? (
+            <View style={{ marginTop: spacing.sm }}>
+              <Field
+                label={t("custody.handoverAgreed")}
+                value={rule.note}
+                onChangeText={(note) => onChange({ ...rule, note })}
+                placeholder={t("custody.handoverAgreedPlaceholder")}
+                hint={t("custody.handoverNoSchool")}
+                multiline
+                maxLength={500}
+              />
+            </View>
+          ) : null}
           <View
             style={{
               gap: spacing.xs,

@@ -1,3 +1,4 @@
+import { WaitingRows } from "@/components/WaitingRows";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { getLocale, translate, useLanguage } from "@/lib/i18n";
 import { useTheme } from "@/hooks/useTheme";
@@ -560,6 +561,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
           }}
           showsVerticalScrollIndicator={false}
         >
+          <WaitingRows table="expenses" childId={resolvedChildId} loaded={expenses} />
           {!isPro && !checkingPro ? <ProUpsellCard /> : null}
 
           <Card style={{ marginBottom: spacing.lg }}>

@@ -4,6 +4,8 @@ import { Ionicons } from "@expo/vector-icons";
 import { useNavigation } from "@react-navigation/native";
 import { useRouter } from "expo-router";
 import { useTheme } from "@/hooks/useTheme";
+import { OfflineBar } from "@/components/OfflineBar";
+import { NotificationBell } from "@/components/NotificationBell";
 import { AppText } from "./AppText";
 import { useLanguage } from "@/lib/i18n";
 
@@ -22,6 +24,8 @@ interface ScreenHeaderProps {
    */
   backFallback?: string;
   right?: React.ReactNode;
+  /** Every page has the bell, except its own and what opens on top of a page. */
+  hideBell?: boolean;
   large?: boolean;
   style?: StyleProp<ViewStyle>;
 }
@@ -39,6 +43,7 @@ export function ScreenHeader({
   showBack = false,
   backFallback,
   right,
+  hideBell = false,
   large = false,
   style,
 }: ScreenHeaderProps) {
@@ -65,70 +70,78 @@ export function ScreenHeader({
   };
 
   return (
-    <View
-      style={[
-        {
-          paddingHorizontal: spacing.xl,
-          paddingTop: spacing.sm,
-          paddingBottom: spacing.md,
-          flexDirection: "row",
-          alignItems: "center",
-          gap: spacing.md,
-          backgroundColor: colors.canvas,
-        },
-        style,
-      ]}
-    >
-      {showBack ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={t("common.goBack")}
-          onPress={handleBack}
-          hitSlop={12}
-          style={({ pressed }) => ({
-            width: 40,
-            height: 40,
-            marginLeft: -8,
-            borderRadius: 20,
+    <>
+      <View
+        style={[
+          {
+            paddingHorizontal: spacing.xl,
+            paddingTop: spacing.sm,
+            paddingBottom: spacing.md,
+            flexDirection: "row",
             alignItems: "center",
-            justifyContent: "center",
-            backgroundColor: pressed ? colors.surfaceSunken : "transparent",
-          })}
-        >
-          <Ionicons name="chevron-back" size={24} color={colors.ink} />
-        </Pressable>
-      ) : null}
-
-      <Pressable
-        style={{ flex: 1 }}
-        disabled={!onTitlePress}
-        accessible={!!onTitlePress}
-        accessibilityRole={onTitlePress ? "button" : undefined}
-        accessibilityLabel={onTitlePress ? [title, subtitle].filter(Boolean).join(", ") : undefined}
-        accessibilityHint={titleHint}
-        onPress={onTitlePress}
+            gap: spacing.md,
+            backgroundColor: colors.canvas,
+          },
+          style,
+        ]}
       >
-        <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs }}>
-          <AppText
-            variant={large ? "title" : "headline"}
-            numberOfLines={1}
-            style={{ flexShrink: 1 }}
+        {showBack ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t("common.goBack")}
+            onPress={handleBack}
+            hitSlop={12}
+            style={({ pressed }) => ({
+              width: 40,
+              height: 40,
+              marginLeft: -8,
+              borderRadius: 20,
+              alignItems: "center",
+              justifyContent: "center",
+              backgroundColor: pressed ? colors.surfaceSunken : "transparent",
+            })}
           >
-            {title}
-          </AppText>
-          {onTitlePress ? (
-            <Ionicons name="chevron-down" size={18} color={colors.inkSecondary} />
-          ) : null}
-        </View>
-        {subtitle ? (
-          <AppText variant="footnote" tone="secondary" numberOfLines={1} style={{ marginTop: 2 }}>
-            {subtitle}
-          </AppText>
+            <Ionicons name="chevron-back" size={24} color={colors.ink} />
+          </Pressable>
         ) : null}
-      </Pressable>
 
-      {right ? <View style={{ flexDirection: "row", gap: spacing.xs }}>{right}</View> : null}
-    </View>
+        <Pressable
+          style={{ flex: 1 }}
+          disabled={!onTitlePress}
+          accessible={!!onTitlePress}
+          accessibilityRole={onTitlePress ? "button" : undefined}
+          accessibilityLabel={onTitlePress ? [title, subtitle].filter(Boolean).join(", ") : undefined}
+          accessibilityHint={titleHint}
+          onPress={onTitlePress}
+        >
+          <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs }}>
+            <AppText
+              variant={large ? "title" : "headline"}
+              numberOfLines={1}
+              style={{ flexShrink: 1 }}
+            >
+              {title}
+            </AppText>
+            {onTitlePress ? (
+              <Ionicons name="chevron-down" size={18} color={colors.inkSecondary} />
+            ) : null}
+          </View>
+          {subtitle ? (
+            <AppText variant="footnote" tone="secondary" numberOfLines={1} style={{ marginTop: 2 }}>
+              {subtitle}
+            </AppText>
+          ) : null}
+        </Pressable>
+
+        {right || !hideBell ? (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs }}>
+            {right}
+            {hideBell ? null : <NotificationBell />}
+          </View>
+        ) : null}
+      </View>
+      {hideBell ? null : <OfflineBar />}
+    </>
   );
 }
 

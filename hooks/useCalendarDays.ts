@@ -1,0 +1,265 @@
+import type { AgendaEvent, CustodyLine, HandoverLine } from "@/components/calendar/DayAgenda";
+import { formatDateRange } from "@/components/ui";
+import { getChildCalendarColor } from "@/constants/ChildColors";
+import type { FamilyCalendarData, FamilyChild } from "@/hooks/queries/useFamilyCalendar";
+import { useTheme } from "@/hooks/useTheme";
+import {
+  describeCustodyDay,
+  getCustodySlots,
+  NO_ONE_ID,
+  OTHER_PREFIX,
+} from "@/lib/calendar/custodyDay";
+import { getEventOnDay, getEventRange } from "@/lib/calendar/eventDays";
+import { indexOccurrenceExceptions, resolveOccurrence } from "@/lib/calendar/exceptions";
+import { PERSONAL_ID } from "@/lib/calendar/personal";
+import { activityOccursOnDate, formatLocalDateKey, getShiftedDate } from "@/lib/calendar/utils";
+import { parseBirthDate } from "@/lib/dateUtils";
+import { getHolidayForDate } from "@/lib/holidays";
+import { useLanguage } from "@/lib/i18n";
+import { useMemo } from "react";
+
+const PARENT_FALLBACK_COLORS = ["#1D3557", "#E76F51", "#2A9D8F", "#6A4C93"];
+
+const timeLabel = (minutes: number) =>
+  `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+
+/**
+ * What a day holds: events, who has the children, handovers, holidays and
+ * birthdays. The calendar and Home both read this, so nothing shows in one and
+ * is missing from the other.
+ */
+export function useCalendarDays(
+  data: FamilyCalendarData,
+  userId: string | undefined,
+  visibleChildren: readonly FamilyChild[],
+  /** Your own activities, which only you see. */
+  showsPersonal: boolean,
+) {
+  const { colors } = useTheme();
+  const { t } = useLanguage();
+  const { children, events, recurringActivities, custodySchedules, guardians, overrides } = data;
+  const exceptions = useMemo(() => indexOccurrenceExceptions(data.exceptions), [data.exceptions]);
+
+  const childColorMap = useMemo(() => {
+    const map: Record<string, { color: string; name: string }> = {};
+    children.forEach((child) => {
+      map[child.id] = {
+        color: getChildCalendarColor(child.id, child.color),
+        name: child.name.trim(),
+      };
+    });
+    map[PERSONAL_ID] = {
+      color: guardians.find((guardian) => guardian.id === userId)?.color || colors.primary,
+      name: t("personal.me"),
+    };
+    return map;
+  }, [children, colors.primary, guardians, t, userId]);
+
+  const guardianColorMap = useMemo(() => {
+    const map: Record<string, { color: string; name: string }> = {};
+    custodySchedules.forEach((schedule) => {
+      if (schedule.color && !map[schedule.user_id]) {
+        map[schedule.user_id] = { color: schedule.color, name: "" };
+      }
+    });
+    guardians.forEach((guardian, index) => {
+      map[guardian.id] = {
+        // The colour picked in the Profile tab wins over the one saved with the
+        // schedule, which is only a copy from when it was made (DOP-179).
+        color:
+          guardian.color ||
+          map[guardian.id]?.color ||
+          PARENT_FALLBACK_COLORS[index % PARENT_FALLBACK_COLORS.length],
+        name: guardian.name.trim() || t("child.guardian"),
+      };
+    });
+    return map;
+  }, [custodySchedules, guardians, t]);
+
+  const getEventsForDate = (day: Date): AgendaEvent[] => {
+    const dateKey = formatLocalDateKey(day);
+    const isVisible = (id: string) => 
+      id === PERSONAL_ID ? showsPersonal : visibleChildren.some((child) => child.id === id);
+    const childMeta = (id: string) => ({
+      childId: id,
+      childName: childColorMap[id]?.name || t("child.unknown"),
+      childColor: childColorMap[id]?.color || colors.primary,
+    });
+
+    const oneOff = events
+      .filter((event) => isVisible(event.child_id))
+      .flatMap((event) => {
+        const part = getEventOnDay(event, day);
+        return part ? [{ event, part, range: getEventRange(event) }] : [];
+      })
+      .map(({ event, part, range }): AgendaEvent => ({
+        ...childMeta(event.child_id),
+        id: event.id,
+        title: event.activity_name,
+        startLabel: part.start,
+        endLabel: part.end,
+        daysLabel: range.from === range.to ? undefined : formatDateRange(range),
+        location: event.location,
+        isRecurring: false,
+        isPending: event.approval_status === "pending",
+        isDeclined: event.approval_status === "declined",
+        isWaiting: event.waiting,
+        source: {
+          ...event,
+          location: event.location ?? undefined,
+          notes: event.notes ?? undefined,
+        },
+      }));
+
+    const recurring = recurringActivities
+      .filter((activity) => isVisible(activity.child_id) && activityOccursOnDate(activity, day))
+      .flatMap((activity): AgendaEvent[] => {
+        // A repeating activity cancelled (or changed) for this date only.
+        const occurrence = resolveOccurrence(
+          activity.id,
+          dateKey,
+          {
+            name: activity.activity_name,
+            start: activity.start_time.slice(0, 5),
+            end: activity.end_time.slice(0, 5),
+          },
+          exceptions,
+        );
+        if (!occurrence) return [];
+
+        const id = `recurring-${activity.id}-${dateKey}`;
+        return [
+          {
+            ...childMeta(activity.child_id),
+            id,
+            title: occurrence.name,
+            startLabel: occurrence.start,
+            endLabel: occurrence.end,
+            location: activity.location,
+            isRecurring: true,
+            isPending: activity.approval_status === "pending",
+            isDeclined: activity.approval_status === "declined",
+            isWaiting: activity.waiting,
+            source: {
+              id,
+              child_id: activity.child_id,
+              activity_name: occurrence.name,
+              start_time: occurrence.start,
+              end_time: occurrence.end,
+              isRecurring: true,
+              recurringActivityId: activity.id,
+              recurrenceDate: dateKey,
+            },
+          },
+        ];
+      });
+
+    return [...oneOff, ...recurring].sort((a, b) => a.startLabel.localeCompare(b.startLabel));
+  };
+
+  // --- Custody --------------------------------------------------------------
+
+  const slotsFor = (id: string, day: Date) => getCustodySlots(id, day, custodySchedules, overrides);
+
+  const ownerName = (owner: string) => {
+    if (owner === userId) return t("custody.you");
+    if (owner === NO_ONE_ID) return t("custody.noOne");
+    if (owner.startsWith(OTHER_PREFIX)) return owner.slice(OTHER_PREFIX.length);
+    return guardianColorMap[owner]?.name || t("child.guardian");
+  };
+
+  const joinNames = (names: string[]) =>
+    names.length < 2
+      ? names.join("")
+      : t("custody.and", { first: names.slice(0, -1).join(", "), last: names[names.length - 1] });
+
+  const ownerNames = (owners: string[]) =>
+    joinNames([...owners].sort((a) => (a === userId ? -1 : 1)).map(ownerName));
+
+  /** Children in the same situation share one line, e.g. "Both with you". */
+  const getCustodyText = (
+    day: Date,
+    of: readonly FamilyChild[] = visibleChildren,
+  ): { custody: CustodyLine[]; handovers: HandoverLine[] } => {
+    const yesterday = getShiftedDate(day, "prev");
+    const groups = new Map<string, { names: string[]; info: NonNullable<ReturnType<typeof describeCustodyDay>> }>();
+    const handoverGroups = new Map<string, { names: string[]; minute: number; owners: string[] }>();
+
+    of.forEach((child) => {
+      const info = describeCustodyDay(slotsFor(child.id, day), slotsFor(child.id, yesterday));
+      if (!info) return;
+      const { handovers: childHandovers, ...line } = info;
+      const key = JSON.stringify(line);
+      groups.set(key, { info, names: [...(groups.get(key)?.names ?? []), child.name.trim()] });
+      childHandovers.forEach((handover) => {
+        const handoverKey = JSON.stringify(handover);
+        handoverGroups.set(handoverKey, {
+          ...handover,
+          names: [...(handoverGroups.get(handoverKey)?.names ?? []), child.name.trim()],
+        });
+      });
+    });
+
+    const total = of.length;
+    return {
+      custody: [...groups].map(([key, { names, info }]) => {
+        const who = ownerNames(info.owners);
+        const base =
+          names.length < total
+            ? t("custody.someWith", { names: joinNames(names), who })
+            : total === 1
+              ? t("custody.with", { who })
+              : t(total === 2 ? "custody.bothWith" : "custody.allWith", { who });
+        const text =
+          info.from !== null && info.until !== null
+            ? t("custody.between", { text: base, from: timeLabel(info.from), until: timeLabel(info.until) })
+            : info.until !== null
+              ? t("custody.until", { text: base, time: timeLabel(info.until) })
+              : info.from !== null
+                ? t("custody.from", { text: base, time: timeLabel(info.from) })
+                : base;
+        return {
+          key,
+          text,
+          mine: !!userId && info.owners.includes(userId),
+          changed: info.changedOvernight,
+        };
+      }),
+      handovers: [...handoverGroups].map(([key, { names, minute, owners }]) => {
+        const text = t("custody.handoverTo", { who: ownerNames(owners) });
+        return {
+          key,
+          timeLabel: timeLabel(minute),
+          text: names.length < total ? `${joinNames(names)}: ${text}` : text,
+        };
+      }),
+    };
+  };
+
+  // Children whose birthday (month/day, any year) falls on `day`.
+  const getBirthdaysForDate = (day: Date): string[] =>
+    visibleChildren
+      .filter((child) => {
+        const dob = parseBirthDate(child.date_of_birth);
+        return !!dob && dob.getMonth() === day.getMonth() && dob.getDate() === day.getDate();
+      })
+      .map((child) => child.name.trim());
+
+  /** Holiday and birthdays. */
+  const getNotesForDate = (day: Date): string[] => {
+    const holiday = getHolidayForDate(day);
+    return [
+      ...(holiday ? [holiday] : []),
+      ...getBirthdaysForDate(day).map((name) => `🎂 ${t("calendar.birthday", { name })}`),
+    ];
+  };
+
+  return {
+    childColorMap,
+    slotsFor,
+    getEventsForDate,
+    getCustodyText,
+    getBirthdaysForDate,
+    getNotesForDate,
+  };
+}

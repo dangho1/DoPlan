@@ -1,6 +1,6 @@
 import { supabase } from '@/lib/supabase'
 import type { ConversationDetails, ConversationWithDetails } from '@/lib/types'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 export function useConversations(userId: string | undefined) {
   return useQuery({
@@ -170,11 +170,11 @@ export function useCreateConversation(userId: string | undefined) {
   })
 }
 
-export function useConversation(
+export const conversationQuery = (
   conversationId: string | undefined,
   userId: string | undefined,
-) {
-  return useQuery({
+) =>
+  queryOptions({
     queryKey: ['conversation', conversationId, userId],
     queryFn: async () => {
       const { data: conversation, error } = await supabase
@@ -208,6 +208,12 @@ export function useConversation(
     enabled: !!conversationId && !!userId,
     staleTime: 30 * 1000,
   })
+
+export function useConversation(
+  conversationId: string | undefined,
+  userId: string | undefined,
+) {
+  return useQuery(conversationQuery(conversationId, userId))
 }
 
 export function useAddConversationParticipants(userId: string | undefined) {

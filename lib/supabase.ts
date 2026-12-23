@@ -1,9 +1,19 @@
-import { createClient, processLock } from "@supabase/supabase-js";
+import {
+  createClient,
+  isAuthRetryableFetchError,
+  processLock,
+  type Session,
+} from "@supabase/supabase-js";
 import { AppState } from "react-native";
 import "react-native-url-polyfill/auto";
 import { createStorageAdapter } from "./storageAdapter";
 import { env } from "./env";
+import { isOffline, networkReady } from "./network";
 import { Database } from "@/database.types";
+
+const storage = createStorageAdapter();
+// The name supabase-js picks by itself, spelled out because we read it too.
+const SESSION_KEY = `sb-${new URL(env.supabaseUrl).hostname.split(".")[0]}-auth-token`;
 
 // Create the Supabase client with our safe storage adapter
 export const supabase = createClient<Database>(
@@ -11,14 +21,55 @@ export const supabase = createClient<Database>(
   env.supabaseAnonKey,
   {
     auth: {
-      storage: createStorageAdapter(),
+      storage,
+      storageKey: SESSION_KEY,
       autoRefreshToken: true,
       persistSession: true,
       detectSessionInUrl: false,
       lock: processLock,
     },
+    global: {
+      // Say so at once instead of letting every screen wait for a timeout.
+      fetch: (input, init) =>
+        isOffline()
+          ? Promise.reject(new TypeError("Network request failed"))
+          : fetch(input, init),
+    },
   },
 );
+
+/** Who signed in on this phone, even when the hour the sign-in lasts is over. */
+async function readStoredSession(): Promise<Session | null> {
+  try {
+    const session = JSON.parse((await storage.getItem(SESSION_KEY)) ?? "null") as Session | null;
+    return session?.refresh_token && session.user ? session : null;
+  } catch {
+    return null;
+  }
+}
+
+// supabase-js answers "nobody" when it cannot renew the sign-in without
+// internet, which would send people to the login page. They are still signed
+// in: the server renews it, or refuses, as soon as it can be reached.
+const getSession = supabase.auth.getSession.bind(supabase.auth);
+supabase.auth.getSession = async () => {
+  await networkReady;
+  if (!isOffline()) {
+    const result = await getSession();
+    if (!result.error || !isAuthRetryableFetchError(result.error)) return result;
+  }
+  const session = await readStoredSession();
+  return session ? { data: { session }, error: null } : { data: { session: null }, error: null };
+};
+
+const getUser = supabase.auth.getUser.bind(supabase.auth);
+supabase.auth.getUser = async (jwt) => {
+  await networkReady;
+  const result = isOffline() ? null : await getUser(jwt);
+  if (result && (!result.error || !isAuthRetryableFetchError(result.error))) return result;
+  const session = await readStoredSession();
+  return session ? { data: { user: session.user }, error: null } : (result ?? getUser(jwt));
+};
 
 /**
  * Call a Postgres function that is not in the generated `database.types.ts`

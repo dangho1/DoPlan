@@ -19,7 +19,7 @@ export function usePendingActivities(childIds: readonly string[]) {
           .select('*')
           .in('child_id', [...childIds])
           .eq('approval_status', 'pending')
-          .gte('start_time', today.toISOString())
+          .gte('end_time', today.toISOString())
           .order('start_time'),
         supabase
           .from('recurring_activities')

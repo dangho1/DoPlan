@@ -147,3 +147,27 @@ export function describeCustodyDay(
     handovers: handovers.filter((handover) => handover.minute > 0),
   };
 }
+
+export type CurrentHolders = {
+  /** Everyone responsible at some point, in the order they come up. */
+  holders: string[];
+  /** Set when one and the same person has the child all of the time. */
+  sole: string | null;
+};
+
+/** Who already has one child during these days, before anything is changed. */
+export function getCurrentHolders(
+  childId: string,
+  dates: readonly Date[],
+  schedules: readonly Schedule[],
+  overrides: readonly CustodyOverride[],
+): CurrentHolders {
+  const days = dates.map((date) => getCustodySlots(childId, date, schedules, overrides));
+  const holders = [...new Set(days.flat().flatMap((slot) => slot.owners))];
+  const covered = days.every(
+    (slots) =>
+      slots.every((slot) => slot.owners.length === 1) &&
+      slots.reduce((sum, slot) => sum + slot.end - slot.start, 0) === MINUTES_PER_DAY,
+  );
+  return { holders, sole: holders.length === 1 && covered && days.length > 0 ? holders[0] : null };
+}

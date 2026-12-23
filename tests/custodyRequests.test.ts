@@ -2,9 +2,12 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
   applyOverrideToSpans,
+  canAskSomeoneElse,
+  getCounteredRequest,
   getOverrideAssignee,
   getOverrideSpans,
   needsOverrideApproval,
+  peopleToAsk,
   requestsAwaitingMe,
   requestsSentByMe,
 } from "../lib/calendar/custodyRequests";
@@ -176,5 +179,72 @@ describe("applyOverrideToSpans", () => {
       [{ startMinutes: 360, endMinutes: 1320, userId: "dad" }],
     );
     assert.equal(result.filter((span) => span.userId === "mum").length, 2);
+  });
+});
+
+describe("suggesting another time", () => {
+  const asked = request({
+    id: "asked",
+    assigned_user_id: "andy",
+    start_time: "15:00",
+    end_time: "18:00",
+    status: "rejected",
+    created_at: "2026-12-01T10:00:00Z",
+    reviewed_by: "andy",
+    reviewed_at: "2026-12-01T12:00:00Z",
+  });
+  const counter = request({
+    id: "counter",
+    requested_by: "andy",
+    assigned_user_id: "andy",
+    created_at: "2026-12-01T12:00:01Z",
+  });
+
+  test("a request right after declining answers the declined one", () => {
+    assert.equal(getCounteredRequest(counter, [asked])?.id, "asked");
+  });
+
+  test("another day, child, person or a much later request does not", () => {
+    for (const patch of [
+      { date: "2026-12-11" },
+      { child_id: "c2" },
+      { requested_by: "lisa" },
+      { requested_by: "me" },
+      { created_at: "2026-12-01T13:00:00Z" },
+      { created_at: "2026-12-01T11:59:00Z" },
+    ]) {
+      assert.equal(getCounteredRequest({ ...counter, ...patch }, [asked]), undefined);
+    }
+    assert.equal(getCounteredRequest(counter, [{ ...asked, status: "approved" }]), undefined);
+  });
+
+  test("the sender can ask someone else until something newer exists", () => {
+    assert.equal(canAskSomeoneElse(asked, [asked], "me", "2026-12-10"), true);
+    assert.equal(canAskSomeoneElse(asked, [asked, counter], "me", "2026-12-10"), false);
+    assert.equal(canAskSomeoneElse(asked, [asked], "andy", "2026-12-10"), false);
+    assert.equal(canAskSomeoneElse(asked, [asked], "me", "2026-12-11"), false);
+    assert.equal(
+      canAskSomeoneElse({ ...asked, status: "approved" }, [], "me", "2026-12-10"),
+      false,
+    );
+    assert.equal(
+      canAskSomeoneElse({ ...asked, assigned_user_id: "me" }, [], "me", "2026-12-10"),
+      false,
+    );
+  });
+
+  test("only adults who were not asked before can be asked", () => {
+    const people = [
+      { userId: "me", age: 40 },
+      { userId: "andy", age: 41 },
+      { userId: "grandma", age: 70 },
+      { userId: "sister", age: 17 },
+      { userId: "adult", age: 18 },
+      { userId: "unknown", age: null },
+    ];
+    assert.deepEqual(
+      peopleToAsk(people, ["me", "andy", null]).map((person) => person.userId),
+      ["grandma", "adult", "unknown"],
+    );
   });
 });
