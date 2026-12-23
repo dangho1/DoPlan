@@ -43,9 +43,14 @@ CI runs all four checks on every pull request. Run them before pushing.
 
 - **Never push to `main`.** Work on a branch and open a pull request for the
   maintainer to review and merge.
-- **Never edit `app-version.js` or `.github/workflows/release-app.yml`.** A
-  change to either one on `main` builds the app and submits it to TestFlight.
-  Releases are the maintainer's job.
+- **New TestFlight builds come from `app-version.js`.** When a change to it
+  lands on `main`, CI builds the app and submits it to TestFlight. Edit it only
+  when the user asks for a new TestFlight build, and then only raise
+  `iosBuildNumber` by one from the value on the latest `origin/main` (fetch
+  first; App Store Connect rejects a number it has already seen). Leave
+  `version` and `androidVersionCode` alone unless asked. Include the bump in
+  the pull request and mention it in the description. Never edit
+  `.github/workflows/release-app.yml`.
 - **The app talks to the production database.** There is one Supabase project
   (`ifhmpedzbaoehjrevvlr`); accounts and data made on the simulator are real
   rows. Use clearly named test accounts, don't spam invites or pushes to other
