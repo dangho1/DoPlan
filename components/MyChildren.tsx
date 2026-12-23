@@ -1,4 +1,5 @@
 import { CoParentInviteForm } from "@/components/CoParentInviteForm";
+import { CopyFromChildSheet } from "@/components/CopyFromChildSheet";
 import { getChildCalendarColor } from "@/constants/ChildColors";
 import {
   useChildGuardianInvites,
@@ -188,6 +189,10 @@ export function MyChildren({
   const [inviteChild, setInviteChild] = useState<Child | null>(null);
   const [inviteSent, setInviteSent] = useState<string | null>(null);
 
+  // Then, for a second child, what could be the same as for the first.
+  const [newChild, setNewChild] = useState<Child | null>(null);
+  const [copying, setCopying] = useState(false);
+
   const childWithoutCoParent = children.find((child) => guardians[child.id]?.length === 1);
   const { data: pending = [] } = useChildGuardianInvites(childWithoutCoParent?.id);
 
@@ -216,7 +221,10 @@ export function MyChildren({
           setSheetVisible(false);
           setName("");
           setBirthDate("");
-          if (child) openInvite(child as Child);
+          if (child) {
+            openInvite(child as Child);
+            if (children.length > 0) setNewChild(child as Child);
+          }
         },
         onError: (error) => {
           if (error instanceof Error && error.message === "duplicate-child-name") {
@@ -237,6 +245,13 @@ export function MyChildren({
   const openInvite = (child: Child) => {
     setInviteChild(child);
     setInviteSent(null);
+  };
+
+  const closeInvite = () => {
+    const isNew = !!newChild && inviteChild?.id === newChild.id;
+    setInviteChild(null);
+    // iOS shows one sheet at a time, so let this one slide away first.
+    if (isNew && !copying) setTimeout(() => setCopying(true), 450);
   };
 
   return (
@@ -389,13 +404,13 @@ export function MyChildren({
 
       <Sheet
         visible={!!inviteChild}
-        onClose={() => setInviteChild(null)}
+        onClose={closeInvite}
         title={inviteSent ? t("home.sent") : t("home.shareWith", { name: inviteChild?.name ?? "" })}
         footer={
           <Button
             label={inviteSent ? t("common.done") : t("chat.notNow")}
             variant={inviteSent ? "primary" : "ghost"}
-            onPress={() => setInviteChild(null)}
+            onPress={closeInvite}
           />
         }
       >
@@ -411,6 +426,18 @@ export function MyChildren({
           />
         ) : null}
       </Sheet>
+
+      {newChild ? (
+        <CopyFromChildSheet
+          visible={copying}
+          onClose={() => {
+            setCopying(false);
+            setTimeout(() => setNewChild(null), 450);
+          }}
+          userId={userId}
+          target={newChild}
+        />
+      ) : null}
     </View>
   );
 }

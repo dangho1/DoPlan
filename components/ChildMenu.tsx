@@ -29,6 +29,8 @@ interface ChildMenuProps {
   onContacts: () => void;
   onCustody: () => void;
   onEdit: () => void;
+  /** Left out when there is no other child to copy from. */
+  onCopy?: () => void;
 }
 
 export default function ChildMenu({
@@ -41,6 +43,7 @@ export default function ChildMenu({
   onContacts,
   onCustody,
   onEdit,
+  onCopy,
 }: ChildMenuProps) {
   const { colors, radius, spacing } = useTheme();
   const { t } = useLanguage();
@@ -219,6 +222,34 @@ export default function ChildMenu({
           </View>
           <Ionicons name="chevron-forward" size={18} color={colors.inkTertiary} />
         </Pressable>
+
+        {onCopy ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={onCopy}
+            style={({ pressed }) => ({
+              flexDirection: "row",
+              alignItems: "center",
+              gap: spacing.md,
+              marginTop: spacing.md,
+              padding: spacing.lg,
+              borderRadius: radius.lg,
+              backgroundColor: colors.surface,
+              borderWidth: 1,
+              borderColor: colors.line,
+              opacity: pressed ? 0.9 : 1,
+            })}
+          >
+            <Ionicons name="copy-outline" size={20} color={colors.inkSecondary} />
+            <View style={{ flex: 1 }}>
+              <AppText variant="subhead">{t("copy.menu")}</AppText>
+              <AppText variant="caption" tone="secondary" style={{ marginTop: 2 }}>
+                {t("copy.menuCaption")}
+              </AppText>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={colors.inkTertiary} />
+          </Pressable>
+        ) : null}
 
         <Pressable
           accessibilityRole="button"
