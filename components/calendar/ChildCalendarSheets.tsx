@@ -144,7 +144,7 @@ type RecurringActivityException = {
 };
 
 /** What the add sheet shows for one of its forms. */
-type AddFormKind = "event" | "responsibility" | "todo";
+export type AddFormKind = "event" | "responsibility" | "todo";
 type AddForm = Omit<React.ComponentProps<typeof Sheet>, "visible">;
 
 /** How long the answer to a schedule proposal stays at the top of the schedule. */
@@ -198,6 +198,8 @@ interface ChildCalendarSheetsProps {
   offerPersonal?: boolean;
   /** What to open on mount. Remount with a new `key` to open something else. */
   mode: ChildCalendarMode;
+  /** Which of the forms `add` opens with. */
+  initialForm?: AddFormKind;
   /** The event to open when `mode` is `event`. */
   event?: CalendarEvent;
 }
@@ -217,6 +219,7 @@ export function ChildCalendarSheets({
   personal = false,
   offerPersonal = false,
   mode,
+  initialForm = "event",
   event: initialEvent,
 }: ChildCalendarSheetsProps) {
   const router = useRouter();
@@ -247,7 +250,9 @@ export function ChildCalendarSheets({
   const [loading, setLoading] = useState(true);
   const [loadedChildId, setLoadedChildId] = useState<string | null>(null);
   const overrideReady = !!target && loadedChildId === target.id;
-  const [addEventModalVisible, setAddEventModalVisible] = useState(mode === "add");
+  const [addEventModalVisible, setAddEventModalVisible] = useState(
+    mode === "add" && initialForm === "event",
+  );
   const [dayVisible, setDayVisible] = useState(mode === "day");
   const [editEventModalVisible, setEditEventModalVisible] = useState(false);
   const [custodyModalVisible, setCustodyModalVisible] = useState(false);
@@ -309,7 +314,9 @@ export function ChildCalendarSheets({
   const [overrideRequestBusy, setOverrideRequestBusy] = useState(false);
   const [custodyOverridesUnavailable, setCustodyOverridesUnavailable] =
     useState(false);
-  const [overrideModalVisible, setOverrideModalVisible] = useState(mode === "override");
+  const [overrideModalVisible, setOverrideModalVisible] = useState(
+    mode === "override" || (mode === "add" && initialForm === "responsibility"),
+  );
   // The days picked in the add form: an event's, or those of a change of
   // responsibility. Requests for the latter are stored one day at a time, with
   // a push and an approval each, so only a single day can be sent for now.
@@ -409,7 +416,7 @@ export function ChildCalendarSheets({
   // Fill the day-change form in each time a chosen child's guardians and changes
   // have loaded, before the previous child's choices are drawn again. Coming
   // back to it from the event form leaves what was chosen alone.
-  const [overrideFromAdd, setOverrideFromAdd] = useState(false);
+  const [overrideFromAdd, setOverrideFromAdd] = useState(mode === "add" && initialForm !== "event");
   const lastForm = useRef<AddFormKind>("event");
   const overrideFilledFor = useRef<string | null>(null);
   useLayoutEffect(() => {
@@ -421,7 +428,7 @@ export function ChildCalendarSheets({
 
   // "Add" offers an event, a change of who is responsible or something to do, in
   // the same sheet.
-  const [todoVisible, setTodoVisible] = useState(false);
+  const [todoVisible, setTodoVisible] = useState(mode === "add" && initialForm === "todo");
   const formOpen = addEventModalVisible || overrideModalVisible || todoVisible;
   const switchAddForm = (to: AddFormKind) => {
     setOverrideFromAdd(true);
@@ -518,6 +525,7 @@ export function ChildCalendarSheets({
     ],
     offerPersonal,
     initialDue: initialRange?.to ?? formatLocalDateKey(initialDate),
+    initialStart: initialRange?.from,
     onDone: () => setTodoVisible(false),
   });
 

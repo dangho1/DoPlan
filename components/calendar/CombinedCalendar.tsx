@@ -1,8 +1,13 @@
-import { ChildCalendarSheets, type ChildCalendarMode } from "@/components/calendar/ChildCalendarSheets";
+import {
+  ChildCalendarSheets,
+  type AddFormKind,
+  type ChildCalendarMode,
+} from "@/components/calendar/ChildCalendarSheets";
+import { PickedDaysBar } from "@/components/calendar/PickedDaysBar";
 import { DayAgenda, type AgendaEvent } from "@/components/calendar/DayAgenda";
 import { TodoRows } from "@/components/todos/TodoRows";
 import { MonthPicker } from "./MonthPicker";
-import { AppText, Button, Chip, EmptyState, Field, formatDateRange, IconButton, ScreenHeader, Sheet } from "@/components/ui";
+import { AppText, Button, Chip, EmptyState, Field, IconButton, ScreenHeader, Sheet } from "@/components/ui";
 import { EMPTY_CALENDAR, useFamilyCalendar } from "@/hooks/queries/useFamilyCalendar";
 import { useOpenPhoneEvent, useWithPhoneEvents } from "@/hooks/queries/usePhoneCalendar";
 import { useIsOffline } from "@/lib/network";
@@ -30,7 +35,6 @@ import { useCalendarDays } from "@/hooks/useCalendarDays";
 import { useDayDrag } from "@/hooks/useDayDrag";
 import { toggleShownChild } from "@/lib/calendar/severalChildren";
 import {
-  countRangeDays,
   getRangeDates,
   isInRange,
   rangeBetween,
@@ -53,6 +57,8 @@ type CalendarSheet = "menu" | "month" | "search" | { pickChildFor: ChildCalendar
 type CalendarAction = {
   key: number;
   mode: ChildCalendarMode;
+  /** Which of the add forms to begin with. */
+  form?: AddFormKind;
   /** Null when the form asks which child it is for. */
   child: ChildRef | null;
   date: Date;
@@ -240,6 +246,7 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
   const openAction = (
     mode: ChildCalendarMode,
     options: {
+      form?: AddFormKind;
       child?: ChildRef;
       date?: Date;
       range?: OverrideRange;
@@ -253,6 +260,7 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
     setAction((previous) => ({
       key: (previous?.key ?? 0) + 1,
       mode,
+      form: options.form,
       child: options.child ?? null,
       date: options.date ?? selectedDate,
       range: options.range,
@@ -285,22 +293,18 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
   };
 
   /** These forms ask for the child themselves when several are shown. */
-  const openForm = (
-    mode: "add" | "override",
+  const openAddForm = (
     day: Date = selectedDate,
     range?: OverrideRange,
+    form?: AddFormKind,
   ) =>
-    openAction(mode, {
+    openAction("add", {
+      form,
       range,
-      // Children picked at the top are picked in the add form too. A change of
-      // one day is asked for one child at a time, so there the form asks.
-      child:
-        visibleChildren.length === 1 || (mode === "add" && !showsAll)
-          ? visibleChildren[0]
-          : undefined,
-      extraChildIds:
-        mode === "add" && !showsAll ? visibleChildren.slice(1).map((child) => child.id) : [],
-      personal: mode === "add" && pickedPersonal && shownChildren.length === 0,
+      // Children picked at the top are picked in the form too.
+      child: visibleChildren.length === 1 || !showsAll ? visibleChildren[0] : undefined,
+      extraChildIds: showsAll ? [] : visibleChildren.slice(1).map((child) => child.id),
+      personal: pickedPersonal && shownChildren.length === 0,
       date: day,
     });
 
@@ -353,7 +357,7 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
             event: event.source,
           });
         }}
-        onAdd={() => openForm("add", day)}
+        onAdd={() => openAddForm(day)}
         todos={dueTodos.length > 0 ? <TodoRows framed todos={dueTodos} /> : undefined}
       />
     );
@@ -482,7 +486,7 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
       <ScrollView
         scrollEnabled={!draggingDays}
         style={{ flex: 1 }}
-        contentContainerStyle={{ paddingHorizontal: spacing.xl, paddingBottom: 96 }}
+        contentContainerStyle={{ paddingHorizontal: spacing.xl, paddingBottom: pickedRange ? 160 : 96 }}
         showsVerticalScrollIndicator={false}
       >
         <View
@@ -547,22 +551,6 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
             </View>
           ) : null}
         </View>
-        {pickedRange ? (
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              justifyContent: "space-between",
-              marginTop: spacing.md,
-            }}
-          >
-            <AppText variant="subhead" accessibilityLiveRegion="polite" style={{ flex: 1 }}>
-              {formatDateRange(pickedRange)} ·{" "}
-              {t("date.dayCount", { count: String(countRangeDays(pickedRange)) })}
-            </AppText>
-            <IconButton icon="close" label={t("calendar.clearDays")} onPress={clearPickedDays} />
-          </View>
-        ) : null}
         {(pickedRange ? getRangeDates(pickedRange) : [selectedDate]).map((day) => renderDay(day))}
       </ScrollView>
     );
@@ -693,12 +681,20 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
         </View>
       )}
 
-      {children.length > 0 ? (
+      {children.length > 0 && pickedRange && !draggingDays ? (
+        <PickedDaysBar
+          range={pickedRange}
+          onChoose={(form) => openAddForm(selectedDate, pickedRange, form)}
+          onClose={clearPickedDays}
+        />
+      ) : null}
+
+      {children.length > 0 && !pickedRange ? (
         <View style={{ position: "absolute", right: spacing.xl, bottom: spacing.lg }}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={t("calendar.addOrChange")}
-            onPress={() => openForm("add", selectedDate, pickedRange ?? undefined)}
+            onPress={() => openAddForm()}
             style={({ pressed }) => ({
               width: 56,
               height: 56,
@@ -870,6 +866,7 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
           personal={action.personal}
           offerPersonal={!childId}
           mode={action.mode}
+          initialForm={action.form}
           event={action.event}
         />
       ) : null}

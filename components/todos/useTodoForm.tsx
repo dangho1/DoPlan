@@ -25,6 +25,7 @@ export function useTodoForm({
   childOptions,
   initialChildIds = [],
   initialDue,
+  initialStart,
   offerPersonal = true,
   onDone,
 }: {
@@ -33,6 +34,8 @@ export function useTodoForm({
   childOptions: readonly ChildOption[];
   initialChildIds?: readonly string[];
   initialDue?: string;
+  /** The first of several days picked in the calendar; `initialDue` is the last. */
+  initialStart?: string;
   /** Whether it can be for yourself. */
   offerPersonal?: boolean;
   onDone: () => void;
@@ -47,12 +50,18 @@ export function useTodoForm({
   const [title, setTitle] = useState(todo?.title ?? "");
   const [notes, setNotes] = useState(todo?.notes ?? "");
   const [pickedIds, setPickedIds] = useState<string[]>([...initialChildIds]);
+  const usesPickedDays = !!initialStart && !!initialDue && initialDue >= today;
   const [due, setDue] = useState(
     todo?.due_date ??
-      (initialDue && initialDue > today ? initialDue : addDays(today, DEFAULT_DAYS_AHEAD)),
+      (initialDue && (usesPickedDays || initialDue > today)
+        ? initialDue
+        : addDays(today, DEFAULT_DAYS_AHEAD)),
   );
   // Until a start day is picked by hand it follows the due day.
-  const [ownStart, setOwnStart] = useState(todo?.start_date);
+  const [ownStart, setOwnStart] = useState(
+    todo?.start_date ??
+      (usesPickedDays ? (initialStart < today ? today : initialStart) : undefined),
+  );
 
   const options = [
     ...childOptions,
