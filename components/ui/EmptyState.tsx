@@ -58,7 +58,7 @@ export function EmptyState({
           variant="secondary"
           size="sm"
           fullWidth={false}
-          style={{ marginTop: spacing.lg }}
+          style={{ alignSelf: "center", marginTop: spacing.lg }}
         />
       ) : null}
     </View>

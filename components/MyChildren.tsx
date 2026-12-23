@@ -4,6 +4,7 @@ import { getChildCalendarColor } from "@/constants/ChildColors";
 import {
   useChildGuardianInvites,
   useChildGuardians,
+  useMyChildInvites,
   type ChildGuardian,
 } from "@/hooks/queries/useChildInvites";
 import { useAddChild, useChildren } from "@/hooks/queries/useChildren";
@@ -178,6 +179,7 @@ export function MyChildren({
     refetch,
   } = useChildren(userId);
   const addChild = useAddChild(userId);
+  const { data: invitesToMe = [] } = useMyChildInvites();
   const { data: guardians = {} } = useChildGuardians(children.map((child) => child.id));
 
   const [sheetVisible, setSheetVisible] = useState(false);
@@ -272,13 +274,20 @@ export function MyChildren({
             title={t("home.failedTitle")}
             onRetry={() => refetch()}
           />
+        ) : children.length === 0 && invitesToMe.length > 0 ? (
+          // The children are in the invite. Adding them here would make doubles.
+          <EmptyState
+            icon="mail-open-outline"
+            title={t("start.answerTitle")}
+            message={t("start.answerBody")}
+          />
         ) : children.length === 0 ? (
           <EmptyState
             icon="people-outline"
-            title={t("home.emptyTitle")}
-            message={t("home.emptyMessage")}
-            actionLabel={t("home.addChild")}
-            onAction={openAddChild}
+            title={t("start.welcome")}
+            message={t("start.welcomeBody")}
+            actionLabel={t("start.begin")}
+            onAction={() => router.push("/start")}
           />
         ) : onlyWhenEmpty ? null : (
           <>

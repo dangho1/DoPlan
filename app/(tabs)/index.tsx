@@ -28,6 +28,7 @@ import { MyChildren } from "../../components/MyChildren";
 import { OfflineBar } from "../../components/OfflineBar";
 import { NotificationBell } from "../../components/NotificationBell";
 import { PhoneCalendarPrompt } from "../../components/PhoneCalendarPrompt";
+import { RestOfTimePrompt } from "../../components/RestOfTimePrompt";
 import { TodoCard } from "@/components/todos/TodoCard";
 import { TodaySummary } from "../../components/TodaySummary";
 import { useFamilySearch } from "@/hooks/queries/useTodayFamily";
@@ -129,6 +130,8 @@ export default function HomeScreen() {
       >
         {/* Invitations need an answer, so they go above everything (DOP-193). */}
         <CoParentInvites />
+
+        <RestOfTimePrompt userId={userId} />
 
         {children.length > 0 ? <PhoneCalendarPrompt userId={userId} /> : null}
 

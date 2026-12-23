@@ -1,3 +1,4 @@
+import type { CustodyDrafts } from '@/lib/calendar/custodyPlan'
 import { newPhoneContacts } from '@/lib/contactImport'
 import {
   activitiesToCopy,
@@ -103,6 +104,27 @@ export function useCopyToChild(userId: string | undefined) {
   })
 }
 
+/**
+ * Same way as from the schedule itself: a proposal the others answer, and only
+ * my latest one is left for them to see.
+ */
+export async function proposeSchedule(childId: string, userId: string, drafts: CustodyDrafts) {
+  const { data: sent, error } = await supabase
+    .from('custody_schedule_change_requests')
+    .insert({ child_id: childId, requested_by: userId, proposed_schedules: drafts as any, status: 'pending' })
+    .select('id')
+    .single()
+  if (error) throw error
+  const { error: oldError } = await supabase
+    .from('custody_schedule_change_requests')
+    .delete()
+    .eq('child_id', childId)
+    .eq('requested_by', userId)
+    .eq('status', 'pending')
+    .neq('id', sent.id)
+  if (oldError) throw oldError
+}
+
 async function copySchedule(fromId: string, toId: string, userId: string) {
   // Asked again here: somebody may have joined or left since the sheet opened.
   const { data: links, error: linksError } = await supabase
@@ -120,22 +142,7 @@ async function copySchedule(fromId: string, toId: string, userId: string) {
   if (Object.values(drafts).every((draft) => draft.days.length === 0)) throw new Error('no-schedule')
 
   if (guardianIds.some((id) => id !== userId)) {
-    // Same way as from the schedule itself: a proposal the others answer, and
-    // only my latest one is left for them to see.
-    const { data: sent, error } = await supabase
-      .from('custody_schedule_change_requests')
-      .insert({ child_id: toId, requested_by: userId, proposed_schedules: drafts as any, status: 'pending' })
-      .select('id')
-      .single()
-    if (error) throw error
-    const { error: oldError } = await supabase
-      .from('custody_schedule_change_requests')
-      .delete()
-      .eq('child_id', toId)
-      .eq('requested_by', userId)
-      .eq('status', 'pending')
-      .neq('id', sent.id)
-    if (oldError) throw oldError
+    await proposeSchedule(toId, userId, drafts)
     return
   }
 
