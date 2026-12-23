@@ -91,8 +91,8 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
   const [selectedDate, setSelectedDate] = useState(
     () => parseLocalDateInput(date ?? "") ?? new Date(),
   );
-  // Several days picked in the month, by dragging or by tapping the first and
-  // the last. `firstTapped` is the day the next tap makes a range with.
+  // The days picked in the month: one by tapping it, several by dragging or by
+  // tapping the first and the last. `firstTapped` is the day the next tap makes a range with.
   const [pickedRange, setPickedRange] = useState<OverrideRange | null>(null);
   const [draggingDays, setDraggingDays] = useState(false);
   const firstTapped = useRef<string | null>(null);
@@ -110,9 +110,14 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
   const pickDays = (range: OverrideRange) => {
     const from = parseLocalDateInput(range.from);
     if (from) setSelectedDate(from);
-    setPickedRange(range.from === range.to ? null : range);
+    setPickedRange(range);
   };
   const tapDay = (day: string) => {
+    // The same day again puts away what came up for it.
+    if (pickedRange?.from === day && pickedRange.to === day) {
+      clearPickedDays();
+      return;
+    }
     const first = firstTapped.current;
     const completes = !!first && first !== day;
     firstTapped.current = completes ? null : day;
@@ -684,7 +689,13 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
       {children.length > 0 && pickedRange && !draggingDays ? (
         <PickedDaysBar
           range={pickedRange}
-          onChoose={(form) => openAddForm(selectedDate, pickedRange, form)}
+          onChoose={(form) =>
+            openAddForm(
+              selectedDate,
+              pickedRange.from === pickedRange.to ? undefined : pickedRange,
+              form,
+            )
+          }
           onClose={clearPickedDays}
         />
       ) : null}

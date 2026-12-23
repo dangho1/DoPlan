@@ -13,7 +13,10 @@ const CHOICES = [
   { kind: "todo", icon: "checkbox-outline", label: "todo.title" },
 ] as const;
 
-/** Slides up once several days are picked in the month: what to do with them. */
+/**
+ * Slides up once a day or several are picked in the month: what to do with them.
+ * For one day it is a single low row, as the list under it is what you came for.
+ */
 export function PickedDaysBar({
   range,
   onChoose,
@@ -25,6 +28,9 @@ export function PickedDaysBar({
 }) {
   const { colors, radius, spacing } = useTheme();
   const { t } = useLanguage();
+  const dayCount = countRangeDays(range);
+  const single = dayCount === 1;
+  const close = <IconButton icon="close" label={t("calendar.clearDays")} onPress={onClose} />;
   const shown = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
@@ -38,7 +44,7 @@ export function PickedDaysBar({
         left: spacing.md,
         right: spacing.md,
         bottom: spacing.md,
-        padding: spacing.md,
+        padding: single ? spacing.sm : spacing.md,
         paddingTop: spacing.sm,
         borderRadius: radius.lg,
         borderWidth: 1,
@@ -55,18 +61,20 @@ export function PickedDaysBar({
         ],
       }}
     >
-      <View style={{ flexDirection: "row", alignItems: "center", marginBottom: spacing.xs }}>
-        <AppText
-          variant="subhead"
-          accessibilityLiveRegion="polite"
-          numberOfLines={1}
-          style={{ flex: 1, paddingLeft: spacing.xs }}
-        >
-          {formatDateRange(range)} · {t("date.dayCount", { count: String(countRangeDays(range)) })}
-        </AppText>
-        <IconButton icon="close" label={t("calendar.clearDays")} onPress={onClose} />
-      </View>
-      <View style={{ flexDirection: "row", gap: spacing.sm }}>
+      {single ? null : (
+        <View style={{ flexDirection: "row", alignItems: "center", marginBottom: spacing.xs }}>
+          <AppText
+            variant="subhead"
+            accessibilityLiveRegion="polite"
+            numberOfLines={1}
+            style={{ flex: 1, paddingLeft: spacing.xs }}
+          >
+            {formatDateRange(range)} · {t("date.dayCount", { count: String(dayCount) })}
+          </AppText>
+          {close}
+        </View>
+      )}
+      <View style={{ flexDirection: "row", alignItems: "center", gap: single ? 6 : spacing.sm }}>
         {CHOICES.map(({ kind, icon, label }) => (
           <Pressable
             key={kind}
@@ -78,15 +86,15 @@ export function PickedDaysBar({
               alignItems: "center",
               justifyContent: "center",
               gap: 4,
-              minHeight: 60,
+              minHeight: single ? 44 : 60,
               paddingHorizontal: 4,
-              paddingVertical: spacing.sm,
+              paddingVertical: single ? 4 : spacing.sm,
               borderRadius: radius.md,
               backgroundColor: colors.primarySoft,
               opacity: pressed ? 0.7 : 1,
             })}
           >
-            <Ionicons name={icon} size={20} color={colors.primary} />
+            {single ? null : <Ionicons name={icon} size={20} color={colors.primary} />}
             <AppText
               variant="caption"
               weight="600"
@@ -98,6 +106,7 @@ export function PickedDaysBar({
             </AppText>
           </Pressable>
         ))}
+        {single ? close : null}
       </View>
     </Animated.View>
   );
