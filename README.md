@@ -98,6 +98,7 @@ matters only where a file references another, e.g. invites depend on
 | 30 | `chat_admins.sql` | Chat admins (`admin_ids`, creator by default), admin-only delete/remove, `set_conversation_admin()`, leaving a two-person chat hides it for you only (`cleared_at`); members and admins can no longer be changed with a plain UPDATE (DOP-183) |
 | 31 | `request_reminders.sql` | "Send reminder" for unanswered requests: `request_reminders`, `remind_about_request()` (at most one push a day per request). After `push_language.sql`, `activity_decisions.sql`, `child_guardian_invites.sql`, `custody_request_reminders.sql`, `custody_schedule_change_requests.sql` and `chat_block_report.sql` |
 | 32 | `todos.sql` | To-do list per child or for yourself (homework and the like) with a start and a due day, seen by everyone who shares the child or only by those chosen: `todos`, push to the other guardians when something is added, realtime. After `base_schema.sql`, `notification_preferences.sql` and `push_language.sql` |
+| 33 | `chat_leave.sql` | Leaving a chat is final, also with two people: the leaver is taken out for good, `conversations.departures` says who left, nobody can write in a chat where they are alone. Replaces `leave_conversation()`, `remove_conversation_participant()` and `add_conversation_participant()`. After `chat_admins.sql` and `chat_block_report.sql` |
 
 **Applied to production:** rows 1–17 were executed against the live project on
 2026-11-21 (RLS verified, data counts unchanged before/after). Any future change

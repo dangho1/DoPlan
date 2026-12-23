@@ -3,6 +3,7 @@ import { useChatMedia, type ChatMedia } from "@/hooks/queries/useChatMedia";
 import { useConversation } from "@/hooks/queries/useConversations";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useTheme } from "@/hooks/useTheme";
+import { readDepartures } from "@/lib/chat/departures";
 import { groupByMonth, splitChatMedia } from "@/lib/chat/media";
 import { getLocale, useLanguage } from "@/lib/i18n";
 import { Ionicons } from "@expo/vector-icons";
@@ -78,6 +79,9 @@ export default function ChatMediaScreen() {
         ? t("chat.you")
         : (conversation?.members.find((member) => member.user_id === item.sender_id)
             ?.display_name ??
+          readDepartures(conversation?.departures)?.find(
+            (departure) => departure.user_id === item.sender_id,
+          )?.name ??
           (conversationId ? t("chat.unknown") : title || t("chat.unknown")));
     const day = new Date(item.created_at ?? 0).toLocaleDateString(getLocale(), {
       day: "numeric",

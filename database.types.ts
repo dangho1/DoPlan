@@ -357,6 +357,7 @@ export type Database = {
           avatar_path: string | null
           created_at: string | null
           created_by: string
+          departures: NonNullable<Json>
           id: string
           participant_ids: string[]
           theme: string | null
@@ -369,6 +370,7 @@ export type Database = {
           avatar_path?: string | null
           created_at?: string | null
           created_by: string
+          departures?: NonNullable<Json>
           id?: string
           participant_ids: string[]
           theme?: string | null
@@ -380,6 +382,7 @@ export type Database = {
           avatar_path?: string | null
           created_at?: string | null
           created_by?: string
+          departures?: NonNullable<Json>
           id?: string
           participant_ids?: string[]
           theme?: string | null
