@@ -65,6 +65,7 @@ import {
 import { spacing } from "@/constants/theme";
 import { ActivityDecision } from "@/components/calendar/ActivityDecision";
 import { confirmClashes, fetchClashes } from "@/lib/calendar/clashesApi";
+import { CustodyPlanEditor } from "@/components/calendar/CustodyPlanEditor";
 import { DayTimeline } from "@/components/calendar/DayTimeline";
 import { OverrideRequestCard } from "@/components/calendar/OverrideRequestCard";
 import { needsOverrideApproval } from "@/lib/calendar/custodyRequests";
@@ -76,6 +77,7 @@ import {
   decideOverrideRequest,
   fetchPendingOverrideRequests,
 } from "@/lib/calendar/custodyRequestsApi";
+import type { RollingPlan } from "@/lib/calendar/custodyRolling";
 import type {
   CalendarEvent,
   CustodyDraft,
@@ -203,6 +205,10 @@ export function ChildCalendarSheets({
   const [dayVisible, setDayVisible] = useState(mode === "day");
   const [editEventModalVisible, setEditEventModalVisible] = useState(false);
   const [custodyModalVisible, setCustodyModalVisible] = useState(false);
+  const [custodyDetailsOpen, setCustodyDetailsOpen] = useState(false);
+  // Preview only: custody_schedules has no way to store a rolling schedule yet,
+  // so nothing may be sent or saved while this is set.
+  const [rollingPlan, setRollingPlan] = useState<RollingPlan | null>(null);
   const [selectedDate, setSelectedDate] = useState<Date | null>(initialDate);
   const [selectedEvent, setSelectedEvent] = useState<any>(null);
   const [occurrenceDraft, setOccurrenceDraft] = useState<{
@@ -951,7 +957,7 @@ export function ChildCalendarSheets({
     );
 
   const closeCustodyModal = () => {
-    if (!hasUnsavedCustodyChanges()) {
+    if (rollingPlan || !hasUnsavedCustodyChanges()) {
       setCustodyModalVisible(false);
       return;
     }
@@ -973,12 +979,17 @@ export function ChildCalendarSheets({
 
   const initializeCustodyDrafts = () => {
     setCustodyDrafts(buildInitialCustodyDrafts());
+    setRollingPlan(null);
   };
 
   useEffect(() => {
     if (!custodyModalVisible) return;
     initializeCustodyDrafts();
   }, [custodyModalVisible, custodySchedules, parents]);
+
+  useEffect(() => {
+    if (custodyModalVisible) setCustodyDetailsOpen(false);
+  }, [custodyModalVisible]);
 
   const updateCustodyDraft = (
     parentId: string,
@@ -1261,6 +1272,7 @@ export function ChildCalendarSheets({
   };
 
   const saveCustodySchedules = async () => {
+    if (rollingPlan) return;
     try {
       if (!validateCustodyDrafts(custodyDrafts)) return;
 
@@ -3194,10 +3206,13 @@ export function ChildCalendarSheets({
         footer={
           <Button
             label={
-              parents.length > 1
-                ? translate("calendar.sendProposal")
-                : translate("calendar.saveSchedule")
+              rollingPlan
+                ? translate("custody.rollingPreviewOnly")
+                : parents.length > 1
+                  ? translate("calendar.sendProposal")
+                  : translate("calendar.saveSchedule")
             }
+            disabled={rollingPlan !== null}
             onPress={saveCustodySchedules}
           />
         }
@@ -3294,7 +3309,39 @@ export function ChildCalendarSheets({
               </View>
             ) : (
               <View>
-                {parents.map((parent) => {
+                {parents.length > 1 ? (
+                  <>
+                    <CustodyPlanEditor
+                      childName={resolvedChildName.trim()}
+                      guardians={parents}
+                      currentUserId={authUser?.id ?? currentUserId ?? undefined}
+                      drafts={custodyDrafts}
+                      onChange={setCustodyDrafts}
+                      rolling={rollingPlan}
+                      onRollingChange={setRollingPlan}
+                    />
+                    {rollingPlan || hasUnsavedCustodyChanges() ? (
+                      <Button
+                        label={translate("custody.undoChanges")}
+                        icon="arrow-undo-outline"
+                        variant="secondary"
+                        onPress={initializeCustodyDrafts}
+                        style={{ marginBottom: spacing.sm }}
+                      />
+                    ) : null}
+                    {rollingPlan ? null : (
+                      <Button
+                        label={translate("custody.moreOptions")}
+                        icon={custodyDetailsOpen ? "chevron-up" : "chevron-down"}
+                        iconPosition="right"
+                        variant="ghost"
+                        onPress={() => setCustodyDetailsOpen((open) => !open)}
+                        style={{ marginBottom: spacing.lg }}
+                      />
+                    )}
+                  </>
+                ) : null}
+                {((custodyDetailsOpen && !rollingPlan) || parents.length === 1 ? parents : []).map((parent) => {
                   const draft = custodyDrafts[parent.id] || {
                     days: [],
                     dayTimeRanges: {},

@@ -1,0 +1,91 @@
+import type { CustodyDraft, WeekPattern } from "./types";
+import { getWeekPatternForDate } from "./utils";
+
+const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
+const WHOLE_DAY = { start: "00:00", end: "23:59" };
+
+export type CustodyDrafts = Record<string, CustodyDraft>;
+
+/** The two ways of sharing that need no times or week numbers to explain. */
+export type SimpleCustodyPlan =
+  | { kind: "alternating"; odd: string; even: string }
+  /** Who has the child on each day, Monday first. Null is nobody. */
+  | { kind: "weekdays"; owners: (string | null)[] };
+
+const activeDrafts = (drafts: CustodyDrafts) =>
+  Object.entries(drafts).filter(([, draft]) => draft.days.length > 0);
+
+export const isEmptyCustodyPlan = (drafts: CustodyDrafts) => activeDrafts(drafts).length === 0;
+
+/** The simple plan these drafts amount to, or null when they say more than one can. */
+export function readSimplePlan(drafts: CustodyDrafts): SimpleCustodyPlan | null {
+  const active = activeDrafts(drafts);
+  if (active.length === 0) return null;
+
+  const wholeDays = active.every(([, draft]) =>
+    draft.days.every((day) => {
+      const range = draft.dayTimeRanges[day] ?? WHOLE_DAY;
+      return range.start === WHOLE_DAY.start && range.end === WHOLE_DAY.end;
+    }),
+  );
+  if (!wholeDays) return null;
+
+  if (active.every(([, draft]) => draft.weekPattern === "all")) {
+    const owners: (string | null)[] = ALL_DAYS.map(() => null);
+    for (const [id, draft] of active) {
+      for (const day of new Set(draft.days)) {
+        if (owners[day] !== null) return null;
+        owners[day] = id;
+      }
+    }
+    return { kind: "weekdays", owners };
+  }
+
+  const odd = active.filter(([, draft]) => draft.weekPattern === "odd");
+  const even = active.filter(([, draft]) => draft.weekPattern === "even");
+  const wholeWeeks = active.every(([, draft]) => new Set(draft.days).size === 7);
+  if (active.length === 2 && odd.length === 1 && even.length === 1 && wholeWeeks) {
+    return { kind: "alternating", odd: odd[0][0], even: even[0][0] };
+  }
+  return null;
+}
+
+/** Drafts for every guardian, in the shape the custody form saves. */
+export function planToDrafts(
+  plan: SimpleCustodyPlan,
+  guardianIds: readonly string[],
+): CustodyDrafts {
+  const draft = (days: number[], weekPattern: WeekPattern): CustodyDraft => ({
+    days,
+    dayTimeRanges: Object.fromEntries(days.map((day) => [day, { ...WHOLE_DAY }])),
+    weekPattern,
+  });
+
+  return Object.fromEntries(
+    guardianIds.map((id) => {
+      if (plan.kind === "weekdays") {
+        return [id, draft(ALL_DAYS.filter((day) => plan.owners[day] === id), "all")];
+      }
+      if (plan.odd === id) return [id, draft([...ALL_DAYS], "odd")];
+      if (plan.even === id) return [id, draft([...ALL_DAYS], "even")];
+      return [id, draft([], "all")];
+    }),
+  );
+}
+
+/** Everyone who has the child on each day of the week `date` is in, earliest first. */
+export function getWeekOwners(drafts: CustodyDrafts, date: Date): string[][] {
+  const pattern = getWeekPatternForDate(date);
+  return ALL_DAYS.map((day) =>
+    activeDrafts(drafts)
+      .filter(
+        ([, draft]) =>
+          draft.days.includes(day) &&
+          (draft.weekPattern === "all" || draft.weekPattern === pattern),
+      )
+      .sort(([, a], [, b]) =>
+        (a.dayTimeRanges[day]?.start ?? "").localeCompare(b.dayTimeRanges[day]?.start ?? ""),
+      )
+      .map(([id]) => id),
+  );
+}
