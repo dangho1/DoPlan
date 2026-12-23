@@ -4,7 +4,9 @@ import { getChildCalendarColor } from "@/constants/ChildColors";
 import { useChildrenCustody } from "@/hooks/queries/useChildrenCustody";
 import { useChildrenGuardians } from "@/hooks/queries/useChildrenGuardians";
 import { useChild } from "@/hooks/queries/useChildren";
+import { usePastActivities } from "@/hooks/queries/usePastActivities";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { suggestActivities, type PastActivity } from "@/lib/calendar/pastActivities";
 import { useQueryClient } from "@tanstack/react-query";
 import type { ChildGuardian } from "@/hooks/queries/useChildInvites";
 import { familyCalendarKey, type FamilyCalendarData } from "@/hooks/queries/useFamilyCalendar";
@@ -288,6 +290,7 @@ export function ChildCalendarSheets({
   const [startTime, setStartTime] = useState("09:00");
   const [endTime, setEndTime] = useState("10:00");
   const [showMore, setShowMore] = useState(false);
+  const [suggestionUsed, setSuggestionUsed] = useState(false);
   const [editMore, setEditMore] = useState(false);
   /** The add form is filled in from another event. */
   const [copying, setCopying] = useState(false);
@@ -2230,6 +2233,7 @@ export function ChildCalendarSheets({
     setOnlyMe(false);
     setExtraChildIds([]);
     setNewEventName("");
+    setSuggestionUsed(false);
     setNewEventLocation("");
     setNewEventNotes("");
     setNewEventAllDay(false);
@@ -3591,6 +3595,57 @@ export function ChildCalendarSheets({
   };
 
 
+  const { data: past = [] } = usePastActivities(authUser?.id, addEventModalVisible && !copying);
+  const suggestions =
+    copying || suggestionUsed
+      ? []
+      : suggestActivities(
+          past.filter(({ childId }) =>
+            childId === null ? offerPersonal : childOptions.some(({ id }) => id === childId),
+          ),
+          newEventName,
+          chosenChildIds,
+        );
+  const isAllDay = (item: PastActivity) => item.start === "00:00" && item.end === "23:59";
+  const suggestionDetails = (item: PastActivity) =>
+    [
+      isAllDay(item)
+        ? translate("calendar.allDay")
+        : item.start && item.end
+          ? `${item.start}–${item.end}`
+          : null,
+      item.childId === null
+        ? translate("personal.me")
+        : childOptions.find(({ id }) => id === item.childId)?.name.trim(),
+      item.location,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+
+  /** Same time and place as before. A child already chosen stays, and so do the days. */
+  const fillInFrom = (item: PastActivity) => {
+    setNewEventName(item.name);
+    setSuggestionUsed(true);
+    if (item.start && item.end) {
+      setNewEventAllDay(isAllDay(item));
+      if (!isAllDay(item)) {
+        setStartTime(item.start);
+        setEndTime(item.end);
+      }
+    }
+    if (item.location) {
+      setNewEventLocation(item.location);
+      setShowMore(true);
+    }
+    if (target || onlyMe) return;
+    if (item.childId === null) {
+      toggleOnlyMe();
+      return;
+    }
+    const option = childOptions.find(({ id }) => id === item.childId);
+    if (option) toggleChosenChild(option);
+  };
+
   const getEventForm = (): AddForm => {
     const days = countRangeDays(overrideRange);
     const repeatDays = chosenRepeatDays;
@@ -3632,10 +3687,41 @@ export function ChildCalendarSheets({
         <Field
           label={translate("calendar.event")}
           value={newEventName}
-          onChangeText={setNewEventName}
+          onChangeText={(text) => {
+            setNewEventName(text);
+            setSuggestionUsed(false);
+          }}
           placeholder={translate("calendar.eventPlaceholder")}
           autoCapitalize="sentences"
+          containerStyle={suggestions.length > 0 ? { marginBottom: spacing.sm } : undefined}
         />
+        {suggestions.length > 0 ? (
+          <View style={{ marginBottom: spacing.lg }}>
+            {suggestions.map((item) => (
+              <Pressable
+                key={item.name}
+                accessibilityRole="button"
+                onPress={() => fillInFrom(item)}
+                style={({ pressed }) => ({
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: spacing.md,
+                  minHeight: 48,
+                  paddingVertical: 6,
+                  opacity: pressed ? 0.6 : 1,
+                })}
+              >
+                <Ionicons name="time-outline" size={20} color={theme.primary} />
+                <View style={{ flex: 1 }}>
+                  <AppText variant="callout">{item.name}</AppText>
+                  <AppText variant="caption" tone="secondary" numberOfLines={1}>
+                    {suggestionDetails(item)}
+                  </AppText>
+                </View>
+              </Pressable>
+            ))}
+          </View>
+        ) : null}
 
         <Pressable
           accessibilityRole="switch"
