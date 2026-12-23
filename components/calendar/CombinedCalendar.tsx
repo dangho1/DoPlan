@@ -700,32 +700,6 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
         />
       ) : null}
 
-      {children.length > 0 && !pickedRange ? (
-        <View style={{ position: "absolute", right: spacing.xl, bottom: spacing.lg }}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t("calendar.addOrChange")}
-            onPress={() => openAddForm()}
-            style={({ pressed }) => ({
-              width: 56,
-              height: 56,
-              borderRadius: 28,
-              alignItems: "center",
-              justifyContent: "center",
-              backgroundColor: colors.primary,
-              opacity: pressed ? 0.8 : 1,
-              shadowColor: "#000",
-              shadowOpacity: 0.2,
-              shadowRadius: 8,
-              shadowOffset: { width: 0, height: 3 },
-              elevation: 4,
-            })}
-          >
-            <Ionicons name="add" size={30} color={colors.onPrimary} />
-          </Pressable>
-        </View>
-      ) : null}
-
       <Sheet
         visible={sheetVisible}
         title={t(
