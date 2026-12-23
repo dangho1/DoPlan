@@ -491,7 +491,7 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
       <ScrollView
         scrollEnabled={!draggingDays}
         style={{ flex: 1 }}
-        contentContainerStyle={{ paddingHorizontal: spacing.xl, paddingBottom: pickedRange ? 160 : 96 }}
+        contentContainerStyle={{ paddingHorizontal: spacing.xl, paddingBottom: 96 }}
         showsVerticalScrollIndicator={false}
       >
         <View

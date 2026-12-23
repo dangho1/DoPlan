@@ -1,11 +1,11 @@
 import type { AddFormKind } from "@/components/calendar/ChildCalendarSheets";
 import { AppText, formatDateRange, IconButton } from "@/components/ui";
 import { useTheme } from "@/hooks/useTheme";
-import { countRangeDays, type OverrideRange } from "@/lib/calendar/overrideRange";
+import type { OverrideRange } from "@/lib/calendar/overrideRange";
 import { useLanguage } from "@/lib/i18n";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useEffect, useRef } from "react";
-import { Animated, Pressable, View } from "react-native";
+import { Animated, Pressable } from "react-native";
 
 const CHOICES = [
   { kind: "event", icon: "calendar-outline", label: "calendar.event" },
@@ -15,7 +15,8 @@ const CHOICES = [
 
 /**
  * Slides up once a day or several are picked in the month: what to do with them.
- * For one day it is a single low row, as the list under it is what you came for.
+ * One low row, as the list under it is what you came for. The month and the list
+ * already say which days they are.
  */
 export function PickedDaysBar({
   range,
@@ -28,9 +29,6 @@ export function PickedDaysBar({
 }) {
   const { colors, radius, spacing } = useTheme();
   const { t } = useLanguage();
-  const dayCount = countRangeDays(range);
-  const single = dayCount === 1;
-  const close = <IconButton icon="close" label={t("calendar.clearDays")} onPress={onClose} />;
   const shown = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
@@ -44,8 +42,10 @@ export function PickedDaysBar({
         left: spacing.md,
         right: spacing.md,
         bottom: spacing.md,
-        padding: single ? spacing.sm : spacing.md,
-        paddingTop: spacing.sm,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 6,
+        padding: spacing.sm,
         borderRadius: radius.lg,
         borderWidth: 1,
         borderColor: colors.line,
@@ -61,53 +61,39 @@ export function PickedDaysBar({
         ],
       }}
     >
-      {single ? null : (
-        <View style={{ flexDirection: "row", alignItems: "center", marginBottom: spacing.xs }}>
+      {CHOICES.map(({ kind, icon, label }) => (
+        <Pressable
+          key={kind}
+          accessibilityRole="button"
+          accessibilityLabel={t(label)}
+          accessibilityHint={formatDateRange(range)}
+          onPress={() => onChoose(kind)}
+          style={({ pressed }) => ({
+            flex: 1,
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 2,
+            minHeight: 48,
+            paddingHorizontal: 4,
+            paddingVertical: 4,
+            borderRadius: radius.md,
+            backgroundColor: colors.primarySoft,
+            opacity: pressed ? 0.7 : 1,
+          })}
+        >
+          <Ionicons name={icon} size={18} color={colors.primary} />
           <AppText
-            variant="subhead"
-            accessibilityLiveRegion="polite"
+            variant="caption"
+            weight="600"
+            tone="primary"
             numberOfLines={1}
-            style={{ flex: 1, paddingLeft: spacing.xs }}
+            adjustsFontSizeToFit
           >
-            {formatDateRange(range)} · {t("date.dayCount", { count: String(dayCount) })}
+            {t(label)}
           </AppText>
-          {close}
-        </View>
-      )}
-      <View style={{ flexDirection: "row", alignItems: "center", gap: single ? 6 : spacing.sm }}>
-        {CHOICES.map(({ kind, icon, label }) => (
-          <Pressable
-            key={kind}
-            accessibilityRole="button"
-            accessibilityLabel={t(label)}
-            onPress={() => onChoose(kind)}
-            style={({ pressed }) => ({
-              flex: 1,
-              alignItems: "center",
-              justifyContent: "center",
-              gap: 4,
-              minHeight: single ? 44 : 60,
-              paddingHorizontal: 4,
-              paddingVertical: single ? 4 : spacing.sm,
-              borderRadius: radius.md,
-              backgroundColor: colors.primarySoft,
-              opacity: pressed ? 0.7 : 1,
-            })}
-          >
-            {single ? null : <Ionicons name={icon} size={20} color={colors.primary} />}
-            <AppText
-              variant="caption"
-              weight="600"
-              tone="primary"
-              numberOfLines={1}
-              adjustsFontSizeToFit
-            >
-              {t(label)}
-            </AppText>
-          </Pressable>
-        ))}
-        {single ? close : null}
-      </View>
+        </Pressable>
+      ))}
+      <IconButton icon="close" label={t("calendar.clearDays")} onPress={onClose} />
     </Animated.View>
   );
 }
