@@ -1369,6 +1369,7 @@ export type Database = {
           status_by: string | null
           title: string
           user_id: string | null
+          visible_to: string[] | null
         }
         ComputedFields: never
         Insert: {
@@ -1384,6 +1385,7 @@ export type Database = {
           status_by?: string | null
           title: string
           user_id?: string | null
+          visible_to?: string[] | null
         }
         Update: {
           child_id?: string | null
@@ -1398,6 +1400,7 @@ export type Database = {
           status_by?: string | null
           title?: string
           user_id?: string | null
+          visible_to?: string[] | null
         }
         Relationships: [
           {

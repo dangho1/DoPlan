@@ -3,7 +3,8 @@
 --
 -- A to-do has the day to start (start_date) and the day it has to be done
 -- (due_date), so the app can bring it up in time. Everyone who shares the child
--- sees the same list and can start, finish, change or delete what is on it.
+-- sees the same list and can start, finish, change or delete what is on it,
+-- unless whoever added a to-do chose who sees it (visible_to).
 -- Nothing here changes who is responsible for the child, so nothing needs
 -- approval. A to-do of your own (user_id instead of child_id) is seen by you only.
 --
@@ -34,6 +35,10 @@ create table if not exists public.todos (
     constraint todos_child_or_self check ((child_id is null) <> (user_id is null))
 );
 
+-- The only ones who see it, whoever added it included. Null: everyone who shares
+-- the child.
+alter table public.todos add column if not exists visible_to uuid[];
+
 create index if not exists todos_child_due_idx on public.todos (child_id, due_date);
 create index if not exists todos_user_due_idx on public.todos (user_id, due_date);
 
@@ -48,7 +53,13 @@ drop policy if exists "Guardians view todos" on public.todos;
 create policy "Guardians view todos"
 on public.todos for select
 to authenticated
-using (user_id = auth.uid() or public.is_child_guardian(child_id));
+using (
+    user_id = auth.uid()
+    or (
+        public.is_child_guardian(child_id)
+        and (visible_to is null or auth.uid() = any (visible_to))
+    )
+);
 
 drop policy if exists "Guardians create todos" on public.todos;
 create policy "Guardians create todos"
@@ -56,21 +67,45 @@ on public.todos for insert
 to authenticated
 with check (
     created_by = auth.uid()
-    and (user_id = auth.uid() or public.is_child_guardian(child_id))
+    and (
+        user_id = auth.uid()
+        or (
+            public.is_child_guardian(child_id)
+            and (visible_to is null or auth.uid() = any (visible_to))
+        )
+    )
 );
 
 drop policy if exists "Guardians update todos" on public.todos;
 create policy "Guardians update todos"
 on public.todos for update
 to authenticated
-using (user_id = auth.uid() or public.is_child_guardian(child_id))
-with check (user_id = auth.uid() or public.is_child_guardian(child_id));
+using (
+    user_id = auth.uid()
+    or (
+        public.is_child_guardian(child_id)
+        and (visible_to is null or auth.uid() = any (visible_to))
+    )
+)
+with check (
+    user_id = auth.uid()
+    or (
+        public.is_child_guardian(child_id)
+        and (visible_to is null or auth.uid() = any (visible_to))
+    )
+);
 
 drop policy if exists "Guardians delete todos" on public.todos;
 create policy "Guardians delete todos"
 on public.todos for delete
 to authenticated
-using (user_id = auth.uid() or public.is_child_guardian(child_id));
+using (
+    user_id = auth.uid()
+    or (
+        public.is_child_guardian(child_id)
+        and (visible_to is null or auth.uid() = any (visible_to))
+    )
+);
 
 -- Who did what is recorded here, not taken from the app.
 create or replace function public.guard_todo_update()
@@ -82,6 +117,10 @@ begin
     new.child_id := old.child_id;
     new.user_id := old.user_id;
     new.created_at := old.created_at;
+    -- Only whoever added it decides who sees it.
+    if auth.uid() is distinct from old.created_by then
+        new.visible_to := old.visible_to;
+    end if;
     -- Deleting an account clears these two through the foreign keys.
     if new.created_by is not null then
         new.created_by := old.created_by;
@@ -122,6 +161,7 @@ begin
       left join public.notification_preferences np on np.user_id = uc.user_id
      where uc.child_id = new.child_id
        and uc.user_id is distinct from new.created_by
+       and (new.visible_to is null or uc.user_id = any (new.visible_to))
        and coalesce(np.push_enabled, true);
     if recipients is null then return new; end if;
 

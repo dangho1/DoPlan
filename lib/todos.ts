@@ -15,8 +15,28 @@ export type Todo = {
   status: TodoStatus;
   status_by: string | null;
   status_at: string | null;
+  created_by: string | null;
+  /** The only ones who see it. Null when everyone who shares the child does. */
+  visible_to: string[] | null;
   /** Added without internet and not sent yet. */
   waiting?: boolean;
+};
+
+export const canSee = (todo: Pick<Todo, "visible_to">, userId: string): boolean =>
+  todo.visible_to === null || todo.visible_to.includes(userId);
+
+/**
+ * What to store when some guardians are left out. Hiding it from nobody stores
+ * nothing, so a guardian who joins later sees it too.
+ */
+export const visibleToOf = (
+  guardianIds: readonly string[],
+  hiddenIds: readonly string[],
+  me: string,
+): string[] | null => {
+  const others = guardianIds.filter((id) => id !== me);
+  const shown = others.filter((id) => !hiddenIds.includes(id));
+  return shown.length === others.length ? null : [me, ...shown];
 };
 
 /** How many days before the due day to begin, unless another day is picked. */

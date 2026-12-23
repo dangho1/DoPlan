@@ -13,10 +13,12 @@ import { supabase } from "@/lib/supabase";
 import { syncTodoReminders, type PlannedNotification } from "@/lib/todoNotifications";
 import {
   addDays,
+  canSee,
   daysBetween,
   planTodoReminders,
   REMINDER_HOUR,
   type Holder,
+  type Todo,
 } from "@/lib/todos";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
@@ -76,8 +78,9 @@ export function useTodoReminders(userId: string | undefined) {
       }
 
       const holderFor =
-        (childId: string | null) =>
+        (todo: Todo) =>
         (day: string): Holder => {
+          const childId = todo.child_id;
           if (childId === null) return "mine";
           const calendar = months.get(monthKey(day));
           const date = parseLocalDateInput(day);
@@ -88,8 +91,12 @@ export function useTodoReminders(userId: string | undefined) {
               (slot) => slot.start <= minute && slot.end > minute,
             )?.owners ?? [];
           if (owners.includes(userId)) return "mine";
-          // Someone without the app cannot be reminded, so the guardians are.
-          return owners.some((owner) => owner !== NO_ONE_ID && !owner.startsWith(OTHER_PREFIX))
+          // Someone without the app, or who does not see this one, cannot be
+          // reminded, so the others are.
+          return owners.some(
+            (owner) =>
+              owner !== NO_ONE_ID && !owner.startsWith(OTHER_PREFIX) && canSee(todo, owner),
+          )
             ? "theirs"
             : "unknown";
         };
@@ -102,7 +109,7 @@ export function useTodoReminders(userId: string | undefined) {
           day: "numeric",
           month: "long",
         });
-        return planTodoReminders(todo, holderFor(todo.child_id), now).map(
+        return planTodoReminders(todo, holderFor(todo), now).map(
           ({ kind, day, at }): PlannedNotification => {
             const days = daysBetween(day, todo.due_date);
             const daysLeft = days === 1 ? t("todo.dueTomorrow") : t("todo.daysLeft", { count: String(days) });

@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
   addDays,
+  canSee,
   daysBetween,
   groupTodos,
   planTodoReminders,
   suggestStart,
+  visibleToOf,
   type Holder,
   type Todo,
 } from "../lib/todos";
@@ -20,6 +22,8 @@ const todo = (patch: Partial<Todo> = {}): Todo => ({
   status: "open",
   status_by: null,
   status_at: null,
+  created_by: "me",
+  visible_to: null,
   ...patch,
 });
 const now = new Date(2026, 11, 23, 12);
@@ -113,5 +117,24 @@ describe("reminders", () => {
       "halfway 2027-01-02",
       "last 2027-01-06",
     ]);
+  });
+});
+
+describe("who sees it", () => {
+  test("hidden from nobody stores nothing, so later guardians see it too", () => {
+    assert.equal(visibleToOf(["me", "a", "b"], [], "me"), null);
+    assert.equal(visibleToOf(["me", "a"], ["someone else"], "me"), null);
+    assert.equal(visibleToOf(["me"], ["a"], "me"), null);
+  });
+
+  test("leaving someone out keeps you and the others", () => {
+    assert.deepEqual(visibleToOf(["a", "me", "b"], ["a"], "me"), ["me", "b"]);
+    assert.deepEqual(visibleToOf(["a", "me"], ["a"], "me"), ["me"]);
+  });
+
+  test("only those listed see it", () => {
+    assert.equal(canSee(todo(), "a"), true);
+    assert.equal(canSee(todo({ visible_to: ["me", "b"] }), "a"), false);
+    assert.equal(canSee(todo({ visible_to: ["me", "b"] }), "b"), true);
   });
 });

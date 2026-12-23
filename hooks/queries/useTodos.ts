@@ -24,10 +24,10 @@ export const todosQuery = (userId: string | undefined) =>
     queryFn: async (): Promise<Todo[] | null> => {
       const since = new Date();
       since.setDate(since.getDate() - DONE_DAYS);
-      // The database only gives out your own and those of the children you share.
+      // The database only gives out what you are meant to see.
       const { data, error } = await supabase
         .from("todos")
-        .select("id, child_id, title, notes, start_date, due_date, status, status_by, status_at")
+        .select("id, child_id, title, notes, start_date, due_date, status, status_by, status_at, created_by, visible_to")
         .or(`status.neq.done,status_at.gte.${since.toISOString()}`);
       if (isTodosMissing(error)) return null;
       if (error) throw error;
@@ -52,6 +52,7 @@ export function useTodos(userId: string | undefined) {
               status: "open",
               status_by: null,
               status_at: null,
+              visible_to: null,
               ...row,
               waiting: !item.sent,
             }) as unknown as Todo,
@@ -64,6 +65,8 @@ export function useTodos(userId: string | undefined) {
 }
 
 export type TodoInput = Pick<Todo, "title" | "notes" | "start_date" | "due_date">;
+/** What can be changed; who sees it only by whoever added it. */
+export type TodoChange = TodoInput & Partial<Pick<Todo, "visible_to">>;
 
 /** `childIds` may have `PERSONAL_ID` in it, for one of your own. */
 export function useTodoActions(userId: string | undefined) {
@@ -72,7 +75,16 @@ export function useTodoActions(userId: string | undefined) {
   const refresh = () => queryClient.invalidateQueries({ queryKey });
 
   const add = useMutation({
-    mutationFn: async ({ todo, childIds }: { todo: TodoInput; childIds: string[] }) => {
+    mutationFn: async ({
+      todo,
+      childIds,
+      visibleTo,
+    }: {
+      todo: TodoInput;
+      childIds: string[];
+      /** Per child, who sees it; without an entry everyone who shares the child does. */
+      visibleTo: Record<string, string[] | null>;
+    }) => {
       const result = await saveOrQueue(
         userId!,
         "todos",
@@ -82,6 +94,7 @@ export function useTodoActions(userId: string | undefined) {
           ...(childId === PERSONAL_ID
             ? { child_id: null, user_id: userId }
             : { child_id: childId, user_id: null }),
+          visible_to: visibleTo[childId] ?? null,
           created_by: userId,
         })),
         todo.title,
@@ -94,7 +107,7 @@ export function useTodoActions(userId: string | undefined) {
   });
 
   const change = useMutation({
-    mutationFn: async ({ id, patch }: { id: string; patch: TodoInput | { status: TodoStatus } }) => {
+    mutationFn: async ({ id, patch }: { id: string; patch: TodoChange | { status: TodoStatus } }) => {
       const { data, error } = await supabase.from("todos").update(patch).eq("id", id).select("id");
       if (error) throw error;
       if (data.length === 0) throw new Error("todo is gone");

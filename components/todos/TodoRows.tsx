@@ -60,6 +60,15 @@ export function TodoRows({
       : guardians[todo.child_id ?? ""]?.find(({ userId }) => userId === todo.status_by)?.name ||
         t("child.guardian");
 
+  /** Said only when somebody who shares the child does not see it. */
+  const seenBy = (todo: Todo) => {
+    if (todo.child_id === null || todo.visible_to === null) return "";
+    const names = (guardians[todo.child_id] ?? [])
+      .filter(({ userId }) => userId !== user?.id && todo.visible_to?.includes(userId))
+      .map(({ name }) => name || t("child.guardian"));
+    return ` · ${names.length === 0 ? t("todo.seenByMe") : t("todo.seenBy", { names: names.join(", ") })}`;
+  };
+
   const setStatus = (todo: Todo, status: TodoStatus) =>
     change.mutate(
       { id: todo.id, patch: { status } },
@@ -150,6 +159,7 @@ export function TodoRows({
                     </AppText>
                   )}
                   {todo.status === "started" ? ` · ${todo.child_id === null ? t("todo.started") : t("todo.startedBy", { name: byName(todo) })}` : ""}
+                  {seenBy(todo)}
                   {todo.waiting ? ` · ${t("offline.waiting")}` : ""}
                 </AppText>
               </View>
