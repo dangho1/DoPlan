@@ -6,9 +6,18 @@ import type { Contact } from "@/lib/types";
 import { Ionicons } from "@expo/vector-icons";
 import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import * as PhoneContacts from "expo-contacts";
-import { Alert, Linking, Pressable, ScrollView, View } from "react-native";
+import {
+  Alert,
+  FlatList,
+  Keyboard,
+  Linking,
+  Pressable,
+  ScrollView,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   AppText,
@@ -20,7 +29,13 @@ import {
   ScreenHeader,
   Sheet,
 } from "../../../components/ui";
-import { useLanguage } from "@/lib/i18n";
+import {
+  changedNumbers,
+  fromPhoneCard,
+  newPhoneContacts,
+  type PhoneContact,
+} from "@/lib/contactImport";
+import { getLocale, useLanguage } from "@/lib/i18n";
 
 interface ContactsProps {
   childName?: string;
@@ -59,9 +74,12 @@ export default function Contacts({ childName, childId, onBack }: ContactsProps) 
   const [search, setSearch] = useState("");
   const [importing, setImporting] = useState(false);
   const [syncOpen, setSyncOpen] = useState(false);
-  const [phoneContacts, setPhoneContacts] = useState<
-    { name: string; phone: string | null; email: string | null }[]
-  >([]);
+  const { height: windowHeight } = useWindowDimensions();
+  const [phoneContacts, setPhoneContacts] = useState<PhoneContact[]>([]);
+  // Read when the page opens, to notice numbers that have changed.
+  const [phoneCards, setPhoneCards] = useState<PhoneContact[]>([]);
+  const [phoneSearch, setPhoneSearch] = useState("");
+  const [limitedAccess, setLimitedAccess] = useState(false);
   const [selectedPhones, setSelectedPhones] = useState<Set<number>>(() => new Set());
 
   const visibleContacts = useMemo(() => {
@@ -133,6 +151,21 @@ export default function Contacts({ childName, childId, onBack }: ContactsProps) 
     );
   };
 
+  const readPhoneContacts = async () => {
+    const { data } = await PhoneContacts.getContactsAsync({
+      fields: [
+        PhoneContacts.Fields.Name,
+        PhoneContacts.Fields.PhoneNumbers,
+        PhoneContacts.Fields.Emails,
+        PhoneContacts.Fields.Addresses,
+      ],
+    });
+    return (data ?? [])
+      .map(fromPhoneCard)
+      .filter((contact) => contact !== null)
+      .sort((a, b) => a.name.localeCompare(b.name, getLocale()));
+  };
+
   const importFromPhone = async () => {
     if (importing) return;
     setImporting(true);
@@ -140,31 +173,17 @@ export default function Contacts({ childName, childId, onBack }: ContactsProps) 
     try {
       const permission = await PhoneContacts.requestPermissionsAsync();
       if (permission.status !== "granted") {
-        Alert.alert(
-          t("contacts.accessTitle"),
-          t("contacts.accessBody"),
-        );
+        Alert.alert(t("contacts.accessTitle"), t("contacts.accessBody"), [
+          { text: t("common.cancel"), style: "cancel" },
+          { text: t("chat.openSettings"), onPress: () => Linking.openSettings() },
+        ]);
         return;
       }
 
-      const { data } = await PhoneContacts.getContactsAsync({
-        fields: [
-          PhoneContacts.Fields.Name,
-          PhoneContacts.Fields.PhoneNumbers,
-          PhoneContacts.Fields.Emails,
-        ],
-      });
-
-      const mapped = (data ?? [])
-        .filter((contact) => contact.name?.trim())
-        .map((contact) => ({
-          name: contact.name!.trim(),
-          phone: contact.phoneNumbers?.[0]?.number ?? null,
-          email: contact.emails?.[0]?.email ?? null,
-        }));
-
-      setPhoneContacts(mapped);
+      setLimitedAccess(permission.accessPrivileges === "limited");
+      setPhoneContacts(await readPhoneContacts());
       setSelectedPhones(new Set());
+      setPhoneSearch("");
       setSyncOpen(true);
     } catch {
       Alert.alert(t("contacts.openFailed"), t("common.tryAgain"));
@@ -172,6 +191,85 @@ export default function Contacts({ childName, childId, onBack }: ContactsProps) 
       setImporting(false);
     }
   };
+
+  // iOS lets a person share only some contacts; this asks for more of them.
+  const allowMoreContacts = async () => {
+    try {
+      await PhoneContacts.presentAccessPickerAsync();
+      setSelectedPhones(new Set());
+      setPhoneContacts(await readPhoneContacts());
+    } catch {
+      Alert.alert(t("contacts.openFailed"), t("common.tryAgain"));
+    }
+  };
+
+  // The system's own picker: DoPlan only gets the one card that is chosen.
+  const fillFromPhone = async () => {
+    if (importing) return;
+    Keyboard.dismiss();
+    setImporting(true);
+    try {
+      const picked = await PhoneContacts.presentContactPickerAsync();
+      const card = picked ? fromPhoneCard(picked) : null;
+      if (!card) return;
+      setName(card.name);
+      setPhone(card.phone ?? "");
+      setEmail(card.email ?? "");
+      setAddress(card.address ?? "");
+      setError(null);
+    } catch {
+      Alert.alert(t("contacts.openFailed"), t("common.tryAgain"));
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  // Compare with the phone, but only when access was given earlier: opening the
+  // page must never bring up the permission question.
+  const hasContacts = contacts.length > 0;
+  useEffect(() => {
+    if (!hasContacts) return;
+    let cancelled = false;
+    const load = async () => {
+      const permission = await PhoneContacts.getPermissionsAsync();
+      if (permission.status !== "granted") return;
+      const cards = await readPhoneContacts();
+      if (!cancelled) setPhoneCards(cards);
+    };
+    void load().catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [hasContacts]);
+  const changes = useMemo(() => changedNumbers(contacts, phoneCards), [contacts, phoneCards]);
+
+  const updateNumber = (contact: Contact, phoneNumber: string) => {
+    if (!userId) return;
+    saveContact.mutate(
+      { contact: { name: contact.name, phone_number: phoneNumber }, userId, editingId: contact.id },
+      { onError: () => Alert.alert(t("contacts.saveFailed")) },
+    );
+  };
+
+  // Everyone already saved for this child is left out of the list.
+  const importable = useMemo(() => {
+    const fresh = new Set(
+      newPhoneContacts(
+        phoneContacts.map((contact) => ({ ...contact, phone_number: contact.phone })),
+        contacts,
+      ).map((contact) => `${contact.name}|${contact.phone}|${contact.email}`),
+    );
+    const query = phoneSearch.trim().toLowerCase();
+    return phoneContacts
+      .map((contact, index) => ({ contact, index }))
+      .filter(
+        ({ contact }) =>
+          fresh.has(`${contact.name}|${contact.phone}|${contact.email}`) &&
+          (!query ||
+            contact.name.toLowerCase().includes(query) ||
+            contact.phones.some((number) => number.includes(query))),
+      );
+  }, [contacts, phoneContacts, phoneSearch]);
 
   const togglePhone = (index: number) => {
     setSelectedPhones((current) => {
@@ -193,7 +291,7 @@ export default function Contacts({ childName, childId, onBack }: ContactsProps) 
           email: contact.email,
           role: null,
           notes: null,
-          address: null,
+          address: contact.address,
         })),
         userId,
       },
@@ -232,15 +330,7 @@ export default function Contacts({ childName, childId, onBack }: ContactsProps) 
         showBack
         onBack={handleBack}
         right={
-          <View style={{ flexDirection: "row", gap: spacing.sm }}>
-            <IconButton
-              icon="download-outline"
-              label={t("contacts.importLabel")}
-              onPress={importFromPhone}
-              disabled={importing}
-            />
-            <IconButton icon="add" label={t("contacts.add")} onPress={openAdd} filled />
-          </View>
+          <IconButton icon="add" label={t("contacts.add")} onPress={openAdd} filled />
         }
       />
 
@@ -273,6 +363,46 @@ export default function Contacts({ childName, childId, onBack }: ContactsProps) 
               containerStyle={{ marginBottom: spacing.md }}
             />
           ) : null}
+
+          <Button
+            label={t("contacts.importTitle")}
+            icon="phone-portrait-outline"
+            variant="secondary"
+            loading={importing && !open}
+            onPress={importFromPhone}
+            style={{ marginBottom: spacing.lg }}
+          />
+
+          {changes.map(({ contact, phone: newNumber }) => (
+            <View
+              key={contact.id}
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: spacing.md,
+                backgroundColor: colors.primarySoft,
+                borderRadius: radius.lg,
+                padding: spacing.lg,
+                marginBottom: spacing.md,
+              }}
+            >
+              <View style={{ flex: 1 }}>
+                <AppText variant="callout">
+                  {t("contacts.numberChanged", { name: contact.name })}
+                </AppText>
+                <AppText variant="footnote" tone="secondary">
+                  {`${contact.phone_number} → ${newNumber}`}
+                </AppText>
+              </View>
+              <Button
+                label={t("contacts.updateNumber")}
+                size="sm"
+                fullWidth={false}
+                disabled={saveContact.isPending}
+                onPress={() => updateNumber(contact, newNumber)}
+              />
+            </View>
+          ))}
 
           <WaitingRows table="contacts" childId={resolvedChildId} loaded={contacts} />
           {contacts.length === 0 ? (
@@ -419,6 +549,16 @@ export default function Contacts({ childName, childId, onBack }: ContactsProps) 
           />
         }
       >
+        {editing ? null : (
+          <Button
+            label={t("contacts.importTitle")}
+            icon="phone-portrait-outline"
+            variant="secondary"
+            loading={importing}
+            onPress={() => void fillFromPhone()}
+            style={{ marginBottom: spacing.lg }}
+          />
+        )}
         <Field
           label={t("common.name")}
           value={name}
@@ -429,7 +569,6 @@ export default function Contacts({ childName, childId, onBack }: ContactsProps) 
           error={error}
           placeholder={t("contacts.namePlaceholder")}
           autoCapitalize="words"
-          autoFocus={!editing}
         />
         <Field
           label={t("contacts.role")}
@@ -472,6 +611,7 @@ export default function Contacts({ childName, childId, onBack }: ContactsProps) 
 
       <Sheet
         visible={syncOpen}
+        scroll={false}
         onClose={() => setSyncOpen(false)}
         title={t("contacts.importTitle")}
         subtitle={
@@ -492,47 +632,80 @@ export default function Contacts({ childName, childId, onBack }: ContactsProps) 
           />
         }
       >
-        {phoneContacts.length === 0 ? (
-          <AppText variant="footnote" tone="secondary">
-            {t("contacts.noneOnDevice")}
-          </AppText>
-        ) : (
-          <ScrollView style={{ maxHeight: 420 }} showsVerticalScrollIndicator={false}>
-            {phoneContacts.map((contact, index) => {
-              const selected = selectedPhones.has(index);
-              return (
-                <Pressable
-                  key={`${contact.name}-${index}`}
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked: selected }}
-                  onPress={() => togglePhone(index)}
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: spacing.md,
-                    paddingVertical: 10,
-                    borderBottomWidth: 1,
-                    borderBottomColor: colors.line,
-                  }}
-                >
-                  <View style={{ flex: 1 }}>
-                    <AppText variant="callout">{contact.name}</AppText>
-                    {contact.phone ? (
-                      <AppText variant="caption" tone="secondary">
-                        {contact.phone}
-                      </AppText>
-                    ) : null}
-                  </View>
-                  <Ionicons
-                    name={selected ? "checkmark-circle" : "ellipse-outline"}
-                    size={22}
-                    color={selected ? colors.primary : colors.inkTertiary}
-                  />
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-        )}
+        {phoneContacts.length > 0 ? (
+          <Field
+            value={phoneSearch}
+            onChangeText={setPhoneSearch}
+            placeholder={t("contacts.search")}
+            accessibilityLabel={t("contacts.search")}
+            icon="search-outline"
+            autoCorrect={false}
+            containerStyle={{ marginBottom: spacing.sm }}
+          />
+        ) : null}
+        <AppText variant="caption" tone="secondary" style={{ marginBottom: spacing.sm }}>
+          {t("contacts.sharedHint")}
+        </AppText>
+        {limitedAccess ? (
+          <Button
+            label={t("contacts.allowMore")}
+            variant="ghost"
+            size="sm"
+            onPress={() => void allowMoreContacts()}
+          />
+        ) : null}
+        <FlatList
+          data={importable}
+          keyExtractor={({ index }) => `${index}`}
+          extraData={selectedPhones}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          showsVerticalScrollIndicator={false}
+          style={{ height: Math.min(420, windowHeight * 0.45) }}
+          ListEmptyComponent={
+            <AppText variant="footnote" tone="secondary" style={{ paddingVertical: spacing.lg }}>
+              {t(
+                phoneContacts.length === 0
+                  ? "contacts.noneOnDevice"
+                  : phoneSearch.trim()
+                    ? "contacts.noMatches"
+                    : "contacts.alreadySaved",
+              )}
+            </AppText>
+          }
+          renderItem={({ item: { contact, index } }) => {
+            const selected = selectedPhones.has(index);
+            return (
+              <Pressable
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: selected }}
+                onPress={() => togglePhone(index)}
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: spacing.md,
+                  paddingVertical: 10,
+                  borderBottomWidth: 1,
+                  borderBottomColor: colors.line,
+                }}
+              >
+                <View style={{ flex: 1 }}>
+                  <AppText variant="callout">{contact.name}</AppText>
+                  {contact.phone ? (
+                    <AppText variant="caption" tone="secondary">
+                      {contact.phone}
+                    </AppText>
+                  ) : null}
+                </View>
+                <Ionicons
+                  name={selected ? "checkmark-circle" : "ellipse-outline"}
+                  size={22}
+                  color={selected ? colors.primary : colors.inkTertiary}
+                />
+              </Pressable>
+            );
+          }}
+        />
       </Sheet>
     </View>
   );
