@@ -33,6 +33,8 @@ export const formatTimeLabel = (value?: string | null) => {
 
 interface TimeFieldProps {
   label?: string;
+  /** Keeps the label for screen readers and the picker, without drawing it. */
+  hideLabel?: boolean;
   value: string;
   onChange: (value: string) => void;
   error?: string | null;
@@ -43,6 +45,7 @@ interface TimeFieldProps {
 /** A time input with a proper wheel picker, storing 24h "HH:MM" strings. */
 export function TimeField({
   label,
+  hideLabel = false,
   value,
   onChange,
   error,
@@ -71,7 +74,7 @@ export function TimeField({
 
   return (
     <View style={[{ marginBottom: spacing.lg }, style]}>
-      {label ? (
+      {label && !hideLabel ? (
         <AppText variant="label" tone="secondary" style={{ marginBottom: 6 }}>
           {label}
         </AppText>

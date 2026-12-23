@@ -6,6 +6,7 @@ import {
   planToDrafts,
   readSimplePlan,
   type SimpleCustodyPlan,
+  hasOverlap,
 } from "../lib/calendar/custodyPlan";
 
 const IDS = ["me", "erik", "lisa"];
@@ -62,5 +63,22 @@ describe("custody plan", () => {
     drafts.lisa.days = [0];
     drafts.lisa.dayTimeRanges[0] = { start: "00:00", end: "08:00" };
     assert.deepEqual(getWeekOwners(drafts, new Date(2026, 11, 23))[0], ["lisa", "me"]);
+  });
+});
+
+describe("two people at once", () => {
+  const drafts = (dadStart: string) => ({
+    mum: { days: [0], dayTimeRanges: { 0: { start: "00:00", end: "08:00" } }, weekPattern: "all" as const },
+    dad: { days: [0], dayTimeRanges: { 0: { start: dadStart, end: "23:59" } }, weekPattern: "odd" as const },
+  });
+  const oddWeek = new Date(2026, 11, 28);
+
+  test("a clean handover is not an overlap", () => {
+    assert.equal(hasOverlap(drafts("08:00"), oddWeek), false);
+  });
+
+  test("an overlap is found, only in the weeks it happens", () => {
+    assert.equal(hasOverlap(drafts("07:00"), oddWeek), true);
+    assert.equal(hasOverlap(drafts("07:00"), new Date(2026, 11, 21)), false);
   });
 });

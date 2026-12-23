@@ -131,9 +131,3 @@ export interface LaidOutDayEvent {
   columnCount: number;
 }
 
-export type CustodyTemplate =
-  | "weekdays"
-  | "weekends"
-  | "allDays"
-  | "schoolMorning"
-  | "schoolAfter";

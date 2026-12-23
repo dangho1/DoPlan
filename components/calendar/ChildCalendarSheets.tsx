@@ -65,6 +65,7 @@ import {
 import { spacing } from "@/constants/theme";
 import { ActivityDecision } from "@/components/calendar/ActivityDecision";
 import { confirmClashes, fetchClashes } from "@/lib/calendar/clashesApi";
+import { CustodyDayTimes } from "@/components/calendar/CustodyDayTimes";
 import { CustodyPlanEditor } from "@/components/calendar/CustodyPlanEditor";
 import { DayTimeline } from "@/components/calendar/DayTimeline";
 import { OverrideRequestCard } from "@/components/calendar/OverrideRequestCard";
@@ -78,6 +79,14 @@ import {
   fetchPendingOverrideRequests,
 } from "@/lib/calendar/custodyRequestsApi";
 import type { RollingPlan } from "@/lib/calendar/custodyRolling";
+import { DEFAULT_HANDOVER, type HandoverRule } from "@/lib/calendar/handover";
+import {
+  countRangeDays,
+  isInRange,
+  setRangeFrom,
+  setRangeTo,
+  type OverrideRange,
+} from "@/lib/calendar/overrideRange";
 import type {
   CalendarEvent,
   CustodyDraft,
@@ -87,13 +96,11 @@ import type {
   CustodyOverrideRequest,
   CustodySchedule,
   CustodyScheduleChangeRequest,
-  CustodyTemplate,
   RecurringActivity,
   WeekPattern,
 } from "@/lib/calendar/types";
 import {
   activityOccursOnDate, nextOccurrence, suggestedEnd,
-  buildCustodyTemplate,
   formatLocalDateInput,
   formatLocalDateKey,
   formatLocalTimeOfDay,
@@ -115,6 +122,9 @@ type RecurringActivityException = {
   location: string | null;
   notes: string | null;
 };
+
+/** How long the answer to a schedule proposal stays at the top of the schedule. */
+const PROPOSAL_ANSWER_DAYS = 14;
 
 const EMPTY_OVERRIDE_DRAFT: CustodyOverrideDraft = {
   assignment: "parent",
@@ -209,6 +219,9 @@ export function ChildCalendarSheets({
   // Preview only: custody_schedules has no way to store a rolling schedule yet,
   // so nothing may be sent or saved while this is set.
   const [rollingPlan, setRollingPlan] = useState<RollingPlan | null>(null);
+  // Same here: there is nowhere to store the handover rule or the school hours.
+  const [handoverRule, setHandoverRule] = useState<HandoverRule>(DEFAULT_HANDOVER);
+  const custodyPreviewOnly = rollingPlan !== null || handoverRule.kind !== "none";
   const [selectedDate, setSelectedDate] = useState<Date | null>(initialDate);
   const [selectedEvent, setSelectedEvent] = useState<any>(null);
   const [occurrenceDraft, setOccurrenceDraft] = useState<{
@@ -243,6 +256,11 @@ export function ChildCalendarSheets({
     CustodyScheduleChangeRequest[]
   >([]);
   const [ownPendingProposal, setOwnPendingProposal] = useState(false);
+  /** The answer to the last schedule I proposed, while it is still news. */
+  const [ownProposalAnswer, setOwnProposalAnswer] = useState<{
+    approved: boolean;
+    date: string;
+  } | null>(null);
   const [custodyRequestBusy, setCustodyRequestBusy] = useState(false);
   const [custodyOverrides, setCustodyOverrides] = useState<CustodyOverride[]>(
     [],
@@ -257,6 +275,12 @@ export function ChildCalendarSheets({
   const [custodyOverridesUnavailable, setCustodyOverridesUnavailable] =
     useState(false);
   const [overrideModalVisible, setOverrideModalVisible] = useState(mode === "override");
+  // The dates the change covers. Requests are stored one day at a time, with a
+  // push and an approval each, so only a single day can be sent for now.
+  const [overrideRange, setOverrideRange] = useState<OverrideRange>(() => {
+    const day = formatLocalDateInput(initialDate ?? new Date());
+    return { from: day, to: day };
+  });
   const [overrideDraft, setOverrideDraft] = useState<CustodyOverrideDraft>(
     EMPTY_OVERRIDE_DRAFT,
   );
@@ -681,6 +705,26 @@ export function ChildCalendarSheets({
       // proposer saw no trace of their own proposal either).
       setOwnPendingProposal(rows.some((request) => request.requested_by === currentUserId));
 
+      if (currentUserId) {
+        const since = new Date();
+        since.setDate(since.getDate() - PROPOSAL_ANSWER_DAYS);
+        const { data: answered } = await supabase
+          .from("custody_schedule_change_requests")
+          .select("status, reviewed_at")
+          .eq("child_id", resolvedChildId)
+          .eq("requested_by", currentUserId)
+          .in("status", ["approved", "rejected"])
+          .gte("reviewed_at", since.toISOString())
+          .order("reviewed_at", { ascending: false })
+          .limit(1);
+        const answer = answered?.[0];
+        setOwnProposalAnswer(
+          answer?.reviewed_at
+            ? { approved: answer.status === "approved", date: answer.reviewed_at }
+            : null,
+        );
+      }
+
       setCustodyChangeRequests(
         rows
           .filter((request) => request.requested_by !== currentUserId)
@@ -957,7 +1001,7 @@ export function ChildCalendarSheets({
     );
 
   const closeCustodyModal = () => {
-    if (rollingPlan || !hasUnsavedCustodyChanges()) {
+    if (custodyPreviewOnly || !hasUnsavedCustodyChanges()) {
       setCustodyModalVisible(false);
       return;
     }
@@ -980,6 +1024,7 @@ export function ChildCalendarSheets({
   const initializeCustodyDrafts = () => {
     setCustodyDrafts(buildInitialCustodyDrafts());
     setRollingPlan(null);
+    setHandoverRule(DEFAULT_HANDOVER);
   };
 
   useEffect(() => {
@@ -990,6 +1035,29 @@ export function ChildCalendarSheets({
   useEffect(() => {
     if (custodyModalVisible) setCustodyDetailsOpen(false);
   }, [custodyModalVisible]);
+
+  // iOS cannot present the form until the schedule has left the screen.
+  const [temporaryChangeDue, setTemporaryChangeDue] = useState(false);
+  const openTemporaryChange = () => {
+    const open = () => {
+      setCustodyModalVisible(false);
+      setTimeout(() => setTemporaryChangeDue(true), 450);
+    };
+    if (!custodyPreviewOnly && !hasUnsavedCustodyChanges()) {
+      open();
+      return;
+    }
+    Alert.alert(translate("custody.unsavedTitle"), translate("custody.unsavedBody"), [
+      { text: translate("custody.continueEditing"), style: "cancel" },
+      { text: translate("custody.discard"), style: "destructive", onPress: open },
+    ]);
+  };
+  useEffect(() => {
+    if (!temporaryChangeDue) return;
+    setTemporaryChangeDue(false);
+    openOverrideFor(new Date());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [temporaryChangeDue]);
 
   const updateCustodyDraft = (
     parentId: string,
@@ -1043,6 +1111,8 @@ export function ChildCalendarSheets({
     field: "start" | "end",
     value: string,
   ) => {
+    // Own times say when each handover is, so they replace the general rule.
+    setHandoverRule((rule) => ({ ...rule, kind: "none" }));
     updateCustodyDraft(parentId, (draft) => {
       const dayRange =
         draft.dayTimeRanges[dayIndex] ||
@@ -1071,93 +1141,6 @@ export function ChildCalendarSheets({
       ...draft,
       weekPattern: pattern,
     }));
-  };
-
-  const getReadableTextColor = (hexColor: string) => {
-    const normalized = hexColor.replace("#", "");
-    const fullHex =
-      normalized.length === 3
-        ? normalized
-            .split("")
-            .map((c) => c + c)
-            .join("")
-        : normalized;
-
-    const r = Number.parseInt(fullHex.slice(0, 2), 16);
-    const g = Number.parseInt(fullHex.slice(2, 4), 16);
-    const b = Number.parseInt(fullHex.slice(4, 6), 16);
-
-    if ([r, g, b].some((value) => Number.isNaN(value))) {
-      return "#FFFFFF";
-    }
-
-    // Relative luminance approximation to choose readable text on custom colors.
-    const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-    return luminance > 0.6 ? "#1A1A1A" : "#FFFFFF";
-  };
-
-  /**
-   * One tap for the common "every other week" swap (DOP-153): give both
-   * guardians all seven days and put them on opposite ISO weeks.
-   */
-  const applyAlternatingWeeks = (parentId: string) => {
-    const allDays = [0, 1, 2, 3, 4, 5, 6];
-    setCustodyDrafts((prev) => {
-      const next = { ...prev };
-      const twoGuardians = parents.length === 2;
-
-      parents.forEach((parent) => {
-        if (parent.id !== parentId && !twoGuardians) return;
-        const base =
-          next[parent.id] ||
-          ({ days: [], dayTimeRanges: {}, weekPattern: "all" } as CustodyDraft);
-        const dayTimeRanges: Record<number, { start: string; end: string }> = {};
-        allDays.forEach((day) => {
-          dayTimeRanges[day] = base.dayTimeRanges[day] || {
-            start: "00:00",
-            end: "23:59",
-          };
-        });
-        const weekPattern: WeekPattern = twoGuardians
-          ? parent.id === parentId
-            ? "odd"
-            : "even"
-          : "odd";
-
-        next[parent.id] = {
-          ...base,
-          days: allDays,
-          dayTimeRanges,
-          weekPattern,
-        };
-      });
-
-      return next;
-    });
-  };
-
-  const applyCustodyTemplate = (
-    parentId: string,
-    template: CustodyTemplate,
-  ) => {
-    const { days: templateDays, range: templateRange } =
-      buildCustodyTemplate(template);
-
-    updateCustodyDraft(parentId, (draft) => {
-      const dayTimeRanges: Record<number, { start: string; end: string }> = {};
-      templateDays.forEach((day) => {
-        dayTimeRanges[day] = {
-          start: templateRange.start,
-          end: templateRange.end,
-        };
-      });
-
-      return {
-        ...draft,
-        days: templateDays,
-        dayTimeRanges,
-      };
-    });
   };
 
   const isValidTimeInput = (value: string) =>
@@ -1272,7 +1255,7 @@ export function ChildCalendarSheets({
   };
 
   const saveCustodySchedules = async () => {
-    if (rollingPlan) return;
+    if (custodyPreviewOnly) return;
     try {
       if (!validateCustodyDrafts(custodyDrafts)) return;
 
@@ -1480,8 +1463,17 @@ export function ChildCalendarSheets({
   };
 
   const openCustodyOverrideModal = () => {
-    const date = transitionDate ?? selectedDate;
+    openOverrideFor(transitionDate ?? selectedDate);
+  };
+
+  const openOverrideFor = (openDate: Date | null) => {
+    // Choosing another child in the open form keeps the dates already picked.
+    const date = overrideModalVisible ? parseLocalDateInput(overrideRange.from) : openDate;
     if (!date) return;
+    if (!overrideModalVisible) {
+      const day = formatLocalDateInput(date);
+      setOverrideRange({ from: day, to: day });
+    }
 
     if (custodyOverridesUnavailable) {
       setOverrideModalVisible(false);
@@ -1527,7 +1519,8 @@ export function ChildCalendarSheets({
   };
 
   const saveCustodyOverride = async () => {
-    const date = transitionDate ?? selectedDate;
+    if (countRangeDays(overrideRange) !== 1) return;
+    const date = parseLocalDateInput(overrideRange.from);
     if (!date) return;
 
     if (overrideDraft.assignment === "parent" && !overrideDraft.parentId) {
@@ -1645,7 +1638,8 @@ export function ChildCalendarSheets({
   };
 
   const removeCustodyOverride = async () => {
-    const date = transitionDate ?? selectedDate;
+    if (countRangeDays(overrideRange) !== 1) return;
+    const date = parseLocalDateInput(overrideRange.from);
     if (!date) return;
 
     const existing = getCustodyOverrideForDate(date);
@@ -2726,9 +2720,18 @@ export function ChildCalendarSheets({
   };
 
   const renderCustodyOverrideOverlay = () => {
-    const date = transitionDate ?? selectedDate;
-    const existingOverride = getCustodyOverrideForDate(date);
-    const pendingRequest = getPendingRequestForDate(date);
+    const date = parseLocalDateInput(overrideRange.from);
+    const rangeDays = countRangeDays(overrideRange);
+    const severalDays = rangeDays > 1;
+    const formatDay = (value: string) =>
+      parseLocalDateInput(value)?.toLocaleDateString(getLocale(), {
+        weekday: "short",
+        day: "numeric",
+        month: "short",
+      }) ?? value;
+    const existingOverride = severalDays ? null : getCustodyOverrideForDate(date);
+    const pendingRequest =
+      overrideRequests.find((request) => isInRange(overrideRange, request.date)) ?? null;
     // The other guardian already proposed something for this day: decide on it
     // before sending a competing one.
     const blockedByOtherRequest =
@@ -2761,17 +2764,7 @@ export function ChildCalendarSheets({
           (approvalNeeded || !overrideReady ? translate("custody.requestTitle") : translate("custody.changeTitle")) +
           (target ? ` · ${resolvedChildName}` : "")
         }
-        subtitle={
-          date
-            ? translate("custody.oneOffOn", {
-                date: date.toLocaleDateString(getLocale(), {
-                  weekday: "long",
-                  month: "long",
-                  day: "numeric",
-                }),
-              })
-            : translate("custody.oneOffHint")
-        }
+        subtitle={translate("custody.temporaryHint")}
         footer={
           <View style={{ flexDirection: "row", gap: spacing.md }}>
             {existingOverride ? (
@@ -2792,10 +2785,16 @@ export function ChildCalendarSheets({
               onPress={() => setOverrideModalVisible(false)}
             />
             <Button
-              label={approvalNeeded || !overrideReady ? translate("custody.sendRequest") : translate("common.save")}
+              label={
+                severalDays
+                  ? translate("custody.rangePreviewOnly")
+                  : approvalNeeded || !overrideReady
+                    ? translate("custody.sendRequest")
+                    : translate("common.save")
+              }
               style={{ flex: 2 }}
               loading={overrideSaving}
-              disabled={blockedByOtherRequest || !overrideReady}
+              disabled={severalDays || blockedByOtherRequest || !overrideReady}
               onPress={saveCustodyOverride}
             />
           </View>
@@ -2836,6 +2835,17 @@ export function ChildCalendarSheets({
             {renderPendingRequestCard(pendingRequest)}
           </View>
         ) : null}
+        <DateField
+          label={translate("custody.rangeFrom")}
+          value={overrideRange.from}
+          onChange={(value) => setOverrideRange((range) => setRangeFrom(range, value))}
+        />
+        <DateField
+          label={translate("custody.rangeTo")}
+          value={overrideRange.to}
+          onChange={(value) => setOverrideRange((range) => setRangeTo(range, value))}
+          minimumDate={date ?? undefined}
+        />
         <AppText variant="label" tone="secondary" style={{ marginBottom: 6 }}>
           {translate("custody.whoHasChild")}
         </AppText>
@@ -2905,12 +2915,18 @@ export function ChildCalendarSheets({
           tone="secondary"
           style={{ marginTop: spacing.lg, marginBottom: 6 }}
         >
-          {translate("custody.howLong")}
+          {translate(severalDays ? "custody.whichTimes" : "custody.howLong")}
         </AppText>
         <Segmented
           options={[
-            { value: "whole", label: translate("custody.wholeDay") },
-            { value: "part", label: translate("custody.partOfDay") },
+            {
+              value: "whole",
+              label: translate(severalDays ? "custody.wholeDays" : "custody.wholeDay"),
+            },
+            {
+              value: "part",
+              label: translate(severalDays ? "custody.withTimes" : "custody.partOfDay"),
+            },
           ]}
           value={overrideDraft.allDay ? "whole" : "part"}
           onChange={(value) => updateOverrideDraft({ allDay: value === "whole" })}
@@ -2920,23 +2936,43 @@ export function ChildCalendarSheets({
           <View style={{ marginTop: spacing.md }}>
             <View style={{ flexDirection: "row", gap: spacing.md }}>
               <TimeField
-                label={translate("custody.fromTime")}
+                label={
+                  severalDays
+                    ? translate("custody.fromTimeOn", { date: formatDay(overrideRange.from) })
+                    : translate("custody.fromTime")
+                }
                 value={overrideDraft.startTime}
                 onChange={(value) => updateOverrideDraft({ startTime: value })}
                 style={{ flex: 1, marginBottom: spacing.sm }}
               />
               <TimeField
-                label={translate("custody.toTime")}
+                label={
+                  severalDays
+                    ? translate("custody.toTimeOn", { date: formatDay(overrideRange.to) })
+                    : translate("custody.toTime")
+                }
                 value={overrideDraft.endTime}
                 onChange={(value) => updateOverrideDraft({ endTime: value })}
                 style={{ flex: 1, marginBottom: spacing.sm }}
               />
             </View>
-            <AppText variant="footnote" tone="secondary">
-              {translate("custody.partOfDayHint")}
-            </AppText>
+            {severalDays ? null : (
+              <AppText variant="footnote" tone="secondary">
+                {translate("custody.partOfDayHint")}
+              </AppText>
+            )}
           </View>
         )}
+
+        {severalDays ? (
+          <AppText variant="callout" weight="600" style={{ marginTop: spacing.md }}>
+            {translate("custody.rangeSummary", {
+              count: String(rangeDays),
+              from: `${formatDay(overrideRange.from)}${overrideDraft.allDay ? "" : ` ${overrideDraft.startTime}`}`,
+              to: `${formatDay(overrideRange.to)}${overrideDraft.allDay ? "" : ` ${overrideDraft.endTime}`}`,
+            })}
+          </AppText>
+        ) : null}
 
         <View style={{ marginTop: spacing.lg }}>
           <Field
@@ -3206,13 +3242,13 @@ export function ChildCalendarSheets({
         footer={
           <Button
             label={
-              rollingPlan
+              custodyPreviewOnly
                 ? translate("custody.rollingPreviewOnly")
                 : parents.length > 1
                   ? translate("calendar.sendProposal")
                   : translate("calendar.saveSchedule")
             }
-            disabled={rollingPlan !== null}
+            disabled={custodyPreviewOnly}
             onPress={saveCustodySchedules}
           />
         }
@@ -3239,6 +3275,50 @@ export function ChildCalendarSheets({
                 >
                   {translate("custody.proposalWaitingBody")}
                 </Text>
+              </View>
+            ) : null}
+
+            {ownProposalAnswer && !ownPendingProposal && custodyChangeRequests.length === 0 ? (
+              <View
+                accessible
+                style={{
+                  flexDirection: "row",
+                  gap: spacing.sm,
+                  padding: spacing.md,
+                  marginBottom: spacing.lg,
+                  borderRadius: 12,
+                  borderWidth: 1,
+                  borderColor: ownProposalAnswer.approved ? colors.primary : colors.danger,
+                  backgroundColor: colors.surface,
+                }}
+              >
+                <Ionicons
+                  name={ownProposalAnswer.approved ? "checkmark-circle" : "close-circle"}
+                  size={20}
+                  color={ownProposalAnswer.approved ? colors.primary : colors.danger}
+                />
+                <View style={{ flex: 1 }}>
+                  <AppText variant="callout" weight="600">
+                    {translate(
+                      ownProposalAnswer.approved
+                        ? "custody.answerApproved"
+                        : "custody.answerRejected",
+                      {
+                        date: new Date(ownProposalAnswer.date).toLocaleDateString(getLocale(), {
+                          day: "numeric",
+                          month: "long",
+                        }),
+                      },
+                    )}
+                  </AppText>
+                  <AppText variant="footnote" tone="secondary">
+                    {translate(
+                      ownProposalAnswer.approved
+                        ? "custody.answerApprovedBody"
+                        : "custody.answerRejectedBody",
+                    )}
+                  </AppText>
+                </View>
               </View>
             ) : null}
 
@@ -3319,8 +3399,10 @@ export function ChildCalendarSheets({
                       onChange={setCustodyDrafts}
                       rolling={rollingPlan}
                       onRollingChange={setRollingPlan}
+                      handover={handoverRule}
+                      onHandoverChange={setHandoverRule}
                     />
-                    {rollingPlan || hasUnsavedCustodyChanges() ? (
+                    {custodyPreviewOnly || hasUnsavedCustodyChanges() ? (
                       <Button
                         label={translate("custody.undoChanges")}
                         icon="arrow-undo-outline"
@@ -3329,6 +3411,33 @@ export function ChildCalendarSheets({
                         style={{ marginBottom: spacing.sm }}
                       />
                     ) : null}
+                    <View
+                      style={{
+                        gap: spacing.sm,
+                        padding: spacing.lg,
+                        marginBottom: spacing.lg,
+                        borderRadius: 12,
+                        borderWidth: 1,
+                        borderColor: colors.line,
+                        backgroundColor: colors.surface,
+                      }}
+                    >
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
+                        <Ionicons name="flash-outline" size={18} color={colors.warning} />
+                        <AppText variant="subhead" accessibilityRole="header">
+                          {translate("custody.temporaryTitle")}
+                        </AppText>
+                      </View>
+                      <AppText variant="footnote" tone="secondary">
+                        {translate("custody.temporaryHint")}
+                      </AppText>
+                      <Button
+                        label={translate("custody.temporaryOpen")}
+                        icon="calendar-outline"
+                        variant="secondary"
+                        onPress={openTemporaryChange}
+                      />
+                    </View>
                     {rollingPlan ? null : (
                       <Button
                         label={translate("custody.moreOptions")}
@@ -3347,366 +3456,18 @@ export function ChildCalendarSheets({
                     dayTimeRanges: {},
                     weekPattern: "all" as WeekPattern,
                   };
-                  const selectedDays = draft.days;
-
                   return (
-                    <View
+                    <CustodyDayTimes
                       key={parent.id}
-                      style={[
-                        styles.parentSection,
-                        {
-                          backgroundColor: colors.surfaceSunken,
-                          borderColor: colors.line,
-                        },
-                      ]}
-                    >
-                      <View style={styles.parentHeader}>
-                        <View
-                          style={[
-                            styles.parentColorDot,
-                            { backgroundColor: parent.color },
-                          ]}
-                        />
-                        <Text
-                          style={[
-                            styles.parentName,
-                            { color: Colors[colorScheme ?? "light"].text },
-                          ]}
-                        >
-                          {parent.name}
-                        </Text>
-                      </View>
-
-                      <View style={styles.weekPatternRow}>
-                        {[
-                          { value: "all", label: translate("custody.everyWeek") },
-                          {
-                            value: "odd",
-                            label: translate("custody.oddWeeks"),
-                          },
-                          {
-                            value: "even",
-                            label: translate("custody.evenWeeks"),
-                          },
-                        ].map((option) => {
-                          const isActive = draft.weekPattern === option.value;
-                          return (
-                            <TouchableOpacity
-                              key={`${parent.id}-${option.value}`}
-                              style={[
-                                styles.weekPatternChip,
-                                {
-                                  borderColor: parent.color,
-                                  backgroundColor: isActive
-                                    ? parent.color
-                                    : isDarkMode
-                                      ? `${parent.color}22`
-                                      : `${parent.color}14`,
-                                },
-                              ]}
-                              onPress={() =>
-                                setDraftWeekPattern(
-                                  parent.id,
-                                  option.value as WeekPattern,
-                                )
-                              }
-                            >
-                              <Text
-                                style={[
-                                  styles.weekPatternChipText,
-                                  {
-                                    color: isActive
-                                      ? getReadableTextColor(parent.color)
-                                      : theme.text,
-                                  },
-                                ]}
-                              >
-                                {option.label}
-                              </Text>
-                            </TouchableOpacity>
-                          );
-                        })}
-                      </View>
-
-                      <Text
-                        style={[
-                          styles.repeatHintText,
-                          styles.weekPatternHint,
-                          {
-                            color: isDarkMode
-                              ? theme.textSecondary
-                              : theme.textLight,
-                          },
-                        ]}
-                      >
-                        {draft.weekPattern === "all"
-                          ? translate("custody.everyWeekHint")
-                          : `${translate(
-                              draft.weekPattern === "odd"
-                                ? "custody.oddHint"
-                                : "custody.evenHint",
-                            )} ${translate(
-                              getWeekPatternForDate(new Date()) === "odd"
-                                ? "custody.thisWeekOdd"
-                                : "custody.thisWeekEven",
-                            )}`}
-                      </Text>
-
-                      <View style={styles.templateRow}>
-                        <TouchableOpacity
-                          style={[
-                            styles.templateChip,
-                            {
-                              borderColor: parent.color,
-                              backgroundColor: isDarkMode
-                                ? `${parent.color}33`
-                                : `${parent.color}20`,
-                            },
-                          ]}
-                          onPress={() => applyAlternatingWeeks(parent.id)}
-                        >
-                          <Text
-                            style={[
-                              styles.templateChipText,
-                              { color: isDarkMode ? theme.text : theme.text },
-                            ]}
-                          >
-                            {translate("custody.alternateWeeks")}
-                          </Text>
-                        </TouchableOpacity>
-                      </View>
-
-                      <View style={styles.templateRow}>
-                        <TouchableOpacity
-                          style={[
-                            styles.templateChip,
-                            {
-                              borderColor: parent.color,
-                              backgroundColor: isDarkMode
-                                ? `${parent.color}33`
-                                : `${parent.color}20`,
-                            },
-                          ]}
-                          onPress={() =>
-                            applyCustodyTemplate(parent.id, "weekdays")
-                          }
-                        >
-                          <Text
-                            style={[
-                              styles.templateChipText,
-                              { color: isDarkMode ? theme.text : theme.text },
-                            ]}
-                          >
-                            {translate("custody.weekdays")}
-                          </Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity
-                          style={[
-                            styles.templateChip,
-                            {
-                              borderColor: parent.color,
-                              backgroundColor: isDarkMode
-                                ? `${parent.color}33`
-                                : `${parent.color}20`,
-                            },
-                          ]}
-                          onPress={() =>
-                            applyCustodyTemplate(parent.id, "weekends")
-                          }
-                        >
-                          <Text
-                            style={[
-                              styles.templateChipText,
-                              { color: isDarkMode ? theme.text : theme.text },
-                            ]}
-                          >
-                            {translate("custody.weekends")}
-                          </Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity
-                          style={[
-                            styles.templateChip,
-                            {
-                              borderColor: parent.color,
-                              backgroundColor: isDarkMode
-                                ? `${parent.color}33`
-                                : `${parent.color}20`,
-                            },
-                          ]}
-                          onPress={() =>
-                            applyCustodyTemplate(parent.id, "allDays")
-                          }
-                        >
-                          <Text
-                            style={[
-                              styles.templateChipText,
-                              { color: isDarkMode ? theme.text : theme.text },
-                            ]}
-                          >
-                            {translate("custody.allDays")}
-                          </Text>
-                        </TouchableOpacity>
-                      </View>
-
-                      <View style={styles.templateRow}>
-                        <TouchableOpacity
-                          style={[
-                            styles.templateChip,
-                            {
-                              borderColor: parent.color,
-                              backgroundColor: isDarkMode
-                                ? `${parent.color}33`
-                                : `${parent.color}20`,
-                            },
-                          ]}
-                          onPress={() =>
-                            applyCustodyTemplate(parent.id, "schoolMorning")
-                          }
-                        >
-                          <Text
-                            style={[
-                              styles.templateChipText,
-                              { color: isDarkMode ? theme.text : theme.text },
-                            ]}
-                          >
-                            {translate("custody.schoolMorning")}
-                          </Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity
-                          style={[
-                            styles.templateChip,
-                            {
-                              borderColor: parent.color,
-                              backgroundColor: isDarkMode
-                                ? `${parent.color}33`
-                                : `${parent.color}20`,
-                            },
-                          ]}
-                          onPress={() =>
-                            applyCustodyTemplate(parent.id, "schoolAfter")
-                          }
-                        >
-                          <Text
-                            style={[
-                              styles.templateChipText,
-                              { color: isDarkMode ? theme.text : theme.text },
-                            ]}
-                          >
-                            {translate("custody.afterSchool")}
-                          </Text>
-                        </TouchableOpacity>
-                      </View>
-
-                      <View style={styles.daysGrid}>
-                        {dayLabelForIndex.map(
-                          (day, index) => {
-                            const isSelected = selectedDays.includes(index);
-                            return (
-                              <TouchableOpacity
-                                key={day}
-                                accessibilityRole="button"
-                                accessibilityState={{ selected: isSelected }}
-                                accessibilityLabel={translate("custody.dayWith", {
-                                  day,
-                                  name: parent.name,
-                                })}
-                                style={[
-                                  styles.dayButton,
-                                  {
-                                    backgroundColor: isSelected
-                                      ? parent.color
-                                      : theme.inputBackground,
-                                    borderColor: parent.color,
-                                  },
-                                ]}
-                                onPress={() =>
-                                  toggleCustodyDay(parent.id, index)
-                                }
-                              >
-                                <Text
-                                  numberOfLines={1}
-                                  adjustsFontSizeToFit
-                                  style={[
-                                    styles.dayButtonText,
-                                    {
-                                      color: isSelected
-                                        ? getReadableTextColor(parent.color)
-                                        : theme.text,
-                                    },
-                                  ]}
-                                >
-                                  {day}
-                                </Text>
-                              </TouchableOpacity>
-                            );
-                          },
-                        )}
-                      </View>
-
-                      {selectedDays.length > 0 && (
-                        <View style={styles.dayTimeRangesSection}>
-                          <Text
-                            style={[
-                              styles.dayTimeRangesTitle,
-                              { color: theme.text },
-                            ]}
-                          >
-                            {translate("custody.windowsPerDay")}
-                          </Text>
-                          {selectedDays.map((dayIndex) => {
-                            const range = draft.dayTimeRanges[dayIndex] || {
-                              start: "00:00",
-                              end: "23:59",
-                            };
-
-                            return (
-                              <View
-                                key={`${parent.id}-${dayIndex}`}
-                                style={{ marginTop: spacing.md }}
-                              >
-                                <AppText
-                                  variant="label"
-                                  tone="secondary"
-                                  style={{ marginBottom: 6 }}
-                                >
-                                  {dayLabelForIndex[dayIndex]}
-                                </AppText>
-                                <View style={{ flexDirection: "row", gap: spacing.md }}>
-                                  <View style={{ flex: 1 }}>
-                                    <TimeField
-                                      label={translate("custody.fromTime")}
-                                      value={range.start}
-                                      onChange={(value) =>
-                                        updateDraftTime(
-                                          parent.id,
-                                          dayIndex,
-                                          "start",
-                                          value,
-                                        )
-                                      }
-                                    />
-                                  </View>
-                                  <View style={{ flex: 1 }}>
-                                    <TimeField
-                                      label={translate("custody.toTime")}
-                                      value={range.end}
-                                      onChange={(value) =>
-                                        updateDraftTime(
-                                          parent.id,
-                                          dayIndex,
-                                          "end",
-                                          value,
-                                        )
-                                      }
-                                    />
-                                  </View>
-                                </View>
-                              </View>
-                            );
-                          })}
-                        </View>
-                      )}
-                    </View>
+                      guardian={parent}
+                      draft={draft}
+                      dayLabels={dayLabelForIndex}
+                      onWeekPattern={(pattern) => setDraftWeekPattern(parent.id, pattern)}
+                      onToggleDay={(day) => toggleCustodyDay(parent.id, day)}
+                      onTime={(day, field, value) =>
+                        updateDraftTime(parent.id, day, field, value)
+                      }
+                    />
                   );
                 })}
               </View>
@@ -3876,10 +3637,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 17,
   },
-  repeatHintText: {
-    marginTop: 6,
-    fontSize: 12,
-  },
   // Day View Styles
   dayViewContentViewport: {
     flex: 1,
@@ -3928,93 +3685,6 @@ const styles = StyleSheet.create({
     fontWeight: "700",
   },
 
-  parentSection: {
-    marginBottom: 12,
-    padding: 12,
-    borderRadius: 12,
-    borderWidth: 1,
-  },
-  parentHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    marginBottom: 8,
-  },
-  templateRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 6,
-    marginBottom: 6,
-  },
-  weekPatternRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-    marginBottom: 10,
-  },
-  weekPatternChip: {
-    borderWidth: 1,
-    borderRadius: 14,
-    paddingHorizontal: 9,
-    paddingVertical: 5,
-  },
-  weekPatternChipText: {
-    fontSize: 12,
-    fontWeight: "600",
-  },
-  templateChip: {
-    borderWidth: 1,
-    borderRadius: 16,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-  },
-  templateChipText: {
-    fontSize: 12,
-    fontWeight: "600",
-  },
-  parentColorDot: {
-    width: 14,
-    height: 14,
-    borderRadius: 7,
-    marginRight: 8,
-  },
-  parentName: {
-    fontSize: 18,
-    fontWeight: "600",
-  },
-  daysGrid: {
-    flexDirection: "row",
-    flexWrap: "nowrap",
-    gap: 6,
-    justifyContent: "space-between",
-  },
-  dayButton: {
-    paddingHorizontal: 4,
-    paddingVertical: 6,
-    borderRadius: 8,
-    borderWidth: 2,
-    flex: 1,
-    maxWidth: 54,
-    minHeight: 36,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  dayTimeRangesSection: {
-    marginTop: 12,
-    gap: 8,
-  },
-  dayTimeRangesTitle: {
-    fontSize: 13,
-    fontWeight: "600",
-  },
-  weekPatternHint: {
-    marginTop: 0,
-    marginBottom: 8,
-  },
-  dayButtonText: {
-    fontSize: 11,
-    fontWeight: "700",
-    textTransform: "uppercase",
-  },
   emptyState: {
     padding: 40,
     alignItems: "center",

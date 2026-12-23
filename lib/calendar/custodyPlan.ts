@@ -17,18 +17,21 @@ const activeDrafts = (drafts: CustodyDrafts) =>
 
 export const isEmptyCustodyPlan = (drafts: CustodyDrafts) => activeDrafts(drafts).length === 0;
 
-/** The simple plan these drafts amount to, or null when they say more than one can. */
-export function readSimplePlan(drafts: CustodyDrafts): SimpleCustodyPlan | null {
-  const active = activeDrafts(drafts);
-  if (active.length === 0) return null;
-
-  const wholeDays = active.every(([, draft]) =>
+/** False as soon as anyone has their own times on a day. */
+export const hasOnlyWholeDays = (drafts: CustodyDrafts) =>
+  activeDrafts(drafts).every(([, draft]) =>
     draft.days.every((day) => {
       const range = draft.dayTimeRanges[day] ?? WHOLE_DAY;
       return range.start === WHOLE_DAY.start && range.end === WHOLE_DAY.end;
     }),
   );
-  if (!wholeDays) return null;
+
+/** The simple plan these drafts amount to, or null when they say more than one can. */
+export function readSimplePlan(drafts: CustodyDrafts): SimpleCustodyPlan | null {
+  const active = activeDrafts(drafts);
+  if (active.length === 0) return null;
+
+  if (!hasOnlyWholeDays(drafts)) return null;
 
   if (active.every(([, draft]) => draft.weekPattern === "all")) {
     const owners: (string | null)[] = ALL_DAYS.map(() => null);
@@ -87,5 +90,18 @@ export function getWeekOwners(drafts: CustodyDrafts, date: Date): string[][] {
         (a.dayTimeRanges[day]?.start ?? "").localeCompare(b.dayTimeRanges[day]?.start ?? ""),
       )
       .map(([id]) => id),
+  );
+}
+
+/** Whether two people have the child at the same time some day in the week of `date`. */
+export function hasOverlap(drafts: CustodyDrafts, date: Date): boolean {
+  return getWeekOwners(drafts, date).some((owners, day) =>
+    // Earliest first, so an overlap always shows between neighbours.
+    owners.some((id, index) => {
+      if (index === 0) return false;
+      const start = drafts[id].dayTimeRanges[day]?.start ?? WHOLE_DAY.start;
+      const previousEnd = drafts[owners[index - 1]].dayTimeRanges[day]?.end ?? WHOLE_DAY.end;
+      return start < previousEnd;
+    }),
   );
 }

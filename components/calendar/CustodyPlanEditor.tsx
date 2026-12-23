@@ -5,6 +5,8 @@ import { AppText, Button, DateField, IconButton } from "@/components/ui";
 import { useTheme } from "@/hooks/useTheme";
 import {
   getWeekOwners,
+  hasOnlyWholeDays,
+  hasOverlap,
   isEmptyCustodyPlan,
   planToDrafts,
   readSimplePlan,
@@ -30,7 +32,13 @@ import {
   parseLocalDateInput,
   startOfWeek,
 } from "@/lib/calendar/utils";
+import {
+  findHandover,
+  splitHandovers,
+  type HandoverRule,
+} from "@/lib/calendar/handover";
 import { getLocale, useLanguage } from "@/lib/i18n";
+import { HandoverEditor } from "./HandoverEditor";
 
 type Guardian = { id: string; name: string; color: string };
 
@@ -43,6 +51,8 @@ interface CustodyPlanEditorProps {
   /** Set while the rolling choice is open; it takes the place of the drafts. */
   rolling: RollingPlan | null;
   onRollingChange: (rolling: RollingPlan | null) => void;
+  handover: HandoverRule;
+  onHandoverChange: (rule: HandoverRule) => void;
 }
 
 /** The custody schedule as two questions and a picture of the answer. */
@@ -54,6 +64,8 @@ export function CustodyPlanEditor({
   onChange,
   rolling,
   onRollingChange,
+  handover,
+  onHandoverChange,
 }: CustodyPlanEditorProps) {
   const { colors, radius, spacing } = useTheme();
   const { t } = useLanguage();
@@ -107,6 +119,23 @@ export function CustodyPlanEditor({
           )
         : everyOtherWeek(formatLocalDateInput(monday), me.id, other.id);
   const showsWeeks = rolling ? rolling.kind === "weeks" : plan?.kind === "alternating";
+
+  // The week as chosen, with both people on the days the child changes hands.
+  const ownersIn = (week: Date) =>
+    rolling ? getRollingWeek(rolling, week) : getWeekOwners(drafts, week);
+  const sundayBefore = (week: Date) =>
+    ownersIn(new Date(week.getFullYear(), week.getMonth(), week.getDate() - 7))[6];
+  const ownersWithHandovers = (week: Date) =>
+    handover.kind === "none"
+      ? ownersIn(week)
+      : splitHandovers(ownersIn(week), sundayBefore(week));
+  const wholeDays = hasOnlyWholeDays(drafts);
+  const exampleDays = (rolling ? rollingWeeks : weeks).flatMap(ownersIn);
+  const change = findHandover(exampleDays);
+  const personFor = (id: string | undefined, fallback: Guardian) => {
+    const guardian = guardians.find((item) => item.id === id) ?? fallback;
+    return { name: nameOf(guardian), color: guardian.color };
+  };
 
   const nextOwner = (day: number) => {
     if (plan?.kind !== "weekdays") return;
@@ -227,7 +256,7 @@ export function CustodyPlanEditor({
   const renderWeek = (
     week: Date,
     onPressDay?: (day: number) => void,
-    weekOwners = getWeekOwners(drafts, week),
+    weekOwners = ownersWithHandovers(week),
   ) => (
     <View key={week.getTime()} style={{ flexDirection: "row", gap: 4 }}>
       {weekOwners.map((ownerIds, day) => {
@@ -373,7 +402,7 @@ export function CustodyPlanEditor({
           <AppText variant="footnote" tone="secondary">
             {t("custody.tapDay")}
           </AppText>
-          {renderWeek(monday, nextOwner)}
+          {renderWeek(monday, nextOwner, ownersIn(monday))}
         </View>
       ) : null}
 
@@ -401,6 +430,23 @@ export function CustodyPlanEditor({
         </>
       ) : null}
 
+      {rolling || (!isEmpty && wholeDays) ? (
+        <HandoverEditor
+          rule={handover}
+          onChange={onHandoverChange}
+          from={personFor(exampleDays[change - 1]?.[0], me)}
+          to={personFor(exampleDays[change]?.[0], other)}
+        />
+      ) : null}
+      {!rolling && !isEmpty && !wholeDays ? (
+        <View style={{ gap: spacing.sm }}>
+          {heading(t("custody.handoverQuestion"))}
+          <AppText variant="footnote" tone="secondary">
+            {t("custody.handoverOwnTimes")}
+          </AppText>
+        </View>
+      ) : null}
+
       {rolling ? (
         <View style={{ gap: spacing.sm }}>
           {heading(t("custody.preview"))}
@@ -416,13 +462,13 @@ export function CustodyPlanEditor({
                   week.getTime() === monday.getTime() ? ` · ${t("custody.thisWeek")}` : ""
                 }`}
               </AppText>
-              {renderWeek(week, undefined, getRollingWeek(rolling, week))}
+              {renderWeek(week)}
             </View>
           ))}
         </View>
       ) : null}
 
-      {!rolling && !isEmpty && plan?.kind !== "weekdays" ? (
+      {!rolling && !isEmpty && (plan?.kind !== "weekdays" || handover.kind !== "none") ? (
         <View style={{ gap: spacing.sm }}>
           {heading(t(plan ? "custody.preview" : "custody.currentPlan"))}
           {(changesByWeek ? weeks : weeks.slice(0, 1)).map((week, index) => (
@@ -435,6 +481,11 @@ export function CustodyPlanEditor({
               {renderWeek(week)}
             </View>
           ))}
+          {(changesByWeek ? weeks : [monday]).some((week) => hasOverlap(drafts, week)) ? (
+            <AppText variant="footnote" tone="danger">
+              {t("custody.overlap")}
+            </AppText>
+          ) : null}
           {changesByWeek && doubled > 0 ? (
             <AppText variant="footnote" tone="secondary">
               {t("custody.yearTurn", {
