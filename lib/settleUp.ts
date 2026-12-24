@@ -4,7 +4,17 @@ export type Debt = { from: Balance; to: Balance; amount: number };
 
 const EPSILON = 0.01;
 
-export type PaymentStatus = "pending" | "confirmed" | "declined";
+const PAYMENT_STATUSES = [
+  // Asked for, and what became of that.
+  "requested",
+  "refused",
+  "cancelled",
+  // Paid, and whether the money has arrived.
+  "pending",
+  "confirmed",
+  "declined",
+] as const;
+export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
 
 /** Only the word of whoever was to get the money makes a payment certain. */
 export function getPaymentStatus(payment: {
@@ -12,9 +22,9 @@ export function getPaymentStatus(payment: {
   created_by: string;
   to_user_id: string;
 }): PaymentStatus {
-  const { status } = payment;
-  if (status === "pending" || status === "confirmed" || status === "declined") return status;
-  // expense_payment_confirmations.sql has not been run yet.
+  const status = PAYMENT_STATUSES.find((value) => value === payment.status);
+  if (status) return status;
+  // expense_payments.sql has not been run yet.
   return payment.created_by === payment.to_user_id ? "confirmed" : "pending";
 }
 
@@ -75,4 +85,89 @@ export function getDebts(balances: readonly Balance[]): Debt[] {
     if (creditor.left <= EPSILON) creditors.shift();
   }
   return debts;
+}
+
+type SharedExpense = {
+  amount: number;
+  paid: boolean | null;
+  paid_confirmed_by?: string | null;
+  payerId: string | null;
+  shared_with?: string[] | null;
+};
+
+/** Who splits an expense equally: those chosen, else everyone who shares the child. */
+export function getSharers(
+  sharedWith: readonly string[] | null | undefined,
+  memberIds: readonly string[],
+): readonly string[] {
+  const sharers = memberIds.filter((id) => sharedWith?.includes(id));
+  return sharers.length > 0 ? sharers : memberIds;
+}
+
+/** The part of an expense that others owe whoever paid for it. */
+export function getOthersShare(expense: SharedExpense, memberIds: readonly string[]): number {
+  const sharers = getSharers(expense.shared_with, memberIds);
+  const others = sharers.filter((id) => id !== expense.payerId).length;
+  return (expense.amount * others) / sharers.length;
+}
+
+/** What everyone has laid out more, or less, than their part of what is not settled. */
+export function getBalances(
+  members: readonly { userId: string; name: string }[],
+  expenses: readonly SharedExpense[],
+  payments: readonly (Parameters<typeof applyPayments>[1][number] &
+    Parameters<typeof getPaymentStatus>[0])[],
+): Balance[] {
+  const memberIds = members.map(({ userId }) => userId);
+  const amounts = new Map(memberIds.map((id) => [id, 0]));
+  const add = (id: string, amount: number) => amounts.set(id, (amounts.get(id) ?? 0) + amount);
+  for (const expense of expenses) {
+    // Paid by someone who does not share the child: nobody here is owed.
+    if (!expense.payerId || !amounts.has(expense.payerId)) continue;
+    if (isExpenseSettled(expense, expense.payerId)) continue;
+    add(expense.payerId, expense.amount);
+    const sharers = getSharers(expense.shared_with, memberIds);
+    for (const id of sharers) add(id, -expense.amount / sharers.length);
+  }
+  return applyPayments(
+    members.map((member) => ({ ...member, amount: amounts.get(member.userId) ?? 0 })),
+    payments.filter((payment) => getPaymentStatus(payment) === "confirmed"),
+  );
+}
+
+/** "1 250,50" as a number, or null when it is not a sum of money. */
+export function parseAmount(text: string): number | null {
+  const clean = text.replace(/\s/g, "").replace(",", ".");
+  const value = /^\d+(\.\d*)?$/.test(clean) ? Math.round(Number(clean) * 100) / 100 : 0;
+  return value > 0 ? value : null;
+}
+
+/** Whether a payment waits for this person: to pay, or to say the money has arrived. */
+export function isPaymentToAnswer(
+  payment: Parameters<typeof getPaymentStatus>[0] & { from_user_id: string },
+  userId: string | undefined,
+): boolean {
+  const status = getPaymentStatus(payment);
+  return (
+    (status === "requested" && payment.from_user_id === userId) ||
+    (status === "pending" && payment.to_user_id === userId)
+  );
+}
+
+/** Asked for, or paid but not confirmed: it must not be asked for or paid again. */
+export function getOpenPayments<
+  Payment extends Parameters<typeof getPaymentStatus>[0] & { from_user_id: string },
+>(payments: readonly Payment[], debt: Debt): Payment[] {
+  return payments.filter(
+    (payment) =>
+      ["requested", "pending"].includes(getPaymentStatus(payment)) &&
+      payment.from_user_id === debt.from.userId &&
+      payment.to_user_id === debt.to.userId,
+  );
+}
+
+/** What is left of a debt when the open payments have been taken off. */
+export function getRest(debt: Debt, open: readonly { amount: number }[]): Debt {
+  const left = open.reduce((sum, payment) => sum - payment.amount, debt.amount);
+  return { ...debt, amount: Math.max(0, Math.round(left * 100) / 100) };
 }

@@ -4,10 +4,16 @@ import { currencyForRegion } from "../lib/currency";
 import { regionOf } from "../lib/region";
 import {
   applyPayments,
+  getBalances,
   getDebts,
+  getOthersShare,
   getExpenseOwner,
+  getOpenPayments,
+  getRest,
   getPaymentStatus,
   isExpenseSettled,
+  isPaymentToAnswer,
+  parseAmount,
 } from "../lib/settleUp";
 import { swishNumber, swishUrl } from "../lib/swish";
 
@@ -51,7 +57,7 @@ describe("swishNumber", () => {
 test("the Swish link has the number, the sum and the message", () => {
   assert.equal(
     swishUrl({ number: "0701234567", amount: 350.5, message: "DoPlan & Åsa" }),
-    "https://app.swish.nu/1/p/sw/?sw=0701234567&amt=350.50&cur=SEK&msg=DoPlan%20%C3%85sa",
+    "https://app.swish.nu/1/p/sw/?sw=46701234567&amt=350.50&msg=DoPlan%20%C3%85sa",
   );
   assert.match(swishUrl({ number: "0701234567", amount: 350, message: "x" }), /amt=350&/);
 });
@@ -116,4 +122,81 @@ describe("only the one who is owed can say it is paid", () => {
     assert.equal(getExpenseOwner({ ...expense, payer_user_id: null }, ["a", "b"]), "b");
     assert.equal(getExpenseOwner(expense, ["c"]), null);
   });
+});
+
+describe("who splits an expense", () => {
+  const family = [
+    { userId: "a", name: "Ada" },
+    { userId: "b", name: "Bo" },
+    { userId: "c", name: "Cy" },
+  ];
+  const debts = (
+    shared_with: string[] | null,
+    payments: Parameters<typeof getBalances>[2] = [],
+    more: Partial<Parameters<typeof getBalances>[1][number]> = {},
+  ) =>
+    getDebts(
+      getBalances(family, [{ amount: 300, paid: false, payerId: "a", shared_with, ...more }], payments),
+    ).map(({ from, to, amount }) => `${from.name}>${to.name} ${amount}`);
+
+  test("everyone, two of them, or one alone", () => {
+    assert.deepEqual(debts(null), ["Bo>Ada 100", "Cy>Ada 100"]);
+    assert.deepEqual(debts(["a", "b"]), ["Bo>Ada 150"]);
+    assert.deepEqual(debts(["b"]), ["Bo>Ada 300"]);
+    assert.deepEqual(debts(["a"]), []);
+    // Someone who has left the family is not counted.
+    assert.deepEqual(debts(["a", "b", "gone"]), ["Bo>Ada 150"]);
+  });
+
+  test("a request is not money, a confirmed payment is", () => {
+    const payment = { from_user_id: "b", to_user_id: "a", created_by: "a", amount: 150 };
+    assert.deepEqual(debts(["a", "b"], [{ ...payment, status: "requested" }]), ["Bo>Ada 150"]);
+    assert.deepEqual(debts(["a", "b"], [{ ...payment, status: "pending" }]), ["Bo>Ada 150"]);
+    assert.deepEqual(debts(["a", "b"], [{ ...payment, status: "confirmed" }]), []);
+  });
+
+  test("an odd sum asked for in half is settled when paid", () => {
+    const payment = { from_user_id: "b", to_user_id: "a", created_by: "a", status: "confirmed" };
+    assert.deepEqual(debts(["a", "b"], [{ ...payment, amount: 12.53 }], { amount: 25.05 }), []);
+  });
+
+  test("the part others owe", () => {
+    const expense = { amount: 300, paid: false, payerId: "a" };
+    assert.equal(getOthersShare(expense, ["a", "b", "c"]), 200);
+    assert.equal(getOthersShare({ ...expense, shared_with: ["b"] }, ["a", "b", "c"]), 300);
+    assert.equal(getOthersShare({ ...expense, shared_with: ["a"] }, ["a", "b", "c"]), 0);
+  });
+});
+
+test("who a payment waits for", () => {
+  const payment = { from_user_id: "payer", to_user_id: "receiver", created_by: "receiver" };
+  assert.equal(isPaymentToAnswer({ ...payment, status: "requested" }, "payer"), true);
+  assert.equal(isPaymentToAnswer({ ...payment, status: "requested" }, "receiver"), false);
+  assert.equal(isPaymentToAnswer({ ...payment, status: "pending" }, "receiver"), true);
+  assert.equal(isPaymentToAnswer({ ...payment, status: "confirmed" }, "receiver"), false);
+});
+
+test("a sum as people write it", () => {
+  assert.equal(parseAmount("1 250,50"), 1250.5);
+  assert.equal(parseAmount("99.995"), 100);
+  assert.equal(parseAmount("12kr"), null);
+  assert.equal(parseAmount("0"), null);
+  assert.equal(parseAmount(""), null);
+});
+
+test("what is asked for already is not asked for again", () => {
+  const person = (userId: string) => ({ userId, name: userId, amount: 0 });
+  const debt = { from: person("b"), to: person("a"), amount: 300 };
+  const payment = { from_user_id: "b", to_user_id: "a", created_by: "a", amount: 100 };
+  const open = getOpenPayments(
+    [
+      { ...payment, status: "requested" },
+      { ...payment, status: "refused" },
+      { ...payment, status: "pending", from_user_id: "c" },
+    ],
+    debt,
+  );
+  assert.equal(open.length, 1);
+  assert.equal(getRest(debt, open).amount, 200);
+  assert.equal(getRest(debt, [{ amount: 500 }]).amount, 0);
 });

@@ -1,3 +1,4 @@
+import { PaymentActions } from "@/components/payments/PaymentActions";
 import { OfflineBar } from "@/components/OfflineBar";
 import { describeRequestDays } from "@/components/calendar/requestText";
 import { RequestReplySheet, type RequestReply } from "@/components/calendar/RequestReplySheet";
@@ -14,7 +15,7 @@ import {
 } from "@/components/ui";
 import { useRespondChildInvite } from "@/hooks/queries/useChildInvites";
 import { useOverrideRequestActions } from "@/hooks/queries/useCustodyOverrideRequests";
-import { useAnswerPayment } from "@/hooks/queries/useExpenses";
+import type { ExpenseSettlement } from "@/hooks/queries/useExpenses";
 import { useAcceptFriendRequest, useDenyFriendRequest } from "@/hooks/queries/useFriendships";
 import {
   countNewAnswers,
@@ -35,10 +36,11 @@ import {
 } from "@/lib/calendar/custodyRequests";
 import { getEventRange } from "@/lib/calendar/eventDays";
 import { formatLocalDateKey, nextOccurrence, parseLocalDateInput } from "@/lib/calendar/utils";
-import { formatMoney } from "@/lib/currency";
+import { DEFAULT_CURRENCY, formatMoney } from "@/lib/currency";
 import { getLocale, useLanguage } from "@/lib/i18n";
 import { activityKey, groupSentTogether, isNewAnswer } from "@/lib/sentTogether";
 import { getReminderStatus } from "@/lib/reminders";
+import { getPaymentStatus, isPaymentToAnswer } from "@/lib/settleUp";
 import { Ionicons } from "@expo/vector-icons";
 import { useQueryClient } from "@tanstack/react-query";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
@@ -111,7 +113,6 @@ export default function InboxScreen() {
   const respondInvite = useRespondChildInvite();
   const acceptFriend = useAcceptFriendRequest(user?.id);
   const denyFriend = useDenyFriendRequest(user?.id);
-  const answerPayment = useAnswerPayment();
   const sendReminder = useSendReminder();
   const busy =
     answeringActivity ||
@@ -119,8 +120,7 @@ export default function InboxScreen() {
     cancel.isPending ||
     respondInvite.isPending ||
     acceptFriend.isPending ||
-    denyFriend.isPending ||
-    answerPayment.isPending;
+    denyFriend.isPending;
 
   const refresh = useCallback(
     () =>
@@ -272,10 +272,43 @@ export default function InboxScreen() {
     </>
   );
 
-  const money = (childId: string, amount: number) =>
-    formatMoney(amount, children.find((child) => child.id === childId)?.currency, getLocale());
-  const paymentText = (childId: string, amount: number) =>
-    [money(childId, amount), childName(childId)].filter(Boolean).join(" · ");
+  const paymentCurrency = (payment: ExpenseSettlement) =>
+    payment.currency ??
+    children.find((child) => child.id === payment.child_id)?.currency ??
+    DEFAULT_CURRENCY;
+  const paymentTitle = (payment: ExpenseSettlement) =>
+    [
+      formatMoney(payment.amount, paymentCurrency(payment), getLocale()),
+      payment.note,
+      childName(payment.child_id),
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  const paymentItem = (payment: ExpenseSettlement): Item => {
+    const mine = payment.from_user_id === user?.id;
+    const who = personName(mine ? payment.to_user_id : payment.from_user_id);
+    const requested = getPaymentStatus(payment) === "requested";
+    return {
+      kind: "payment",
+      id: payment.id,
+      title: paymentTitle(payment),
+      detail: isPaymentToAnswer(payment, user?.id)
+        ? t(requested ? "payments.asksYou" : "payments.askReceived", { name: who })
+        : t(requested ? "payments.requested" : "payments.pending"),
+      createdAt: payment.created_at,
+      who,
+      actions: (
+        <View style={{ flex: 1 }}>
+          <PaymentActions
+            payment={payment}
+            userId={user?.id}
+            currency={paymentCurrency(payment)}
+            otherName={who}
+          />
+        </View>
+      ),
+    };
+  };
 
   // --- The three lists ------------------------------------------------------
 
@@ -378,23 +411,8 @@ export default function InboxScreen() {
       }),
     ),
     ...inbox.payments
-      .filter((payment) => payment.to_user_id === user?.id)
-      .map(
-        (payment): Item => ({
-          kind: "payment",
-          id: payment.id,
-          title: paymentText(payment.child_id, payment.amount),
-          detail: t("payments.askReceived", { name: personName(payment.from_user_id) }),
-          createdAt: payment.created_at,
-          who: personName(payment.from_user_id),
-          actions: yesNo(
-            t("payments.received"),
-            t("payments.notReceived"),
-            () => answerPayment.mutate({ id: payment.id, received: true }, { onError: failed }),
-            () => answerPayment.mutate({ id: payment.id, received: false }, { onError: failed }),
-          ),
-        }),
-      ),
+      .filter((payment) => isPaymentToAnswer(payment, user?.id))
+      .map(paymentItem),
     ...inbox.friendRequests.map(
       (request): Item => ({
         kind: "friend",
@@ -457,16 +475,8 @@ export default function InboxScreen() {
         }),
       ),
     ...inbox.payments
-      .filter((payment) => payment.from_user_id === user?.id)
-      .map(
-        (payment): Item => ({
-          kind: "payment",
-          id: payment.id,
-          title: paymentText(payment.child_id, payment.amount),
-          createdAt: payment.created_at,
-          who: personName(payment.to_user_id),
-        }),
-      ),
+      .filter((payment) => !isPaymentToAnswer(payment, user?.id))
+      .map(paymentItem),
     ...inbox.sentInvites.map(
       (invite): Item => ({
         kind: "child_invite",
@@ -595,7 +605,7 @@ export default function InboxScreen() {
 
   const answeredTitle = (item: (typeof answered)[number]) => {
     if (item.group) return dayText(item.group).title;
-    if (item.kind === "payment") return paymentText(item.childIds[0], item.amount ?? 0);
+    if (item.payment) return paymentTitle(item.payment);
     const day = item.kind === "custody_day" ? parseLocalDateInput(item.subject.slice(0, 10)) : null;
     return [childNames(item.childIds), day ? shortDate(day) : item.subject].filter(Boolean).join(" · ");
   };
@@ -678,8 +688,14 @@ export default function InboxScreen() {
                       detail={
                         group
                           ? dayText(group).detail
-                          : item.kind === "payment"
-                            ? t(item.approved ? "payments.arrived" : "payments.notArrived")
+                          : item.payment
+                            ? t(
+                                item.approved
+                                  ? "payments.arrived"
+                                  : item.payment.status === "refused"
+                                    ? "payments.refusedDetail"
+                                    : "payments.notArrived",
+                              )
                             : undefined
                       }
                       meta={[

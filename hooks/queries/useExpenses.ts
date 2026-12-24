@@ -1,6 +1,6 @@
 import { supabase } from '@/lib/supabase'
 import type { Expense, ExpenseInsert, UserProfile } from '@/lib/types'
-import type { Tables } from '@/database.types'
+import type { Database, Tables } from '@/database.types'
 import { track } from '@/lib/analytics'
 import { newId } from '@/lib/outbox'
 import { saveOrQueue } from '@/lib/outboxStore'
@@ -123,7 +123,7 @@ export function useToggleExpensePaid(childId: string | undefined) {
       const update = (values: { paid: boolean; paid_confirmed_by?: string | null }) =>
         supabase.from('expenses').update(values).eq('id', expenseId)
       let { error } = await update({ paid, paid_confirmed_by: paid ? userId : null })
-      // expense_payment_confirmations.sql has not been run yet.
+      // expense_payments.sql has not been run yet.
       if (error?.code === 'PGRST204') ({ error } = await update({ paid }))
       if (error) throw error
     },
@@ -325,16 +325,42 @@ export function useMyPayments(userId: string | undefined) {
   })
 }
 
-/** The answer to "have you received the money?". */
+export type PaymentAnswer = 'paid' | 'refused' | 'received' | 'not_received' | 'cancelled'
+
+/** What the payer or the receiver says about a payment. */
 export function useAnswerPayment() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: async ({ id, received }: { id: string; received: boolean }) => {
-      const { error } = await supabase.rpc('answer_payment', { p_id: id, p_received: received })
+    mutationFn: async ({ id, answer }: { id: string; answer: PaymentAnswer }) => {
+      const { error } = await supabase.rpc('answer_payment', { p_id: id, p_answer: answer })
       if (error) throw error
     },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ['expenseSettlements'] }),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: ['expenses'] })
+      return queryClient.invalidateQueries({ queryKey: ['expenseSettlements'] })
+    },
+  })
+}
+
+/** The database lacks a table, column or function that this needs. */
+export const isNotInstalled = (error: unknown) =>
+  ['42703', '42883', 'PGRST202', 'PGRST204'].includes((error as { code?: string } | null)?.code ?? '')
+
+/** Asks someone for money, in the chat the two have. */
+export function useRequestPayment() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: async (args: Database['public']['Functions']['request_payment']['Args']) => {
+      const { error } = await supabase.rpc('request_payment', args)
+      if (error) throw error
+    },
+    onSuccess: () => {
+      for (const key of ['expenses', 'expenseSettlements', 'messages', 'conversations']) {
+        void queryClient.invalidateQueries({ queryKey: [key] })
+      }
+    },
   })
 }
 

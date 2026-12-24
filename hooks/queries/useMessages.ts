@@ -223,6 +223,7 @@ export function useSendMessage(
         updated_at: null,
         reactions: {},
         reply_to_id: outgoing.replyToId ?? null,
+        payment_id: null,
       }
       updateCachedMessages((old) => [...old, optimisticMsg])
       return { optimisticId: optimisticMsg.id }

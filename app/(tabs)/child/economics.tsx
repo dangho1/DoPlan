@@ -4,12 +4,10 @@ import { getLocale, translate, useLanguage } from "@/lib/i18n";
 import { useTheme } from "@/hooks/useTheme";
 import { useChild } from "@/hooks/queries/useChildren";
 import {
-  useAnswerPayment,
-  useChildParents,
+  isNotInstalled,
   useDeleteExpense,
   useDeleteRecurringExpense,
   useDeleteSettlement,
-  useExpenseSettlements,
   useExpenses,
   useMaterialiseRecurringExpenses,
   useRecordSettlement,
@@ -29,15 +27,22 @@ import {
 } from "@/lib/currency";
 import { getRegion } from "@/lib/region";
 import {
-  applyPayments,
-  getDebts,
+  getOthersShare,
+  getSharers,
   getExpenseOwner,
+  getOpenPayments,
   getPaymentStatus,
+  getRest,
   isExpenseSettled,
-  type Balance,
+  parseAmount,
   type Debt,
 } from "@/lib/settleUp";
-import { swishNumber, swishUrl } from "@/lib/swish";
+import { payWithSwish } from "@/lib/payWithSwish";
+import { swishNumber } from "@/lib/swish";
+import { PaymentActions } from "@/components/payments/PaymentActions";
+import { PaymentRequestSheet } from "@/components/payments/PaymentRequestSheet";
+import { SwishNumberSheet } from "@/components/payments/SwishNumberSheet";
+import { findPayerId, getParentName, useChildBalances } from "@/hooks/useChildBalances";
 import type { Expense } from "@/lib/types";
 import { supabase } from "@/lib/supabase";
 import { useSubscription } from "@/lib/subscription";
@@ -46,7 +51,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Alert, AppState, Linking, Pressable, ScrollView, View } from "react-native";
+import { Alert, Linking, Pressable, ScrollView, View } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import { ensurePhotoPermission } from "@/lib/photoPermission";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -125,16 +130,20 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
     isError: expensesFailed,
     refetch: refetchExpenses,
   } = useExpenses(resolvedChildId);
-  const { data: parents = [] } = useChildParents(resolvedChildId);
+  const {
+    parents,
+    payments: settlementsHistory,
+    balances,
+    debts,
+  } = useChildBalances(resolvedChildId);
+  const memberIds = parents.map((parent) => parent.user_id);
   const { data: child } = useChild(resolvedChildId);
   const saveExpense = useSaveExpense(resolvedChildId);
   const { data: recurringExpenses = [] } = useRecurringExpenses(resolvedChildId);
   const saveRecurringExpense = useSaveRecurringExpense(resolvedChildId);
   const deleteRecurringExpense = useDeleteRecurringExpense(resolvedChildId);
   const materialiseRecurring = useMaterialiseRecurringExpenses(resolvedChildId);
-  const { data: settlementsHistory = [] } = useExpenseSettlements(resolvedChildId);
   const recordSettlement = useRecordSettlement(resolvedChildId);
-  const answerPayment = useAnswerPayment();
   const deleteSettlement = useDeleteSettlement(resolvedChildId);
   const deleteExpense = useDeleteExpense(resolvedChildId);
   const toggleExpensePaid = useToggleExpensePaid(resolvedChildId);
@@ -152,6 +161,9 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
   const [date, setDate] = useState(() => new Date().toISOString().split("T")[0]);
   const [payer, setPayer] = useState("");
   const [payerUserId, setPayerUserId] = useState<string | null>(null);
+  const [sharers, setSharers] = useState<readonly string[]>([]);
+  const [requestFor, setRequestFor] = useState<Debt | null>(null);
+  const [swishDebt, setSwishDebt] = useState<Debt | null>(null);
   const [category, setCategory] = useState<string>("other");
   const [receiptUrl, setReceiptUrl] = useState<string | null>(null);
   const [uploadingReceipt, setUploadingReceipt] = useState(false);
@@ -162,29 +174,15 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
   const [recCategory, setRecCategory] = useState<string>("other");
   const [formError, setFormError] = useState<string | null>(null);
 
-  const parentNames = parents.map((parent) => getParentDisplayName(parent));
+  const parentNames = parents.map((parent) => getParentName(parent));
 
-  function getParentDisplayName(parent: (typeof parents)[number]) {
-    return (
-      parent.display_name || `${parent.first_name} ${parent.last_name}`.trim() || parent.email
-    );
-  }
-
-  /** Rows saved before payers had an id fall back to an exact name match (DOP-101). */
-  const getPayerId = (expense: Expense): string | null => {
-    if (expense.payer_user_id) return expense.payer_user_id;
-    const name = expense.payer?.trim().toLowerCase();
-    return (
-      parents.find((parent) => getParentDisplayName(parent).trim().toLowerCase() === name)
-        ?.user_id ?? null
-    );
-  };
+  const getPayerId = (expense: Expense) => findPayerId(expense, parents);
   /** A tick nobody can vouch for does not count. */
   const isPaid = (expense: Expense) => {
     const payerId = getPayerId(expense);
     return (
       !!expense.paid &&
-      // Undefined until expense_payment_confirmations.sql has been run.
+      // Undefined until expense_payments.sql has been run.
       (expense.paid_confirmed_by === undefined || !payerId || expense.paid_confirmed_by === payerId)
     );
   };
@@ -232,60 +230,23 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
     .filter((expense) => !isPaid(expense))
     .reduce((total, expense) => total + expense.amount, 0);
 
-  const balances = useMemo(() => {
-    if (parents.length < 2) return { balances: [] as Balance[], fairShare: 0 };
-
-    // Balances are keyed by user id (DOP-101).
-    const paidByUser = new Map<string, number>(
-      parents.map((parent) => [parent.user_id, 0]),
-    );
-    let totalMatched = 0;
-
-    expenses.forEach((expense) => {
-      const payerId = getPayerId(expense);
-      if (isExpenseSettled(expense, payerId)) return;
-      if (payerId && paidByUser.has(payerId)) {
-        paidByUser.set(payerId, (paidByUser.get(payerId) ?? 0) + expense.amount);
-        totalMatched += expense.amount;
-      }
-    });
-
-    const fairShare = totalMatched / parents.length;
-    return {
-      fairShare,
-      balances: applyPayments(
-        parents.map((parent) => ({
-          userId: parent.user_id,
-          name: getParentDisplayName(parent),
-          amount: (paidByUser.get(parent.user_id) ?? 0) - fairShare,
-        })),
-        settlementsHistory.filter((payment) => getPaymentStatus(payment) === "confirmed"),
-      ),
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [expenses, parents, settlementsHistory]);
-
-  const debts = getDebts(balances.balances);
+  /** What this user stands for of what is not settled yet. */
+  const myPart = expenses.reduce((total, expense) => {
+    const payerId = getPayerId(expense);
+    const people = getSharers(expense.shared_with, memberIds);
+    if (!payerId || !userId || !people.includes(userId)) return total;
+    return isExpenseSettled(expense, payerId) ? total : total + expense.amount / people.length;
+  }, 0);
 
   // Swish is Swedish: it only shows for kronor, to someone who can have it.
   const inSweden = getRegion() === "SE";
   const getSwishNumber = (debt: Debt) =>
-    currency === "SEK" && debt.from.userId === userId
-      ? swishNumber(
-          parents.find((parent) => parent.user_id === debt.to.userId)?.phone_number,
-          inSweden,
-        )
-      : null;
-  // Only worth mentioning where people use Swish.
-  const withoutSwish =
-    inSweden && currency === "SEK"
-      ? debts
-          .filter(
-            (debt) =>
-              debt.from.userId === userId && !getSwishNumber(debt) && !getPending(debt),
-          )
-          .map((debt) => debt.to.name.trim())
-      : [];
+    swishNumber(
+      parents.find((parent) => parent.user_id === debt.to.userId)?.phone_number,
+      inSweden,
+    );
+  const canSwish = (debt: Debt) =>
+    currency === "SEK" && (inSweden || getSwishNumber(debt) !== null);
 
   const openAdd = () => {
     if (!ensurePro()) return;
@@ -295,8 +256,9 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
     setDate(new Date().toISOString().split("T")[0]);
     // Whoever adds it is most often who paid, and only the payer can change it later.
     const me = parents.find((parent) => parent.user_id === userId) ?? parents[0];
-    setPayer(me ? getParentDisplayName(me) : "");
+    setPayer(me ? getParentName(me) : "");
     setPayerUserId(me?.user_id ?? null);
+    setSharers(memberIds);
     setCategory("other");
     setReceiptUrl(null);
     setFormError(null);
@@ -324,15 +286,8 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
     setPayer(expense.payer);
     setCategory(expense.category ?? "other");
     setReceiptUrl(expense.receipt_url);
-    setPayerUserId(
-      expense.payer_user_id ??
-        parents.find(
-          (parent) =>
-            getParentDisplayName(parent).trim().toLowerCase() ===
-            expense.payer?.trim().toLowerCase(),
-        )?.user_id ??
-        null,
-    );
+    setSharers(getSharers(expense.shared_with, memberIds));
+    setPayerUserId(getPayerId(expense));
     setFormError(null);
     setSheetOpen(true);
   };
@@ -357,6 +312,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
       return;
     }
     if (!userId) return;
+    const sharedByAll = memberIds.every((id) => sharers.includes(id));
 
     saveExpense.mutate(
       {
@@ -368,6 +324,12 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
           payer_user_id: payerUserId,
           category,
           receipt_url: receiptUrl,
+          // Everyone is the same as nobody chosen, also for whoever joins later.
+          ...(sharedByAll
+            ? editing?.shared_with
+              ? { shared_with: null }
+              : {}
+            : { shared_with: [...sharers] }),
         },
         userId,
         editingId: editing?.id,
@@ -376,7 +338,10 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
         onSuccess: () => {
           setSheetOpen(false);
         },
-        onError: () => setFormError(t("expenses.saveFailed")),
+        onError: (error) =>
+          setFormError(
+            t(isNotInstalled(error) ? "expenses.shareNotReady" : "expenses.saveFailed"),
+          ),
       },
     );
   };
@@ -414,12 +379,13 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
         { onError: () => Alert.alert(t("common.saveFailed"), t("common.tryAgain")) },
       );
     // Someone outside the app paid: nobody owes anybody anything.
-    if (getPayerId(expense) !== userId || parents.length < 2) return save();
+    if (getPayerId(expense) !== userId) return save();
+    const share = getOthersShare({ ...expense, payerId: userId }, memberIds);
+    if (share === 0) return save();
 
-    const share = (expense.amount * (parents.length - 1)) / parents.length;
     const owed = Math.max(
       0,
-      balances.balances.find((balance) => balance.userId === userId)?.amount ?? 0,
+      balances.find((balance) => balance.userId === userId)?.amount ?? 0,
     );
     // Ticking it off as well would count the same money twice.
     if (!paid && owed < share - 0.01) {
@@ -496,20 +462,6 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
     );
   };
 
-  const answer = (id: string, received: boolean) =>
-    answerPayment.mutate(
-      { id, received },
-      { onError: () => Alert.alert(t("payments.answerFailed"), t("common.tryAgain")) },
-    );
-  /** What the other has not answered yet, so nobody pays twice. */
-  const getPending = (debt: Debt) =>
-    settlementsHistory.find(
-      (payment) =>
-        getPaymentStatus(payment) === "pending" &&
-        payment.from_user_id === debt.from.userId &&
-        payment.to_user_id === debt.to.userId,
-    );
-
   const confirmSettlement = (debt: Debt) => {
     if (!ensurePro()) return;
     const got = debt.to.userId === userId;
@@ -527,34 +479,33 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
     );
   };
 
-  // Swish does not tell the app how it went, so it asks on the way back.
-  const askAfterSwish = (debt: Debt) =>
-    Alert.alert(
-      t("expenses.swishDoneTitle"),
-      t("expenses.swishDoneBody", { amount: formatCurrency(debt.amount), name: debt.to.name.trim() }),
-      [
-        { text: t("expenses.swishNotPaid"), style: "cancel" },
-        { text: t("expenses.swishPaid"), onPress: () => recordDebt(debt) },
-      ],
+  const openSwish = (debt: Debt, number: string) =>
+    void payWithSwish(
+      {
+        number,
+        amount: debt.amount,
+        message: `DoPlan ${resolvedChildName.trim()}`,
+        name: debt.to.name,
+        sum: formatCurrency(debt.amount),
+      },
+      () => recordDebt(debt),
     );
 
-  const payWithSwish = async (debt: Debt, number: string) => {
+  const startSwish = (debt: Debt) => {
     if (!ensurePro()) return;
-    let left = false;
-    const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "background") left = true;
-      if (state !== "active" || !left) return;
-      subscription.remove();
-      askAfterSwish(debt);
-    });
-    try {
-      await Linking.openURL(
-        swishUrl({ number, amount: debt.amount, message: `DoPlan ${resolvedChildName.trim()}` }),
-      );
-    } catch {
-      subscription.remove();
-      Alert.alert(t("expenses.swishFailed"), t("common.tryAgain"));
-    }
+    const number = getSwishNumber(debt);
+    if (number) openSwish(debt, number);
+    else setSwishDebt(debt);
+  };
+
+  /** "Andy pays all of it", or nothing when everyone splits it. */
+  const shareText = (expense: Expense) => {
+    const people = getSharers(expense.shared_with, memberIds);
+    if (people.length === memberIds.length) return null;
+    const names = people.map(settlementName).join(", ");
+    return people.length === 1
+      ? t("expenses.shareWhole", { name: names })
+      : t("expenses.shareOf", { names });
   };
 
   const confirmDeleteSettlement = (id: string) =>
@@ -614,12 +565,13 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
   };
 
   const settlementName = (id: string) => {
-    const balance = balances.balances.find((entry) => entry.userId === id);
-    if (balance) return balance.name;
-
     const parent = parents.find((entry) => entry.user_id === id);
-    return parent ? getParentDisplayName(parent) : t("child.guardian");
+    return parent ? getParentName(parent) : t("child.guardian");
   };
+
+  const paidHistory = settlementsHistory.filter((payment) =>
+    ["pending", "confirmed", "declined"].includes(getPaymentStatus(payment)),
+  );
 
   const handleCurrency = (code: CurrencyCode) => {
     setCurrencyOpen(false);
@@ -740,7 +692,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
               <>
                 <AppText variant="footnote" tone="secondary" style={{ marginTop: 4 }}>
                   {t("expenses.fairShare", {
-                    share: formatCurrency(balances.fairShare),
+                    share: formatCurrency(myPart),
                     unpaid: formatCurrency(unpaidTotal),
                   })}
                 </AppText>
@@ -755,9 +707,11 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
                     </View>
                   ) : (
                     debts.map((debt) => {
-                      const pending = getPending(debt);
-                      const number = pending ? null : getSwishNumber(debt);
-                      const mine = [debt.from.userId, debt.to.userId].includes(userId ?? "");
+                      const open = getOpenPayments(settlementsHistory, debt);
+                      const rest = getRest(debt, open);
+                      const iOwe = debt.from.userId === userId;
+                      const mine = iOwe || debt.to.userId === userId;
+                      const other = iOwe ? debt.to.name : debt.from.name;
                       return (
                         <View
                           key={`${debt.from.userId}-${debt.to.userId}`}
@@ -780,58 +734,76 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
                             <AppText variant="callout" weight="600" tone="danger">
                               {formatCurrency(debt.amount)}
                             </AppText>
-                            {mine && !pending ? (
-                              <Button
-                                label={t("expenses.settle")}
-                                size="sm"
-                                variant="secondary"
-                                onPress={() => confirmSettlement(debt)}
-                              />
-                            ) : null}
                           </View>
-                          {pending ? (
-                            <AppText variant="footnote" tone="secondary">
-                              {debt.to.userId === userId
-                                ? `${t("payments.gotTitle")} ${formatCurrency(pending.amount)}`
-                                : t("payments.waitingFor", {
-                                    name: debt.to.name.trim(),
-                                    amount: formatCurrency(pending.amount),
-                                  })}
-                            </AppText>
-                          ) : null}
-                          {pending && debt.to.userId === userId ? (
+                          {open.map((payment) => {
+                            const amount = formatCurrency(payment.amount);
+                            const requested = getPaymentStatus(payment) === "requested";
+                            return (
+                              <View key={payment.id} style={{ gap: spacing.sm }}>
+                                <AppText variant="footnote" tone="secondary">
+                                  {[
+                                    requested
+                                      ? t(iOwe ? "payments.asksAmount" : "payments.waitingPay", {
+                                          name: iOwe ? debt.to.name : debt.from.name,
+                                          amount,
+                                        })
+                                      : debt.to.userId === userId
+                                        ? `${t("payments.gotTitle")} ${amount}`
+                                        : t("payments.waitingFor", { name: debt.to.name, amount }),
+                                    payment.note,
+                                  ]
+                                    .filter(Boolean)
+                                    .join(" · ")}
+                                </AppText>
+                                <PaymentActions
+                                  payment={payment}
+                                  userId={userId}
+                                  currency={currency}
+                                  otherName={other}
+                                />
+                              </View>
+                            );
+                          })}
+                          {mine && rest.amount > 0 ? (
                             <View style={{ flexDirection: "row", gap: spacing.sm }}>
                               <Button
-                                label={t("payments.notReceived")}
+                                label={t(iOwe ? "payments.havePaid" : "payments.received")}
                                 size="sm"
                                 variant="secondary"
                                 style={{ flex: 1 }}
-                                disabled={answerPayment.isPending}
-                                onPress={() => answer(pending.id, false)}
+                                onPress={() => confirmSettlement(rest)}
                               />
-                              <Button
-                                label={t("payments.received")}
-                                size="sm"
-                                style={{ flex: 1 }}
-                                disabled={answerPayment.isPending}
-                                onPress={() => answer(pending.id, true)}
-                              />
+                              {!iOwe ? (
+                                <Button
+                                  label={t("payments.request")}
+                                  size="sm"
+                                  style={{ flex: 1 }}
+                                  onPress={() => {
+                                    if (ensurePro()) setRequestFor(rest);
+                                  }}
+                                />
+                              ) : canSwish(debt) ? (
+                                <Button
+                                  label={t("expenses.swish")}
+                                  size="sm"
+                                  style={{ flex: 1 }}
+                                  onPress={() => startSwish(rest)}
+                                />
+                              ) : null}
                             </View>
-                          ) : null}
-                          {number ? (
-                            <Button
-                              label={t("expenses.swish")}
-                              size="sm"
-                              onPress={() => void payWithSwish(debt, number)}
-                            />
                           ) : null}
                         </View>
                       );
                     })
                   )}
-                  {withoutSwish.length > 0 ? (
-                    <AppText variant="caption" tone="secondary">
-                      {t("expenses.swishNoNumber", { name: withoutSwish.join(", ") })}
+                  {inSweden && currency !== "SEK" && debts.length > 0 ? (
+                    <AppText
+                      variant="caption"
+                      tone="primary"
+                      accessibilityRole="button"
+                      onPress={() => setCurrencyOpen(true)}
+                    >
+                      {t("expenses.swishOnlySek")}
                     </AppText>
                   ) : null}
                 </View>
@@ -839,10 +811,10 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
             )}
           </Card>
 
-          {settlementsHistory.length > 0 ? (
+          {paidHistory.length > 0 ? (
             <Card style={{ marginBottom: spacing.lg }}>
               <AppText variant="subhead">{t("expenses.settledUp")}</AppText>
-              {settlementsHistory.slice(0, 5).map((settlement) => {
+              {paidHistory.slice(0, 5).map((settlement) => {
                 const status = getPaymentStatus(settlement);
                 // Once confirmed, only who paid can take it back.
                 const remover =
@@ -980,7 +952,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
                         month: "short",
                         day: "numeric",
                       })}{" "}
-                      · {expense.payer} · {categoryLabel(expense.category)}
+                      · {expense.payer} · {shareText(expense) ?? categoryLabel(expense.category)}
                     </AppText>
                   </View>
 
@@ -1008,6 +980,25 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
           )}
         </ScrollView>
       )}
+
+      {requestFor && userId ? (
+        <PaymentRequestSheet
+          visible
+          onClose={() => setRequestFor(null)}
+          userId={userId}
+          people={[requestFor.from]}
+          debtFor={resolvedChildId}
+        />
+      ) : null}
+      {swishDebt ? (
+        <SwishNumberSheet
+          visible
+          onClose={() => setSwishDebt(null)}
+          name={swishDebt.to.name}
+          sum={formatCurrency(swishDebt.amount)}
+          onPay={(number) => openSwish(swishDebt, number)}
+        />
+      ) : null}
 
       <Sheet
         visible={currencyOpen}
@@ -1103,13 +1094,17 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
           })}
         </View>
 
-        <AppText variant="label" tone="secondary" style={{ marginBottom: 6 }}>
+        <AppText
+          variant="label"
+          tone="secondary"
+          style={{ marginTop: spacing.lg, marginBottom: 6 }}
+        >
           {t("expenses.whoPaid")}
         </AppText>
         {parentNames.length > 0 ? (
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
             {parents.map((parent) => {
-              const name = getParentDisplayName(parent);
+              const name = getParentName(parent);
               const selected = payerUserId
                 ? payerUserId === parent.user_id
                 : payer === name;
@@ -1152,6 +1147,49 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
             containerStyle={{ marginBottom: 0 }}
           />
         )}
+
+        {parents.length > 1 ? (
+          <>
+            <AppText
+              variant="label"
+              tone="secondary"
+              style={{ marginTop: spacing.lg, marginBottom: 6 }}
+            >
+              {t("expenses.whoShares")}
+            </AppText>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
+              {parents.map((parent) => {
+                const selected = sharers.includes(parent.user_id);
+                return (
+                  <Chip
+                    key={parent.user_id}
+                    label={getParentName(parent)}
+                    selected={selected}
+                    onPress={() => {
+                      setFormError(null);
+                      // Someone always has to stand for it.
+                      if (selected && sharers.length === 1) return;
+                      setSharers(
+                        selected
+                          ? sharers.filter((id) => id !== parent.user_id)
+                          : [...sharers, parent.user_id],
+                      );
+                    }}
+                  />
+                );
+              })}
+            </View>
+            <AppText variant="footnote" tone="secondary" style={{ marginTop: spacing.sm }}>
+              {sharers.length === 1
+                ? t("expenses.shareWhole", { name: settlementName(sharers[0]) })
+                : parseAmount(amount)
+                  ? t("expenses.shareEach", {
+                      amount: formatCurrency((parseAmount(amount) ?? 0) / (sharers.length || 1)),
+                    })
+                  : t("expenses.shareEqual")}
+            </AppText>
+          </>
+        ) : null}
 
         <View
           style={{

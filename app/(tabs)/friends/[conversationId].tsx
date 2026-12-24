@@ -26,6 +26,11 @@ import {
 import { placeDepartures, readDepartures, type Departure } from "@/lib/chat/departures";
 import { splitMatches } from "@/lib/chat/searchHighlight";
 import { useTypingIndicator } from "@/hooks/useTypingIndicator";
+import { PaymentCard } from "@/components/payments/PaymentCard";
+import { PaymentRequestSheet } from "@/components/payments/PaymentRequestSheet";
+import { useChildren } from "@/hooks/queries/useChildren";
+import { useMyPayments } from "@/hooks/queries/useExpenses";
+import { DEFAULT_CURRENCY } from "@/lib/currency";
 import { AttachmentMessage } from "@/components/chat/AttachmentMessage";
 import { ChatAvatar } from "@/components/chat/ChatAvatar";
 import { ReportSheet, type ReportTarget } from "@/components/chat/ReportSheet";
@@ -259,6 +264,11 @@ export default function ChatConversationScreen() {
     currentUserId,
     myName,
   );
+
+  // A payment request is a message that shows how the payment is going.
+  const { data: myPayments = [] } = useMyPayments(currentUserId);
+  const { data: myChildren = [] } = useChildren(currentUserId);
+  const [requestOpen, setRequestOpen] = useState(false);
 
   const [draft, setDraft] = useState("");
   const [uploadingAttachment, setUploadingAttachment] = useState(false);
@@ -516,6 +526,9 @@ export default function ChatConversationScreen() {
         predicate: (query) => Boolean(query.queryKey[queryKey.length + 1]),
       });
     };
+    const refreshPayments = () => {
+      void queryClient.invalidateQueries({ queryKey: ["expenseSettlements"] });
+    };
     const instanceId = `${Date.now()}_${Math.random().toString(36).slice(2)}`;
 
     const channel = supabase
@@ -536,6 +549,7 @@ export default function ChatConversationScreen() {
             if (old.some((message) => message.id === newMsg.id)) return old;
             return [...old, newMsg];
           });
+          if (newMsg.payment_id) refreshPayments();
           refreshSearch();
           markMessagesRead();
         },
@@ -568,6 +582,7 @@ export default function ChatConversationScreen() {
         "postgres_changes",
         { event: "UPDATE", schema: "public", table: "messages" },
         (payload) => {
+          if ((payload.new as Message).payment_id) refreshPayments();
           queryClient.setQueriesData<Message[]>(historyQueries, (old = []) =>
             old.map((message) =>
               message.id === payload.new.id ? (payload.new as Message) : message,
@@ -734,6 +749,9 @@ export default function ChatConversationScreen() {
 
   const openAttachmentMenu = () => {
     Alert.alert(t("chat.addAttachment"), undefined, [
+      ...(conversationId && participantCount > 1
+        ? [{ text: t("payments.request"), onPress: () => setRequestOpen(true) }]
+        : []),
       { text: t("common.photo"), onPress: pickPhoto },
       { text: t("common.file"), onPress: pickFile },
       { text: t("common.cancel"), style: "cancel" },
@@ -928,6 +946,10 @@ export default function ChatConversationScreen() {
       : undefined;
     const reactionSummary = summarizeReactions(item.reactions);
     const isMatch = matchIds.has(item.id);
+    // Others in a group only see the text.
+    const payment = item.payment_id
+      ? myPayments.find((row) => row.id === item.payment_id)
+      : undefined;
     const waiting = waitingItem(item.id);
     const highlighted =
       highlightedId === item.id || (searchOpen && currentMatch?.id === item.id);
@@ -994,8 +1016,8 @@ export default function ChatConversationScreen() {
                   : undefined
             }
             style={{
-              backgroundColor: mine ? bubbleColor : colors.surface,
-              borderWidth: mine ? 0 : 1,
+              backgroundColor: mine && !payment ? bubbleColor : colors.surface,
+              borderWidth: mine && !payment ? 0 : 1,
               borderColor: colors.line,
               paddingHorizontal: spacing.md,
               paddingVertical: 10,
@@ -1014,7 +1036,27 @@ export default function ChatConversationScreen() {
               />
             ) : null}
             <AttachmentMessage message={item} mine={mine} onBubbleColor={onBubbleColor} />
-            {item.content ? (
+            {payment ? (
+              <PaymentCard
+                payment={payment}
+                userId={currentUserId}
+                currency={
+                  payment.currency ??
+                  myChildren.find((child) => child.id === payment.child_id)?.currency ??
+                  DEFAULT_CURRENCY
+                }
+                childName={
+                  myChildren.find((child) => child.id === payment.child_id)?.name.trim() ?? ""
+                }
+                otherName={(
+                  memberNames.get(
+                    payment.to_user_id === currentUserId
+                      ? payment.from_user_id
+                      : payment.to_user_id,
+                  ) || t("chat.unknown")
+                ).trim()}
+              />
+            ) : item.content ? (
               <AppText
                 variant="callout"
                 style={{ color: mine ? onBubbleColor : colors.ink }}
@@ -1241,7 +1283,7 @@ export default function ChatConversationScreen() {
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="interactive"
           showsVerticalScrollIndicator={false}
-          extraData={`${highlightedId ?? ""}:${search}:${currentMatch?.id ?? ""}:${matches.length}:${currentUserId ?? ""}:${waitingMessages.map(({ item }) => `${item.sent}${item.failed}`).join()}`}
+          extraData={`${myPayments.map(({ id, status }) => id + status).join()}:${highlightedId ?? ""}:${search}:${currentMatch?.id ?? ""}:${matches.length}:${currentUserId ?? ""}:${waitingMessages.map(({ item }) => `${item.sent}${item.failed}`).join()}`}
           onScroll={({ nativeEvent }) => {
             if (jumpInProgressRef.current) return;
             const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
@@ -1638,6 +1680,18 @@ export default function ChatConversationScreen() {
         </View>
         )}
       </KeyboardAvoidingView>
+
+      {currentUserId && requestOpen ? (
+        <PaymentRequestSheet
+          visible
+          onClose={() => setRequestOpen(false)}
+          userId={currentUserId}
+          people={(conversation?.members ?? [])
+            .filter((member) => member.user_id !== currentUserId)
+            .map((member) => ({ userId: member.user_id, name: member.display_name.trim() }))}
+          conversationId={conversationId}
+        />
+      ) : null}
 
       <Sheet
         visible={Boolean(actionMessage)}

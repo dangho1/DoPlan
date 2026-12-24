@@ -10,7 +10,11 @@ export function swishNumber(phone: string | null | undefined, inSweden: boolean)
   return inSweden && /^07[02369]\d{7}$/.test(digits) ? digits : null;
 }
 
-/** Opens Swish with everything filled in. The payer still approves it there. */
+/**
+ * Opens Swish with everything filled in and locked, as in Swish's own guide:
+ * https://developer.swish.nu/documentation/guides/generate-qr-codes
+ * The payer still approves it there.
+ */
 export function swishUrl({
   number,
   amount,
@@ -26,5 +30,5 @@ export function swishUrl({
     .trim()
     .slice(0, 50);
   const sum = Number.isInteger(amount) ? String(amount) : amount.toFixed(2);
-  return `https://app.swish.nu/1/p/sw/?sw=${number}&amt=${sum}&cur=SEK&msg=${encodeURIComponent(text)}`;
+  return `https://app.swish.nu/1/p/sw/?sw=46${number.replace(/^0/, "")}&amt=${sum}&msg=${encodeURIComponent(text)}`;
 }

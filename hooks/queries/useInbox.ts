@@ -2,7 +2,7 @@ import { useChildGuardians, useMyChildInvites } from "@/hooks/queries/useChildIn
 import { useCalendarInbox } from "@/hooks/queries/useCalendarInbox";
 import { useAnsweredOverrideRequests } from "@/hooks/queries/useCustodyOverrideRequests";
 import { useChildren } from "@/hooks/queries/useChildren";
-import { useMyPayments } from "@/hooks/queries/useExpenses";
+import { useMyPayments, type ExpenseSettlement } from "@/hooks/queries/useExpenses";
 import { useFriendRequests, useSentRequests } from "@/hooks/queries/useFriendships";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import type { ReminderKind } from "@/lib/reminders";
@@ -11,7 +11,7 @@ import {
   groupOverrideRequests,
   type OverrideRequestGroup,
 } from "@/lib/calendar/custodyRequests";
-import { getPaymentStatus } from "@/lib/settleUp";
+import { getPaymentStatus, isPaymentToAnswer } from "@/lib/settleUp";
 import { activityKey, groupSentTogether, isNewAnswer } from "@/lib/sentTogether";
 import { supabase } from "@/lib/supabase";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -39,7 +39,7 @@ export function useInboxCount(): { toAnswer: number; newAnswers: number } {
       calendar.toAnswer +
       invites.length +
       friends.length +
-      payments.filter((payment) => payment.to_user_id === user?.id).length,
+      payments.filter((payment) => isPaymentToAnswer(payment, user?.id)).length,
     newAnswers: countNewAnswers(answered, seenAt),
   };
 }
@@ -96,21 +96,27 @@ function useAnswers(
     ...answeredDays,
   ];
 
-  const payments = allPayments.filter((payment) => getPaymentStatus(payment) === "pending");
+  const payments = allPayments.filter((payment) =>
+    ["requested", "pending"].includes(getPaymentStatus(payment)),
+  );
   const since = Date.now() - ANSWERED_DAYS * 24 * 60 * 60 * 1000;
   const answeredPayments = allPayments.flatMap((payment): AnsweredRequest[] =>
-    payment.from_user_id === userId &&
+    // The payer hears whether the money arrived, and who asked whether they refuse.
+    (payment.status === "refused"
+      ? payment.to_user_id === userId
+      : ["confirmed", "declined"].includes(payment.status) && payment.from_user_id === userId) &&
     payment.answered_at &&
     Date.parse(payment.answered_at) > since
       ? [
           {
             kind: "payment",
             id: payment.id,
-            childIds: [payment.child_id],
-            subject: "",
-            amount: payment.amount,
+            childIds: payment.child_id ? [payment.child_id] : [],
+            subject: payment.note ?? "",
+            payment,
             approved: payment.status === "confirmed",
-            answeredBy: payment.to_user_id,
+            answeredBy:
+              payment.status === "refused" ? payment.from_user_id : payment.to_user_id,
             answeredAt: payment.answered_at,
           },
         ]
@@ -190,8 +196,7 @@ export type AnsweredRequest = {
   childIds: string[];
   /** The activity's name, the day (YYYY-MM-DD) or the invited address. */
   subject: string;
-  /** For a payment. */
-  amount?: number;
+  payment?: ExpenseSettlement;
   approved: boolean;
   answeredBy: string | null;
   answeredAt: string;

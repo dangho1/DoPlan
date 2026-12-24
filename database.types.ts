@@ -716,41 +716,53 @@ export type Database = {
         Row: {
           amount: number
           answered_at: string | null
-          child_id: string
+          child_id: string | null
+          conversation_id: string | null
           created_at: string
           created_by: string
+          currency: string | null
           date: string
+          expense_id: string | null
           from_user_id: string
           id: string
           note: string | null
           status: string
+          swish_number: string | null
           to_user_id: string
         }
         ComputedFields: never
         Insert: {
           amount: number
           answered_at?: string | null
-          child_id: string
+          child_id?: string | null
+          conversation_id?: string | null
           created_at?: string
           created_by: string
+          currency?: string | null
           date?: string
+          expense_id?: string | null
           from_user_id: string
           id?: string
           note?: string | null
           status?: string
+          swish_number?: string | null
           to_user_id: string
         }
         Update: {
           amount?: number
           answered_at?: string | null
-          child_id?: string
+          child_id?: string | null
+          conversation_id?: string | null
           created_at?: string
           created_by?: string
+          currency?: string | null
           date?: string
+          expense_id?: string | null
           from_user_id?: string
           id?: string
           note?: string | null
           status?: string
+          swish_number?: string | null
           to_user_id?: string
         }
         Relationships: [
@@ -800,6 +812,7 @@ export type Database = {
           receipt_url: string | null
           recurring_expense_id: string | null
           recurring_period: string | null
+          shared_with: string[] | null
           updated_at: string | null
           user_id: string
         }
@@ -819,6 +832,7 @@ export type Database = {
           receipt_url?: string | null
           recurring_expense_id?: string | null
           recurring_period?: string | null
+          shared_with?: string[] | null
           updated_at?: string | null
           user_id: string
         }
@@ -837,6 +851,7 @@ export type Database = {
           receipt_url?: string | null
           recurring_expense_id?: string | null
           recurring_period?: string | null
+          shared_with?: string[] | null
           updated_at?: string | null
           user_id?: string
         }
@@ -971,6 +986,7 @@ export type Database = {
           conversation_id: string | null
           created_at: string | null
           id: string
+          payment_id: string | null
           reactions: NonNullable<Json>
           read: boolean | null
           receiver_id: string | null
@@ -987,6 +1003,7 @@ export type Database = {
           conversation_id?: string | null
           created_at?: string | null
           id?: string
+          payment_id?: string | null
           reactions?: NonNullable<Json>
           read?: boolean | null
           receiver_id?: string | null
@@ -1002,6 +1019,7 @@ export type Database = {
           conversation_id?: string | null
           created_at?: string | null
           id?: string
+          payment_id?: string | null
           reactions?: NonNullable<Json>
           read?: boolean | null
           receiver_id?: string | null
@@ -1757,7 +1775,7 @@ export type Database = {
       can_view_profile: { Args: { target_user: string }; Returns: boolean }
       change_username: { Args: { p_username: string }; Returns: Json }
       answer_payment: {
-        Args: { p_id: string; p_received: boolean }
+        Args: { p_answer: string; p_id: string }
         Returns: string
       }
       child_guardian_count: { Args: { target_child: string }; Returns: number }
@@ -1877,6 +1895,23 @@ export type Database = {
       remove_conversation_participant: {
         Args: { p_conversation_id: string; p_user_id: string }
         Returns: undefined
+      }
+      request_payment: {
+        Args: {
+          p_amount: number
+          p_child?: string
+          p_conversation?: string
+          p_currency: string
+          p_date?: string
+          p_expense_amount?: number
+          p_from: string
+          p_message: string
+          p_note?: string
+          p_payer_name?: string
+          p_shared_with?: string[]
+          p_swish_number?: string
+        }
+        Returns: string
       }
       remind_about_request: {
         Args: { p_id: string; p_kind: string }
