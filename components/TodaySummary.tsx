@@ -1,6 +1,7 @@
 import { EventPeople } from "@/components/calendar/EventPeople";
 import type { AgendaEvent, HandoverLine } from "@/components/calendar/DayAgenda";
 import { useDayActions } from "@/components/calendar/useDayActions";
+import { openTodos } from "@/components/TodoSwipe";
 import { TodoCard } from "@/components/todos/TodoCard";
 import { TodoRows } from "@/components/todos/TodoRows";
 import { useChildren } from "@/hooks/queries/useChildren";
@@ -13,7 +14,6 @@ import { formatLocalDateKey } from "@/lib/calendar/utils";
 import { getLocale, useLanguage } from "@/lib/i18n";
 import { todosForDay, todosTogether, type Todo } from "@/lib/todos";
 import { Ionicons } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
 import React from "react";
 import { Pressable, View } from "react-native";
 import { AppText, Card } from "./ui";
@@ -186,11 +186,10 @@ function DaySummary({
 function AllTodos({ count }: { count: number }) {
   const { colors, spacing } = useTheme();
   const { t } = useLanguage();
-  const router = useRouter();
   return (
     <Pressable
       accessibilityRole="button"
-      onPress={() => router.push("/todos")}
+      onPress={openTodos}
       style={({ pressed }) => ({
         flexDirection: "row",
         alignItems: "center",

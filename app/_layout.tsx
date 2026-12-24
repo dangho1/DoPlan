@@ -317,6 +317,14 @@ export default function RootLayout() {
                           headerShown: false,
                         }}
                       />
+                      {/* Opened by a notification. The list always comes from the left. */}
+                      <Stack.Screen
+                        name="todos"
+                        options={{
+                          headerShown: false,
+                          animation: "slide_from_left",
+                        }}
+                      />
                       <Stack.Screen
                         name="paywall"
                         options={{

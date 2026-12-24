@@ -1,3 +1,4 @@
+import { openTodos } from "@/components/TodoSwipe";
 import {
   ChildCalendarSheets,
   type AddFormKind,
@@ -659,7 +660,7 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
               variant="secondary"
               onPress={() => {
                 setSheetVisible(false);
-                router.push("/todos");
+                openTodos();
               }}
             />
             <Button

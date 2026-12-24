@@ -1,3 +1,4 @@
+import { openTodos } from "@/components/TodoSwipe";
 import { describeRange } from "@/components/calendar/requestText";
 import { AppText, Card } from "@/components/ui";
 import { useTheme } from "@/hooks/useTheme";
@@ -87,7 +88,7 @@ export function ChangeList({
 
   const open = ({ kind, childIds, days, details }: Change) => {
     const [childId] = childIds;
-    if (kind === "todo") router.push("/todos");
+    if (kind === "todo") openTodos();
     else if (kind === "expense") router.push({ pathname: "/child/economics", params: { childId } });
     else {
       const date =

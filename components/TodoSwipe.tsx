@@ -2,7 +2,7 @@ import { TodoHint } from "@/components/TodoHint";
 import { TodoPage } from "@/components/todos/TodoPage";
 import { useTheme } from "@/hooks/useTheme";
 import { useLanguage } from "@/lib/i18n";
-import { usePathname } from "expo-router";
+import { router, usePathname } from "expo-router";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Animated,
@@ -36,6 +36,14 @@ export const keepSideways = () => {
   taken = true;
 };
 
+let bringIn: (() => void) | null = null;
+
+/** Opens the to-do list from the left, the same way as the swipe. */
+export const openTodos = () => {
+  if (bringIn) bringIn();
+  else router.push("/todos");
+};
+
 /**
  * A swipe right on any page brings in the whole to-do list, a swipe left takes
  * it away. A strip of the page stays in sight, and a tap on it also goes back.
@@ -66,11 +74,17 @@ export function TodoSwipe({ children }: { children: React.ReactNode }) {
     slide(false);
   }, [slide]);
 
-  const open = () => {
+  const open = useCallback(() => {
     Keyboard.dismiss();
     setShown(true);
     slide(true);
-  };
+  }, [slide]);
+  useEffect(() => {
+    bringIn = open;
+    return () => {
+      bringIn = null;
+    };
+  }, [open]);
 
   // What the swipe needs to know. The responder itself has to stay the same
   // while a finger is down, or it forgets how far the finger has moved.
