@@ -1,4 +1,6 @@
+import { TodoHint } from "@/components/TodoHint";
 import { TodoPage } from "@/components/todos/TodoPage";
+import { useCountTodoSwipe, useTodoSwipeHint } from "@/hooks/queries/useTodoSwipes";
 import { useTheme } from "@/hooks/useTheme";
 import { useLanguage } from "@/lib/i18n";
 import { usePathname } from "expo-router";
@@ -22,6 +24,8 @@ const SWIPE_DISTANCE = 40;
 /** A finger that rests first is choosing text or moving something. */
 const REST_MS = 400;
 const SLIDE_MS = 220;
+/** The pages of the tab bar, where the hint about the swipe is shown. */
+const HINT_PAGES = ["/", "/combined-calendar", "/friends", "/profile"];
 
 let taken = false;
 
@@ -43,6 +47,8 @@ export function TodoSwipe({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const width = useWindowDimensions().width - GAP;
   const [shown, setShown] = useState(false);
+  const needsHint = useTodoSwipeHint();
+  const { mutate: countSwipe } = useCountTodoSwipe();
   /** How much of the list is in: 0 is none, 1 is all. */
   const [progress] = useState(() => new Animated.Value(0));
 
@@ -62,6 +68,12 @@ export function TodoSwipe({ children }: { children: React.ReactNode }) {
     Keyboard.dismiss();
     slide(false);
   }, [slide]);
+
+  const open = () => {
+    Keyboard.dismiss();
+    setShown(true);
+    slide(true);
+  };
 
   // What the swipe needs to know. The responder itself has to stay the same
   // while a finger is down, or it forgets how far the finger has moved.
@@ -142,7 +154,9 @@ export function TodoSwipe({ children }: { children: React.ReactNode }) {
         progress.setValue(Math.min(1, Math.max(0, at)));
       },
       onPanResponderRelease: (_, { dx }) => {
-        slide(wasShown.current ? dx > -SWIPE_DISTANCE : dx >= SWIPE_DISTANCE);
+        const opens = !wasShown.current && dx >= SWIPE_DISTANCE;
+        if (opens) countSwipe();
+        slide(opens || (wasShown.current && dx > -SWIPE_DISTANCE));
       },
       onPanResponderTerminate: () => slide(wasShown.current),
     }),
@@ -157,6 +171,7 @@ export function TodoSwipe({ children }: { children: React.ReactNode }) {
           importantForAccessibility={shown ? "no-hide-descendants" : "auto"}
         >
           {children}
+          {needsHint && HINT_PAGES.includes(pathname) ? <TodoHint onPress={open} /> : null}
         </View>
         {shown ? (
           <View
