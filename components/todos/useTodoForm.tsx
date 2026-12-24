@@ -9,6 +9,7 @@ import { getLocale, useLanguage } from "@/lib/i18n";
 import { newId } from "@/lib/outbox";
 import {
   addDays,
+  daysBetween,
   planTodoMove,
   planTodoReminders,
   REMINDER_HOUR,
@@ -108,6 +109,11 @@ export function useTodoForm({
       : null;
   const planned = ownStart ?? suggestStart(due, today);
   const start = planned > due ? due : planned;
+  // A start after the due day takes the due day along, just as far ahead.
+  const pickStart = (day: string) => {
+    setOwnStart(day);
+    if (day > due) setDue(addDays(day, daysBetween(start, due)));
+  };
   const busy = add.isPending || change.isPending || move.isPending || remove.isPending;
 
   const failed = (error: unknown) =>
@@ -285,18 +291,13 @@ export function useTodoForm({
           maxLength={120}
         />
 
+        <DateField label={t("todo.start")} value={start} onChange={pickStart} />
+
         <DateField
           label={t("todo.due")}
           value={due}
           onChange={setDue}
           minimumDate={todo ? undefined : new Date()}
-        />
-
-        <DateField
-          label={t("todo.start")}
-          value={start}
-          onChange={setOwnStart}
-          maximumDate={parseLocalDateInput(due) ?? undefined}
         />
 
         <AppText variant="footnote" tone="secondary" style={{ marginBottom: spacing.lg }}>
