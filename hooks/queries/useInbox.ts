@@ -2,6 +2,7 @@ import { useChildGuardians, useMyChildInvites } from "@/hooks/queries/useChildIn
 import { useCalendarInbox } from "@/hooks/queries/useCalendarInbox";
 import { useAnsweredOverrideRequests } from "@/hooks/queries/useCustodyOverrideRequests";
 import { useChildren } from "@/hooks/queries/useChildren";
+import { useMyPayments } from "@/hooks/queries/useExpenses";
 import { useFriendRequests, useSentRequests } from "@/hooks/queries/useFriendships";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import type { ReminderKind } from "@/lib/reminders";
@@ -10,6 +11,7 @@ import {
   groupOverrideRequests,
   type OverrideRequestGroup,
 } from "@/lib/calendar/custodyRequests";
+import { getPaymentStatus } from "@/lib/settleUp";
 import { activityKey, groupSentTogether, isNewAnswer } from "@/lib/sentTogether";
 import { supabase } from "@/lib/supabase";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -19,18 +21,25 @@ import { useCallback } from "react";
 /** How long an answer stays in the list. */
 const ANSWERED_DAYS = 14;
 
+/** A payment is not something to be reminded about. */
+export type InboxKind = ReminderKind | "payment";
+
 /** What the bell counts: what only this user can answer, and answers not seen yet. */
 export function useInboxCount(): { toAnswer: number; newAnswers: number } {
   const { data: user } = useCurrentUser();
   const { data: children = [] } = useChildren(user?.id);
   const childIds = children.map((child) => child.id);
   const calendar = useCalendarInbox(childIds, user?.id);
-  const { answered } = useAnswers(user?.id, childIds, calendar);
+  const { answered, payments } = useAnswers(user?.id, childIds, calendar);
   const { data: seenAt } = useAnswersSeenAt(user?.id);
   const { data: invites = [] } = useMyChildInvites();
   const { data: friends = [] } = useFriendRequests(user?.id);
   return {
-    toAnswer: calendar.toAnswer + invites.length + friends.length,
+    toAnswer:
+      calendar.toAnswer +
+      invites.length +
+      friends.length +
+      payments.filter((payment) => payment.to_user_id === user?.id).length,
     newAnswers: countNewAnswers(answered, seenAt),
   };
 }
@@ -79,6 +88,7 @@ function useAnswers(
   /** Every answered day change for the children, also those others sent. */
   const { data: answeredDays = [] } = useAnsweredOverrideRequests(childIds, ANSWERED_DAYS);
   const { data: rows = [] } = useAnsweredRequests(userId);
+  const { data: allPayments = [] } = useMyPayments(userId);
   const answeredGroups = groupOverrideRequests(answeredDays);
   const dayRequests = [
     ...calendar.incomingRequests.flatMap((group) => group.requests),
@@ -86,7 +96,28 @@ function useAnswers(
     ...answeredDays,
   ];
 
-  const answered = rows.flatMap((item): AnsweredRequest[] => {
+  const payments = allPayments.filter((payment) => getPaymentStatus(payment) === "pending");
+  const since = Date.now() - ANSWERED_DAYS * 24 * 60 * 60 * 1000;
+  const answeredPayments = allPayments.flatMap((payment): AnsweredRequest[] =>
+    payment.from_user_id === userId &&
+    payment.answered_at &&
+    Date.parse(payment.answered_at) > since
+      ? [
+          {
+            kind: "payment",
+            id: payment.id,
+            childIds: [payment.child_id],
+            subject: "",
+            amount: payment.amount,
+            approved: payment.status === "confirmed",
+            answeredBy: payment.to_user_id,
+            answeredAt: payment.answered_at,
+          },
+        ]
+      : [],
+  );
+
+  const answeredRequests = rows.flatMap((item): AnsweredRequest[] => {
     if (item.kind !== "custody_day") return [item];
     const group = answeredGroups.find(({ requests }) => requests.some(({ id }) => id === item.id));
     if (!group) return [item];
@@ -101,7 +132,10 @@ function useAnswers(
       },
     ];
   });
-  return { answered, answeredDays, answeredGroups, dayRequests };
+  const answered = [...answeredRequests, ...answeredPayments].sort(
+    (a, b) => Date.parse(b.answeredAt) - Date.parse(a.answeredAt),
+  );
+  return { answered, answeredDays, answeredGroups, dayRequests, payments };
 }
 
 /** Everything the notifications page lists, for all children. */
@@ -151,11 +185,13 @@ function useSentChildInvites(userId: string | undefined) {
 }
 
 export type AnsweredRequest = {
-  kind: ReminderKind;
+  kind: InboxKind;
   id: string;
   childIds: string[];
   /** The activity's name, the day (YYYY-MM-DD) or the invited address. */
   subject: string;
+  /** For a payment. */
+  amount?: number;
   approved: boolean;
   answeredBy: string | null;
   answeredAt: string;

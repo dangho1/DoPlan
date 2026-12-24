@@ -715,6 +715,7 @@ export type Database = {
       expense_settlements: {
         Row: {
           amount: number
+          answered_at: string | null
           child_id: string
           created_at: string
           created_by: string
@@ -722,11 +723,13 @@ export type Database = {
           from_user_id: string
           id: string
           note: string | null
+          status: string
           to_user_id: string
         }
         ComputedFields: never
         Insert: {
           amount: number
+          answered_at?: string | null
           child_id: string
           created_at?: string
           created_by: string
@@ -734,10 +737,12 @@ export type Database = {
           from_user_id: string
           id?: string
           note?: string | null
+          status?: string
           to_user_id: string
         }
         Update: {
           amount?: number
+          answered_at?: string | null
           child_id?: string
           created_at?: string
           created_by?: string
@@ -745,6 +750,7 @@ export type Database = {
           from_user_id?: string
           id?: string
           note?: string | null
+          status?: string
           to_user_id?: string
         }
         Relationships: [
@@ -788,6 +794,7 @@ export type Database = {
           description: string
           id: string
           paid: boolean | null
+          paid_confirmed_by: string | null
           payer: string
           payer_user_id: string | null
           receipt_url: string | null
@@ -806,6 +813,7 @@ export type Database = {
           description: string
           id?: string
           paid?: boolean | null
+          paid_confirmed_by?: string | null
           payer: string
           payer_user_id?: string | null
           receipt_url?: string | null
@@ -823,6 +831,7 @@ export type Database = {
           description?: string
           id?: string
           paid?: boolean | null
+          paid_confirmed_by?: string | null
           payer?: string
           payer_user_id?: string | null
           receipt_url?: string | null
@@ -1747,6 +1756,10 @@ export type Database = {
       block_user: { Args: { p_user_id: string }; Returns: undefined }
       can_view_profile: { Args: { target_user: string }; Returns: boolean }
       change_username: { Args: { p_username: string }; Returns: Json }
+      answer_payment: {
+        Args: { p_id: string; p_received: boolean }
+        Returns: string
+      }
       child_guardian_count: { Args: { target_child: string }; Returns: number }
       conversation_overview: {
         Args: Record<PropertyKey, never>

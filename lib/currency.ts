@@ -43,3 +43,12 @@ export function currencyForRegion(region: string | null): CurrencyCode {
   if (EURO_REGIONS.includes(region)) return "EUR";
   return REGION_CURRENCIES[region] ?? "USD";
 }
+
+export function formatMoney(value: number, currency: string | null | undefined, locale: string): string {
+  const { symbol, position } = CURRENCIES[isCurrencyCode(currency) ? currency : DEFAULT_CURRENCY];
+  const formatted = value.toLocaleString(locale, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  return position === "prefix" ? `${symbol}${formatted}` : `${formatted} ${symbol}`;
+}

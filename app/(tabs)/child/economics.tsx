@@ -4,6 +4,7 @@ import { getLocale, translate, useLanguage } from "@/lib/i18n";
 import { useTheme } from "@/hooks/useTheme";
 import { useChild } from "@/hooks/queries/useChildren";
 import {
+  useAnswerPayment,
   useChildParents,
   useDeleteExpense,
   useDeleteRecurringExpense,
@@ -22,11 +23,20 @@ import {
   CURRENCIES,
   CURRENCY_CODES,
   DEFAULT_CURRENCY,
+  formatMoney,
   isCurrencyCode,
   type CurrencyCode,
 } from "@/lib/currency";
 import { getRegion } from "@/lib/region";
-import { applyPayments, getDebts, type Balance, type Debt } from "@/lib/settleUp";
+import {
+  applyPayments,
+  getDebts,
+  getExpenseOwner,
+  getPaymentStatus,
+  isExpenseSettled,
+  type Balance,
+  type Debt,
+} from "@/lib/settleUp";
 import { swishNumber, swishUrl } from "@/lib/swish";
 import type { Expense } from "@/lib/types";
 import { supabase } from "@/lib/supabase";
@@ -55,6 +65,7 @@ import {
   Segmented,
   Sheet,
   SkeletonRow,
+  showToast,
 } from "../../../components/ui";
 
 interface EconomicsProps {
@@ -123,6 +134,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
   const materialiseRecurring = useMaterialiseRecurringExpenses(resolvedChildId);
   const { data: settlementsHistory = [] } = useExpenseSettlements(resolvedChildId);
   const recordSettlement = useRecordSettlement(resolvedChildId);
+  const answerPayment = useAnswerPayment();
   const deleteSettlement = useDeleteSettlement(resolvedChildId);
   const deleteExpense = useDeleteExpense(resolvedChildId);
   const toggleExpensePaid = useToggleExpensePaid(resolvedChildId);
@@ -158,6 +170,25 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
     );
   }
 
+  /** Rows saved before payers had an id fall back to an exact name match (DOP-101). */
+  const getPayerId = (expense: Expense): string | null => {
+    if (expense.payer_user_id) return expense.payer_user_id;
+    const name = expense.payer?.trim().toLowerCase();
+    return (
+      parents.find((parent) => getParentDisplayName(parent).trim().toLowerCase() === name)
+        ?.user_id ?? null
+    );
+  };
+  /** A tick nobody can vouch for does not count. */
+  const isPaid = (expense: Expense) => {
+    const payerId = getPayerId(expense);
+    return (
+      !!expense.paid &&
+      // Undefined until expense_payment_confirmations.sql has been run.
+      (expense.paid_confirmed_by === undefined || !payerId || expense.paid_confirmed_by === payerId)
+    );
+  };
+
   const toLocalDate = (dateString: string) => new Date(`${dateString}T00:00:00`);
 
   const filteredByPeriod = useMemo(() => {
@@ -186,48 +217,33 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
   const visibleExpenses = useMemo(() => {
     const list =
       paidFilter === "paid"
-        ? expenses.filter((expense) => !!expense.paid)
+        ? expenses.filter(isPaid)
         : paidFilter === "unpaid"
-          ? expenses.filter((expense) => !expense.paid)
+          ? expenses.filter((expense) => !isPaid(expense))
           : expenses;
     return [...list].sort((a, b) => (a.date < b.date ? 1 : -1));
-  }, [expenses, paidFilter]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [expenses, paidFilter, parents]);
 
-  const formatCurrency = (value: number) => {
-    const { symbol, position } = CURRENCIES[currency];
-    const formatted = value.toLocaleString(getLocale(), {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    });
-    return position === "prefix" ? `${symbol}${formatted}` : `${formatted} ${symbol}`;
-  };
+  const formatCurrency = (value: number) => formatMoney(value, currency, getLocale());
 
   const periodTotal = filteredByPeriod.reduce((total, expense) => total + expense.amount, 0);
   const unpaidTotal = expenses
-    .filter((expense) => !expense.paid)
+    .filter((expense) => !isPaid(expense))
     .reduce((total, expense) => total + expense.amount, 0);
 
   const balances = useMemo(() => {
     if (parents.length < 2) return { balances: [] as Balance[], fairShare: 0 };
 
-    // Balances are keyed by user id (DOP-101). Rows saved before payers had an
-    // id fall back to an exact display-name match inside this child's guardians.
+    // Balances are keyed by user id (DOP-101).
     const paidByUser = new Map<string, number>(
       parents.map((parent) => [parent.user_id, 0]),
     );
     let totalMatched = 0;
 
     expenses.forEach((expense) => {
-      let payerId: string | null = expense.payer_user_id;
-      if (!payerId) {
-        const normalized = expense.payer?.trim().toLowerCase();
-        payerId =
-          parents.find(
-            (parent) =>
-              getParentDisplayName(parent).trim().toLowerCase() === normalized,
-          )?.user_id ?? null;
-      }
-
+      const payerId = getPayerId(expense);
+      if (isExpenseSettled(expense, payerId)) return;
       if (payerId && paidByUser.has(payerId)) {
         paidByUser.set(payerId, (paidByUser.get(payerId) ?? 0) + expense.amount);
         totalMatched += expense.amount;
@@ -243,7 +259,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
           name: getParentDisplayName(parent),
           amount: (paidByUser.get(parent.user_id) ?? 0) - fairShare,
         })),
-        settlementsHistory,
+        settlementsHistory.filter((payment) => getPaymentStatus(payment) === "confirmed"),
       ),
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -264,7 +280,10 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
   const withoutSwish =
     inSweden && currency === "SEK"
       ? debts
-          .filter((debt) => debt.from.userId === userId && !getSwishNumber(debt))
+          .filter(
+            (debt) =>
+              debt.from.userId === userId && !getSwishNumber(debt) && !getPending(debt),
+          )
           .map((debt) => debt.to.name.trim())
       : [];
 
@@ -274,16 +293,30 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
     setDescription("");
     setAmount("");
     setDate(new Date().toISOString().split("T")[0]);
-    setPayer(parentNames[0] ?? "");
-    setPayerUserId(parents[0]?.user_id ?? null);
+    // Whoever adds it is most often who paid, and only the payer can change it later.
+    const me = parents.find((parent) => parent.user_id === userId) ?? parents[0];
+    setPayer(me ? getParentDisplayName(me) : "");
+    setPayerUserId(me?.user_id ?? null);
     setCategory("other");
     setReceiptUrl(null);
     setFormError(null);
     setSheetOpen(true);
   };
 
+  /** Says who decides, and returns false, when it is someone else. */
+  const ensureMine = (expense: Expense) => {
+    const owner = getExpenseOwner(
+      expense,
+      parents.map((parent) => parent.user_id),
+    );
+    if (!owner || owner === userId) return true;
+    const name = settlementName(owner).trim();
+    Alert.alert(t("expenses.onlyPayer", { name }), t("expenses.onlyPayerBody", { name }));
+    return false;
+  };
+
   const openEdit = (expense: Expense) => {
-    if (!ensurePro()) return;
+    if (!ensurePro() || !ensureMine(expense)) return;
     setEditing(expense);
     setDescription(expense.description);
     setAmount(expense.amount.toString());
@@ -372,6 +405,41 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
     materialiseRecurring.mutate(recurringExpenses);
   }, [isPro, recurringExpenses, materialiseRecurring]);
 
+  const confirmPaid = (expense: Expense) => {
+    if (!userId || !ensureMine(expense)) return;
+    const paid = isPaid(expense);
+    const save = () =>
+      toggleExpensePaid.mutate(
+        { expenseId: expense.id, paid: !paid, userId },
+        { onError: () => Alert.alert(t("common.saveFailed"), t("common.tryAgain")) },
+      );
+    // Someone outside the app paid: nobody owes anybody anything.
+    if (getPayerId(expense) !== userId || parents.length < 2) return save();
+
+    const share = (expense.amount * (parents.length - 1)) / parents.length;
+    const owed = Math.max(
+      0,
+      balances.balances.find((balance) => balance.userId === userId)?.amount ?? 0,
+    );
+    // Ticking it off as well would count the same money twice.
+    if (!paid && owed < share - 0.01) {
+      Alert.alert(
+        t("expenses.alreadySettled"),
+        t("expenses.alreadySettledBody", { amount: formatCurrency(owed) }),
+      );
+      return;
+    }
+    const values = { amount: formatCurrency(share), what: expense.description };
+    Alert.alert(
+      t(paid ? "expenses.untickTitle" : "expenses.tickTitle"),
+      t(paid ? "expenses.untickBody" : "expenses.tickBody", values),
+      [
+        { text: t("common.cancel"), style: "cancel" },
+        { text: t(paid ? "expenses.untickYes" : "payments.gotYes"), onPress: save },
+      ],
+    );
+  };
+
   const pickReceipt = async () => {
     if (!(await ensurePhotoPermission())) return;
 
@@ -419,22 +487,42 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
     if (!userId) return;
     recordSettlement.mutate(
       { fromUserId: from.userId, toUserId: to.userId, amount: sum, userId },
-      { onError: () => Alert.alert(t("expenses.recordFailed"), t("common.tryAgain")) },
+      {
+        onSuccess: () => {
+          if (to.userId !== userId) showToast(t("payments.asked", { name: to.name.trim() }));
+        },
+        onError: () => Alert.alert(t("expenses.recordFailed"), t("common.tryAgain")),
+      },
     );
   };
 
+  const answer = (id: string, received: boolean) =>
+    answerPayment.mutate(
+      { id, received },
+      { onError: () => Alert.alert(t("payments.answerFailed"), t("common.tryAgain")) },
+    );
+  /** What the other has not answered yet, so nobody pays twice. */
+  const getPending = (debt: Debt) =>
+    settlementsHistory.find(
+      (payment) =>
+        getPaymentStatus(payment) === "pending" &&
+        payment.from_user_id === debt.from.userId &&
+        payment.to_user_id === debt.to.userId,
+    );
+
   const confirmSettlement = (debt: Debt) => {
     if (!ensurePro()) return;
+    const got = debt.to.userId === userId;
+    const values = {
+      name: (got ? debt.from : debt.to).name.trim(),
+      amount: formatCurrency(debt.amount),
+    };
     Alert.alert(
-      t("expenses.recordTitle"),
-      t("expenses.recordBody", {
-        from: debt.from.name,
-        to: debt.to.name,
-        amount: formatCurrency(debt.amount),
-      }),
+      t(got ? "payments.gotTitle" : "payments.sentTitle", values),
+      t(got ? "payments.gotBody" : "payments.sentBody", values),
       [
         { text: t("common.cancel"), style: "cancel" },
-        { text: t("expenses.record"), onPress: () => recordDebt(debt) },
+        { text: t(got ? "payments.gotYes" : "payments.sentYes"), onPress: () => recordDebt(debt) },
       ],
     );
   };
@@ -443,7 +531,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
   const askAfterSwish = (debt: Debt) =>
     Alert.alert(
       t("expenses.swishDoneTitle"),
-      t("expenses.swishDoneBody", { amount: formatCurrency(debt.amount), name: debt.to.name }),
+      t("expenses.swishDoneBody", { amount: formatCurrency(debt.amount), name: debt.to.name.trim() }),
       [
         { text: t("expenses.swishNotPaid"), style: "cancel" },
         { text: t("expenses.swishPaid"), onPress: () => recordDebt(debt) },
@@ -644,7 +732,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
               <AppText variant="footnote" tone="secondary" style={{ marginTop: 4 }}>
                 {t("expenses.needParent")}
               </AppText>
-            ) : balances.fairShare === 0 ? (
+            ) : expenses.length === 0 ? (
               <AppText variant="footnote" tone="secondary" style={{ marginTop: 4 }}>
                 {t("expenses.noneYet")}
               </AppText>
@@ -667,7 +755,9 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
                     </View>
                   ) : (
                     debts.map((debt) => {
-                      const number = getSwishNumber(debt);
+                      const pending = getPending(debt);
+                      const number = pending ? null : getSwishNumber(debt);
+                      const mine = [debt.from.userId, debt.to.userId].includes(userId ?? "");
                       return (
                         <View
                           key={`${debt.from.userId}-${debt.to.userId}`}
@@ -690,13 +780,44 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
                             <AppText variant="callout" weight="600" tone="danger">
                               {formatCurrency(debt.amount)}
                             </AppText>
-                            <Button
-                              label={t("expenses.settle")}
-                              size="sm"
-                              variant="secondary"
-                              onPress={() => confirmSettlement(debt)}
-                            />
+                            {mine && !pending ? (
+                              <Button
+                                label={t("expenses.settle")}
+                                size="sm"
+                                variant="secondary"
+                                onPress={() => confirmSettlement(debt)}
+                              />
+                            ) : null}
                           </View>
+                          {pending ? (
+                            <AppText variant="footnote" tone="secondary">
+                              {debt.to.userId === userId
+                                ? `${t("payments.gotTitle")} ${formatCurrency(pending.amount)}`
+                                : t("payments.waitingFor", {
+                                    name: debt.to.name.trim(),
+                                    amount: formatCurrency(pending.amount),
+                                  })}
+                            </AppText>
+                          ) : null}
+                          {pending && debt.to.userId === userId ? (
+                            <View style={{ flexDirection: "row", gap: spacing.sm }}>
+                              <Button
+                                label={t("payments.notReceived")}
+                                size="sm"
+                                variant="secondary"
+                                style={{ flex: 1 }}
+                                disabled={answerPayment.isPending}
+                                onPress={() => answer(pending.id, false)}
+                              />
+                              <Button
+                                label={t("payments.received")}
+                                size="sm"
+                                style={{ flex: 1 }}
+                                disabled={answerPayment.isPending}
+                                onPress={() => answer(pending.id, true)}
+                              />
+                            </View>
+                          ) : null}
                           {number ? (
                             <Button
                               label={t("expenses.swish")}
@@ -721,7 +842,12 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
           {settlementsHistory.length > 0 ? (
             <Card style={{ marginBottom: spacing.lg }}>
               <AppText variant="subhead">{t("expenses.settledUp")}</AppText>
-              {settlementsHistory.slice(0, 5).map((settlement) => (
+              {settlementsHistory.slice(0, 5).map((settlement) => {
+                const status = getPaymentStatus(settlement);
+                // Once confirmed, only who paid can take it back.
+                const remover =
+                  status === "confirmed" ? settlement.from_user_id : settlement.created_by;
+                return (
                 <View
                   key={settlement.id}
                   style={{
@@ -747,12 +873,13 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
                         month: "short",
                         day: "numeric",
                       })}
+                      {status === "confirmed" ? "" : ` · ${t(`payments.${status}`)}`}
                     </AppText>
                   </View>
                   <AppText variant="callout" weight="600">
                     {formatCurrency(settlement.amount)}
                   </AppText>
-                  {settlement.created_by === userId ? (
+                  {remover === userId ? (
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel={t("expenses.undoPaymentTitle")}
@@ -763,7 +890,8 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
                     </Pressable>
                   ) : null}
                 </View>
-              ))}
+                );
+              })}
             </Card>
           ) : null}
 
@@ -799,7 +927,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
             />
           ) : (
             visibleExpenses.map((expense) => {
-              const paid = !!expense.paid;
+              const paid = isPaid(expense);
               return (
                 <Pressable
                   key={expense.id}
@@ -823,9 +951,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
                     accessibilityRole="checkbox"
                     accessibilityState={{ checked: paid }}
                     accessibilityLabel={paid ? t("expenses.markUnpaid") : t("expenses.markPaid")}
-                    onPress={() =>
-                      toggleExpensePaid.mutate({ expenseId: expense.id, paid: !paid })
-                    }
+                    onPress={() => confirmPaid(expense)}
                     hitSlop={8}
                     style={{
                       width: 26,

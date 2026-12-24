@@ -2,7 +2,13 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { currencyForRegion } from "../lib/currency";
 import { regionOf } from "../lib/region";
-import { applyPayments, getDebts } from "../lib/settleUp";
+import {
+  applyPayments,
+  getDebts,
+  getExpenseOwner,
+  getPaymentStatus,
+  isExpenseSettled,
+} from "../lib/settleUp";
 import { swishNumber, swishUrl } from "../lib/swish";
 
 describe("region and currency", () => {
@@ -85,5 +91,29 @@ describe("settling up", () => {
       amount,
     }));
     assert.deepEqual(getDebts(applyPayments(thirds, paid)), []);
+  });
+});
+
+describe("only the one who is owed can say it is paid", () => {
+  test("a payment", () => {
+    assert.equal(getPaymentStatus({ created_by: "payer", to_user_id: "receiver" }), "pending");
+    assert.equal(getPaymentStatus({ created_by: "receiver", to_user_id: "receiver" }), "confirmed");
+    const answered = { created_by: "payer", to_user_id: "receiver", status: "confirmed" };
+    assert.equal(getPaymentStatus(answered), "confirmed");
+  });
+
+  test("an expense", () => {
+    assert.equal(isExpenseSettled({ paid: true, paid_confirmed_by: "a" }, "a"), true);
+    assert.equal(isExpenseSettled({ paid: true, paid_confirmed_by: "b" }, "a"), false);
+    assert.equal(isExpenseSettled({ paid: true }, "a"), false);
+    assert.equal(isExpenseSettled({ paid: false, paid_confirmed_by: "a" }, "a"), false);
+  });
+
+  test("the payer decides over an expense, else who added it", () => {
+    const expense = { payer_user_id: "a", user_id: "b" };
+    assert.equal(getExpenseOwner(expense, ["a", "b"]), "a");
+    assert.equal(getExpenseOwner(expense, ["b", "c"]), "b");
+    assert.equal(getExpenseOwner({ ...expense, payer_user_id: null }, ["a", "b"]), "b");
+    assert.equal(getExpenseOwner(expense, ["c"]), null);
   });
 });

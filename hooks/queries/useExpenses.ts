@@ -111,8 +111,20 @@ export function useToggleExpensePaid(childId: string | undefined) {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: async ({ expenseId, paid }: { expenseId: string; paid: boolean }) => {
-      const { error } = await supabase.from('expenses').update({ paid }).eq('id', expenseId)
+    mutationFn: async ({
+      expenseId,
+      paid,
+      userId,
+    }: {
+      expenseId: string
+      paid: boolean
+      userId: string
+    }) => {
+      const update = (values: { paid: boolean; paid_confirmed_by?: string | null }) =>
+        supabase.from('expenses').update(values).eq('id', expenseId)
+      let { error } = await update({ paid, paid_confirmed_by: paid ? userId : null })
+      // expense_payment_confirmations.sql has not been run yet.
+      if (error?.code === 'PGRST204') ({ error } = await update({ paid }))
       if (error) throw error
     },
     onSuccess: () => {
@@ -289,12 +301,44 @@ export function useRecordSettlement(childId: string | undefined) {
       if (error) throw error
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['expenseSettlements', childId] })
+      queryClient.invalidateQueries({ queryKey: ['expenseSettlements'] })
     },
   })
 }
 
-/** Takes back a payment recorded by mistake. Only whoever recorded it can. */
+/** Payments to and from this user, for all children. */
+export function useMyPayments(userId: string | undefined) {
+  return useQuery({
+    queryKey: ['expenseSettlements', 'mine', userId],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('expense_settlements')
+        .select('*')
+        .or(`from_user_id.eq.${userId},to_user_id.eq.${userId}`)
+        .order('created_at', { ascending: false })
+
+      if (error) throw error
+      return (data ?? []) as ExpenseSettlement[]
+    },
+    enabled: !!userId,
+    staleTime: 30 * 1000,
+  })
+}
+
+/** The answer to "have you received the money?". */
+export function useAnswerPayment() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: async ({ id, received }: { id: string; received: boolean }) => {
+      const { error } = await supabase.rpc('answer_payment', { p_id: id, p_received: received })
+      if (error) throw error
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['expenseSettlements'] }),
+  })
+}
+
+/** Takes back a payment: who recorded it can, and once it is confirmed only who paid. */
 export function useDeleteSettlement(childId: string | undefined) {
   const queryClient = useQueryClient()
 
@@ -304,7 +348,7 @@ export function useDeleteSettlement(childId: string | undefined) {
       if (error) throw error
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['expenseSettlements', childId] })
+      queryClient.invalidateQueries({ queryKey: ['expenseSettlements'] })
     },
   })
 }

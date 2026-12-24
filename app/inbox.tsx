@@ -14,6 +14,7 @@ import {
 } from "@/components/ui";
 import { useRespondChildInvite } from "@/hooks/queries/useChildInvites";
 import { useOverrideRequestActions } from "@/hooks/queries/useCustodyOverrideRequests";
+import { useAnswerPayment } from "@/hooks/queries/useExpenses";
 import { useAcceptFriendRequest, useDenyFriendRequest } from "@/hooks/queries/useFriendships";
 import {
   countNewAnswers,
@@ -21,6 +22,7 @@ import {
   useInbox,
   useMarkAnswersSeen,
   useSendReminder,
+  type InboxKind,
 } from "@/hooks/queries/useInbox";
 import { useAnswerActivity } from "@/hooks/useAnswerActivity";
 import { useTheme } from "@/hooks/useTheme";
@@ -33,9 +35,10 @@ import {
 } from "@/lib/calendar/custodyRequests";
 import { getEventRange } from "@/lib/calendar/eventDays";
 import { formatLocalDateKey, nextOccurrence, parseLocalDateInput } from "@/lib/calendar/utils";
+import { formatMoney } from "@/lib/currency";
 import { getLocale, useLanguage } from "@/lib/i18n";
 import { activityKey, groupSentTogether, isNewAnswer } from "@/lib/sentTogether";
-import { getReminderStatus, type ReminderKind } from "@/lib/reminders";
+import { getReminderStatus } from "@/lib/reminders";
 import { Ionicons } from "@expo/vector-icons";
 import { useQueryClient } from "@tanstack/react-query";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
@@ -46,7 +49,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 type Tab = "toAnswer" | "waiting" | "answered";
 
 type Item = {
-  kind: ReminderKind;
+  kind: InboxKind;
   id: string;
   title: string;
   detail?: string;
@@ -68,15 +71,17 @@ const INBOX_QUERIES = [
   "sentRequests",
   "answeredRequests",
   "requestReminders",
+  "expenseSettlements",
 ];
 
-const ICONS: Record<ReminderKind, keyof typeof Ionicons.glyphMap> = {
+const ICONS: Record<InboxKind, keyof typeof Ionicons.glyphMap> = {
   custody_day: "swap-horizontal",
   custody_schedule: "calendar-outline",
   event: "flag-outline",
   activity: "repeat-outline",
   child_invite: "people-outline",
   friend: "person-add-outline",
+  payment: "wallet-outline",
 };
 
 /** Waiting this long is worth pointing out. */
@@ -106,6 +111,7 @@ export default function InboxScreen() {
   const respondInvite = useRespondChildInvite();
   const acceptFriend = useAcceptFriendRequest(user?.id);
   const denyFriend = useDenyFriendRequest(user?.id);
+  const answerPayment = useAnswerPayment();
   const sendReminder = useSendReminder();
   const busy =
     answeringActivity ||
@@ -113,7 +119,8 @@ export default function InboxScreen() {
     cancel.isPending ||
     respondInvite.isPending ||
     acceptFriend.isPending ||
-    denyFriend.isPending;
+    denyFriend.isPending ||
+    answerPayment.isPending;
 
   const refresh = useCallback(
     () =>
@@ -265,6 +272,11 @@ export default function InboxScreen() {
     </>
   );
 
+  const money = (childId: string, amount: number) =>
+    formatMoney(amount, children.find((child) => child.id === childId)?.currency, getLocale());
+  const paymentText = (childId: string, amount: number) =>
+    [money(childId, amount), childName(childId)].filter(Boolean).join(" · ");
+
   // --- The three lists ------------------------------------------------------
 
   const oldestFirst = (a: Item, b: Item) =>
@@ -365,6 +377,24 @@ export default function InboxScreen() {
         ),
       }),
     ),
+    ...inbox.payments
+      .filter((payment) => payment.to_user_id === user?.id)
+      .map(
+        (payment): Item => ({
+          kind: "payment",
+          id: payment.id,
+          title: paymentText(payment.child_id, payment.amount),
+          detail: t("payments.askReceived", { name: personName(payment.from_user_id) }),
+          createdAt: payment.created_at,
+          who: personName(payment.from_user_id),
+          actions: yesNo(
+            t("payments.received"),
+            t("payments.notReceived"),
+            () => answerPayment.mutate({ id: payment.id, received: true }, { onError: failed }),
+            () => answerPayment.mutate({ id: payment.id, received: false }, { onError: failed }),
+          ),
+        }),
+      ),
     ...inbox.friendRequests.map(
       (request): Item => ({
         kind: "friend",
@@ -426,6 +456,17 @@ export default function InboxScreen() {
           who: othersFor(childIds),
         }),
       ),
+    ...inbox.payments
+      .filter((payment) => payment.from_user_id === user?.id)
+      .map(
+        (payment): Item => ({
+          kind: "payment",
+          id: payment.id,
+          title: paymentText(payment.child_id, payment.amount),
+          createdAt: payment.created_at,
+          who: personName(payment.to_user_id),
+        }),
+      ),
     ...inbox.sentInvites.map(
       (invite): Item => ({
         kind: "child_invite",
@@ -472,9 +513,9 @@ export default function InboxScreen() {
     if (isNewAnswer(newestAnswer, seenAt)) markSeen(newestAnswer);
   }, [tab, newestAnswer, seenAt, markSeen]);
 
-  const remind = (item: Item) =>
+  const remind = (kind: Exclude<InboxKind, "payment">, id: string) =>
     sendReminder.mutate(
-      { kind: item.kind, id: item.id },
+      { kind, id },
       {
         onSuccess: (result) => {
           if (result === "sent") showToast(t("inbox.reminderSent"));
@@ -498,6 +539,7 @@ export default function InboxScreen() {
         : t("inbox.sentDaysAgo", { count: String(days) });
 
   const renderItem = (item: Item, mine: boolean) => {
+    const { kind } = item;
     const remindedAt = reminders[`${item.kind}:${item.id}`];
     const status = item.createdAt ? getReminderStatus(item.createdAt, remindedAt, new Date()) : null;
     const long = !!status && status.waitedDays >= LONG_WAIT_DAYS;
@@ -524,7 +566,7 @@ export default function InboxScreen() {
         moreActions={item.moreActions}
       >
         {item.actions}
-        {mine ? (
+        {mine && kind !== "payment" ? (
           status && !status.canRemind ? (
             <AppText variant="caption" tone="muted" style={{ flex: 1, alignSelf: "center" }}>
               {t("inbox.remindFrom", {
@@ -543,7 +585,7 @@ export default function InboxScreen() {
               style={{ flex: 1 }}
               loading={sendReminder.isPending && sendReminder.variables?.id === item.id}
               disabled={sendReminder.isPending}
-              onPress={() => remind(item)}
+              onPress={() => remind(kind, item.id)}
             />
           )
         ) : null}
@@ -553,6 +595,7 @@ export default function InboxScreen() {
 
   const answeredTitle = (item: (typeof answered)[number]) => {
     if (item.group) return dayText(item.group).title;
+    if (item.kind === "payment") return paymentText(item.childIds[0], item.amount ?? 0);
     const day = item.kind === "custody_day" ? parseLocalDateInput(item.subject.slice(0, 10)) : null;
     return [childNames(item.childIds), day ? shortDate(day) : item.subject].filter(Boolean).join(" · ");
   };
@@ -632,7 +675,13 @@ export default function InboxScreen() {
                       icon={ICONS[item.kind]}
                       type={t(`inbox.kind.${item.kind}`)}
                       title={answeredTitle(item)}
-                      detail={group ? dayText(group).detail : undefined}
+                      detail={
+                        group
+                          ? dayText(group).detail
+                          : item.kind === "payment"
+                            ? t(item.approved ? "payments.arrived" : "payments.notArrived")
+                            : undefined
+                      }
                       meta={[
                         item.answeredBy && item.kind !== "child_invite" && personName(item.answeredBy),
                         shortDate(new Date(item.answeredAt)),
