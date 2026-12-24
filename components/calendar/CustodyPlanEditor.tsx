@@ -384,6 +384,7 @@ export function CustodyPlanEditor({
 
       {rolling || (!isEmpty && wholeDays) ? (
         <HandoverEditor
+          folds
           rule={handover}
           onChange={onHandoverChange}
           from={personFor(exampleDays[change - 1]?.[0], me)}
