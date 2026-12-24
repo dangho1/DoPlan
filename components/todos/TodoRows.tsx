@@ -175,7 +175,7 @@ export function TodoRows({
                         }}
                       />
                       <AppText
-                        variant="caption"
+                        variant="footnote"
                         tone="secondary"
                         style={{
                           marginRight: 4,
@@ -188,13 +188,13 @@ export function TodoRows({
                     </React.Fragment>
                   );
                 })}
-                <AppText variant="caption" tone="secondary" numberOfLines={2} style={{ flexShrink: 1 }}>
+                <AppText variant="footnote" tone="secondary" numberOfLines={2} style={{ flexShrink: 1 }}>
                   {todo.due_date === underDay ? "" : "· "}
                   {todo.due_date === underDay ? null : done ? (
                     todo.child_id === null ? t("todo.done") : t("todo.doneBy", { name: byName(todo) })
                   ) : (
                     <AppText
-                      variant="caption"
+                      variant="footnote"
                       tone={days < 0 ? "danger" : "secondary"}
                       style={days >= 0 && days <= 1 ? { color: colors.warning } : undefined}
                     >

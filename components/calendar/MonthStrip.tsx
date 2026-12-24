@@ -32,7 +32,9 @@ import {
 } from "react-native";
 
 const MAX_CUSTODY_LANES = 3;
-const ROW_HEIGHT = 48;
+const ROW_HEIGHT = 56;
+/** The rows have a fixed height, so the largest text sizes stop here. */
+export const MAX_TEXT_SCALE = 1.2;
 /** Enough for the longest month, so a month is always seen whole. */
 const ROWS = 6;
 export const WEEK_NUMBER_WIDTH = 26;
@@ -327,7 +329,7 @@ const Week = memo(function Week({
         style={{
           flex: 1,
           height: ROW_HEIGHT,
-          padding: 2,
+          padding: 1.5,
           // The month in the title stands out from the days around it.
           opacity: day.getMonth() === brightMonth || isSelected || inRange ? 1 : 0.3,
         }}
@@ -385,7 +387,7 @@ const Week = memo(function Week({
                 ))}
           <View pointerEvents="none" style={{ position: "absolute", top: 0, left: 0, right: 0, gap: 1 }}>
             {lanes.map(({ childId: laneChildId, spans }) => (
-              <View key={laneChildId} style={{ height: 3 }}>
+              <View key={laneChildId} style={{ height: 4 }}>
                 {spans.map((slot) => (
                   <View
                     key={slot.start}
@@ -406,9 +408,9 @@ const Week = memo(function Week({
           {days.getBirthdaysForDate(day).length > 0 ? (
             <View
               pointerEvents="none"
-              style={{ position: "absolute", top: 11, left: 2 }}
+              style={{ position: "absolute", top: 14, left: 1 }}
             >
-              <AppText style={{ fontSize: 9, lineHeight: 11 }}>🎂</AppText>
+              <AppText maxFontSizeMultiplier={1} style={{ fontSize: 11, lineHeight: 13 }}>🎂</AppText>
             </View>
           ) : null}
 
@@ -418,10 +420,10 @@ const Week = memo(function Week({
               style={{
                 position: "absolute",
                 // Between the stripes and the number, clear of both.
-                right: 1,
-                top: 12,
-                width: 13,
-                height: 13,
+                right: 0,
+                top: 13,
+                width: 14,
+                height: 14,
                 borderRadius: 7,
                 alignItems: "center",
                 justifyContent: "center",
@@ -437,10 +439,13 @@ const Week = memo(function Week({
           ) : null}
 
           <AppText
-            variant="caption"
+            // "1 jan" takes more room than a number.
+            variant={isFirst ? "footnote" : "subhead"}
             numberOfLines={1}
+            maxFontSizeMultiplier={MAX_TEXT_SCALE}
             weight={isSelected || isToday || isFirst ? "700" : "500"}
             style={{
+              lineHeight: 22,
               color: isSelected
                 ? colors.onPrimary
                 : day.getDay() === 0 || holiday
@@ -453,14 +458,14 @@ const Week = memo(function Week({
               : day.getDate()}
           </AppText>
 
-          <View style={{ flexDirection: "row", gap: 2, height: 5, marginTop: 1 }}>
+          <View style={{ flexDirection: "row", gap: 2, height: 6, marginTop: 1 }}>
             {dotChildIds.slice(0, 4).map((id) => (
               <View
                 key={id}
                 style={{
-                  width: 4,
-                  height: 4,
-                  borderRadius: 2,
+                  width: 6,
+                  height: 6,
+                  borderRadius: 3,
                   backgroundColor: isSelected
                     ? colors.onPrimary
                     : childColorMap[id]?.color || colors.primary,
@@ -476,7 +481,9 @@ const Week = memo(function Week({
   return (
     <View style={{ flexDirection: "row", height: ROW_HEIGHT }}>
       <View style={{ width: WEEK_NUMBER_WIDTH, alignItems: "center", justifyContent: "center" }}>
-        <AppText variant="caption" tone="muted">{getIsoWeekNumber(dayInWeek(week, 0))}</AppText>
+        <AppText variant="caption" tone="muted" maxFontSizeMultiplier={MAX_TEXT_SCALE}>
+          {getIsoWeekNumber(dayInWeek(week, 0))}
+        </AppText>
       </View>
       {[0, 1, 2, 3, 4, 5, 6].map(renderDay)}
     </View>

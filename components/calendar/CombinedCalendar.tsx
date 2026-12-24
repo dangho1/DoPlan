@@ -10,7 +10,7 @@ import { PackingSheet } from "@/components/calendar/PackingSheet";
 import { DayAgenda, type AgendaEvent, type Packing } from "@/components/calendar/DayAgenda";
 import { TodoRows } from "@/components/todos/TodoRows";
 import { MonthPicker } from "./MonthPicker";
-import { getMyCustodyLanes, MonthStrip, WEEK_NUMBER_WIDTH, type MonthStripHandle } from "./MonthStrip";
+import { getMyCustodyLanes, MonthStrip, MAX_TEXT_SCALE, WEEK_NUMBER_WIDTH, type MonthStripHandle } from "./MonthStrip";
 import { AppText, Button, Chip, EmptyState, Field, IconButton, ScreenHeader, Sheet } from "@/components/ui";
 import { useIsOffline } from "@/lib/network";
 import { useIsKid, useKidChildIds } from "@/hooks/queries/useKids";
@@ -39,6 +39,10 @@ import {
 import React, { useCallback, useImperativeHandle, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+/** Around and inside the month, from the edge of the screen. */
+const MONTH_MARGIN = 8;
+const MONTH_PADDING = 6;
 
 interface CombinedCalendarProps {
   onBack?: () => void;
@@ -387,16 +391,26 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
             borderRadius: radius.lg,
             borderWidth: 1,
             borderColor: colors.line,
-            padding: spacing.md,
+            // As wide as the screen allows, so that the days are easy to read and hit.
+            marginHorizontal: MONTH_MARGIN - spacing.xl,
+            paddingHorizontal: MONTH_PADDING,
+            paddingVertical: spacing.md,
           }}
         >
           <View style={{ flexDirection: "row", marginBottom: 4 }}>
             <View style={{ width: WEEK_NUMBER_WIDTH, alignItems: "center" }}>
-              <AppText variant="caption" tone="muted">{t("calendar.weekShort")}</AppText>
+              <AppText variant="caption" tone="muted" maxFontSizeMultiplier={MAX_TEXT_SCALE}>
+                {t("calendar.weekShort")}
+              </AppText>
             </View>
             {cells.slice(0, 7).map(({ date: day }) => (
               <View key={day.getDay()} style={{ flex: 1, alignItems: "center" }}>
-                <AppText variant="caption" tone="muted">
+                <AppText
+                  variant="footnote"
+                  weight="500"
+                  tone="secondary"
+                  maxFontSizeMultiplier={MAX_TEXT_SCALE}
+                >
                   {day.toLocaleDateString(locale, { weekday: "short" })}
                 </AppText>
               </View>
@@ -411,7 +425,7 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
             pickedRange={pickedRange}
             locale={locale}
             dragging={draggingDays}
-            daysFromLeft={spacing.xl + spacing.md + WEEK_NUMBER_WIDTH}
+            daysFromLeft={MONTH_MARGIN + MONTH_PADDING + WEEK_NUMBER_WIDTH}
             onTapDay={tapDay}
             onDragStart={() => setDraggingDays(true)}
             onDragDays={pickDays}
@@ -430,10 +444,11 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
                 columnGap: spacing.md,
                 rowGap: spacing.xs,
                 marginTop: spacing.sm,
+                paddingHorizontal: spacing.sm,
               }}
             >
               {childrenWithYou.length > 0 ? (
-                <AppText variant="caption" tone="secondary">
+                <AppText variant="footnote" tone="secondary">
                   {t("calendar.withYouLegend")}
                 </AppText>
               ) : null}
@@ -442,12 +457,12 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
                   <View
                     style={{
                       width: 14,
-                      height: 3,
+                      height: 4,
                       borderRadius: 2,
                       backgroundColor: childColorMap[id]?.color || colors.primary,
                     }}
                   />
-                  <AppText variant="caption" tone="secondary">
+                  <AppText variant="footnote" tone="secondary">
                     {childColorMap[id]?.name}
                   </AppText>
                 </View>
@@ -456,8 +471,8 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
                   <View
                     style={{
-                      width: 13,
-                      height: 13,
+                      width: 14,
+                      height: 14,
                       borderRadius: 7,
                       alignItems: "center",
                       justifyContent: "center",
@@ -466,7 +481,7 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
                   >
                     <Ionicons name="swap-horizontal" size={10} color={colors.onPrimary} />
                   </View>
-                  <AppText variant="caption" tone="secondary">
+                  <AppText variant="footnote" tone="secondary">
                     {t("calendar.handover")}
                   </AppText>
                 </View>
