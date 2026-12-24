@@ -38,6 +38,7 @@ export function livingDraft(living: Living, today: Date): CustodyDraft | null {
 
 /** The time that is left for the other parent, or null when that is not plain to see. */
 export function restOfTheTime(mine: CustodyDraft): CustodyDraft | null {
+  if (mine.dayTimeRanges.rolling) return null;
   const drafts = { [ME]: mine };
   const whole = (days: number[], weekPattern: CustodyDraft["weekPattern"]): CustodyDraft => ({
     days,

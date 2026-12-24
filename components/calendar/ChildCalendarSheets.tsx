@@ -111,8 +111,16 @@ import {
   getRepeatDays,
   moveEventToRange,
 } from "@/lib/calendar/eventDays";
-import { getCurrentHolders, NO_ONE_ID, OTHER_PREFIX } from "@/lib/calendar/custodyDay";
-import { getDraftsHandover, hasOnlyWholeDays, withHandover } from "@/lib/calendar/custodyPlan";
+import { getCurrentHolders, getCustodySlots, NO_ONE_ID, OTHER_PREFIX } from "@/lib/calendar/custodyDay";
+import {
+  getDraftsHandover,
+  getDraftsRolling,
+  hasOnlyWholeDays,
+  rollingToDrafts,
+  withHandover,
+} from "@/lib/calendar/custodyPlan";
+import { plainRolling, readRolling, sameRolling } from "@/lib/calendar/rollingPlan";
+import { describeRolling } from "@/components/calendar/rollingText";
 import {
   addHandoverToNote,
   DEFAULT_HANDOVER,
@@ -285,12 +293,13 @@ export function ChildCalendarSheets({
   const [editEventModalVisible, setEditEventModalVisible] = useState(false);
   const [custodyModalVisible, setCustodyModalVisible] = useState(false);
   const [custodyDetailsOpen, setCustodyDetailsOpen] = useState(false);
-  // Preview only: custody_schedules has no way to store a rolling schedule yet,
-  // so nothing may be sent or saved while this is set.
+  /** Set while the schedule goes by turns; it takes the place of the drafts. */
   const [rollingPlan, setRollingPlan] = useState<RollingPlan | null>(null);
   /** Voluntary. Saved with the schedule, and approved with it. */
   const [handoverRule, setHandoverRule] = useState<HandoverRule>(DEFAULT_HANDOVER);
-  const custodyPreviewOnly = rollingPlan !== null;
+  const savedRanges = custodySchedules.map((schedule) => schedule.day_time_ranges);
+  const savedHandover = savedRanges.flatMap((ranges) => ranges?.handover ?? [])[0] ?? null;
+  const savedRolling = savedRanges.flatMap((ranges) => ranges?.rolling ?? [])[0] ?? null;
   const [selectedDate, setSelectedDate] = useState<Date | null>(initialDate);
   const [selectedEvent, setSelectedEvent] = useState<any>(null);
   const [occurrenceDraft, setOccurrenceDraft] = useState<{
@@ -1253,6 +1262,15 @@ export function ChildCalendarSheets({
       : translate("calendar.allDay");
 
   const getRecurringCustodySchedulesForDate = (date: Date) => {
+    if (savedRolling) {
+      const slots = getCustodySlots(
+        resolvedChildId,
+        date,
+        custodySchedules.map((schedule) => ({ ...schedule, child_id: resolvedChildId })),
+        [],
+      );
+      return [...new Set(slots.flatMap(({ owners }) => owners))].map((user_id) => ({ user_id }));
+    }
     const dayOfWeek = getDayOfWeekMondayIndex(date);
     const weekPattern = getWeekPatternForDate(date);
 
@@ -1326,18 +1344,17 @@ export function ChildCalendarSheets({
       {} as Record<string, CustodyDraft>,
     );
 
-  const savedHandover =
-    custodySchedules.flatMap((schedule) => schedule.day_time_ranges?.handover ?? [])[0] ?? null;
-
   const hasUnsavedCustodyChanges = () =>
-    (hasOnlyWholeDays(custodyDrafts) && !sameHandover(handoverRule, savedHandover)) ||
+    !sameRolling(rollingPlan, savedRolling) ||
+    ((rollingPlan !== null || hasOnlyWholeDays(custodyDrafts)) &&
+      !sameHandover(handoverRule, savedHandover)) ||
     JSON.stringify(normalizeCustodyDraftsForComparison(custodyDrafts)) !==
     JSON.stringify(
       normalizeCustodyDraftsForComparison(buildInitialCustodyDrafts()),
     );
 
   const closeCustodyModal = () => {
-    if (custodyPreviewOnly || !hasUnsavedCustodyChanges()) {
+    if (!hasUnsavedCustodyChanges()) {
       setCustodyModalVisible(false);
       return;
     }
@@ -1359,7 +1376,7 @@ export function ChildCalendarSheets({
 
   const initializeCustodyDrafts = () => {
     setCustodyDrafts(buildInitialCustodyDrafts());
-    setRollingPlan(null);
+    setRollingPlan(plainRolling(savedRolling));
     setHandoverRule(savedHandover ?? DEFAULT_HANDOVER);
   };
 
@@ -1379,7 +1396,7 @@ export function ChildCalendarSheets({
       setCustodyModalVisible(false);
       setTimeout(() => setTemporaryChangeDue(true), 450);
     };
-    if (!custodyPreviewOnly && !hasUnsavedCustodyChanges()) {
+    if (!hasUnsavedCustodyChanges()) {
       open();
       return;
     }
@@ -1540,6 +1557,8 @@ export function ChildCalendarSheets({
       );
       const handover = readHandover(draft.dayTimeRanges.handover);
       if (handover) dayTimeRangesPayload.handover = handover;
+      const rolling = readRolling(draft.dayTimeRanges.rolling);
+      if (rolling) dayTimeRangesPayload.rolling = rolling;
 
       if (normalizedDays.length === 0) {
         if (existingSchedule) {
@@ -1592,9 +1611,20 @@ export function ChildCalendarSheets({
   };
 
   const saveCustodySchedules = async () => {
-    if (custodyPreviewOnly) return;
+    const chosen = withHandover(
+      rollingPlan
+        ? rollingToDrafts(
+            rollingPlan,
+            parents.map((parent) => parent.id),
+            buildInitialCustodyDrafts(),
+            savedRolling,
+            formatLocalDateKey(new Date()),
+          )
+        : custodyDrafts,
+      handoverRule,
+    );
     try {
-      if (!validateCustodyDrafts(custodyDrafts)) return;
+      if (!validateCustodyDrafts(chosen)) return;
 
       const { data: userData } = await supabase.auth.getUser();
       const currentUserId = userData?.user?.id;
@@ -1625,7 +1655,7 @@ export function ChildCalendarSheets({
           .insert({
             child_id: resolvedChildId,
             requested_by: currentUserId,
-            proposed_schedules: withHandover(custodyDrafts, handoverRule) as any,
+            proposed_schedules: chosen as any,
             status: "pending",
           })
           .select("id")
@@ -1654,7 +1684,7 @@ export function ChildCalendarSheets({
         return;
       }
 
-      await applyCustodyDrafts(withHandover(custodyDrafts, handoverRule));
+      await applyCustodyDrafts(chosen);
       await fetchCustodySchedules();
       refreshFamilyViews();
       setCustodyModalVisible(false);
@@ -1671,13 +1701,22 @@ export function ChildCalendarSheets({
     }
   };
 
-  /** What a proposal says about handovers, when that is not what applies now. */
-  const handoverChangeIn = (request: CustodyScheduleChangeRequest) => {
-    const proposed = getDraftsHandover(request.proposed_schedules);
-    if (sameHandover(proposed, savedHandover)) return null;
-    return `${translate("calendar.handover")}: ${
-      proposed ? getHandoverSummary(proposed) : translate("custody.handoverNone")
-    }`;
+  /** What a proposal says about turns and handovers, when that is not what applies now. */
+  const changesIn = (request: CustodyScheduleChangeRequest) => {
+    const turns = getDraftsRolling(request.proposed_schedules);
+    const handover = getDraftsHandover(request.proposed_schedules);
+    return [
+      turns && !sameRolling(turns, savedRolling)
+        ? describeRolling(turns, getParentNameForUser)
+        : null,
+      sameHandover(handover, savedHandover)
+        ? null
+        : `${translate("calendar.handover")}: ${
+            handover ? getHandoverSummary(handover) : translate("custody.handoverNone")
+          }`,
+    ]
+      .filter(Boolean)
+      .join("\n");
   };
 
   const approveCustodyChangeRequest = async (
@@ -4225,13 +4264,10 @@ export function ChildCalendarSheets({
         footer={
           <Button
             label={
-              custodyPreviewOnly
-                ? translate("custody.rollingPreviewOnly")
-                : parents.length > 1
-                  ? translate("calendar.sendProposal")
-                  : translate("calendar.saveSchedule")
+              parents.length > 1
+                ? translate("calendar.sendProposal")
+                : translate("calendar.saveSchedule")
             }
-            disabled={custodyPreviewOnly}
             onPress={saveCustodySchedules}
           />
         }
@@ -4328,9 +4364,9 @@ export function ChildCalendarSheets({
                 </Text>
                 {custodyChangeRequests.map((request) => (
                   <React.Fragment key={request.id}>
-                  {handoverChangeIn(request) ? (
+                  {changesIn(request) ? (
                     <Text style={[styles.changeRequestText, { color: theme.text }]}>
-                      {handoverChangeIn(request)}
+                      {changesIn(request)}
                     </Text>
                   ) : null}
                   <View style={styles.changeRequestActions}>
@@ -4392,7 +4428,7 @@ export function ChildCalendarSheets({
                       handover={handoverRule}
                       onHandoverChange={setHandoverRule}
                     />
-                    {custodyPreviewOnly || hasUnsavedCustodyChanges() ? (
+                    {hasUnsavedCustodyChanges() ? (
                       <Button
                         label={translate("custody.undoChanges")}
                         icon="arrow-undo-outline"

@@ -7,6 +7,8 @@ import { useCustodyScheduleProposals } from "@/hooks/queries/useCustodyScheduleP
 import { useTheme } from "@/hooks/useTheme";
 import type { CustodyDrafts } from "@/lib/calendar/custodyPlan";
 import { newPhoneContacts } from "@/lib/contactImport";
+import { describeRolling } from "@/components/calendar/rollingText";
+import { getDraftsRolling } from "@/lib/calendar/custodyPlan";
 import { activitiesToCopy, sameDrafts, sameGuardians, scheduleDrafts } from "@/lib/copyChild";
 import { useLanguage } from "@/lib/i18n";
 import { useIsOffline } from "@/lib/network";
@@ -156,7 +158,12 @@ export function CopyFromChildSheet({
       ? t("copy.everyDay")
       : [...days].sort((a, b) => a - b).map((day) => t(DAYS[day])).join(", ");
 
-  const planLabel = (plan: CustodyDrafts) =>
+  const planLabel = (plan: CustodyDrafts) => {
+    const rolling = getDraftsRolling(plan);
+    return rolling ? describeRolling(rolling, nameOf) : weeklyLabel(plan);
+  };
+
+  const weeklyLabel = (plan: CustodyDrafts) =>
     Object.entries(plan)
       .filter(([, draft]) => draft.days.length > 0)
       .map(([id, draft]) => {

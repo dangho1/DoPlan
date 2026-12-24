@@ -4,6 +4,7 @@ import {
   getOverrideSpans,
   type OwnedSpan,
 } from "./custodyRequests";
+import { getRollingOwner } from "./custodyRolling";
 import { readHandover, type HandoverRule } from "./handover";
 import type { CustodyOverride, DayTimeRanges, WeekPattern } from "./types";
 import {
@@ -63,8 +64,22 @@ const scheduleSpans = (schedule: Schedule, dayOfWeek: number): OwnedSpan[] => {
   return [span(0, end), span(start, MINUTES_PER_DAY)].filter((s) => s.endMinutes > s.startMinutes);
 };
 
-/** The weekly schedule alone, without changes for single days. */
-const getScheduledSpans = (childId: string, date: Date, schedules: readonly Schedule[]) => {
+/** The regular schedule alone, without changes for single days. */
+const getScheduledSpans = (
+  childId: string,
+  date: Date,
+  schedules: readonly Schedule[],
+): OwnedSpan[] => {
+  const rolling = schedules.find(
+    (schedule) => schedule.child_id === childId && schedule.day_time_ranges?.rolling,
+  )?.day_time_ranges?.rolling;
+  if (rolling) {
+    const owner =
+      getRollingOwner(rolling, date) ??
+      (rolling.previous ? getRollingOwner(rolling.previous, date) : null);
+    if (owner) return [{ startMinutes: 0, endMinutes: MINUTES_PER_DAY, userId: owner }];
+    if (rolling.nothingBefore) return [];
+  }
   const dayOfWeek = getDayOfWeekMondayIndex(date);
   const weekPattern = getWeekPatternForDate(date);
   return schedules

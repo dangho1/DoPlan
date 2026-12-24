@@ -1,4 +1,5 @@
 import { readHandover } from "./handover";
+import { readRolling } from "./rollingPlan";
 import type {
     CalendarDayCell,
     CalendarEvent,
@@ -28,6 +29,8 @@ export const parseDayTimeRanges = (value: unknown): DayTimeRanges => {
     }
     const handover = readHandover((value as { handover?: unknown }).handover);
     if (handover) result.handover = handover;
+    const rolling = readRolling((value as { rolling?: unknown }).rolling);
+    if (rolling) result.rolling = rolling;
     return result;
 };
 

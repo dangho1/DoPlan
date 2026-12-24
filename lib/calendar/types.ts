@@ -1,4 +1,5 @@
 import type { HandoverRule } from "./handover";
+import type { SavedRolling } from "./rollingPlan";
 
 export interface CalendarEvent {
   id: string;
@@ -29,6 +30,8 @@ export interface DayTimeRanges {
   [day: number]: DayTimeRange;
   /** Voluntary, and the same for everyone in the schedule. */
   handover?: HandoverRule;
+  /** Takes the place of the days from its start date on. */
+  rolling?: SavedRolling;
 }
 
 export interface CustodySchedule {
