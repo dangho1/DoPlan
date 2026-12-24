@@ -4,7 +4,7 @@ import { phoneCalendarSupported } from "@/hooks/queries/usePhoneCalendar";
 import { useChildren } from "@/hooks/queries/useChildren";
 import { useUpdateCurrency } from "@/hooks/queries/useExpenses";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
-import { CurrencySheet } from "@/components/payments/CurrencyChips";
+import { CurrencySheet } from "@/components/payments/CurrencySheet";
 import { commonCurrency } from "@/lib/currency";
 import { useTheme } from "@/hooks/useTheme";
 import { version } from "@/app-version";

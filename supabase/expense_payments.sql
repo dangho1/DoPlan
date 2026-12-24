@@ -4,7 +4,8 @@
 --   They get one push and answer with one tap (`answer_payment()`).
 -- * An expense is ticked off, changed or deleted by whoever paid for it. When
 --   the payer is not in the app: by whoever added it.
--- * An expense can be shared by some (`shared_with`), or be paid whole by one.
+-- * An expense can be shared by some (`shared_with`), or be paid whole by one,
+--   and they can pay different amounts (`share_weights`).
 -- * Whoever is owed can ask for the money, in a chat or from Expenses
 --   (`request_payment()`). Asking in a chat can add the expense at the same
 --   time, and everything arrives as one push.
@@ -200,11 +201,18 @@ grant execute on function public.answer_payment(uuid, text) to authenticated;
 alter table public.expenses
     add column if not exists paid_confirmed_by uuid,
     -- Who splits it equally. Null is everyone who shares the child.
-    add column if not exists shared_with uuid[];
+    add column if not exists shared_with uuid[],
+    -- When they do not split it equally: {"user id": what they pay}. Kept as
+    -- proportions, so it still adds up when the amount changes.
+    add column if not exists share_weights jsonb;
 
 alter table public.expenses drop constraint if exists expenses_shared_with_check;
 alter table public.expenses add constraint expenses_shared_with_check
     check (shared_with is null or cardinality(shared_with) > 0);
+
+alter table public.expenses drop constraint if exists expenses_share_weights_check;
+alter table public.expenses add constraint expenses_share_weights_check
+    check (share_weights is null or jsonb_typeof(share_weights) = 'object');
 
 -- Runs as the person using the app, so deleting a child or an account, which
 -- the database does itself, is never stopped here.
@@ -360,7 +368,8 @@ declare
 begin
     if auth.uid() is null
        or not (ticked or unticked or new.amount is distinct from old.amount
-               or new.shared_with is distinct from old.shared_with) then
+               or new.shared_with is distinct from old.shared_with
+               or new.share_weights is distinct from old.share_weights) then
         return new;
     end if;
 
@@ -453,7 +462,8 @@ create or replace function public.request_payment(
     p_expense_amount numeric default null,
     p_shared_with uuid[] default null,
     p_payer_name text default null,
-    p_date date default current_date
+    p_date date default current_date,
+    p_share_weights jsonb default null
 )
 returns uuid
 language plpgsql
@@ -488,13 +498,14 @@ begin
             new_expense := gen_random_uuid();
             new_expenses := new_expenses || new_expense;
             insert into public.expenses
-                (id, child_id, user_id, description, amount, date, payer, payer_user_id, shared_with)
+                (id, child_id, user_id, description, amount, date, payer, payer_user_id, shared_with,
+                 share_weights)
             values
                 (new_expense, children[place], me, p_note,
                  -- Cents that cannot be split go to the first ones.
                  (total / cardinality(children)
                   + case when place <= total % cardinality(children) then 1 else 0 end) / 100.0,
-                 p_date, p_payer_name, me, p_shared_with);
+                 p_date, p_payer_name, me, p_shared_with, p_share_weights);
         end loop;
         perform set_config('doplan.payment_request', 'off', true);
     end if;
@@ -519,9 +530,9 @@ end;
 $$;
 
 revoke all on function public.request_payment(
-    uuid, numeric, text, text, text, uuid[], uuid, text, numeric, uuid[], text, date) from public, anon;
+    uuid, numeric, text, text, text, uuid[], uuid, text, numeric, uuid[], text, date, jsonb) from public, anon;
 grant execute on function public.request_payment(
-    uuid, numeric, text, text, text, uuid[], uuid, text, numeric, uuid[], text, date) to authenticated;
+    uuid, numeric, text, text, text, uuid[], uuid, text, numeric, uuid[], text, date, jsonb) to authenticated;
 
 commit;
 

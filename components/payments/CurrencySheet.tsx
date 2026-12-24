@@ -5,34 +5,20 @@ import { useLanguage } from "@/lib/i18n";
 import React from "react";
 import { View } from "react-native";
 
-type Props = {
-  /** Null when the children have different ones. */
-  value: CurrencyCode | null;
-  onChange: (code: CurrencyCode) => void;
-};
-
-export function CurrencyChips({ value, onChange }: Props) {
-  const { spacing } = useTheme();
-  return (
-    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
-      {CURRENCY_CODES.map((code) => (
-        <Chip
-          key={code}
-          label={`${code} · ${CURRENCIES[code].symbol}`}
-          selected={code === value}
-          onPress={() => onChange(code)}
-        />
-      ))}
-    </View>
-  );
-}
-
 export function CurrencySheet({
   visible,
   onClose,
   hint,
-  ...chips
-}: Props & { visible: boolean; onClose: () => void; hint?: string }) {
+  value,
+  onChange,
+}: {
+  visible: boolean;
+  onClose: () => void;
+  hint?: string;
+  /** Null when the children have different ones. */
+  value: CurrencyCode | null;
+  onChange: (code: CurrencyCode) => void;
+}) {
   const { t } = useLanguage();
   const { spacing } = useTheme();
   return (
@@ -47,7 +33,16 @@ export function CurrencySheet({
           {hint}
         </AppText>
       ) : null}
-      <CurrencyChips {...chips} />
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
+        {CURRENCY_CODES.map((code) => (
+          <Chip
+            key={code}
+            label={`${code} · ${CURRENCIES[code].symbol}`}
+            selected={code === value}
+            onPress={() => onChange(code)}
+          />
+        ))}
+      </View>
     </Sheet>
   );
 }

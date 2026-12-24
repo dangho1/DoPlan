@@ -103,6 +103,8 @@ type SharedExpense = {
   paid_confirmed_by?: string | null;
   payerId: string | null;
   shared_with?: string[] | null;
+  /** What each of them pays, when it is not split equally. */
+  share_weights?: unknown;
 };
 
 /** Who splits an expense equally: those chosen, else everyone who shares the child. */
@@ -114,11 +116,36 @@ export function getSharers(
   return sharers.length > 0 ? sharers : memberIds;
 }
 
+/** How much of an expense each of them stands for, as parts of 1. */
+export function getShares(
+  expense: Pick<SharedExpense, "shared_with" | "share_weights">,
+  memberIds: readonly string[],
+): { id: string; part: number }[] {
+  const weights = (expense.share_weights ?? {}) as Record<string, unknown>;
+  const weighted = memberIds
+    .map((id) => ({ id, weight: Number(weights[id]) }))
+    .filter(({ weight }) => Number.isFinite(weight) && weight > 0);
+  const sum = weighted.reduce((total, { weight }) => total + weight, 0);
+  if (sum > 0) return weighted.map(({ id, weight }) => ({ id, part: weight / sum }));
+  const sharers = getSharers(expense.shared_with, memberIds);
+  return sharers.map((id) => ({ id, part: 1 / sharers.length }));
+}
+
+/** What is left for the last one when the others have said what they pay. Null when it does not add up. */
+export function getRemainder(total: number, amounts: readonly (number | null)[]): number | null {
+  let left = Math.round(total * 100);
+  for (const amount of amounts) {
+    if (amount === null) return null;
+    left -= Math.round(amount * 100);
+  }
+  return left < 0 ? null : left / 100;
+}
+
 /** The part of an expense that others owe whoever paid for it. */
 export function getOthersShare(expense: SharedExpense, memberIds: readonly string[]): number {
-  const sharers = getSharers(expense.shared_with, memberIds);
-  const others = sharers.filter((id) => id !== expense.payerId).length;
-  return (expense.amount * others) / sharers.length;
+  return getShares(expense, memberIds)
+    .filter(({ id }) => id !== expense.payerId)
+    .reduce((sum, { part }) => sum + expense.amount * part, 0);
 }
 
 /** What everyone has laid out more, or less, than their part of what is not settled. */
@@ -136,8 +163,7 @@ export function getBalances(
     if (!expense.payerId || !amounts.has(expense.payerId)) continue;
     if (isExpenseSettled(expense, expense.payerId)) continue;
     add(expense.payerId, expense.amount);
-    const sharers = getSharers(expense.shared_with, memberIds);
-    for (const id of sharers) add(id, -expense.amount / sharers.length);
+    for (const { id, part } of getShares(expense, memberIds)) add(id, -expense.amount * part);
   }
   return applyPayments(
     members.map((member) => ({ ...member, amount: amounts.get(member.userId) ?? 0 })),

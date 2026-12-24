@@ -1,23 +1,21 @@
-import { CurrencyChips } from "@/components/payments/CurrencyChips";
 import { AppText, Button, Chip, Field, Segmented, Sheet, showToast } from "@/components/ui";
 import { useChildGuardians } from "@/hooks/queries/useChildInvites";
 import { useChildren } from "@/hooks/queries/useChildren";
-import { isNotInstalled, useRequestPayment, useUpdateCurrency } from "@/hooks/queries/useExpenses";
+import { isNotInstalled, useRequestPayment } from "@/hooks/queries/useExpenses";
 import { useUpdateUserProfile, useUserProfile } from "@/hooks/queries/useUserProfile";
 import { useChildBalances } from "@/hooks/useChildBalances";
 import { useTheme } from "@/hooks/useTheme";
 import { formatLocalDateKey } from "@/lib/calendar/utils";
-import { commonCurrency, currencyForRegion, formatMoney, type CurrencyCode } from "@/lib/currency";
+import { commonCurrency, currencyForRegion, formatMoney } from "@/lib/currency";
 import { getLocale, useLanguage } from "@/lib/i18n";
 import { isOffline } from "@/lib/network";
 import { getRegion } from "@/lib/region";
-import { getOpenPayments, getRest, parseAmount } from "@/lib/settleUp";
+import { getOpenPayments, getRemainder, getRest, parseAmount } from "@/lib/settleUp";
 import { useSubscription } from "@/lib/subscription";
 import { swishNumber } from "@/lib/swish";
-import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import React, { useState } from "react";
-import { Alert, Pressable, View } from "react-native";
+import { Alert, View } from "react-native";
 
 type Person = { userId: string; name: string };
 
@@ -44,7 +42,7 @@ export function PaymentRequestSheet({
   debtFor?: string;
 }) {
   const { t } = useLanguage();
-  const { colors, radius, spacing } = useTheme();
+  const { spacing } = useTheme();
   const router = useRouter();
   const { isPro, isLoading: checkingPro } = useSubscription();
   const { data: children = [] } = useChildren(userId);
@@ -55,14 +53,11 @@ export function PaymentRequestSheet({
 
   const [personId, setPersonId] = useState<string | null>(people.length === 1 ? people[0].userId : null);
   const [chosen, setChosen] = useState<string[] | null>(debtFor ? [debtFor] : null);
-  const [currencyOpen, setCurrencyOpen] = useState(false);
-  /** Without a child there is nothing to remember it on. */
-  const [ownCurrency, setOwnCurrency] = useState<CurrencyCode | null>(null);
-  const updateCurrency = useUpdateCurrency();
   const [aboutDebt, setAboutDebt] = useState(!!debtFor);
   const [what, setWhat] = useState("");
   const [amount, setAmount] = useState<string | null>(null);
-  const [split, setSplit] = useState<"half" | "whole">("half");
+  const [split, setSplit] = useState<"half" | "whole" | "other">("half");
+  const [part, setPart] = useState("");
   const [phone, setPhone] = useState("");
   const [error, setError] = useState<string | null>(null);
 
@@ -87,8 +82,8 @@ export function PaymentRequestSheet({
   const settling = aboutDebt && !!debt;
 
   const region = getRegion();
-  const common = about.length > 0 ? commonCurrency(about) : null;
-  const currency = common ?? ownCurrency ?? currencyForRegion(region);
+  const common = commonCurrency(about.length > 0 ? about : children);
+  const currency = common ?? currencyForRegion(region);
   const differ = about.length > 0 && !common;
   const money = (value: number) => formatMoney(value, currency, getLocale());
   const inSweden = region === "SE";
@@ -96,40 +91,28 @@ export function PaymentRequestSheet({
   const askNumber = inSweden && !differ && currency === "SEK" && !!profile && !savedNumber;
 
   const total = settling && amount === null ? debt.amount : parseAmount(amount ?? "");
+  // Without a child it is not an expense to split: they pay what is asked for.
+  const splitting = about.length > 0 && !settling;
   const share =
-    total === null || settling || about.length === 0 || split === "whole"
+    !splitting || split === "whole"
       ? total
-      : Math.round(total * 50) / 100;
+      : split === "other"
+        ? parseAmount(part)
+        : total && Math.round(total * 50) / 100;
+  const myPart = total && share ? getRemainder(total, [share]) : null;
 
   const choose = (ids: string[]) => {
     setChosen(ids);
     setError(null);
   };
 
-  const changeCurrency = (code: CurrencyCode) => {
-    setError(null);
-    if (about.length === 0) {
-      setOwnCurrency(code);
-      setCurrencyOpen(false);
-      return;
-    }
-    updateCurrency.mutate(
-      { childIds, currency: code },
-      {
-        onSuccess: () => setCurrencyOpen(false),
-        onError: () => Alert.alert(t("expenses.currencyFailed"), t("common.tryAgain")),
-      },
-    );
-  };
-
   const send = () => {
     if (!person) return setError(t("payments.needPerson"));
     if (!settling && !what.trim()) return setError(t("expenses.needDescription"));
-    if (!share || !total) return setError(t("expenses.needAmount"));
-    if (differ) {
-      setCurrencyOpen(true);
-      return setError(t("payments.currenciesDiffer"));
-    }
+    if (!total) return setError(t("expenses.needAmount"));
+    if (!share) return setError(t("payments.needPart", { name: person.name }));
+    if (splitting && myPart === null) return setError(t("payments.partTooBig"));
+    if (differ) return setError(t("payments.currenciesDiffer"));
     const number = askNumber ? swishNumber(phone, inSweden) : savedNumber;
     if (askNumber && phone.trim() && !number) return setError(t("payments.badNumber"));
     if (about.length > 0 && !isPro) {
@@ -159,10 +142,14 @@ export function PaymentRequestSheet({
         p_children: about.length > 0 ? childIds : undefined,
         p_conversation: conversationId,
         p_swish_number: (currency === "SEK" && number) || undefined,
-        ...(about.length > 0 && !settling
+        ...(splitting
           ? {
               p_expense_amount: total,
-              p_shared_with: split === "whole" ? [person.userId] : [userId, person.userId],
+              p_shared_with: myPart ? [userId, person.userId] : [person.userId],
+              p_share_weights:
+                split === "other" && myPart
+                  ? { [userId]: myPart, [person.userId]: share }
+                  : undefined,
               p_payer_name: profile?.display_name || t("child.guardian"),
               p_date: formatLocalDateKey(new Date()),
             }
@@ -294,74 +281,50 @@ export function PaymentRequestSheet({
           maxLength={50}
         />
       )}
-      <View style={{ flexDirection: "row", alignItems: "flex-end", gap: spacing.sm }}>
-        <Field
-          label={t("payments.amount")}
-          containerStyle={{ flex: 1 }}
-          value={amount ?? (settling ? String(debt.amount) : "")}
-          onChangeText={(value) => {
-            setAmount(value);
-            setError(null);
-          }}
-          placeholder="0"
-          keyboardType="decimal-pad"
-        />
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`${t("expenses.changeCurrency")}, ${differ ? t("settings.currencyDiffers") : currency}`}
-          accessibilityState={{ expanded: currencyOpen }}
-          onPress={() => setCurrencyOpen((open) => !open)}
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 6,
-            height: 50,
-            paddingHorizontal: spacing.lg,
-            marginBottom: spacing.lg,
-            borderRadius: radius.md,
-            backgroundColor: colors.primarySoft,
-          }}
-        >
-          <AppText variant="callout" weight="600" tone="primary">
-            {differ ? t("settings.currencyDiffers") : currency}
-          </AppText>
-          <Ionicons
-            name={currencyOpen ? "chevron-up" : "chevron-down"}
-            size={16}
-            color={colors.primary}
-          />
-        </Pressable>
-      </View>
-      {currencyOpen ? (
-        <View
-          pointerEvents={updateCurrency.isPending ? "none" : "auto"}
-          style={{
-            gap: spacing.sm,
-            marginBottom: spacing.lg,
-            opacity: updateCurrency.isPending ? 0.5 : 1,
-          }}
-        >
-          <CurrencyChips value={differ ? null : currency} onChange={changeCurrency} />
-          {about.length > 0 ? (
-            <AppText variant="caption" tone="secondary">
-              {t("payments.currencyFor", { children: childNames })}
-            </AppText>
-          ) : null}
-        </View>
-      ) : null}
+      <Field
+        label={differ ? t("payments.amount") : t("expenses.amountIn", { currency })}
+        value={amount ?? (settling ? String(debt.amount) : "")}
+        onChangeText={(value) => {
+          setAmount(value);
+          setError(null);
+        }}
+        placeholder="0"
+        keyboardType="decimal-pad"
+      />
 
-      {about.length > 0 && !settling && person ? (
+      {splitting && person ? (
         <View style={{ marginBottom: spacing.lg }}>
           {label(t("payments.pays", { name: person.name }))}
           <Segmented
             options={[
               { value: "half", label: t("payments.half") },
               { value: "whole", label: t("payments.whole") },
+              { value: "other", label: t("payments.other") },
             ]}
             value={split}
-            onChange={setSplit}
+            onChange={(value) => {
+              setSplit(value);
+              setError(null);
+            }}
             compact
           />
+          {split === "other" ? (
+            <Field
+              accessibilityLabel={t("payments.pays", { name: person.name })}
+              containerStyle={{ marginTop: spacing.sm, marginBottom: 0 }}
+              hint={
+                myPart === null ? undefined : t("payments.youPayRest", { amount: money(myPart) })
+              }
+              value={part}
+              onChangeText={(value) => {
+                setPart(value);
+                setError(null);
+              }}
+              placeholder={t("payments.partPlaceholder", { name: person.name })}
+              keyboardType="decimal-pad"
+              autoFocus
+            />
+          ) : null}
         </View>
       ) : null}
 
@@ -378,18 +341,21 @@ export function PaymentRequestSheet({
           keyboardType="phone-pad"
         />
       ) : null}
-      {!currencyOpen && (differ || (inSweden && currency !== "SEK")) ? (
+      {differ || (inSweden && currency !== "SEK") ? (
         <AppText
           variant="caption"
           tone="primary"
           accessibilityRole="button"
-          onPress={() => setCurrencyOpen(true)}
+          onPress={() => {
+            onClose();
+            router.push("/settings");
+          }}
           style={{ marginBottom: spacing.xs }}
         >
-          {t(differ ? "payments.currenciesDiffer" : "expenses.swishOnlySek")}
+          {t(differ ? "payments.currenciesDiffer" : "payments.swishOnlySek")}
         </AppText>
       ) : null}
-      {about.length > 0 && !settling ? (
+      {splitting ? (
         <AppText variant="caption" tone="secondary">
           {t(about.length > 1 ? "payments.splitInExpenses" : "payments.alsoInExpenses")}
         </AppText>

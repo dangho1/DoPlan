@@ -815,6 +815,7 @@ export type Database = {
           receipt_url: string | null
           recurring_expense_id: string | null
           recurring_period: string | null
+          share_weights: Json | null
           shared_with: string[] | null
           updated_at: string | null
           user_id: string
@@ -835,6 +836,7 @@ export type Database = {
           receipt_url?: string | null
           recurring_expense_id?: string | null
           recurring_period?: string | null
+          share_weights?: Json | null
           shared_with?: string[] | null
           updated_at?: string | null
           user_id: string
@@ -854,6 +856,7 @@ export type Database = {
           receipt_url?: string | null
           recurring_expense_id?: string | null
           recurring_period?: string | null
+          share_weights?: Json | null
           shared_with?: string[] | null
           updated_at?: string | null
           user_id?: string
@@ -1911,6 +1914,7 @@ export type Database = {
           p_message: string
           p_note?: string
           p_payer_name?: string
+          p_share_weights?: Json
           p_shared_with?: string[]
           p_swish_number?: string
         }

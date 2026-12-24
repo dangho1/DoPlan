@@ -11,7 +11,9 @@ import {
   getChildPart,
   getOpenPayments,
   getPaymentChildren,
+  getRemainder,
   getRest,
+  getShares,
   getPaymentStatus,
   isExpenseSettled,
   isPaymentToAnswer,
@@ -227,4 +229,22 @@ test("Swish gets the same words", () => {
   assert.equal(message("Skor till skolan!"), "Skor till skolan!");
   assert.equal(message("Keps & vantar (blå)"), "Keps vantar (blå)");
   assert.equal(message("Kafé 🎄 50%"), "Kafe 50");
+});
+
+test("different amounts for each of them", () => {
+  const ids = ["a", "b", "c"];
+  const expense = { amount: 500, paid: false, payerId: "a", shared_with: ["a", "b"], share_weights: { a: 380, b: 120 } };
+  assert.equal(getOthersShare(expense, ids), 120);
+  // The proportions stay when the amount changes, and across several children.
+  assert.equal(getOthersShare({ ...expense, amount: 250 }, ids), 60);
+  // Whoever has left is not counted, and nonsense falls back to splitting equally.
+  assert.deepEqual(getShares(expense, ["a", "c"]), [{ id: "a", part: 1 }]);
+  assert.deepEqual(getShares({ shared_with: ["a", "b"], share_weights: { a: "x", b: -1 } }, ids), [
+    { id: "a", part: 0.5 },
+    { id: "b", part: 0.5 },
+  ]);
+  assert.equal(getRemainder(500, [120]), 380);
+  assert.equal(getRemainder(0.3, [0.1, 0.2]), 0);
+  assert.equal(getRemainder(100, [120]), null);
+  assert.equal(getRemainder(100, [null]), null);
 });

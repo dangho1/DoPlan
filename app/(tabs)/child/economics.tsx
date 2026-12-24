@@ -26,7 +26,8 @@ import {
 import { getRegion } from "@/lib/region";
 import {
   getOthersShare,
-  getSharers,
+  getRemainder,
+  getShares,
   getExpenseOwner,
   getOpenPayments,
   getPaymentChildren,
@@ -38,7 +39,7 @@ import {
 } from "@/lib/settleUp";
 import { payWithSwish } from "@/lib/payWithSwish";
 import { swishNumber } from "@/lib/swish";
-import { CurrencySheet } from "@/components/payments/CurrencyChips";
+import { CurrencySheet } from "@/components/payments/CurrencySheet";
 import { PaymentActions } from "@/components/payments/PaymentActions";
 import { PaymentRequestSheet } from "@/components/payments/PaymentRequestSheet";
 import { SwishNumberSheet } from "@/components/payments/SwishNumberSheet";
@@ -163,6 +164,8 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
   const [payer, setPayer] = useState("");
   const [payerUserId, setPayerUserId] = useState<string | null>(null);
   const [sharers, setSharers] = useState<readonly string[]>([]);
+  /** What each of them pays, or null when they split it equally. */
+  const [parts, setParts] = useState<Record<string, string> | null>(null);
   const [requestFor, setRequestFor] = useState<Debt | null>(null);
   const [swishDebt, setSwishDebt] = useState<Debt | null>(null);
   const [category, setCategory] = useState<string>("other");
@@ -234,9 +237,9 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
   /** What this user stands for of what is not settled yet. */
   const myPart = expenses.reduce((total, expense) => {
     const payerId = getPayerId(expense);
-    const people = getSharers(expense.shared_with, memberIds);
-    if (!payerId || !userId || !people.includes(userId)) return total;
-    return isExpenseSettled(expense, payerId) ? total : total + expense.amount / people.length;
+    const mine = getShares(expense, memberIds).find(({ id }) => id === userId);
+    if (!payerId || !mine || isExpenseSettled(expense, payerId)) return total;
+    return total + expense.amount * mine.part;
   }, 0);
 
   // Swish is Swedish: it only shows for kronor, to someone who can have it.
@@ -260,6 +263,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
     setPayer(me ? getParentName(me) : "");
     setPayerUserId(me?.user_id ?? null);
     setSharers(memberIds);
+    setParts(null);
     setCategory("other");
     setReceiptUrl(null);
     setFormError(null);
@@ -287,11 +291,31 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
     setPayer(expense.payer);
     setCategory(expense.category ?? "other");
     setReceiptUrl(expense.receipt_url);
-    setSharers(getSharers(expense.shared_with, memberIds));
+    const shares = getShares(expense, memberIds);
+    setSharers(shares.map(({ id }) => id));
+    setParts(
+      expense.share_weights
+        ? Object.fromEntries(
+            shares.map(({ id, part }) => [id, String(Math.round(expense.amount * part * 100) / 100)]),
+          )
+        : null,
+    );
     setPayerUserId(getPayerId(expense));
     setFormError(null);
     setSheetOpen(true);
   };
+
+  // The others say what they pay, and the last one stands for the rest.
+  const lastSharer = sharers.includes(userId ?? "") ? userId : sharers[0];
+  const uneven = parts !== null && sharers.length > 1;
+  const remainder = uneven
+    ? getRemainder(
+        parseAmount(amount) ?? 0,
+        sharers
+          .filter((id) => id !== lastSharer)
+          .map((id) => (parts[id]?.trim() === "0" ? 0 : parseAmount(parts[id] ?? ""))),
+      )
+    : null;
 
   const handleSave = () => {
     if (!ensurePro()) return;
@@ -314,6 +338,17 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
     }
     if (!userId) return;
     const sharedByAll = memberIds.every((id) => sharers.includes(id));
+    if (uneven && remainder === null) {
+      setFormError(t("expenses.needShares"));
+      return;
+    }
+    const weights = uneven
+      ? Object.fromEntries(
+          sharers
+            .map((id) => [id, id === lastSharer ? (remainder ?? 0) : (parseAmount(parts[id]) ?? 0)] as const)
+            .filter(([, value]) => value > 0),
+        )
+      : null;
 
     saveExpense.mutate(
       {
@@ -326,7 +361,14 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
           category,
           receipt_url: receiptUrl,
           // Everyone is the same as nobody chosen, also for whoever joins later.
-          ...(sharedByAll
+          ...(weights
+            ? { shared_with: Object.keys(weights), share_weights: weights }
+            : editing?.share_weights
+              ? { share_weights: null }
+              : {}),
+          ...(weights
+            ? {}
+            : sharedByAll
             ? editing?.shared_with
               ? { shared_with: null }
               : {}
@@ -501,12 +543,16 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
 
   /** "Andy pays all of it", or nothing when everyone splits it. */
   const shareText = (expense: Expense) => {
-    const people = getSharers(expense.shared_with, memberIds);
-    if (people.length === memberIds.length) return null;
-    const names = people.map(settlementName).join(", ");
-    return people.length === 1
-      ? t("expenses.shareWhole", { name: names })
-      : t("expenses.shareOf", { names });
+    const people = getShares(expense, memberIds);
+    if (people.length === 1) return t("expenses.shareWhole", { name: settlementName(people[0].id) });
+    if (expense.share_weights) {
+      return people
+        .map(({ id, part }) => `${settlementName(id)} ${formatCurrency(expense.amount * part)}`)
+        .join(", ");
+    }
+    return people.length === memberIds.length
+      ? null
+      : t("expenses.shareOf", { names: people.map(({ id }) => settlementName(id)).join(", ") });
   };
 
   const confirmDeleteSettlement = (id: string) =>
@@ -1182,15 +1228,59 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
                 );
               })}
             </View>
-            <AppText variant="footnote" tone="secondary" style={{ marginTop: spacing.sm }}>
-              {sharers.length === 1
-                ? t("expenses.shareWhole", { name: settlementName(sharers[0]) })
-                : parseAmount(amount)
-                  ? t("expenses.shareEach", {
-                      amount: formatCurrency((parseAmount(amount) ?? 0) / (sharers.length || 1)),
-                    })
-                  : t("expenses.shareEqual")}
-            </AppText>
+            <View style={{ flexDirection: "row", gap: spacing.md, marginTop: spacing.sm }}>
+              <AppText variant="footnote" tone="secondary" style={{ flex: 1 }}>
+                {sharers.length === 1
+                  ? t("expenses.shareWhole", { name: settlementName(sharers[0]) })
+                  : uneven || !parseAmount(amount)
+                    ? t(uneven ? "expenses.shareUneven" : "expenses.shareEqual")
+                    : t("expenses.shareEach", {
+                        amount: formatCurrency((parseAmount(amount) ?? 0) / sharers.length),
+                      })}
+              </AppText>
+              {sharers.length > 1 ? (
+                <AppText
+                  variant="footnote"
+                  weight="600"
+                  tone="primary"
+                  accessibilityRole="button"
+                  onPress={() => {
+                    setParts(parts ? null : {});
+                    setFormError(null);
+                  }}
+                >
+                  {t(uneven ? "expenses.splitEqually" : "expenses.splitUnevenly")}
+                </AppText>
+              ) : null}
+            </View>
+            {uneven ? (
+              <View style={{ marginTop: spacing.md }}>
+                {sharers
+                  .filter((id) => id !== lastSharer)
+                  .map((id) => (
+                    <Field
+                      key={id}
+                      label={`${t("payments.pays", { name: settlementName(id) })} (${currency})`}
+                      value={parts[id] ?? ""}
+                      onChangeText={(value) => {
+                        setParts({ ...parts, [id]: value });
+                        setFormError(null);
+                      }}
+                      placeholder="0"
+                      keyboardType="decimal-pad"
+                      containerStyle={{ marginBottom: spacing.sm }}
+                    />
+                  ))}
+                {remainder !== null && lastSharer ? (
+                  <AppText variant="footnote" tone="secondary">
+                    {t("expenses.paysRest", {
+                      name: settlementName(lastSharer),
+                      amount: formatCurrency(remainder),
+                    })}
+                  </AppText>
+                ) : null}
+              </View>
+            ) : null}
           </>
         ) : null}
 

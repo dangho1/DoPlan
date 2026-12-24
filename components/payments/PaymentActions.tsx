@@ -4,13 +4,15 @@ import {
   type ExpenseSettlement,
   type PaymentAnswer,
 } from "@/hooks/queries/useExpenses";
+import { SwishNumberSheet } from "@/components/payments/SwishNumberSheet";
+import { getRegion } from "@/lib/region";
 import { useTheme } from "@/hooks/useTheme";
 import { formatMoney } from "@/lib/currency";
 import { getLocale, useLanguage } from "@/lib/i18n";
 import { payWithSwish } from "@/lib/payWithSwish";
 import { getPaymentStatus } from "@/lib/settleUp";
 import { swishNumber } from "@/lib/swish";
-import React from "react";
+import React, { useState } from "react";
 import { Alert, View } from "react-native";
 
 /** What this user can answer about a payment: the same buttons wherever it shows. */
@@ -28,6 +30,7 @@ export function PaymentActions({
   const { t } = useLanguage();
   const { spacing } = useTheme();
   const answerPayment = useAnswerPayment();
+  const [askNumber, setAskNumber] = useState(false);
 
   const answer = (value: PaymentAnswer) =>
     answerPayment.mutate(
@@ -69,30 +72,35 @@ export function PaymentActions({
   }
   // Already checked by whoever asked, so the country of this phone does not matter.
   const number = currency === "SEK" ? swishNumber(payment.swish_number, true) : null;
+  const canSwish = number !== null || (currency === "SEK" && getRegion() === "SE");
+  const sum = formatMoney(payment.amount, currency, getLocale());
+  const openSwish = (to: string) =>
+    void payWithSwish(
+      { number: to, amount: payment.amount, message: payment.note || "DoPlan", name: otherName, sum },
+      () => answer("paid"),
+    );
   return (
     <View style={{ gap: spacing.sm }}>
-      {number ? (
+      {canSwish ? (
         <Button
           label={t("expenses.swish")}
           size="sm"
           disabled={answerPayment.isPending}
-          onPress={() =>
-            void payWithSwish(
-              {
-                number,
-                amount: payment.amount,
-                message: payment.note || "DoPlan",
-                name: otherName,
-                sum: formatMoney(payment.amount, currency, getLocale()),
-              },
-              () => answer("paid"),
-            )
-          }
+          onPress={() => (number ? openSwish(number) : setAskNumber(true))}
+        />
+      ) : null}
+      {askNumber ? (
+        <SwishNumberSheet
+          visible
+          onClose={() => setAskNumber(false)}
+          name={otherName}
+          sum={sum}
+          onPay={openSwish}
         />
       ) : null}
       <View style={row}>
         {status === "requested" ? button(t("payments.refuse"), "refused") : null}
-        {button(t("payments.havePaid"), "paid", !number)}
+        {button(t("payments.havePaid"), "paid", !canSwish)}
       </View>
     </View>
   );
