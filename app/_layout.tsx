@@ -316,6 +316,15 @@ export default function RootLayout() {
                       }}
                     />
                     <Stack.Screen
+                      name="todos"
+                      // Swiped in from the left on Home, it goes back that way too.
+                      options={({ route }) =>
+                        (route.params as { from?: string } | undefined)?.from === "left"
+                          ? { animation: "slide_from_left", gestureEnabled: false }
+                          : {}
+                      }
+                    />
+                    <Stack.Screen
                       name="paywall"
                       options={{
                         headerShown: false,

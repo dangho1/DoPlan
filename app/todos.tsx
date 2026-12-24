@@ -9,6 +9,7 @@ import { useTheme } from "@/hooks/useTheme";
 import { formatLocalDateKey } from "@/lib/calendar/utils";
 import { useLanguage } from "@/lib/i18n";
 import { groupTodos } from "@/lib/todos";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useState } from "react";
 import { ActivityIndicator, RefreshControl, ScrollView } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -18,6 +19,8 @@ export default function TodosScreen() {
   const { t } = useLanguage();
   const { colors, spacing } = useTheme();
   const insets = useSafeAreaInsets();
+  const router = useRouter();
+  const { from } = useLocalSearchParams<{ from?: string }>();
   const { data: user } = useCurrentUser();
   const { data: children = [] } = useChildren(user?.id);
   const { todos, unavailable, isPending, isError, isRefetching, refetch } = useTodos(user?.id);
@@ -26,7 +29,7 @@ export default function TodosScreen() {
   const openForm = () => setAdding(({ key }) => ({ key: key + 1, visible: true }));
 
   return (
-    <Screen>
+    <Screen onSwipeLeft={from === "left" ? () => router.dismissTo("/(tabs)") : undefined}>
       <ScreenHeader
         title={t("todo.title")}
         showBack

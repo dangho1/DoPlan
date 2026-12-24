@@ -66,7 +66,9 @@ export default function HomeScreen() {
   })();
 
   return (
-    <Screen>
+    <Screen
+      onSwipeRight={() => router.navigate({ pathname: "/todos", params: { from: "left" } })}
+    >
       <View
         style={{
           paddingHorizontal: spacing.xl,
