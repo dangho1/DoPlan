@@ -31,7 +31,11 @@ Notifications.setNotificationHandler({
   }),
 });
 
-export async function registerPushNotifications(userId: string): Promise<void> {
+/** With `ask` false it never brings up the permission question. */
+export async function registerPushNotifications(
+  userId: string,
+  ask = true,
+): Promise<void> {
   try {
     // Expo Go no longer supports remote push on Android, and simulators have no
     // push token. Fail quietly — the app works fine without notifications.
@@ -54,7 +58,7 @@ export async function registerPushNotifications(userId: string): Promise<void> {
 
     const existing = await Notifications.getPermissionsAsync();
     let status = existing.status;
-    if (status !== "granted") {
+    if (status !== "granted" && ask) {
       status = (await Notifications.requestPermissionsAsync()).status;
     }
     if (status !== "granted") return;
@@ -86,6 +90,11 @@ export async function registerPushNotifications(userId: string): Promise<void> {
   } catch (error) {
     console.warn("[push] registration skipped:", error);
   }
+}
+
+/** Tries again when the first try failed, e.g. because there was no internet. */
+export async function retryPushRegistration(userId: string): Promise<void> {
+  if (!currentToken) await registerPushNotifications(userId, false);
 }
 
 /** The language was changed in the app: later pushes should follow. */

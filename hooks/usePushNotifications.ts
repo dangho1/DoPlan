@@ -1,9 +1,12 @@
 import * as Notifications from "expo-notifications";
 import { router, useRootNavigationState } from "expo-router";
+import { onlineManager } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef } from "react";
+import { AppState } from "react-native";
 import {
   readPushTarget,
   registerPushNotifications,
+  retryPushRegistration,
   unregisterPushNotifications,
   updatePushLanguage,
   type PushTarget,
@@ -80,7 +83,18 @@ export function usePushNotifications(userId: string | undefined) {
     if (!userId) return;
     registerPushNotifications(userId);
 
+    // A phone that could not register at the start would get no pushes until
+    // the app was closed and opened again.
+    const appState = AppState.addEventListener("change", (state) => {
+      if (state === "active") void retryPushRegistration(userId);
+    });
+    const stopListening = onlineManager.subscribe((online) => {
+      if (online) void retryPushRegistration(userId);
+    });
+
     return () => {
+      appState.remove();
+      stopListening();
       unregisterPushNotifications(userId);
     };
   }, [userId]);
