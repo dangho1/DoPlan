@@ -1,7 +1,7 @@
 import { AppText, Button, Chip, Field, Segmented, Sheet, showToast } from "@/components/ui";
 import { useChildGuardians } from "@/hooks/queries/useChildInvites";
 import { useChildren } from "@/hooks/queries/useChildren";
-import { isNotInstalled, toPartsColumn, useRequestPayment } from "@/hooks/queries/useExpenses";
+import { isNotInstalled, toPartsColumn, useMyPayments, useRequestPayment } from "@/hooks/queries/useExpenses";
 import { useUpdateUserProfile, useUserProfile } from "@/hooks/queries/useUserProfile";
 import { useChildBalances } from "@/hooks/useChildBalances";
 import { useTheme } from "@/hooks/useTheme";
@@ -100,7 +100,15 @@ export function PaymentRequestSheet({
   const differ = about.length > 0 && !common;
   const money = (value: number) => formatMoney(value, currency, getLocale());
   const inSweden = region === "SE";
-  const savedNumber = swishNumber(profile?.phone_number, inSweden);
+  // Someone with a foreign number in their profile has given another one for Swish.
+  const { data: myPayments = [] } = useMyPayments(userId);
+  const savedNumber =
+    swishNumber(profile?.phone_number, inSweden) ??
+    swishNumber(
+      myPayments.find((payment) => payment.to_user_id === userId && payment.swish_number)
+        ?.swish_number,
+      true,
+    );
   const askNumber = inSweden && !differ && currency === "SEK" && !!profile && !savedNumber;
 
   const total = settling && amount === null ? debt.amount : parseAmount(amount ?? "");
@@ -138,6 +146,10 @@ export function PaymentRequestSheet({
       return;
     }
     setError(null);
+    // Kept even if the request fails, so it is only ever filled in once.
+    if (askNumber && number && !profile?.phone_number) {
+      updateProfile.mutate({ phone_number: phone.trim() });
+    }
     const note = settling ? null : what.trim();
     request.mutate(
       {
@@ -174,10 +186,6 @@ export function PaymentRequestSheet({
       },
       {
         onSuccess: () => {
-          // Next time there is nothing to fill in.
-          if (askNumber && number && !profile?.phone_number) {
-            updateProfile.mutate({ phone_number: phone.trim() });
-          }
           showToast(t("payments.requestSent", { name: person.name }));
           onClose();
         },
@@ -356,6 +364,8 @@ export function PaymentRequestSheet({
           }}
           placeholder="070 123 45 67"
           keyboardType="phone-pad"
+          textContentType="telephoneNumber"
+          autoComplete="tel"
         />
       ) : null}
       {differ || (inSweden && currency !== "SEK") ? (

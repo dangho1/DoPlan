@@ -451,6 +451,8 @@ export default function ProfileScreen() {
               value={editedProfile.phone_number ?? ""}
               onChangeText={(value) => setEditedProfile({ ...editedProfile, phone_number: value })}
               keyboardType="phone-pad"
+              textContentType="telephoneNumber"
+              autoComplete="tel"
               placeholder={t("common.optional")}
             />
             <DateField
