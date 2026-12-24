@@ -284,7 +284,7 @@ export function DayAgenda({
           hitSlop={6}
           style={({ pressed }) => ({
             width: 44,
-            height: 52,
+            height: 64,
             alignItems: "center",
             justifyContent: "center",
             borderRadius: radius.sm,
@@ -303,6 +303,14 @@ export function DayAgenda({
             style={isToday ? { color: colors.onPrimary } : undefined}
           >
             {date.getDate()}
+          </AppText>
+          {/* The months above may have been scrolled to another one. */}
+          <AppText
+            variant="caption"
+            tone="secondary"
+            style={isToday ? { color: colors.onPrimary } : undefined}
+          >
+            {date.toLocaleDateString(locale, { month: "short" }).replace(".", "")}
           </AppText>
         </Pressable>
 

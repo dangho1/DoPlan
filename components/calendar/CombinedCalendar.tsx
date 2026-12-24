@@ -9,26 +9,19 @@ import { PackingSheet } from "@/components/calendar/PackingSheet";
 import { DayAgenda, type AgendaEvent, type Packing } from "@/components/calendar/DayAgenda";
 import { TodoRows } from "@/components/todos/TodoRows";
 import { MonthPicker } from "./MonthPicker";
+import { getMyCustodyLanes, MonthStrip, WEEK_NUMBER_WIDTH, type MonthStripHandle } from "./MonthStrip";
 import { AppText, Button, Chip, EmptyState, Field, IconButton, ScreenHeader, Sheet } from "@/components/ui";
-import { EMPTY_CALENDAR, useFamilyCalendar } from "@/hooks/queries/useFamilyCalendar";
-import { useWithPhoneEvents } from "@/hooks/queries/usePhoneCalendar";
 import { useIsOffline } from "@/lib/network";
-import { useWithWaiting } from "@/hooks/queries/useOutbox";
 import { useIsKid, useKidChildIds } from "@/hooks/queries/useKids";
-import { useTodos } from "@/hooks/queries/useTodos";
 import { useFamilySearch } from "@/hooks/queries/useTodayFamily";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useTheme } from "@/hooks/useTheme";
-import type { CustodySlot } from "@/lib/calendar/custodyDay";
 import { PERSONAL_ID } from "@/lib/calendar/personal";
 import {
   formatLocalDateKey,
-  getDayOfWeekMondayIndex,
   getDaysInMonth,
-  getIsoWeekNumber,
   parseLocalDateInput,
 } from "@/lib/calendar/utils";
-import { getHolidayForDate } from "@/lib/holidays";
 import { useLanguage } from "@/lib/i18n";
 import { describePacking, itemsOn } from "@/lib/packing";
 import type { Child } from "@/lib/types";
@@ -36,17 +29,15 @@ import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect } from "@react-navigation/native";
 import { useRouter } from "expo-router";
 import { useChildren } from "@/hooks/queries/useChildren";
-import { useCalendarDays } from "@/hooks/useCalendarDays";
-import { useDayDrag } from "@/hooks/useDayDrag";
+import { useShownDays, type ShownDays } from "@/hooks/useShownDays";
 import { toggleShownChild } from "@/lib/calendar/severalChildren";
 import {
   getRangeDates,
-  isInRange,
   rangeBetween,
   type OverrideRange,
 } from "@/lib/calendar/overrideRange";
-import React, { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, PanResponder, Pressable, ScrollView, View } from "react-native";
+import React, { useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { ActivityIndicator, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 interface CombinedCalendarProps {
@@ -81,9 +72,56 @@ type CalendarAction = {
  * while another one is still being dismissed.
  */
 const SHEET_DISMISS_MS = 600;
-const MAX_CUSTODY_LANES = 3;
-const MONTH_ROW_HEIGHT = 48;
-const WEEK_NUMBER_WIDTH = 26;
+
+const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** The title, on its own so that rolling past months draws nothing else again. */
+function ShownMonth({
+  ref,
+  initial,
+  children,
+}: {
+  ref: React.Ref<(month: Date) => void>;
+  initial: Date;
+  children: (month: Date) => React.ReactNode;
+}) {
+  const [month, setMonth] = useState(initial);
+  useImperativeHandle(ref, () => setMonth, []);
+  return children(month);
+}
+
+/** Days in one month, which is loaded when it is not there yet. */
+function DaysOfMonth({
+  children,
+  ...options
+}: Parameters<typeof useShownDays>[0] & { children: (days: ShownDays) => React.ReactNode }) {
+  const { colors, spacing } = useTheme();
+  const { t } = useLanguage();
+  const offline = useIsOffline();
+  const days = useShownDays(options);
+  const { data, isError, refetch } = days.calendar;
+  if (data) return children(days);
+  if (offline) {
+    return (
+      <EmptyState
+        icon="cloud-offline-outline"
+        title={t("offline.nothingSaved")}
+        message={t("offline.nothingSavedBody")}
+      />
+    );
+  }
+  return isError ? (
+    <EmptyState
+      icon="alert-circle-outline"
+      title={t("calendar.loadError")}
+      message={t("calendar.retryHint")}
+      actionLabel={t("calendar.retry")}
+      onAction={() => void refetch()}
+    />
+  ) : (
+    <ActivityIndicator color={colors.primary} style={{ marginTop: spacing.xl }} />
+  );
+}
 
 export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: CombinedCalendarProps) {
   const { colors, spacing, radius } = useTheme();
@@ -131,7 +169,9 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
   };
 
   const offline = useIsOffline();
-  const calendar = useFamilyCalendar(user?.id, childId, selectedDate);
+  const shownDays = useShownDays({ userId: user?.id, childId, month: selectedDate, shownChildIds });
+  const { calendar, children, pickedPersonal, showsAll, visibleChildren, showsPersonal, childColorMap } =
+    shownDays;
   // One child's calendar shows only that child, but its forms offer them all.
   const { data: allChildren } = useChildren(user?.id);
   const kidOf = useKidChildIds();
@@ -142,70 +182,28 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
     visible: boolean;
   } | null>(null);
   const openOutside = useOpenOutsideEvent();
-  const withWaiting = useWithWaiting(calendar.data ?? EMPTY_CALENDAR, childId);
-  const data = useWithPhoneEvents(withWaiting, user?.id, selectedDate, !childId);
-  const { children } = data;
   const childIds = children.map((child) => child.id);
   const search = useFamilySearch(
     children.map(({ id, name, color }) => ({ id, name, color })),
     searchTerm,
     false,
   );
-  const shownChildren = children.filter((child) => shownChildIds.includes(child.id));
-  // Your own activities belong to no child, so one child's calendar has none.
-  const pickedPersonal = !childId && shownChildIds.includes(PERSONAL_ID);
-  const showsAll = shownChildren.length === 0 && !pickedPersonal;
-  const visibleChildren = showsAll ? children : shownChildren;
-  const showsPersonal = !childId && (showsAll || pickedPersonal);
-  const {
-    childColorMap,
-    slotsFor,
-    getEventsForDate,
-    getCustodyText,
-    getBirthdaysForDate,
-    getNotesForDate,
-  } = useCalendarDays(data, user?.id, visibleChildren, showsPersonal);
-
-  const { todos } = useTodos(user?.id);
-  const getTodosDueOn = (dateKey: string) =>
-    todos.filter(
-      (todo) =>
-        todo.due_date === dateKey &&
-        (todo.child_id === null
-          ? showsPersonal
-          : visibleChildren.some((child) => child.id === todo.child_id)),
-    );
-
   const { refetch } = calendar;
   useFocusEffect(useCallback(() => {
     void refetch();
   }, [refetch]));
 
-  /**
-   * The stripes of one month cell: one per child, drawn only for the hours that
-   * child is with you, in the child's colour. Other guardians' days are left
-   * out, which keeps the month readable with several children (DOP-190).
-   */
-  const getMyCustodyLanes = (day: Date): { childId: string; spans: CustodySlot[] }[] => {
-    if (!user) return [];
-    return visibleChildren
-      .map((child) => ({
-        childId: child.id,
-        spans: slotsFor(child.id, day).filter((slot) => slot.owners.includes(user.id)),
-      }))
-      .filter((lane) => lane.spans.length > 0)
-      .slice(0, MAX_CUSTODY_LANES);
-  };
-
-  /** Whether a child changes hands this day, with or without a time set. */
-  const hasHandover = ({ custody, handovers }: ReturnType<typeof getCustodyText>) =>
-    handovers.length > 0 || custody.some((line) => line.changed);
-
   // --- Moving around --------------------------------------------------------
+
+  const strip = useRef<MonthStripHandle>(null);
+  const showMonthTitle = useRef<(month: Date) => void>(null);
+  /** The month scrolled to, which need not be the one with the selected day. */
+  const shownMonth = useRef(selectedDate);
 
   const goToDate = (day: Date) => {
     clearPickedDays();
     setSelectedDate(day);
+    strip.current?.goTo(day);
   };
 
   /** Opens a month at its first day, or at today when it is this month. */
@@ -215,48 +213,6 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
       month.getFullYear() === today.getFullYear() && month.getMonth() === today.getMonth();
     goToDate(isThisMonth ? today : month);
   };
-
-  const step = (direction: 1 | -1) =>
-    goToMonth(new Date(selectedDate.getFullYear(), selectedDate.getMonth() + direction, 1));
-
-  // Taking over the gesture also stops the press on whatever was under the
-  // finger, so a swipe never opens an event.
-  // On the days of the month a drag picks days instead.
-  const touchOnDays = useRef(false);
-  const swipe = PanResponder.create({
-    onStartShouldSetPanResponderCapture: () => {
-      // Runs before the days hear of the same touch.
-      touchOnDays.current = false;
-      return false;
-    },
-    onMoveShouldSetPanResponderCapture: (_, { dx, dy }) =>
-      !touchOnDays.current &&
-      Math.abs(dx) > 16 && Math.abs(dx) > Math.abs(dy) * 2,
-    onPanResponderRelease: (_, { dx }) => {
-      if (Math.abs(dx) > 40) step(dx > 0 ? -1 : 1);
-    },
-  });
-
-  const monthYear = selectedDate.getFullYear();
-  const monthIndex = selectedDate.getMonth();
-  const dayDrag = useDayDrag({
-    year: monthYear,
-    monthIndex,
-    leading: getDayOfWeekMondayIndex(new Date(monthYear, monthIndex, 1)),
-    dayCount: new Date(monthYear, monthIndex + 1, 0).getDate(),
-    rowHeight: MONTH_ROW_HEIGHT,
-    inset: WEEK_NUMBER_WIDTH,
-    sidewaysOnly: true,
-    onTouch: () => {
-      touchOnDays.current = true;
-    },
-    onStart: () => {
-      firstTapped.current = null;
-      setDraggingDays(true);
-    },
-    onDrag: pickDays,
-    onEnd: () => setDraggingDays(false),
-  });
 
   // --- Forms ----------------------------------------------------------------
 
@@ -326,7 +282,7 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
       // Children picked at the top are picked in the form too.
       child: visibleChildren.length === 1 || !showsAll ? visibleChildren[0] : undefined,
       extraChildIds: showsAll ? [] : visibleChildren.slice(1).map((child) => child.id),
-      personal: pickedPersonal && shownChildren.length === 0,
+      personal: pickedPersonal && visibleChildren.length === 0,
       date: day,
     });
 
@@ -369,7 +325,10 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
       });
   };
 
-  const renderDay = (day: Date) => {
+  const renderDay = (
+    day: Date,
+    { getCustodyText, getEventsForDate, getNotesForDate, getTodosDueOn }: ShownDays,
+  ) => {
     const dateKey = formatLocalDateKey(day);
     const { custody, handovers } = getCustodyText(day);
     const dueTodos = getTodosDueOn(dateKey);
@@ -408,152 +367,25 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
     );
   };
 
-  const renderMonthCell = (day: Date, isCurrentMonth: boolean) => {
-    const dateKey = formatLocalDateKey(day);
-    if (!isCurrentMonth) return <View key={dateKey} style={{ flex: 1, height: MONTH_ROW_HEIGHT }} />;
-
-    const inRange = !!pickedRange && isInRange(pickedRange, dateKey);
-    // The first and last day are filled, the days between them shaded.
-    const isSelected = pickedRange
-      ? dateKey === pickedRange.from || dateKey === pickedRange.to
-      : formatLocalDateKey(selectedDate) === dateKey;
-    const isToday = formatLocalDateKey(new Date()) === dateKey;
-    const holiday = getHolidayForDate(day);
-    const custodyText = getCustodyText(day);
-    const isHandover = hasHandover(custodyText);
-    const dotChildIds = [
-      ...new Set([
-        ...getEventsForDate(day).flatMap((event) => event.people.map(({ childId }) => childId)),
-        ...getTodosDueOn(dateKey)
-          .filter((todo) => todo.status !== "done")
-          .map((todo) => todo.child_id ?? PERSONAL_ID),
-      ]),
-    ];
-
-    return (
-      <View key={dateKey} style={{ flex: 1, height: MONTH_ROW_HEIGHT, padding: 2 }}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={[
-            day.toLocaleDateString(locale, { dateStyle: "full" }),
-            holiday,
-            isHandover ? t("calendar.handover") : null,
-            ...custodyText.custody.map((line) => line.text),
-          ].filter(Boolean).join(", ")}
-          accessibilityState={{ selected: isSelected || inRange }}
-          onPress={() => tapDay(dateKey)}
-          style={{
-            flex: 1,
-            alignItems: "center",
-            justifyContent: "flex-end",
-            paddingBottom: 4,
-            borderRadius: 10,
-            backgroundColor: isSelected
-              ? colors.primary
-              : inRange
-                ? colors.primarySoft
-                : "transparent",
-            borderWidth: isToday && !isSelected ? 1.5 : 0,
-            borderColor: colors.primary,
-            overflow: "hidden",
-          }}
-        >
-          <View pointerEvents="none" style={{ position: "absolute", top: 0, left: 0, right: 0, gap: 1 }}>
-            {getMyCustodyLanes(day).map(({ childId: laneChildId, spans }) => (
-              <View key={laneChildId} style={{ height: 3 }}>
-                {spans.map((slot) => (
-                  <View
-                    key={slot.start}
-                    style={{
-                      position: "absolute",
-                      top: 0,
-                      bottom: 0,
-                      left: `${slot.start / 14.4}%`,
-                      width: `${(slot.end - slot.start) / 14.4}%`,
-                      backgroundColor: childColorMap[laneChildId]?.color || colors.primary,
-                    }}
-                  />
-                ))}
-              </View>
-            ))}
-          </View>
-
-          {getBirthdaysForDate(day).length > 0 ? (
-            <View pointerEvents="none" style={{ position: "absolute", top: 11, left: 2 }}>
-              <AppText style={{ fontSize: 9, lineHeight: 11 }}>🎂</AppText>
-            </View>
-          ) : null}
-
-          {isHandover ? (
-            <View
-              pointerEvents="none"
-              style={{
-                position: "absolute",
-                // Between the stripes and the number, clear of both.
-                right: 1,
-                top: 12,
-                width: 13,
-                height: 13,
-                borderRadius: 7,
-                alignItems: "center",
-                justifyContent: "center",
-                backgroundColor: isSelected ? colors.onPrimary : colors.primary,
-              }}
-            >
-              <Ionicons
-                name="swap-horizontal"
-                size={10}
-                color={isSelected ? colors.primary : colors.onPrimary}
-              />
-            </View>
-          ) : null}
-
-          <AppText
-            variant="caption"
-            weight={isSelected || isToday ? "700" : "500"}
-            style={{
-              color: isSelected
-                ? colors.onPrimary
-                : day.getDay() === 0 || holiday
-                  ? colors.danger
-                  : colors.ink,
-            }}
-          >
-            {day.getDate()}
-          </AppText>
-
-          <View style={{ flexDirection: "row", gap: 2, height: 5, marginTop: 1 }}>
-            {dotChildIds.slice(0, 4).map((id) => (
-              <View
-                key={id}
-                style={{
-                  width: 4,
-                  height: 4,
-                  borderRadius: 2,
-                  backgroundColor: isSelected
-                    ? colors.onPrimary
-                    : childColorMap[id]?.color || colors.primary,
-                }}
-              />
-            ))}
-          </View>
-        </Pressable>
-      </View>
-    );
-  };
-
   const renderMonth = () => {
+    const daysByMonth: Date[][] = [];
+    (pickedRange ? getRangeDates(pickedRange) : [selectedDate]).forEach((day) => {
+      const last = daysByMonth[daysByMonth.length - 1];
+      if (last?.[0].getMonth() === day.getMonth()) last.push(day);
+      else daysByMonth.push([day]);
+    });
     const cells = getDaysInMonth(selectedDate);
-    const weeks = Array.from({ length: 6 }, (_, index) => cells.slice(index * 7, index * 7 + 7))
-      .filter((week) => week.some((cell) => cell.isCurrentMonth));
     const anyHandover = cells.some(
-      (cell) => cell.isCurrentMonth && hasHandover(getCustodyText(cell.date)),
+      (cell) =>
+        cell.isCurrentMonth && shownDays.hasHandover(shownDays.getCustodyText(cell.date)),
     );
     const childrenWithYou = [
       ...new Set(
         cells
           .filter((cell) => cell.isCurrentMonth)
-          .flatMap((cell) => getMyCustodyLanes(cell.date).map((lane) => lane.childId)),
+          .flatMap((cell) => 
+            getMyCustodyLanes(shownDays, user?.id, cell.date).map((lane) => lane.childId),
+          ),
       ),
     ];
 
@@ -585,16 +417,28 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
               </View>
             ))}
           </View>
-          <View ref={dayDrag.ref} collapsable={false} {...dayDrag.panHandlers}>
-            {weeks.map((week) => (
-              <View key={formatLocalDateKey(week[0].date)} style={{ flexDirection: "row" }}>
-                <View style={{ width: WEEK_NUMBER_WIDTH, alignItems: "center", justifyContent: "center" }}>
-                  <AppText variant="caption" tone="muted">{getIsoWeekNumber(week[0].date)}</AppText>
-                </View>
-                {week.map((cell) => renderMonthCell(cell.date, cell.isCurrentMonth))}
-              </View>
-            ))}
-          </View>
+          <MonthStrip
+            ref={strip}
+            userId={user?.id}
+            childId={childId}
+            shownChildIds={shownChildIds}
+            selectedDate={selectedDate}
+            pickedRange={pickedRange}
+            locale={locale}
+            dragging={draggingDays}
+            daysFromLeft={spacing.xl + spacing.md + WEEK_NUMBER_WIDTH}
+            onTapDay={tapDay}
+            onDragStart={() => {
+              firstTapped.current = null;
+              setDraggingDays(true);
+            }}
+            onDragDays={pickDays}
+            onDragEnd={() => setDraggingDays(false)}
+            onShowMonth={(month) => {
+              shownMonth.current = month;
+              showMonthTitle.current?.(month);
+            }}
+          />
           {childrenWithYou.length > 0 || anyHandover ? (
             <View
               style={{
@@ -648,53 +492,66 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
             </View>
           ) : null}
         </View>
-        {(pickedRange ? getRangeDates(pickedRange) : [selectedDate]).map((day) => renderDay(day))}
+        {daysByMonth.map((days) => (
+          <DaysOfMonth
+            key={`${days[0].getFullYear()}-${days[0].getMonth()}`}
+            userId={user?.id}
+            childId={childId}
+            month={days[0]}
+            shownChildIds={shownChildIds}
+          >
+            {(month) => days.map((day) => renderDay(day, month))}
+          </DaysOfMonth>
+        ))}
       </ScrollView>
     );
   };
 
-  const title = selectedDate.toLocaleDateString(locale, { month: "long" });
   const owner = childId && children[0] ? children[0].name : t("calendar.family");
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.canvas }}>
       <View style={{ paddingTop: insets.top }}>
-        <ScreenHeader
-          title={title.charAt(0).toUpperCase() + title.slice(1)}
-          subtitle={`${monthYear} · ${owner}`}
-          onTitlePress={() => openSheet("month")}
-          titleHint={t("calendar.chooseMonth")}
-          showBack={!!onBack}
-          onBack={onBack}
-          large={!onBack}
-          right={
-            <>
-              {children.length > 0 ? (
-                <IconButton
-                  icon="ellipsis-horizontal"
-                  label={t("calendar.more")}
-                  onPress={() => openSheet("menu")}
-                />
-              ) : null}
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={t("home.today")}
-                onPress={() => goToDate(new Date())}
-                style={{
-                  paddingHorizontal: 12,
-                  paddingVertical: 7,
-                  borderRadius: 999,
-                  alignSelf: "center",
-                  backgroundColor: colors.primarySoft,
-                }}
-              >
-                <AppText variant="caption" tone="primary">
-                  {t("home.today")}
-                </AppText>
-              </Pressable>
-            </>
-          }
-        />
+        <ShownMonth ref={showMonthTitle} initial={selectedDate}>
+          {(month) => (
+            <ScreenHeader
+                title={capitalized(month.toLocaleDateString(locale, { month: "long" }))}
+                subtitle={`${month.getFullYear()} · ${owner}`}
+                onTitlePress={() => openSheet("month")}
+                titleHint={t("calendar.chooseMonth")}
+                showBack={!!onBack}
+                onBack={onBack}
+                large={!onBack}
+                right={
+                  <>
+                    {children.length > 0 ? (
+                      <IconButton
+                        icon="ellipsis-horizontal"
+                        label={t("calendar.more")}
+                        onPress={() => openSheet("menu")}
+                      />
+                    ) : null}
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={t("home.today")}
+                      onPress={() => goToDate(new Date())}
+                      style={{
+                        paddingHorizontal: 12,
+                        paddingVertical: 7,
+                        borderRadius: 999,
+                        alignSelf: "center",
+                        backgroundColor: colors.primarySoft,
+                      }}
+                    >
+                      <AppText variant="caption" tone="primary">
+                        {t("home.today")}
+                      </AppText>
+                    </Pressable>
+                  </>
+                }
+              />
+          )}
+        </ShownMonth>
       </View>
 
       {children.length > 1 || (children.length > 0 && !childId) ? (
@@ -749,17 +606,17 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
         </ScrollView>
       ) : null}
 
-      {calendar.isPending && offline ? (
+      {children.length === 0 && calendar.isPending && offline ? (
         <EmptyState
           icon="cloud-offline-outline"
           title={t("offline.nothingSaved")}
           message={t("offline.nothingSavedBody")}
         />
-      ) : calendar.isPending ? (
+      ) : children.length === 0 && calendar.isPending ? (
         <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
           <ActivityIndicator color={colors.primary} />
         </View>
-      ) : calendar.isError && !calendar.data ? (
+      ) : children.length === 0 && calendar.isError && !calendar.data ? (
         <EmptyState
           icon="alert-circle-outline"
           title={t("calendar.loadError")}
@@ -773,9 +630,7 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
           title={t(childId ? "calendar.loadError" : "calendar.addChildHint")}
         />
       ) : (
-        <View style={{ flex: 1 }} {...swipe.panHandlers}>
-          {renderMonth()}
-        </View>
+        renderMonth()
       )}
 
       {children.length > 0 && pickedRange && !draggingDays ? (
@@ -855,7 +710,7 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
         ) : sheet === "month" ? (
           <MonthPicker
             key={String(sheetVisible)}
-            value={selectedDate}
+            value={shownMonth.current}
             locale={locale}
             onPick={(month) => {
               goToMonth(month);

@@ -273,10 +273,13 @@ export function useFamilyCalendar(
   userId: string | undefined,
   childId: string | undefined,
   month: Date,
+  /** Off to only show what has been loaded elsewhere. */
+  load = true,
 ) {
   const queryClient = useQueryClient()
   return useQuery({
     ...familyCalendarQuery(userId, childId, month),
+    enabled: !!userId && load,
     // The whole family's month has it all, and is what is saved for offline.
     placeholderData: () => {
       if (!childId) return undefined
