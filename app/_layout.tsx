@@ -11,6 +11,7 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import Auth from "../components/Auth";
 import { CountryGate } from "../components/CountryGate";
+import { TodoSwipe } from "../components/TodoSwipe";
 import { AppText, LogoMark, ToastHost } from "../components/ui";
 import { Colors } from "../constants/Colors";
 import { useColorScheme } from "../hooks/useColorScheme";
@@ -304,35 +305,37 @@ export default function RootLayout() {
             <View style={styles.keyboardContainer}>
               <CountryGate user={session.user}>
                 <SubscriptionProvider userId={session.user.id}>
-                  <Stack
-                    screenOptions={{
-                      headerShown: false,
-                    }}
-                  >
-                    <Stack.Screen
-                      name="(tabs)"
-                      options={{
+                  <TodoSwipe>
+                    <Stack
+                      screenOptions={{
                         headerShown: false,
                       }}
-                    />
-                    <Stack.Screen
-                      name="todos"
-                      // Swiped in from the left on Home, it goes back that way too.
-                      options={({ route }) =>
-                        (route.params as { from?: string } | undefined)?.from === "left"
-                          ? { animation: "slide_from_left", gestureEnabled: false }
-                          : {}
-                      }
-                    />
-                    <Stack.Screen
-                      name="paywall"
-                      options={{
-                        headerShown: false,
-                        presentation: "modal",
-                        animation: "slide_from_bottom",
-                      }}
-                    />
-                  </Stack>
+                    >
+                      <Stack.Screen
+                        name="(tabs)"
+                        options={{
+                          headerShown: false,
+                        }}
+                      />
+                      <Stack.Screen
+                        name="todos"
+                        // Swiped in from the left, it goes back that way too.
+                        options={({ route }) =>
+                          (route.params as { from?: string } | undefined)?.from === "left"
+                            ? { animation: "slide_from_left", gestureEnabled: false }
+                            : {}
+                        }
+                      />
+                      <Stack.Screen
+                        name="paywall"
+                        options={{
+                          headerShown: false,
+                          presentation: "modal",
+                          animation: "slide_from_bottom",
+                        }}
+                      />
+                    </Stack>
+                  </TodoSwipe>
                 </SubscriptionProvider>
               </CountryGate>
               <ToastHost />
