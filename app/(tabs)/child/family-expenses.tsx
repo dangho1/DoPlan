@@ -14,6 +14,7 @@ import { getChildCalendarColor } from "@/constants/ChildColors";
 import { useChildren } from "@/hooks/queries/useChildren";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useFamilyExpenses } from "@/hooks/useFamilyExpenses";
+import { usePullToRefresh } from "@/hooks/usePullToRefresh";
 import { useTheme } from "@/hooks/useTheme";
 import { formatMoney } from "@/lib/currency";
 import { getPeriodStart, sumByCurrency, type Period } from "@/lib/familyExpenses";
@@ -46,6 +47,7 @@ export default function FamilyExpensesScreen() {
   const { family, failed, refetching, refetch } = useFamilyExpenses(children, userId, {
     addDue: isPro,
   });
+  const pull = usePullToRefresh(refetching, refetch);
   const [period, setPeriod] = useState<Period>("month");
 
   const [view, setView] = useState<"toPay" | "paid" | "all">("toPay");
@@ -210,7 +212,7 @@ export default function FamilyExpensesScreen() {
         ListHeaderComponent={summary}
         showsVerticalScrollIndicator={false}
         refreshControl={
-          <RefreshControl refreshing={refetching} onRefresh={() => void refetch()} />
+          <RefreshControl {...pull} />
         }
         contentContainerStyle={{
           paddingHorizontal: spacing.xl,

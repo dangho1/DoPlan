@@ -5,6 +5,7 @@ import { AppText, Card, EmptyState, IconButton, Screen, ScreenHeader } from "@/c
 import { useChildren } from "@/hooks/queries/useChildren";
 import { useTodos } from "@/hooks/queries/useTodos";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { usePullToRefresh } from "@/hooks/usePullToRefresh";
 import { useTheme } from "@/hooks/useTheme";
 import { formatLocalDateKey } from "@/lib/calendar/utils";
 import { useLanguage } from "@/lib/i18n";
@@ -21,6 +22,7 @@ export function TodoPage({ onBack }: { onBack?: () => void }) {
   const { data: user } = useCurrentUser();
   const { data: children = [] } = useChildren(user?.id);
   const { todos, unavailable, isPending, isError, isRefetching, refetch } = useTodos(user?.id);
+  const pull = usePullToRefresh(isRefetching, refetch);
   const [adding, setAdding] = useState({ key: 0, visible: false });
   const groups = groupTodos(todos, formatLocalDateKey(new Date()));
   const openForm = () => setAdding(({ key }) => ({ key: key + 1, visible: true }));
@@ -48,7 +50,7 @@ export function TodoPage({ onBack }: { onBack?: () => void }) {
           alignSelf: "center",
         }}
         showsVerticalScrollIndicator={false}
-        refreshControl={<RefreshControl refreshing={isRefetching} onRefresh={() => void refetch()} />}
+        refreshControl={<RefreshControl {...pull} />}
       >
         {todos.length === 0 ? (
           unavailable ? (

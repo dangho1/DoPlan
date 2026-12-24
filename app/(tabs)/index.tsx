@@ -30,6 +30,7 @@ import { NotificationBell } from "../../components/NotificationBell";
 import { PhoneCalendarPrompt } from "../../components/PhoneCalendarPrompt";
 import { RestOfTimePrompt } from "../../components/RestOfTimePrompt";
 import { TodaySummary } from "../../components/TodaySummary";
+import { usePullToRefresh } from "@/hooks/usePullToRefresh";
 import { useFamilySearch } from "@/hooks/queries/useTodayFamily";
 
 export default function HomeScreen() {
@@ -56,6 +57,13 @@ export default function HomeScreen() {
   );
 
   const queryClient = useQueryClient();
+  const pull = usePullToRefresh(isRefetching, () => {
+    void queryClient.invalidateQueries({ queryKey: ["familyCalendar"] });
+    void queryClient.invalidateQueries({ queryKey: ["childInvites"] });
+    void queryClient.invalidateQueries({ queryKey: ["todos"] });
+    void queryClient.invalidateQueries({ queryKey: ["childGuardians"] });
+    return refetch();
+  });
 
   const displayName = profile?.first_name || profile?.display_name || "";
   const greeting = (() => {
@@ -115,14 +123,7 @@ export default function HomeScreen() {
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
-            refreshing={isRefetching}
-            onRefresh={() => {
-              void refetch();
-              void queryClient.invalidateQueries({ queryKey: ["familyCalendar"] });
-              void queryClient.invalidateQueries({ queryKey: ["childInvites"] });
-              void queryClient.invalidateQueries({ queryKey: ["todos"] });
-              void queryClient.invalidateQueries({ queryKey: ["childGuardians"] });
-            }}
+            {...pull}
             tintColor={colors.primary}
           />
         }

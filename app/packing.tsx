@@ -4,6 +4,7 @@ import { PackingSheet } from "@/components/calendar/PackingSheet";
 import { AppText, Card, EmptyState, Screen, ScreenHeader } from "@/components/ui";
 import { useKidChildIds } from "@/hooks/queries/useKids";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { usePullToRefresh } from "@/hooks/usePullToRefresh";
 import { useTheme } from "@/hooks/useTheme";
 import { useUpcomingHandovers } from "@/hooks/useUpcomingHandovers";
 import { formatMinutes, lowerFirst, parseLocalDateInput } from "@/lib/calendar/utils";
@@ -26,6 +27,7 @@ export default function PackingScreen() {
   const { children, handovers, isPending, isError, isRefetching, refetch } = useUpcomingHandovers(
     user?.id,
   );
+  const pull = usePullToRefresh(isRefetching, refetch);
   const kidOf = useKidChildIds();
   const [open, setOpen] = useState<{
     key: number;
@@ -106,7 +108,7 @@ export default function PackingScreen() {
           alignSelf: "center",
         }}
         showsVerticalScrollIndicator={false}
-        refreshControl={<RefreshControl refreshing={isRefetching} onRefresh={() => void refetch()} />}
+        refreshControl={<RefreshControl {...pull} />}
       >
         {isPending && offline ? (
           <EmptyState
