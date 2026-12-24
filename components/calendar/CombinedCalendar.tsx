@@ -147,13 +147,17 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
   const [action, setAction] = useState<CalendarAction | null>(null);
   const [searchTerm, setSearchTerm] = useState("");
 
+  const strip = useRef<MonthStripHandle>(null);
   const clearPickedDays = () => {
     setPickedRange(null);
     firstTapped.current = null;
   };
   const pickDays = (range: OverrideRange) => {
     const from = parseLocalDateInput(range.from);
-    if (from) setSelectedDate(from);
+    if (from) {
+      setSelectedDate(from);
+      strip.current?.name(from);
+    }
     setPickedRange(range);
   };
   const tapDay = (day: string) => {
@@ -195,7 +199,6 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
 
   // --- Moving around --------------------------------------------------------
 
-  const strip = useRef<MonthStripHandle>(null);
   const showMonthTitle = useRef<(month: Date) => void>(null);
   /** The month scrolled to, which need not be the one with the selected day. */
   const shownMonth = useRef(selectedDate);

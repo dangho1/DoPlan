@@ -50,10 +50,14 @@ const { Provider: OwnScroll } = (
 ).Context;
 
 const monthOf = (day: Date) => new Date(day.getFullYear(), day.getMonth(), 1);
-/** So that the middle of what is seen decides which month it is. */
-const monthAt = (offset: number) => monthOfWeek(Math.round(offset / ROW_HEIGHT) + 2);
+/** The month most of what is seen belongs to. */
+const monthAt = (offset: number) => monthOfWeek(Math.round(offset / ROW_HEIGHT) + 3);
 
-export type MonthStripHandle = { goTo: (day: Date) => void };
+export type MonthStripHandle = {
+  goTo: (day: Date) => void;
+  /** Names the month of a day that is already in sight, without moving. */
+  name: (day: Date) => void;
+};
 
 /**
  * The stripes of one day: one per child, drawn only for the hours that child is
@@ -133,9 +137,26 @@ export function MonthStrip({
     ),
   });
 
+  const show = (month: Date) => {
+    if (month.getTime() === shown.current) return;
+    shown.current = month.getTime();
+    onShowMonth(month);
+    if (settling.current) clearTimeout(settling.current);
+    settling.current = setTimeout(() => setSettled(shown.current), SETTLE_MS);
+  };
+  /** Where the list was when a day named the month; it stands until one rolls on. */
+  const namedAt = useRef<number | null>(null);
+
   useImperativeHandle(ref, () => ({
+    name: (day) => {
+      namedAt.current = offset.current;
+      show(monthOf(day));
+    },
     goTo: (day) => {
       const to = weekOf(monthOf(day)) * ROW_HEIGHT;
+      namedAt.current = null;
+      // Already there, so nothing will roll and tell which month it is.
+      if (Math.abs(to - offset.current) < 1) show(monthOf(day));
       list.current?.scrollToOffset({
         offset: to,
         animated: Math.abs(to - offset.current) <= ROLL_WEEKS * ROW_HEIGHT,
@@ -145,12 +166,9 @@ export function MonthStrip({
 
   const onScroll = ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
     offset.current = nativeEvent.contentOffset.y;
-    const month = monthAt(offset.current);
-    if (month.getTime() === shown.current) return;
-    shown.current = month.getTime();
-    onShowMonth(month);
-    if (settling.current) clearTimeout(settling.current);
-    settling.current = setTimeout(() => setSettled(shown.current), SETTLE_MS);
+    if (namedAt.current !== null && Math.abs(offset.current - namedAt.current) < ROW_HEIGHT) return;
+    namedAt.current = null;
+    show(monthAt(offset.current));
   };
 
   const dayDrag = useDayDrag({
@@ -298,10 +316,11 @@ const Week = memo(function Week({
           flex: 1,
           height: ROW_HEIGHT,
           padding: 2,
-          // A line around where one month becomes the next.
-          borderColor: colors.lineStrong,
-          borderTopWidth: day.getDate() <= 7 ? 1 : 0,
-          borderLeftWidth: isFirst && weekday > 0 ? 1 : 0,
+          // Every other month is shaded, with a line where the next one begins.
+          backgroundColor: day.getMonth() % 2 === 0 ? colors.surfaceSunken : "transparent",
+          borderColor: colors.primary,
+          borderTopWidth: day.getDate() <= 7 ? 1.5 : 0,
+          borderLeftWidth: isFirst && weekday > 0 ? 1.5 : 0,
         }}
       >
         <Pressable
@@ -323,7 +342,8 @@ const Week = memo(function Week({
             backgroundColor: isSelected
               ? colors.primary
               : inRange
-                ? colors.primarySoft
+                ? // Strong enough to stand out in a shaded month too.
+                  `${colors.primary}40`
                 : "transparent",
             borderWidth: isToday && !isSelected ? 1.5 : 0,
             borderColor: colors.primary,
@@ -350,25 +370,10 @@ const Week = memo(function Week({
             ))}
           </View>
 
-          {isFirst ? (
-            <View pointerEvents="none" style={{ position: "absolute", top: 11, left: 1 }}>
-              <AppText
-                weight="700"
-                style={{
-                  fontSize: 8,
-                  lineHeight: 10,
-                  color: isSelected ? colors.onPrimary : colors.primary,
-                }}
-              >
-                {day.toLocaleDateString(locale, { month: "short" }).replace(".", "")}
-              </AppText>
-            </View>
-          ) : null}
-
           {days.getBirthdaysForDate(day).length > 0 ? (
             <View
               pointerEvents="none"
-              style={{ position: "absolute", top: isFirst ? 23 : 11, left: 2 }}
+              style={{ position: "absolute", top: 11, left: 2 }}
             >
               <AppText style={{ fontSize: 9, lineHeight: 11 }}>🎂</AppText>
             </View>
@@ -400,7 +405,8 @@ const Week = memo(function Week({
 
           <AppText
             variant="caption"
-            weight={isSelected || isToday ? "700" : "500"}
+            numberOfLines={1}
+            weight={isSelected || isToday || isFirst ? "700" : "500"}
             style={{
               color: isSelected
                 ? colors.onPrimary
@@ -409,7 +415,9 @@ const Week = memo(function Week({
                   : colors.ink,
             }}
           >
-            {day.getDate()}
+            {isFirst
+              ? `1 ${day.toLocaleDateString(locale, { month: "short" }).replace(".", "").slice(0, 3)}`
+              : day.getDate()}
           </AppText>
 
           <View style={{ flexDirection: "row", gap: 2, height: 5, marginTop: 1 }}>
