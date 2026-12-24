@@ -355,6 +355,20 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
     };
   };
 
+  /** A change for one day, filled in with what already differs from the schedule. */
+  const changeHandoverFor = (ids: string[], day: Date) => {
+    const [first, ...others] = children.filter(
+      (child) => ids.includes(child.id) && !kidOf.includes(child.id),
+    );
+    if (!first) return undefined;
+    return () =>
+      openAction("override", {
+        child: first,
+        extraChildIds: others.map((child) => child.id),
+        date: day,
+      });
+  };
+
   const renderDay = (day: Date) => {
     const dateKey = formatLocalDateKey(day);
     const { custody, handovers } = getCustodyText(day);
@@ -371,6 +385,9 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
         custody={custody}
         handovers={handovers}
         packingFor={(ids) => (dateKey < formatLocalDateKey(new Date()) ? null : packingFor(ids, dateKey))}
+        changeHandoverFor={(ids) =>
+          dateKey < formatLocalDateKey(new Date()) ? undefined : changeHandoverFor(ids, day)
+        }
         notes={getNotesForDate(day)}
         onOpenDay={() => selectAction("day", day)}
         onOpenEvent={(event) => {
@@ -930,7 +947,7 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
 
       {packing ? (
         <PackingSheet
-          key={packing.key}
+          key={`packing-${packing.key}`}
           going={packing.going}
           day={packing.day}
           visible={packing.visible}
@@ -941,7 +958,7 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
 
       {action ? (
         <ChildCalendarSheets
-          key={action.key}
+          key={`action-${action.key}`}
           child={action.child}
           childOptions={childId && allChildren?.length ? allChildren : children}
           initialDate={action.date}

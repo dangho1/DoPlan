@@ -3710,14 +3710,16 @@ export function ChildCalendarSheets({
                 disabled={blockedByOtherRequest || !overrideReady}
                 onPress={removeCustodyOverride}
               />
-            ) : null}
-            <Button
-              label={translate("common.cancel")}
-              variant="secondary"
-              style={{ flex: 1 }}
-              disabled={overrideSaving}
-              onPress={() => setOverrideModalVisible(false)}
-            />
+            ) : (
+              // Three do not fit, and the cross at the top closes it too.
+              <Button
+                label={translate("common.cancel")}
+                variant="secondary"
+                style={{ flex: 1 }}
+                disabled={overrideSaving}
+                onPress={() => setOverrideModalVisible(false)}
+              />
+            )}
             <Button
               label={
                 asksFirst ? translate("custody.sendRequest") : translate("common.save")
