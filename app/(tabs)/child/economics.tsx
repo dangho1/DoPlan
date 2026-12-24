@@ -50,6 +50,8 @@ import {
 } from "@/lib/settleUp";
 import { payWithSwish } from "@/lib/payWithSwish";
 import { swishNumber } from "@/lib/swish";
+import { PeriodPicker, SPENT_KEYS } from "@/components/payments/PeriodPicker";
+import { getPeriodStart, type Period } from "@/lib/familyExpenses";
 import { CostSplit } from "@/components/payments/CostSplit";
 import { CurrencySheet } from "@/components/payments/CurrencySheet";
 import { PaymentActions } from "@/components/payments/PaymentActions";
@@ -94,13 +96,6 @@ interface EconomicsProps {
   onBack?: () => void;
 }
 
-const SPENT_KEYS = {
-  week: "expenses.spentWeek",
-  month: "expenses.spentMonth",
-  year: "expenses.spentYear",
-  total: "expenses.spentTotal",
-} as const;
-
 export default function Economics({ childName, childId, onBack }: EconomicsProps) {
   const { t } = useLanguage();
   const router = useRouter();
@@ -140,7 +135,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
   const { data: recurringExpenses = [] } = useRecurringExpenses(resolvedChildId);
   const saveRecurringExpense = useSaveRecurringExpense(resolvedChildId);
   const deleteRecurringExpense = useDeleteRecurringExpense(resolvedChildId);
-  const materialiseRecurring = useMaterialiseRecurringExpenses(resolvedChildId);
+  const materialiseRecurring = useMaterialiseRecurringExpenses();
   const recordSettlement = useRecordSettlement(resolvedChildId);
   const deleteSettlement = useDeleteSettlement(resolvedChildId);
   const deleteExpense = useDeleteExpense(resolvedChildId);
@@ -150,7 +145,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
 
   const currency: CurrencyCode = isCurrencyCode(child?.currency) ? child.currency : DEFAULT_CURRENCY;
 
-  const [timeFilter, setTimeFilter] = useState<"week" | "month" | "year" | "total">("month");
+  const [timeFilter, setTimeFilter] = useState<Period>("month");
   const [paidFilter, setPaidFilter] = useState<"all" | "unpaid" | "paid">("all");
   const [currencyOpen, setCurrencyOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -191,29 +186,9 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
     );
   };
 
-  const toLocalDate = (dateString: string) => new Date(`${dateString}T00:00:00`);
-
   const filteredByPeriod = useMemo(() => {
-    const now = new Date();
-    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-
-    if (timeFilter === "week") {
-      const dayOfWeek = startOfToday.getDay();
-      const mondayOffset = dayOfWeek === 0 ? 6 : dayOfWeek - 1;
-      const startOfWeek = new Date(startOfToday);
-      startOfWeek.setDate(startOfWeek.getDate() - mondayOffset);
-      return expenses.filter((expense) => toLocalDate(expense.date) >= startOfWeek);
-    }
-    if (timeFilter === "month") {
-      const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-      return expenses.filter((expense) => toLocalDate(expense.date) >= startOfMonth);
-    }
-    if (timeFilter === "year") {
-      const startOfYear = new Date(now.getFullYear(), 0, 1);
-      return expenses.filter((expense) => toLocalDate(expense.date) >= startOfYear);
-    }
-    return expenses;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const start = getPeriodStart(timeFilter, new Date());
+    return expenses.filter((expense) => expense.date >= start);
   }, [expenses, timeFilter]);
 
   const visibleExpenses = useMemo(() => {
@@ -736,18 +711,29 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
             </View>
 
             <View style={{ marginTop: spacing.lg }}>
-              <Segmented
-                options={[
-                  { value: "week", label: t("expenses.week") },
-                  { value: "month", label: t("expenses.month") },
-                  { value: "year", label: t("expenses.year") },
-                  { value: "total", label: t("expenses.allTime") },
-                ]}
-                value={timeFilter}
-                onChange={setTimeFilter}
-                compact
-              />
+              <PeriodPicker value={timeFilter} onChange={setTimeFilter} />
             </View>
+            {allChildren.length > 1 ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${t("expenses.title")}. ${t("expenses.family")}`}
+                hitSlop={8}
+                onPress={() =>
+                  router.push({ pathname: "/child/family-expenses", params: { from: "child" } })
+                }
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 4,
+                  marginTop: spacing.md,
+                }}
+              >
+                <AppText variant="footnote" weight="600" tone="primary">
+                  {t("expenses.family")}
+                </AppText>
+                <Ionicons name="chevron-forward" size={14} color={colors.primary} />
+              </Pressable>
+            ) : null}
           </Card>
 
           <Card style={{ marginBottom: spacing.lg }}>

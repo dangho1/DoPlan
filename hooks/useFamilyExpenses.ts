@@ -1,0 +1,90 @@
+import {
+  childParentsQuery,
+  expenseSettlementsQuery,
+  expensesQuery,
+  recurringExpensesQuery,
+  useMaterialiseRecurringExpenses,
+} from "@/hooks/queries/useExpenses";
+import { calculateChildBalances, findPayerId } from "@/hooks/useChildBalances";
+import { DEFAULT_CURRENCY, isCurrencyCode } from "@/lib/currency";
+import { getFamilyDebts } from "@/lib/familyExpenses";
+import { getShares } from "@/lib/settleUp";
+import type { Child } from "@/lib/types";
+import { useQueries, type UseQueryResult } from "@tanstack/react-query";
+import { useEffect, useMemo, useRef } from "react";
+
+/** All of them, or undefined until every child has answered: half a sum is wrong. */
+function combine<T>(results: UseQueryResult<T>[]) {
+  const loaded = results.flatMap(({ data }) => (data === undefined ? [] : [data]));
+  return {
+    data: loaded.length === results.length ? loaded : undefined,
+    failed: results.some(({ data, isError }) => isError && data === undefined),
+    refetching: results.some(({ isRefetching }) => isRefetching),
+    refetch: () => Promise.all(results.map(({ refetch }) => refetch())),
+  };
+}
+
+/** What every child has cost, and who owes whom for all of them together. */
+export function useFamilyExpenses(
+  children: Child[],
+  userId: string | undefined,
+  { addDue }: { addDue: boolean },
+) {
+  const ids = children.map(({ id }) => id);
+  const expenses = useQueries({ queries: ids.map((id) => expensesQuery(id)), combine });
+  const parents = useQueries({ queries: ids.map((id) => childParentsQuery(id)), combine });
+  const payments = useQueries({ queries: ids.map((id) => expenseSettlementsQuery(id)), combine });
+  const recurring = useQueries({ queries: ids.map((id) => recurringExpensesQuery(id)), combine });
+
+  // The same as when each child's page is opened.
+  const { mutate: materialise } = useMaterialiseRecurringExpenses();
+  const materialised = useRef(false);
+  const templates = recurring.data;
+  useEffect(() => {
+    if (!addDue || materialised.current || !templates?.some((list) => list.length > 0)) return;
+    materialised.current = true;
+    materialise(templates.flat());
+  }, [addDue, materialise, templates]);
+
+  const family = useMemo(() => {
+    if (!expenses.data || !parents.data || !payments.data) return undefined;
+    const [allExpenses, allParents, allPayments] = [expenses.data, parents.data, payments.data];
+    const perChild = children.map((child, index) => ({
+      childId: child.id,
+      currency: isCurrencyCode(child.currency) ? child.currency : DEFAULT_CURRENCY,
+      payments: allPayments[index],
+      debts: calculateChildBalances(allParents[index], allExpenses[index], allPayments[index]).debts,
+    }));
+    return {
+      debts: getFamilyDebts(perChild, userId),
+      expenses: children
+        .flatMap((child, index) => {
+          const memberIds = allParents[index].map((parent) => parent.user_id);
+          return allExpenses[index].map((expense) => {
+            const payerId = findPayerId(expense, allParents[index]);
+            const mine = getShares(expense, memberIds).find(({ id }) => id === userId);
+            return {
+              expense,
+              child,
+              currency: perChild[index].currency,
+              myPart: expense.amount * (mine?.part ?? 0),
+              // The same rule as on the child's page.
+              paid:
+                !!expense.paid &&
+                (expense.paid_confirmed_by === undefined ||
+                  !payerId ||
+                  expense.paid_confirmed_by === payerId),
+            };
+          });
+        })
+        .sort((a, b) => b.expense.date.localeCompare(a.expense.date)),
+    };
+  }, [children, expenses.data, parents.data, payments.data, userId]);
+
+  return {
+    family,
+    failed: expenses.failed || parents.failed || payments.failed,
+    refetching: expenses.refetching || payments.refetching,
+    refetch: () => Promise.all([expenses.refetch(), parents.refetch(), payments.refetch()]),
+  };
+}

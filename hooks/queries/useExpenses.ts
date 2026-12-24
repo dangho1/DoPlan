@@ -28,8 +28,8 @@ export function useExpenses(childId: string | undefined) {
   return useQuery(expensesQuery(childId))
 }
 
-export function useChildParents(childId: string | undefined) {
-  return useQuery({
+export const childParentsQuery = (childId: string | undefined) =>
+  queryOptions({
     queryKey: ['childParents', childId],
     queryFn: async () => {
       const { data: userChildrenData, error: userChildrenError } = await supabase
@@ -56,6 +56,9 @@ export function useChildParents(childId: string | undefined) {
     enabled: !!childId,
     staleTime: 5 * 60 * 1000,
   })
+
+export function useChildParents(childId: string | undefined) {
+  return useQuery(childParentsQuery(childId))
 }
 
 export function useSaveExpense(childId: string | undefined) {
@@ -158,8 +161,8 @@ export function useUpdateCurrency() {
 export type RecurringExpense = Tables<'recurring_expenses'>
 export type ExpenseSettlement = Tables<'expense_settlements'>
 
-export function useRecurringExpenses(childId: string | undefined) {
-  return useQuery({
+export const recurringExpensesQuery = (childId: string | undefined) =>
+  queryOptions({
     queryKey: ['recurringExpenses', childId],
     queryFn: async () => {
       const { data, error } = await supabase
@@ -175,6 +178,9 @@ export function useRecurringExpenses(childId: string | undefined) {
     enabled: !!childId,
     staleTime: 2 * 60 * 1000,
   })
+
+export function useRecurringExpenses(childId: string | undefined) {
+  return useQuery(recurringExpensesQuery(childId))
 }
 
 export function useSaveRecurringExpense(childId: string | undefined) {
@@ -251,51 +257,61 @@ export function useDeleteRecurringExpense(childId: string | undefined) {
  * Safe to call on every load: the unique index on
  * (recurring_expense_id, recurring_period) makes a repeat a no-op.
  */
-export function useMaterialiseRecurringExpenses(childId: string | undefined) {
+async function addDueExpenses(childId: string, templates: RecurringExpense[]) {
+  const now = new Date()
+  const { error: dueError } = await supabase.rpc('add_due_recurring_expenses', {
+    p_child: childId,
+    p_today: formatLocalDateKey(now),
+  })
+  if (!dueError) return
+  if (!isNotInstalled(dueError)) throw dueError
+
+  const period = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`
+
+  for (const template of templates) {
+    if (new Date(`${template.start_date}T00:00:00`) > now) continue
+    if (template.day_of_month > now.getDate()) continue
+
+    const { error } = await supabase.from('expenses').insert({
+      child_id: childId,
+      user_id: template.user_id,
+      description: template.description,
+      amount: template.amount,
+      category: template.category,
+      date: `${period.slice(0, 8)}${String(template.day_of_month).padStart(2, '0')}`,
+      payer: template.payer,
+      payer_user_id: template.payer_user_id,
+      recurring_expense_id: template.id,
+      recurring_period: period,
+      paid: false,
+    })
+
+    // 23505 = duplicate (already created this period).
+    if (error && error.code !== '23505') throw error
+  }
+}
+
+/** Adds the recurring costs that are due, for the children they belong to. */
+export function useMaterialiseRecurringExpenses() {
   const queryClient = useQueryClient()
 
   return useMutation({
     mutationFn: async (templates: RecurringExpense[]) => {
-      const now = new Date()
-      const { error: dueError } = await supabase.rpc('add_due_recurring_expenses', {
-        p_child: childId!,
-        p_today: formatLocalDateKey(now),
-      })
-      if (!dueError) return
-      if (!isNotInstalled(dueError)) throw dueError
-
-      const period = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`
-
-      for (const template of templates) {
-        if (new Date(`${template.start_date}T00:00:00`) > now) continue
-        if (template.day_of_month > now.getDate()) continue
-
-        const { error } = await supabase.from('expenses').insert({
-          child_id: childId!,
-          user_id: template.user_id,
-          description: template.description,
-          amount: template.amount,
-          category: template.category,
-          date: `${period.slice(0, 8)}${String(template.day_of_month).padStart(2, '0')}`,
-          payer: template.payer,
-          payer_user_id: template.payer_user_id,
-          recurring_expense_id: template.id,
-          recurring_period: period,
-          paid: false,
-        })
-
-        // 23505 = duplicate (already created this period).
-        if (error && error.code !== '23505') throw error
-      }
+      const childIds = [...new Set(templates.map((template) => template.child_id))]
+      await Promise.all(
+        childIds.map((id) =>
+          addDueExpenses(id, templates.filter((template) => template.child_id === id)),
+        ),
+      )
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['expenses', childId] })
+      queryClient.invalidateQueries({ queryKey: ['expenses'] })
     },
   })
 }
 
-export function useExpenseSettlements(childId: string | undefined) {
-  return useQuery({
+export const expenseSettlementsQuery = (childId: string | undefined) =>
+  queryOptions({
     queryKey: ['expenseSettlements', childId],
     queryFn: async () => {
       const load = () => supabase.from('expense_settlements').select('*')
@@ -315,6 +331,9 @@ export function useExpenseSettlements(childId: string | undefined) {
     enabled: !!childId,
     staleTime: 2 * 60 * 1000,
   })
+
+export function useExpenseSettlements(childId: string | undefined) {
+  return useQuery(expenseSettlementsQuery(childId))
 }
 
 export function useRecordSettlement(childId: string | undefined) {

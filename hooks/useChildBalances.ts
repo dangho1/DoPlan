@@ -27,18 +27,29 @@ export function findPayerId(expense: Expense, parents: readonly Parent[]): strin
   return parents.find((parent) => getParentName(parent).toLowerCase() === name)?.user_id ?? null;
 }
 
+type Payment = (typeof NO_PAYMENTS)[number];
+
+export function calculateChildBalances(
+  parents: readonly Parent[],
+  expenses: readonly Expense[],
+  payments: readonly Payment[],
+) {
+  const balances = getBalances(
+    parents.map((parent) => ({ userId: parent.user_id, name: getParentName(parent) })),
+    expenses.map((expense) => ({ ...expense, payerId: findPayerId(expense, parents) })),
+    payments,
+  );
+  return { balances, debts: getDebts(balances) };
+}
+
 /** Who owes whom for one child. */
 export function useChildBalances(childId: string | undefined) {
   const { data: parents = NO_PARENTS } = useChildParents(childId);
   const { data: expenses = NO_EXPENSES } = useExpenses(childId);
   const { data: payments = NO_PAYMENTS } = useExpenseSettlements(childId);
 
-  return useMemo(() => {
-    const balances = getBalances(
-      parents.map((parent) => ({ userId: parent.user_id, name: getParentName(parent) })),
-      expenses.map((expense) => ({ ...expense, payerId: findPayerId(expense, parents) })),
-      payments,
-    );
-    return { parents, expenses, payments, balances, debts: getDebts(balances) };
-  }, [expenses, parents, payments]);
+  return useMemo(
+    () => ({ parents, expenses, payments, ...calculateChildBalances(parents, expenses, payments) }),
+    [expenses, parents, payments],
+  );
 }
