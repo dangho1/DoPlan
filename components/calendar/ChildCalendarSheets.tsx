@@ -30,7 +30,6 @@ import {
   StyleSheet,
   Text,
   TouchableOpacity,
-  useWindowDimensions,
   View,
   type GestureResponderEvent,
 } from "react-native";
@@ -536,7 +535,6 @@ export function ChildCalendarSheets({
     // Repeating activities are stored per child.
     setNewEventRepeat("none");
   };
-  const { height: windowHeight } = useWindowDimensions();
   const todoForm = useTodoForm({
     childOptions,
     initialChildIds: [
@@ -561,6 +559,19 @@ export function ChildCalendarSheets({
     setExtraChildIds(others);
     const next = childOptions.find((item) => item.id === first);
     if (next) chooseOverrideChild(next);
+  };
+  const allChildrenChosen =
+    !(onlyMe && addEventModalVisible) && childOptions.every(({ id }) => chosenChildIds.includes(id));
+  /** Every child at once; again takes it back to one, since it is always for somebody. */
+  const toggleAllChildren = () => {
+    setOnlyMe(false);
+    if (allChildrenChosen) {
+      setExtraChildIds([]);
+      return;
+    }
+    const first = target ?? childOptions[0];
+    setExtraChildIds(childOptions.map(({ id }) => id).filter((id) => id !== first.id));
+    chooseOverrideChild(first);
   };
   // Closed for good, not switched: nothing half-written is left for next time.
   useEffect(() => {
@@ -1693,7 +1704,12 @@ export function ChildCalendarSheets({
     try {
       const { data: userData } = await supabase.auth.getUser();
       setCurrentUserId(userData?.user?.id ?? null);
-      setOverrideRequests(await fetchPendingOverrideRequests([resolvedChildId]));
+      setOverrideRequests(
+        // All children: a request can be about several, and gets one answer.
+        await fetchPendingOverrideRequests([
+          ...new Set([resolvedChildId, ...childOptions.map((option) => option.id)]),
+        ]),
+      );
     } catch (error) {
       console.error("Error fetching custody override requests:", error);
     }
@@ -1704,7 +1720,8 @@ export function ChildCalendarSheets({
     const dateKey = formatLocalDateKey(date);
     return (
       overrideRequests.find(
-        (request) => request.date.slice(0, 10) === dateKey,
+        (request) =>
+          request.child_id === resolvedChildId && request.date.slice(0, 10) === dateKey,
       ) ?? null
     );
   };
@@ -3192,7 +3209,11 @@ export function ChildCalendarSheets({
       <OverrideRequestCard
         group={group}
         mode={mine ? "outgoing" : "incoming"}
-        childName={resolvedChildName}
+        childName={group.childIds
+          .map(
+            (id) => childOptions.find((option) => option.id === id)?.name.trim() ?? resolvedChildName,
+          )
+          .join(", ")}
         requesterName={
           request.requested_by
             ? getParentNameForUser(request.requested_by)
@@ -3239,6 +3260,13 @@ export function ChildCalendarSheets({
           pointerEvents={target && !overrideReady ? "none" : "auto"}
           style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}
         >
+          {childOptions.length > 1 ? (
+            <Chip
+              label={translate("calendar.allChildren")}
+              selected={allChildrenChosen}
+              onPress={toggleAllChildren}
+            />
+          ) : null}
           {childOptions.map((option) => (
             <Chip
               key={option.id}
@@ -3282,7 +3310,10 @@ export function ChildCalendarSheets({
       }) ?? value;
     const existingOverride = severalDays || severalChildren ? null : getCustodyOverrideForDate(date);
     const pendingRequest =
-      overrideRequests.find((request) => isInRange(overrideRange, request.date)) ?? null;
+      overrideRequests.find(
+        (request) =>
+          chosenChildIds.includes(request.child_id) && isInRange(overrideRange, request.date),
+      ) ?? null;
     // The other guardian already proposed something for this day: decide on it
     // before sending a competing one.
     const blockedByOtherRequest =
@@ -3695,10 +3726,7 @@ export function ChildCalendarSheets({
         setEndTime(item.end);
       }
     }
-    if (item.location) {
-      setNewEventLocation(item.location);
-      setShowMore(true);
-    }
+    if (item.location) setNewEventLocation(item.location);
     if (target || onlyMe) return;
     if (item.childId === null) {
       toggleOnlyMe();
@@ -3718,6 +3746,21 @@ export function ChildCalendarSheets({
         day: "numeric",
         month: "short",
       }) ?? "";
+    const repeatOptions = [
+      { value: "none", label: translate("calendar.once") },
+      { value: "weekly", label: translate("calendar.everyWeek") },
+      { value: "biweekly", label: translate("calendar.biweekly") },
+      { value: "monthly", label: translate("calendar.monthly") },
+    ] as const;
+    // What is chosen under "More options" is never hidden when it is folded.
+    const chosenMore = [
+      newEventRepeat === "none"
+        ? null
+        : repeatOptions.find((option) => option.value === newEventRepeat)?.label,
+      newEventLocation.trim(),
+      newEventNotes.trim() ? `“${newEventNotes.trim()}”` : null,
+      newEventAlertMinutes === null ? null : formatAlertLabel(newEventAlertMinutes),
+    ].filter(Boolean);
     return {
       onClose: () => {
         setAddEventModalVisible(false);
@@ -3799,9 +3842,6 @@ export function ChildCalendarSheets({
         >
           <View style={{ flex: 1 }}>
             <AppText variant="callout">{translate("calendar.allDay")}</AppText>
-            <AppText variant="caption" tone="secondary">
-              {translate("calendar.allDayHint")}
-            </AppText>
           </View>
           <View
             style={{
@@ -3824,18 +3864,50 @@ export function ChildCalendarSheets({
           </View>
         </Pressable>
 
+        {!newEventAllDay ? (
+          <View style={{ flexDirection: "row", gap: 12 }}>
+            <View style={{ flex: 1 }}>
+              <TimeField
+                label={
+                  spansDays
+                    ? translate("calendar.startsOn", { date: shortDay(overrideRange.from) })
+                    : translate("activities.starts")
+                }
+                value={startTime}
+                onChange={handleStartTimeChange}
+              />
+            </View>
+            <View style={{ flex: 1 }}>
+              <TimeField
+                label={
+                  spansDays
+                    ? translate("calendar.endsOn", { date: shortDay(overrideRange.to) })
+                    : translate("activities.ends")
+                }
+                value={endTime}
+                onChange={setEndTime}
+              />
+            </View>
+          </View>
+        ) : null}
+
+        {renderMoreToggle(showMore, () => setShowMore((previous) => !previous))}
+
+        {!showMore && chosenMore.length > 0 ? (
+          <AppText variant="footnote" tone="secondary">
+            {chosenMore.join(" · ")}
+          </AppText>
+        ) : null}
+
+        {showMore ? (
+          <>
         {onlyMe ? null : (
         <>
         <AppText variant="label" tone="secondary" style={{ marginBottom: 6 }}>
           {translate("calendar.repeat")}
         </AppText>
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
-          {([
-            { value: "none", label: translate("calendar.once") },
-            { value: "weekly", label: translate("calendar.everyWeek") },
-            { value: "biweekly", label: translate("calendar.biweekly") },
-            { value: "monthly", label: translate("calendar.monthly") },
-          ] as const).map((option) => {
+          {repeatOptions.map((option) => {
             const selected = newEventRepeat === option.value;
             return (
               <Pressable
@@ -3875,38 +3947,6 @@ export function ChildCalendarSheets({
                 })}
           </AppText>
         ) : null}
-
-        {!newEventAllDay ? (
-          <View style={{ flexDirection: "row", gap: 12 }}>
-            <View style={{ flex: 1 }}>
-              <TimeField
-                label={
-                  spansDays
-                    ? translate("calendar.startsOn", { date: shortDay(overrideRange.from) })
-                    : translate("activities.starts")
-                }
-                value={startTime}
-                onChange={handleStartTimeChange}
-              />
-            </View>
-            <View style={{ flex: 1 }}>
-              <TimeField
-                label={
-                  spansDays
-                    ? translate("calendar.endsOn", { date: shortDay(overrideRange.to) })
-                    : translate("activities.ends")
-                }
-                value={endTime}
-                onChange={setEndTime}
-              />
-            </View>
-          </View>
-        ) : null}
-
-        {renderMoreToggle(showMore, () => setShowMore((previous) => !previous))}
-
-        {showMore ? (
-          <>
             <Field
               label={translate("calendar.location")}
               value={newEventLocation}
@@ -3921,9 +3961,6 @@ export function ChildCalendarSheets({
               placeholder={translate("common.optional")}
               multiline
             />
-          </>
-        ) : null}
-
         <AppText variant="label" tone="secondary" style={{ marginTop: 16, marginBottom: 6 }}>
           {translate("calendar.reminder")}
         </AppText>
@@ -3957,6 +3994,9 @@ export function ChildCalendarSheets({
                 );
               })}
             </ScrollView>
+          </>
+        ) : null}
+
         </>
       ),
     };
@@ -3969,11 +4009,10 @@ export function ChildCalendarSheets({
     subtitle: pickedDays,
     footer: todoForm.footer,
     children: (
-      // As tall as the other forms, so choosing another one moves nothing.
-      <View style={{ minHeight: windowHeight }}>
+      <>
         {renderAddChoice("todo")}
         {todoForm.body}
-      </View>
+      </>
     ),
   });
 
@@ -3999,6 +4038,13 @@ export function ChildCalendarSheets({
       <Sheet
         visible={formOpen || editEventModalVisible}
         scrollKey={lastForm.current === "edit" ? "edit" : "add"}
+        // The forms you can switch between are as tall, so that moves nothing,
+        // and neither does "More options".
+        tall={
+          lastForm.current === "todo" ||
+          (lastForm.current === "event" && !copying) ||
+          (lastForm.current === "responsibility" && overrideFromAdd)
+        }
         {...addForm}
       />
 

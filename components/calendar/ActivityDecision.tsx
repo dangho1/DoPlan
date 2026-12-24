@@ -2,11 +2,11 @@ import { Ionicons } from "@expo/vector-icons";
 import React from "react";
 import { Alert, View } from "react-native";
 import { AppText, Button } from "@/components/ui";
-import { useApproveActivity } from "@/hooks/queries/useActivities";
+import { fetchPendingTogether, useApproveActivity } from "@/hooks/queries/useActivities";
 import { useTheme } from "@/hooks/useTheme";
 import { getLocale, useLanguage } from "@/lib/i18n";
 import { supabase } from "@/lib/supabase";
-import { confirmClashes, describeClashes, fetchClashesForActivity } from "@/lib/calendar/clashesApi";
+import { confirmClashes, describeClashes, fetchClashesForActivities } from "@/lib/calendar/clashesApi";
 import { useQuery } from "@tanstack/react-query";
 
 type Props = {
@@ -87,7 +87,7 @@ export function ActivityDecision({
   // Tell whoever answers when it double-books the child (DOP-194).
   const { data: clashes = [] } = useQuery({
     queryKey: ["activityClashes", table, id],
-    queryFn: () => fetchClashesForActivity(table, id),
+    queryFn: async () => fetchClashesForActivities(table, await fetchPendingTogether(table, id)),
     enabled: isPending,
     // Holds Dates, which don't survive the JSON cache on disk.
     meta: { persist: false },

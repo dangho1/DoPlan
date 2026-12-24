@@ -15,20 +15,26 @@ import {
 import { useRespondChildInvite } from "@/hooks/queries/useChildInvites";
 import { useOverrideRequestActions } from "@/hooks/queries/useCustodyOverrideRequests";
 import { useAcceptFriendRequest, useDenyFriendRequest } from "@/hooks/queries/useFriendships";
-import { useInbox, useSendReminder } from "@/hooks/queries/useInbox";
+import {
+  countNewAnswers,
+  useAnswersSeenAt,
+  useInbox,
+  useMarkAnswersSeen,
+  useSendReminder,
+} from "@/hooks/queries/useInbox";
 import { useAnswerActivity } from "@/hooks/useAnswerActivity";
 import { useTheme } from "@/hooks/useTheme";
 import {
   canAskSomeoneElse,
   getCounteredRequest,
   getOverrideAssignee,
-  groupOverrideRequests,
   peopleToAsk,
   type OverrideRequestGroup,
 } from "@/lib/calendar/custodyRequests";
 import { getEventRange } from "@/lib/calendar/eventDays";
 import { formatLocalDateKey, nextOccurrence, parseLocalDateInput } from "@/lib/calendar/utils";
 import { getLocale, useLanguage } from "@/lib/i18n";
+import { activityKey, groupSentTogether, isNewAnswer } from "@/lib/sentTogether";
 import { getReminderStatus, type ReminderKind } from "@/lib/reminders";
 import { Ionicons } from "@expo/vector-icons";
 import { useQueryClient } from "@tanstack/react-query";
@@ -149,12 +155,7 @@ export default function InboxScreen() {
     return t(group.range.from === group.range.to ? "custody.wholeDay" : "custody.wholeDays");
   };
 
-  const answeredGroups = groupOverrideRequests(inbox.answeredDays);
-  const allDayRequests = [
-    ...calendar.incomingRequests.flatMap((group) => group.requests),
-    ...calendar.outgoingRequests.flatMap((group) => group.requests),
-    ...inbox.answeredDays,
-  ];
+  const { answered, answeredGroups, dayRequests: allDayRequests } = inbox;
   const counteredBy = (group: OverrideRequestGroup) => {
     const answered = getCounteredRequest(group.requests[0], inbox.answeredDays);
     return answered && answeredGroups.find(({ requests }) => requests.includes(answered));
@@ -218,10 +219,12 @@ export default function InboxScreen() {
   const moment = (value: Date) =>
     value.toLocaleString(getLocale(), { dateStyle: "medium", timeStyle: "short" });
   const activities = [
-    ...calendar.pendingActivities.events.map((event) => {
+    ...groupSentTogether(calendar.pendingActivities.events, activityKey).map((rows) => {
+      const [event] = rows;
       const range = getEventRange(event);
       return {
         row: event,
+        childIds: rows.map((row) => row.child_id),
         kind: "event" as const,
         table: "calendar_events" as const,
         detail:
@@ -229,10 +232,12 @@ export default function InboxScreen() {
           (range.from === range.to ? "" : ` – ${moment(new Date(event.end_time))}`),
       };
     }),
-    ...calendar.pendingActivities.series.map((series) => {
+    ...groupSentTogether(calendar.pendingActivities.series, activityKey).map((rows) => {
+      const [series] = rows;
       const next = nextOccurrence(series, () => series.start_time);
       return {
         row: series,
+        childIds: rows.map((row) => row.child_id),
         kind: "activity" as const,
         table: "recurring_activities" as const,
         detail: [
@@ -250,8 +255,8 @@ export default function InboxScreen() {
       };
     }),
   ];
-  const activityTitle = (row: { child_id: string; activity_name: string }) =>
-    [childName(row.child_id), row.activity_name].filter(Boolean).join(" · ");
+  const activityTitle = (childIds: string[], name: string) =>
+    [childNames(childIds), name].filter(Boolean).join(" · ");
 
   const yesNo = (yes: string, no: string, onYes: () => void, onNo: () => void) => (
     <>
@@ -329,10 +334,10 @@ export default function InboxScreen() {
     ...activities
       .filter(({ row }) => row.user_id !== user?.id)
       .map(
-        ({ row, kind, table, detail }): Item => ({
+        ({ row, childIds, kind, table, detail }): Item => ({
           kind,
           id: row.id,
-          title: activityTitle(row),
+          title: activityTitle(childIds, row.activity_name),
           detail,
           createdAt: row.created_at,
           who: personName(row.user_id),
@@ -412,13 +417,13 @@ export default function InboxScreen() {
     ...activities
       .filter(({ row }) => row.user_id === user?.id)
       .map(
-        ({ row, kind, detail }): Item => ({
+        ({ row, childIds, kind, detail }): Item => ({
           kind,
           id: row.id,
-          title: activityTitle(row),
+          title: activityTitle(childIds, row.activity_name),
           detail,
           createdAt: row.created_at,
-          who: othersFor([row.child_id]),
+          who: othersFor(childIds),
         }),
       ),
     ...inbox.sentInvites.map(
@@ -442,8 +447,30 @@ export default function InboxScreen() {
     ),
   ].sort(oldestFirst);
 
+  // What was new when the page was opened stays marked until it is left.
+  const { data: seenAt } = useAnswersSeenAt(user?.id);
+  const markSeen = useMarkAnswersSeen(user?.id);
+  const [seenBefore, setSeenBefore] = useState<string | null>();
+  if (seenBefore === undefined && seenAt !== undefined) setSeenBefore(seenAt);
+  const newAnswers = countNewAnswers(answered, seenAt);
+
   const tab: Tab =
-    chosenTab ?? (toAnswer.length > 0 || waiting.length === 0 ? "toAnswer" : "waiting");
+    chosenTab ??
+    (toAnswer.length > 0
+      ? "toAnswer"
+      : newAnswers > 0
+        ? "answered"
+        : waiting.length > 0
+          ? "waiting"
+          : "toAnswer");
+
+  const newestAnswer = answered[0]?.answeredAt;
+  useEffect(() => {
+    if (tab !== "answered" || !newestAnswer || seenAt === undefined) return;
+    // Stay here when nothing is new any more.
+    setChosenTab("answered");
+    if (isNewAnswer(newestAnswer, seenAt)) markSeen(newestAnswer);
+  }, [tab, newestAnswer, seenAt, markSeen]);
 
   const remind = (item: Item) =>
     sendReminder.mutate(
@@ -524,19 +551,10 @@ export default function InboxScreen() {
     );
   };
 
-  // Days answered together are one line, under the id of the first.
-  const answered = inbox.answered.filter(
-    (item) =>
-      item.kind !== "custody_day" ||
-      !answeredGroups.some(
-        (group) => group.id !== item.id && group.requests.some(({ id }) => id === item.id),
-      ),
-  );
-  const answeredTitle = (item: (typeof inbox.answered)[number]) => {
-    const group = answeredGroups.find(({ id }) => id === item.id);
-    if (item.kind === "custody_day" && group) return dayText(group).title;
+  const answeredTitle = (item: (typeof answered)[number]) => {
+    if (item.group) return dayText(item.group).title;
     const day = item.kind === "custody_day" ? parseLocalDateInput(item.subject.slice(0, 10)) : null;
-    return [childName(item.childId), day ? shortDate(day) : item.subject].filter(Boolean).join(" · ");
+    return [childNames(item.childIds), day ? shortDate(day) : item.subject].filter(Boolean).join(" · ");
   };
 
   const empty = (icon: keyof typeof Ionicons.glyphMap, title: string, message?: string) => (
@@ -566,7 +584,11 @@ export default function InboxScreen() {
           options={[
             { value: "toAnswer", label: t("inbox.toAnswer"), count: toAnswer.length },
             { value: "waiting", label: t("inbox.waiting"), count: waiting.length },
-            { value: "answered", label: t("inbox.answered") },
+            {
+              value: "answered",
+              label: t("inbox.answered"),
+              count: newAnswers || undefined,
+            },
           ]}
         />
       </View>
@@ -603,13 +625,7 @@ export default function InboxScreen() {
               : empty("checkmark-circle-outline", t("inbox.waitingEmpty"))
             : answered.length > 0
               ? answered.map((item) => {
-                  const group =
-                    item.kind === "custody_day"
-                      ? answeredGroups.find(({ id }) => id === item.id)
-                      : undefined;
-                  const countered =
-                    !!group &&
-                    allDayRequests.some((other) => getCounteredRequest(other, group.requests));
+                  const { group, countered } = item;
                   return (
                     <RequestCard
                       key={`${item.kind}-${item.id}`}
@@ -623,6 +639,7 @@ export default function InboxScreen() {
                       ]
                         .filter(Boolean)
                         .join(" · ")}
+                      isNew={seenBefore !== undefined && isNewAnswer(item.answeredAt, seenBefore)}
                       result={item.approved ? "approved" : countered ? "countered" : "declined"}
                       moreActions={
                         group && canPassOn(group) ? askSomeoneElse(group) : null
@@ -673,6 +690,7 @@ function RequestCard({
   warn = false,
   extra,
   result,
+  isNew = false,
   moreActions,
   children,
 }: {
@@ -686,6 +704,8 @@ function RequestCard({
   warn?: boolean;
   extra?: string;
   result?: "approved" | "declined" | "countered";
+  /** An answer that was not there last time. */
+  isNew?: boolean;
   moreActions?: React.ReactNode;
   children?: React.ReactNode;
 }) {
@@ -700,7 +720,7 @@ function RequestCard({
   const hasActions = React.Children.toArray(children).length > 0;
 
   return (
-    <Card>
+    <Card style={isNew ? { borderColor: colors.primary } : undefined}>
       <View style={{ flexDirection: "row", gap: spacing.md }}>
         <View
           style={{
@@ -716,7 +736,7 @@ function RequestCard({
         </View>
         <View style={{ flex: 1 }}>
           <AppText variant="caption" tone="secondary">
-            {type}
+            {isNew ? `${t("inbox.new")} · ${type}` : type}
           </AppText>
           <AppText variant="callout" weight="600">
             {title}

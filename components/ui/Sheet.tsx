@@ -5,6 +5,7 @@ import {
   Modal,
   Platform,
   Pressable,
+  useWindowDimensions,
   View,
   type StyleProp,
   type ViewStyle,
@@ -28,6 +29,8 @@ interface SheetProps {
   scroll?: boolean;
   /** Change it when the content becomes something else, to start at the top. */
   scrollKey?: string;
+  /** As tall as a sheet can be, whatever is in it. */
+  tall?: boolean;
   contentStyle?: StyleProp<ViewStyle>;
 }
 
@@ -46,10 +49,12 @@ export function Sheet({
   footer,
   scroll = true,
   scrollKey,
+  tall = false,
   contentStyle,
 }: SheetProps) {
   const { colors, radius, spacing } = useTheme();
   const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
 
   return (
     <Modal
@@ -146,7 +151,7 @@ export function Sheet({
             {scroll ? (
               <KeyboardAwareScrollView
                 key={scrollKey}
-                style={{ flexShrink: 1 }}
+                style={{ flexShrink: 1, height: tall ? windowHeight : undefined }}
                 disableScrollOnKeyboardHide={!!doneLabel}
                 keyboardShouldPersistTaps="handled"
                 keyboardDismissMode="interactive"

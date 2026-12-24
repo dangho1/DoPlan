@@ -91,7 +91,6 @@ export function groupOverrideRequests(
           request.created_at,
           request.requested_by,
           request.status,
-          request.reviewed_at ?? null,
           request.is_removal,
           request.assigned_user_id,
           request.assigned_label,

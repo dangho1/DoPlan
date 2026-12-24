@@ -4,7 +4,8 @@
 --
 -- Rows from the same statement share `created_at`, and rows answered in the
 -- same statement share `reviewed_at`. Only the first day of such a group sends
--- a push, and it names the first and the last day.
+-- a push, and it names the first and the last day. Whoever asked is told both
+-- when it is approved and when it is declined, and by whom.
 --
 -- Replaces three functions from push_language.sql: run this again after
 -- re-running that file. No tables or columns change.
@@ -14,7 +15,7 @@
 begin;
 
 -- ---------------------------------------------------------------------------
--- Asked, and declined
+-- Asked, and answered: whoever asked is told, whatever the answer is
 -- ---------------------------------------------------------------------------
 
 create or replace function public.notify_on_custody_override_request()
@@ -26,6 +27,7 @@ as $$
 declare
     recipients uuid[];
     child_name text;
+    reviewer text;
     first_day date;
     last_day date;
     days_en text;
@@ -72,17 +74,20 @@ begin
                    coalesce(child_name, 'ditt barn'), days_sv),
             jsonb_build_object('target', 'child', 'childId', new.child_id)
         );
-    elsif old.status = 'pending'
-          and (new.status = 'rejected' or (new.status = 'approved' and new.is_removal)) then
+    elsif old.status = 'pending' and new.status in ('approved', 'rejected') then
+        select nullif(trim(display_name), '') into reviewer
+          from public.user_profiles where user_id = new.reviewed_by;
+
         perform public.send_translated_push(
             array[new.requested_by],
-            case when new.status = 'rejected' then 'Day change declined' else 'Day change approved' end,
-            format('Your request for %s on %s was %s',
-                   coalesce(child_name, 'your child'), days_en, new.status),
-            case when new.status = 'rejected' then 'Ändringen avslogs' else 'Ändringen godkändes' end,
-            format('Din förfrågan för %s den %s har %s',
-                   coalesce(child_name, 'ditt barn'), days_sv,
-                   case when new.status = 'rejected' then 'avslagits' else 'godkänts' end),
+            format(case when new.status = 'approved' then '%s approved your request'
+                        else '%s declined your request' end,
+                   coalesce(reviewer, 'Your co-parent')),
+            format('%s · %s', coalesce(child_name, 'Your child'), days_en),
+            format(case when new.status = 'approved' then '%s godkände din förfrågan'
+                        else '%s avslog din förfrågan' end,
+                   coalesce(reviewer, 'Din medförälder')),
+            format('%s · %s', coalesce(child_name, 'Ditt barn'), days_sv),
             jsonb_build_object('target', 'child', 'childId', new.child_id)
         );
     end if;
@@ -107,6 +112,7 @@ declare
     recipients uuid[];
     child_name text;
     actor uuid := coalesce(auth.uid(), new.created_by);
+    approved boolean;
     first_day date;
     last_day date;
     days_en text;
@@ -128,7 +134,8 @@ begin
        and this.status = 'approved'
        and this.reviewed_at = now();
 
-    if first_day is null then
+    approved := first_day is not null;
+    if not approved then
         first_day := new.date;
         last_day := new.date;
     end if;
@@ -147,7 +154,9 @@ begin
       into recipients
       from public.user_children
      where child_id = new.child_id
-       and user_id <> coalesce(actor, '00000000-0000-0000-0000-000000000000'::uuid);
+       and user_id <> coalesce(actor, '00000000-0000-0000-0000-000000000000'::uuid)
+       -- Whoever asked gets the answer to the request instead.
+       and not (approved and user_id is not distinct from new.created_by);
 
     select name into child_name from public.children where id = new.child_id;
 

@@ -5,23 +5,103 @@ import { useChildren } from "@/hooks/queries/useChildren";
 import { useFriendRequests, useSentRequests } from "@/hooks/queries/useFriendships";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import type { ReminderKind } from "@/lib/reminders";
+import {
+  getCounteredRequest,
+  groupOverrideRequests,
+  type OverrideRequestGroup,
+} from "@/lib/calendar/custodyRequests";
+import { activityKey, groupSentTogether, isNewAnswer } from "@/lib/sentTogether";
 import { supabase } from "@/lib/supabase";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback } from "react";
 
 /** How long an answer stays in the list. */
 const ANSWERED_DAYS = 14;
 
-/** What the bell counts: everything only this user can answer. */
-export function useInboxCount(): number {
+/** What the bell counts: what only this user can answer, and answers not seen yet. */
+export function useInboxCount(): { toAnswer: number; newAnswers: number } {
   const { data: user } = useCurrentUser();
   const { data: children = [] } = useChildren(user?.id);
-  const { toAnswer } = useCalendarInbox(
-    children.map((child) => child.id),
-    user?.id,
-  );
+  const childIds = children.map((child) => child.id);
+  const calendar = useCalendarInbox(childIds, user?.id);
+  const { answered } = useAnswers(user?.id, childIds, calendar);
+  const { data: seenAt } = useAnswersSeenAt(user?.id);
   const { data: invites = [] } = useMyChildInvites();
   const { data: friends = [] } = useFriendRequests(user?.id);
-  return toAnswer + invites.length + friends.length;
+  return {
+    toAnswer: calendar.toAnswer + invites.length + friends.length,
+    newAnswers: countNewAnswers(answered, seenAt),
+  };
+}
+
+/** Another time back already counts as something to answer. */
+export const countNewAnswers = (
+  answered: readonly AnsweredRequest[],
+  seenAt: string | null | undefined,
+) =>
+  // Undefined while it is read from the phone.
+  seenAt === undefined
+    ? 0
+    : answered.filter((item) => !item.countered && isNewAnswer(item.answeredAt, seenAt)).length;
+
+const seenKey = (userId: string) => `doplan-answers-seen-${userId}`;
+
+/** The newest answer that was there when the answers were last looked at. */
+export function useAnswersSeenAt(userId: string | undefined) {
+  return useQuery({
+    queryKey: ["answersSeenAt", userId],
+    queryFn: () => AsyncStorage.getItem(seenKey(userId!)),
+    enabled: !!userId,
+    networkMode: "always",
+    staleTime: Infinity,
+  });
+}
+
+export function useMarkAnswersSeen(userId: string | undefined) {
+  const queryClient = useQueryClient();
+  return useCallback(
+    (seenAt: string) => {
+      if (!userId) return;
+      queryClient.setQueryData(["answersSeenAt", userId], seenAt);
+      void AsyncStorage.setItem(seenKey(userId), seenAt);
+    },
+    [queryClient, userId],
+  );
+}
+
+/** What others answered this user: one per question, however many days or children. */
+function useAnswers(
+  userId: string | undefined,
+  childIds: readonly string[],
+  calendar: ReturnType<typeof useCalendarInbox>,
+) {
+  /** Every answered day change for the children, also those others sent. */
+  const { data: answeredDays = [] } = useAnsweredOverrideRequests(childIds, ANSWERED_DAYS);
+  const { data: rows = [] } = useAnsweredRequests(userId);
+  const answeredGroups = groupOverrideRequests(answeredDays);
+  const dayRequests = [
+    ...calendar.incomingRequests.flatMap((group) => group.requests),
+    ...calendar.outgoingRequests.flatMap((group) => group.requests),
+    ...answeredDays,
+  ];
+
+  const answered = rows.flatMap((item): AnsweredRequest[] => {
+    if (item.kind !== "custody_day") return [item];
+    const group = answeredGroups.find(({ requests }) => requests.some(({ id }) => id === item.id));
+    if (!group) return [item];
+    // Shown where its latest answer is.
+    if (rows.find((row) => group.requests.some(({ id }) => id === row.id)) !== item) return [];
+    return [
+      {
+        ...item,
+        childIds: group.childIds,
+        group,
+        countered: dayRequests.some((other) => getCounteredRequest(other, group.requests)),
+      },
+    ];
+  });
+  return { answered, answeredDays, answeredGroups, dayRequests };
 }
 
 /** Everything the notifications page lists, for all children. */
@@ -30,13 +110,12 @@ export function useInbox() {
   const { data: children = [] } = useChildren(user?.id);
   const childIds = children.map((child) => child.id);
   const calendar = useCalendarInbox(childIds, user?.id);
-  const { data: answeredDays = [] } = useAnsweredOverrideRequests(childIds, ANSWERED_DAYS);
+  const answers = useAnswers(user?.id, childIds, calendar);
   const { data: guardians = {} } = useChildGuardians(childIds);
   const { data: invites = [] } = useMyChildInvites();
   const { data: friendRequests = [] } = useFriendRequests(user?.id);
   const { data: sentFriendRequests = [] } = useSentRequests(user?.id);
   const { data: sentInvites = [] } = useSentChildInvites(user?.id);
-  const { data: answered = [] } = useAnsweredRequests(user?.id);
   const { data: reminders = {} } = useRequestReminders(user?.id);
 
   return {
@@ -48,9 +127,7 @@ export function useInbox() {
     friendRequests,
     sentFriendRequests,
     sentInvites,
-    answered,
-    /** Every answered day change for the children, also those others sent. */
-    answeredDays,
+    ...answers,
     reminders,
   };
 }
@@ -76,12 +153,16 @@ function useSentChildInvites(userId: string | undefined) {
 export type AnsweredRequest = {
   kind: ReminderKind;
   id: string;
-  childId: string | null;
+  childIds: string[];
   /** The activity's name, the day (YYYY-MM-DD) or the invited address. */
   subject: string;
   approved: boolean;
   answeredBy: string | null;
   answeredAt: string;
+  /** The days it is about, for a change of responsibility. */
+  group?: OverrideRequestGroup;
+  /** Another time was suggested back. */
+  countered?: boolean;
 };
 
 /** What others lately answered this user, newest first. */
@@ -92,7 +173,8 @@ function useAnsweredRequests(userId: string | undefined) {
       const since = new Date();
       since.setDate(since.getDate() - ANSWERED_DAYS);
       const from = since.toISOString();
-      const activityColumns = "id, child_id, activity_name, approval_status, decided_by, decided_at";
+      const activityColumns =
+        "id, child_id, user_id, created_at, start_time, activity_name, approval_status, decided_by, decided_at";
 
       const [days, schedules, events, series, invites] = await Promise.all([
         supabase
@@ -132,14 +214,23 @@ function useAnsweredRequests(userId: string | undefined) {
 
       const activity =
         (kind: "event" | "activity") =>
-        (row: NonNullable<typeof events.data>[number]): AnsweredRequest => ({
-          kind,
-          id: row.id,
-          childId: row.child_id,
-          subject: row.activity_name ?? "",
-          approved: row.approval_status === "approved",
-          answeredBy: row.decided_by,
-          answeredAt: row.decided_at ?? "",
+        (rows: NonNullable<typeof events.data>): AnsweredRequest => {
+          const [row] = rows;
+          return {
+            kind,
+            id: row.id,
+            childIds: rows.flatMap(({ child_id }) => child_id ?? []),
+            subject: row.activity_name ?? "",
+            approved: row.approval_status === "approved",
+            answeredBy: row.decided_by,
+            answeredAt: row.decided_at ?? "",
+          };
+        };
+      // Answered differently for different children is shown as it is.
+      const together = (rows: NonNullable<typeof events.data>) =>
+        groupSentTogether(rows, (row) => {
+          const key = activityKey(row);
+          return key && `${row.approval_status} ${key}`;
         });
 
       return [
@@ -147,7 +238,7 @@ function useAnsweredRequests(userId: string | undefined) {
           (row): AnsweredRequest => ({
             kind: "custody_day",
             id: row.id,
-            childId: row.child_id,
+            childIds: row.child_id ? [row.child_id] : [],
             subject: row.date,
             approved: row.status === "approved",
             answeredBy: row.reviewed_by,
@@ -158,20 +249,20 @@ function useAnsweredRequests(userId: string | undefined) {
           (row): AnsweredRequest => ({
             kind: "custody_schedule",
             id: row.id,
-            childId: row.child_id,
+            childIds: row.child_id ? [row.child_id] : [],
             subject: "",
             approved: row.status === "approved",
             answeredBy: null,
             answeredAt: row.reviewed_at ?? "",
           }),
         ),
-        ...(events.data ?? []).map(activity("event")),
-        ...(series.data ?? []).map(activity("activity")),
+        ...together(events.data ?? []).map(activity("event")),
+        ...together(series.data ?? []).map(activity("activity")),
         ...(invites.data ?? []).map(
           (row): AnsweredRequest => ({
             kind: "child_invite",
             id: row.id,
-            childId: row.child_id,
+            childIds: row.child_id ? [row.child_id] : [],
             subject: row.email,
             approved: row.status === "accepted",
             answeredBy: row.invited_user_id,

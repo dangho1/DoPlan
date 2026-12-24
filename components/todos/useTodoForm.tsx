@@ -77,6 +77,7 @@ export function useTodoForm({
     ...(offerPersonal ? [{ id: PERSONAL_ID, name: t("personal.me") }] : []),
   ];
   const childIds = !todo && options.length === 1 ? [options[0].id] : pickedIds;
+  const allPicked = options.every(({ id }) => childIds.includes(id));
   // What only concerns yourself does not depend on who has the child.
   const onlyMine = childIds.length === 1 && childIds[0] === PERSONAL_ID;
   const { data: guardians } = useChildGuardians(childOptions.map((child) => child.id));
@@ -215,6 +216,11 @@ export function useTodoForm({
               {t("todo.forWhom")}
             </AppText>
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
+              <Chip
+                label={t("calendar.allChildren")}
+                selected={allPicked}
+                onPress={() => setPickedIds(allPicked ? [] : options.map(({ id }) => id))}
+              />
               {options.map((child) => (
                 <Chip
                   key={child.id}

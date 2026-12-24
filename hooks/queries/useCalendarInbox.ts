@@ -3,6 +3,7 @@ import {
   requestsAwaitingMe,
   requestsSentByMe,
 } from '@/lib/calendar/custodyRequests'
+import { activityKey, groupSentTogether } from '@/lib/sentTogether'
 import { useCustodyOverrideRequests } from './useCustodyOverrideRequests'
 import { useCustodyScheduleProposals } from './useCustodyScheduleProposals'
 import { usePendingActivities } from './usePendingActivities'
@@ -21,7 +22,10 @@ export function useCalendarInbox(childIds: readonly string[], userId: string | u
   // Several days or children asked for together are one thing to answer.
   const incomingRequests = groupOverrideRequests(requestsAwaitingMe(requests, userId))
   const outgoingRequests = groupOverrideRequests(requestsSentByMe(requests, userId))
-  const pendingItems = [...pendingActivities.events, ...pendingActivities.series]
+  // One per question: the same activity for several children counts once.
+  const pendingItems = [pendingActivities.events, pendingActivities.series].flatMap((rows) =>
+    groupSentTogether<(typeof rows)[number]>(rows, activityKey).map(([first]) => first),
+  )
   const myPendingItems = pendingItems.filter((item) => item.user_id === userId).length
 
   return {

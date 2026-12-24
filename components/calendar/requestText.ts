@@ -1,4 +1,3 @@
-import { formatDateRange } from "@/components/ui";
 import type { OverrideRequestGroup } from "@/lib/calendar/custodyRequests";
 import { parseLocalDateInput } from "@/lib/calendar/utils";
 import { getLocale } from "@/lib/i18n";
@@ -9,6 +8,17 @@ export const shortDay = (value: string) =>
     day: "numeric",
     month: "short",
   }) ?? value;
+
+const plainDay = (value: string) => {
+  const date = parseLocalDateInput(value);
+  if (!date) return value;
+  const thisYear = date.getFullYear() === new Date().getFullYear();
+  return date.toLocaleDateString(getLocale(), {
+    day: "numeric",
+    month: "short",
+    ...(thisYear ? null : { year: "numeric" }),
+  });
+};
 
 /**
  * Which days a request is about. Over several days the times belong to the
@@ -21,7 +31,7 @@ export function describeRequestDays({ range, times }: OverrideRequestGroup) {
   return {
     days: times
       ? `${shortDay(range.from)} ${times.start} – ${shortDay(range.to)} ${times.end}`
-      : formatDateRange(range),
+      : `${plainDay(range.from)} – ${plainDay(range.to)}`,
     times: null,
   };
 }

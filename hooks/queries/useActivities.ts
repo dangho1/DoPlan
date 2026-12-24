@@ -96,6 +96,34 @@ export function useToggleActivity(childId: string | undefined) {
   })
 }
 
+/**
+ * This activity and the ones added together with it for other children, as far
+ * as they still wait for an answer. One question gets one answer.
+ */
+export async function fetchPendingTogether(
+  table: 'calendar_events' | 'recurring_activities',
+  id: string,
+): Promise<string[]> {
+  const { data: row, error } = await supabase
+    .from(table)
+    .select('created_at, user_id, activity_name, start_time')
+    .eq('id', id)
+    .maybeSingle()
+  if (error) throw error
+  if (!row?.created_at || !row.user_id || !row.activity_name) return [id]
+
+  const { data, error: togetherError } = await supabase
+    .from(table)
+    .select('id')
+    .eq('created_at', row.created_at)
+    .eq('user_id', row.user_id)
+    .eq('activity_name', row.activity_name)
+    .eq('start_time', row.start_time)
+    .eq('approval_status', 'pending')
+  if (togetherError) throw togetherError
+  return data.length > 0 ? data.map((other) => other.id) : [id]
+}
+
 export function useApproveActivity() {
   const queryClient = useQueryClient()
 
@@ -110,15 +138,15 @@ export function useApproveActivity() {
       /** A pending activity can be approved or declined (DOP-189). */
       decision?: 'approved' | 'declined'
     }) => {
-      const { error } = await supabase
+      const { data, error } = await supabase
         .from(table)
         .update({ approval_status: decision })
-        .eq('id', id)
+        .in('id', await fetchPendingTogether(table, id))
         .eq('approval_status', 'pending')
         .select('id')
-        .single()
 
       if (error) throw error
+      if (data.length === 0) throw new Error('activity-already-decided')
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['activities'] })

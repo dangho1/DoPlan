@@ -90,6 +90,14 @@ export function confirmClashes(clashes: Clash[], goAheadLabel: string): Promise<
   });
 }
 
+/** The same for activities added together for several children. */
+export async function fetchClashesForActivities(
+  table: "calendar_events" | "recurring_activities",
+  ids: readonly string[],
+): Promise<Clash[]> {
+  return (await Promise.all(ids.map((id) => fetchClashesForActivity(table, id)))).flat();
+}
+
 /**
  * Clashes for an activity that already exists, e.g. one waiting for the other
  * guardian's approval: looks it up, then checks it like a new one.
