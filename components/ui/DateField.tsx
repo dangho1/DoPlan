@@ -59,6 +59,8 @@ interface DateFieldProps {
   maximumDate?: Date;
   minimumDate?: Date;
   hint?: string;
+  /** "24 dec. 2026", where there is little room. */
+  short?: boolean;
   /** Calendar grid (default) or day/month/year scroll wheels. */
   mode?: "calendar" | "wheels";
 }
@@ -74,6 +76,7 @@ export function DateField({
   maximumDate,
   minimumDate,
   hint,
+  short = false,
   mode = "calendar",
 }: DateFieldProps) {
   const { colors, radius, spacing } = useTheme();
@@ -170,7 +173,15 @@ export function DateField({
           style={{ flex: 1 }}
           numberOfLines={1}
         >
-          {selected ? formatDateLong(selected) : placeholder}
+          {!selected
+            ? placeholder
+            : short
+              ? selected.toLocaleDateString(getLocale(), {
+                  year: "numeric",
+                  month: "short",
+                  day: "numeric",
+                })
+              : formatDateLong(selected)}
         </AppText>
         <Ionicons name="chevron-down" size={16} color={colors.inkTertiary} />
       </Pressable>

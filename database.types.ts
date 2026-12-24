@@ -1292,6 +1292,9 @@ export type Database = {
       }
       recurring_expenses: {
         Row: {
+          added_until: string | null
+          interval_count: number
+          interval_unit: string
           amount: number
           category: string
           child_id: string
@@ -1307,6 +1310,9 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          added_until?: string | null
+          interval_count?: number
+          interval_unit?: string
           amount: number
           category?: string
           child_id: string
@@ -1321,6 +1327,9 @@ export type Database = {
           user_id: string
         }
         Update: {
+          added_until?: string | null
+          interval_count?: number
+          interval_unit?: string
           amount?: number
           category?: string
           child_id?: string
@@ -1757,6 +1766,10 @@ export type Database = {
       }
     }
     Functions: {
+      add_due_recurring_expenses: {
+        Args: { p_child: string; p_today: string }
+        Returns: number
+      }
       accept_friend_request: {
         Args: { friendship_uuid: string }
         Returns: Json

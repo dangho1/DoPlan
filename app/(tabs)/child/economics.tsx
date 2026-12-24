@@ -1,6 +1,14 @@
 import { WaitingRows } from "@/components/WaitingRows";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { getLocale, translate, useLanguage } from "@/lib/i18n";
+import {
+  COMMON_INTERVALS,
+  getInterval,
+  getNextDue,
+  INTERVAL_UNITS,
+  sameInterval,
+  type Interval,
+} from "@/lib/recurringExpenses";
 import { useTheme } from "@/hooks/useTheme";
 import { useChild, useChildren } from "@/hooks/queries/useChildren";
 import {
@@ -62,6 +70,8 @@ import {
   Card,
   Chip,
   DateField,
+  formatDateInput,
+  parseDateInput,
   EmptyState,
   ErrorState,
   Field,
@@ -174,8 +184,11 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
   const [recurringOpen, setRecurringOpen] = useState(false);
   const [recDescription, setRecDescription] = useState("");
   const [recAmount, setRecAmount] = useState("");
-  const [recDay, setRecDay] = useState("1");
-  const [recCategory, setRecCategory] = useState<string>("other");
+  const [recStart, setRecStart] = useState(() => formatDateInput(new Date()));
+  const [recInterval, setRecInterval] = useState<Interval>({ unit: "month", count: 1 });
+  /** Text while it is typed; null for one of the usual intervals. */
+  const [recCount, setRecCount] = useState<string | null>(null);
+  const [recPayerId, setRecPayerId] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
   const parentNames = parents.map((parent) => getParentName(parent));
@@ -568,6 +581,29 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
       },
     ]);
 
+  const recPayer =
+    parents.find((parent) => parent.user_id === (recPayerId ?? userId)) ?? parents[0];
+
+  const intervalText = ({ unit, count }: Interval) =>
+    count === 1
+      ? t(`expenses.every.${unit}`)
+      : unit === "week" && count === 2
+        ? t("expenses.everyOtherWeek")
+        : t(`expenses.everyMany.${unit}`, { count: String(count) });
+
+  const recurringText = (template: (typeof recurringExpenses)[number]) => {
+    const next = parseDateInput(getNextDue(template, formatDateInput(new Date())));
+    return [
+      formatCurrency(template.amount),
+      intervalText(getInterval(template)),
+      next && t("expenses.nextDue", {
+        date: next.toLocaleDateString(getLocale(), { day: "numeric", month: "short" }),
+      }),
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  };
+
   const saveRecurring = () => {
     if (!recDescription.trim()) {
       Alert.alert(t("expenses.recurringNameTitle"), t("expenses.recurringNameBody"));
@@ -578,9 +614,9 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
       Alert.alert(t("expenses.checkAmount"), t("expenses.needAmount"));
       return;
     }
-    const day = Number.parseInt(recDay, 10);
-    if (!Number.isFinite(day) || day < 1 || day > 28) {
-      Alert.alert(t("expenses.checkDay"), t("expenses.checkDayBody"));
+    const count = recCount === null ? recInterval.count : Number(recCount);
+    if (!Number.isInteger(count) || count < 1 || count > 99) {
+      Alert.alert(t("expenses.howOften"), t("expenses.checkInterval"));
       return;
     }
     if (!userId) return;
@@ -590,11 +626,12 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
         template: {
           description: recDescription.trim(),
           amount,
-          category: recCategory,
-          payer: payer || parentNames[0] || t("child.guardian"),
-          payer_user_id: payerUserId ?? parents[0]?.user_id ?? null,
-          day_of_month: day,
-          start_date: new Date().toISOString().split("T")[0],
+          payer: recPayer ? getParentName(recPayer) : t("child.guardian"),
+          payer_user_id: recPayer?.user_id ?? null,
+          day_of_month: Math.min(Number(recStart.slice(8)), 28),
+          start_date: recStart,
+          interval_unit: recInterval.unit,
+          interval_count: count,
         },
         userId,
       },
@@ -602,11 +639,17 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
         onSuccess: () => {
           setRecDescription("");
           setRecAmount("");
-          setRecDay("1");
-          setRecCategory("other");
+          setRecStart(formatDateInput(new Date()));
+          setRecInterval({ unit: "month", count: 1 });
+          setRecCount(null);
+          // The first time may already be here.
+          materialisedRef.current = false;
         },
-        onError: () =>
-          Alert.alert(t("common.saveFailed"), t("common.tryAgain")),
+        onError: (error) =>
+          Alert.alert(
+            t("common.saveFailed"),
+            t(isNotInstalled(error) ? "expenses.intervalNotReady" : "common.tryAgain"),
+          ),
       },
     );
   };
@@ -1012,7 +1055,13 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
                         month: "short",
                         day: "numeric",
                       })}{" "}
-                      · {expense.payer} · {shareText(expense) ?? categoryLabel(expense.category)}
+                      · {[
+                        expense.payer,
+                        shareText(expense) ??
+                          (expense.category === "other" ? null : categoryLabel(expense.category)),
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
                     </AppText>
                   </View>
 
@@ -1351,11 +1400,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
               <View style={{ flex: 1 }}>
                 <AppText variant="callout">{template.description}</AppText>
                 <AppText variant="caption" tone="secondary">
-                  {t("expenses.recurringLine", {
-                    category: categoryLabel(template.category),
-                    day: `${template.day_of_month}`,
-                    amount: formatCurrency(template.amount),
-                  })}
+                  {recurringText(template)}
                 </AppText>
               </View>
               <Pressable
@@ -1395,40 +1440,92 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
             />
           </View>
           <View style={{ flex: 1 }}>
-            <Field
-              label={t("expenses.dayOfMonth")}
-              value={recDay}
-              onChangeText={setRecDay}
-              keyboardType="number-pad"
-              placeholder="1"
+            <DateField
+              label={t("expenses.firstTime")}
+              value={recStart}
+              onChange={setRecStart}
+              short
             />
           </View>
         </View>
+        <AppText variant="label" tone="secondary" style={{ marginBottom: 6 }}>
+          {t("expenses.howOften")}
+        </AppText>
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
-          {EXPENSE_CATEGORIES.map((option) => {
-            const selected = recCategory === option.value;
-            return (
-              <Pressable
-                key={option.value}
-                accessibilityRole="button"
-                accessibilityState={{ selected }}
-                onPress={() => setRecCategory(option.value)}
-                style={{
-                  paddingHorizontal: spacing.md,
-                  paddingVertical: 8,
-                  borderRadius: radius.pill,
-                  borderWidth: 1,
-                  borderColor: selected ? colors.primary : colors.line,
-                  backgroundColor: selected ? colors.primarySoft : colors.surface,
-                }}
-              >
-                <AppText variant="caption" tone={selected ? "primary" : "secondary"}>
-                  {t(option.labelKey)}
-                </AppText>
-              </Pressable>
-            );
-          })}
+          {COMMON_INTERVALS.map((interval) => (
+            <Chip
+              key={`${interval.unit}-${interval.count}`}
+              label={intervalText(interval)}
+              selected={recCount === null && sameInterval(interval, recInterval)}
+              onPress={() => {
+                setRecInterval(interval);
+                setRecCount(null);
+              }}
+            />
+          ))}
+          <Chip
+            label={t("payments.other")}
+            selected={recCount !== null}
+            onPress={() => setRecCount(recCount ?? String(Math.max(2, recInterval.count)))}
+          />
         </View>
+        {recCount !== null ? (
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: spacing.sm,
+              marginTop: spacing.md,
+            }}
+          >
+            <AppText variant="callout">{t("expenses.everyNth")}</AppText>
+            <View style={{ width: 64 }}>
+              <Field
+                accessibilityLabel={t("expenses.howOften")}
+                value={recCount}
+                onChangeText={setRecCount}
+                keyboardType="number-pad"
+                maxLength={2}
+                selectTextOnFocus
+                containerStyle={{ marginBottom: 0 }}
+              />
+            </View>
+            {t("expenses.everyNthEnd") ? (
+              <AppText variant="callout">{t("expenses.everyNthEnd")}</AppText>
+            ) : null}
+            <View style={{ flex: 1 }}>
+              <Segmented
+                value={recInterval.unit}
+                onChange={(unit) => setRecInterval({ ...recInterval, unit })}
+                options={INTERVAL_UNITS.map((unit) => ({
+                  value: unit,
+                  label: t(`expenses.unit.${unit}`),
+                }))}
+              />
+            </View>
+          </View>
+        ) : null}
+        {parents.length > 1 ? (
+          <>
+            <AppText
+              variant="label"
+              tone="secondary"
+              style={{ marginTop: spacing.lg, marginBottom: 6 }}
+            >
+              {t("expenses.whoPays")}
+            </AppText>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
+              {parents.map((parent) => (
+                <Chip
+                  key={parent.user_id}
+                  label={getParentName(parent)}
+                  selected={parent.user_id === recPayer?.user_id}
+                  onPress={() => setRecPayerId(parent.user_id)}
+                />
+              ))}
+            </View>
+          </>
+        ) : null}
         <Button
           label={t("expenses.recurringAdd")}
           variant="secondary"

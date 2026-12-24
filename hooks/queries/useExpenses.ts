@@ -1,3 +1,4 @@
+import { formatLocalDateKey } from '@/lib/calendar/utils'
 import { supabase } from '@/lib/supabase'
 import type { Expense, ExpenseInsert, UserProfile } from '@/lib/types'
 import type { Database, Tables } from '@/database.types'
@@ -186,14 +187,19 @@ export function useSaveRecurringExpense(childId: string | undefined) {
     }: {
       template: Omit<
         RecurringExpense,
-        'id' | 'created_at' | 'child_id' | 'user_id' | 'is_active'
+        'id' | 'created_at' | 'child_id' | 'user_id' | 'is_active' | 'category' | 'added_until'
       >
       userId: string
     }) => {
-      const { error } = await supabase.from('recurring_expenses').insert([
-        { ...template, child_id: childId!, user_id: userId, is_active: true },
-      ])
-
+      const { interval_unit, interval_count, ...rest } = template
+      const row = { ...rest, child_id: childId!, user_id: userId, is_active: true }
+      let { error } = await supabase
+        .from('recurring_expenses')
+        .insert([{ ...row, interval_unit, interval_count }])
+      // Once a month also works before recurring_expense_intervals.sql has been run.
+      if (isNotInstalled(error) && interval_unit === 'month' && interval_count === 1) {
+        ;({ error } = await supabase.from('recurring_expenses').insert([row]))
+      }
       if (error) throw error
     },
     onSuccess: () => {
@@ -222,7 +228,8 @@ export function useDeleteRecurringExpense(childId: string | undefined) {
 }
 
 /**
- * Create this month's expense row for every active template that is due.
+ * Adds what has become due since last time. Before recurring_expense_intervals.sql
+ * has been run: this month's expense row for every active template that is due.
  * Safe to call on every load: the unique index on
  * (recurring_expense_id, recurring_period) makes a repeat a no-op.
  */
@@ -232,6 +239,13 @@ export function useMaterialiseRecurringExpenses(childId: string | undefined) {
   return useMutation({
     mutationFn: async (templates: RecurringExpense[]) => {
       const now = new Date()
+      const { error: dueError } = await supabase.rpc('add_due_recurring_expenses', {
+        p_child: childId!,
+        p_today: formatLocalDateKey(now),
+      })
+      if (!dueError) return
+      if (!isNotInstalled(dueError)) throw dueError
+
       const period = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`
 
       for (const template of templates) {
