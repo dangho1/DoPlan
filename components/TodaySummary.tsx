@@ -66,7 +66,6 @@ export function TodaySummary({ userId }: { userId: string | undefined }) {
         userId={userId}
         actions={actions}
         todos={dueOn(days[1])}
-        tomorrow
       />
       <ComingDays dates={days.slice(2)} userId={userId} actions={actions} dueOn={dueOn} />
       {sheets}
@@ -84,7 +83,6 @@ function DaySummary({
   actions,
   todos,
   footer,
-  tomorrow = false,
 }: {
   title: string;
   date: Date;
@@ -92,8 +90,6 @@ function DaySummary({
   actions: DayActions;
   todos: Todo[];
   footer?: React.ReactNode;
-  /** Leaves out children with nothing on, to keep the card short. You always show. */
-  tomorrow?: boolean;
 }) {
   const { colors, spacing } = useTheme();
   const { children, childColorMap, getEventsForDate, getCustodyText, getNotesForDate } =
@@ -112,11 +108,9 @@ function DaySummary({
         event.people.some(({ childId }) => childId === person.id),
       ),
     }))
+    // Whoever has nothing on is left out, you too, to keep the card short.
     .filter(
-      (person) =>
-        !tomorrow ||
-        person.id === PERSONAL_ID ||
-        person.events.length + person.custody.length + person.handovers.length > 0,
+      ({ events, custody, handovers }) => events.length + custody.length + handovers.length > 0,
     );
 
   return (
