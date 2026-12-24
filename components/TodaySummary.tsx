@@ -1,4 +1,4 @@
-import type { AgendaEvent } from "@/components/calendar/DayAgenda";
+import type { AgendaEvent, HandoverLine } from "@/components/calendar/DayAgenda";
 import { EMPTY_CALENDAR, useFamilyCalendar } from "@/hooks/queries/useFamilyCalendar";
 import { useWithPhoneEvents } from "@/hooks/queries/usePhoneCalendar";
 import { useWithWaiting } from "@/hooks/queries/useOutbox";
@@ -128,20 +128,7 @@ function DaySummary({
                 text={line.changed ? t("calendar.handoverDay", { text: line.text }) : line.text}
               />
             ))}
-            {person.handovers.map((handover) => (
-              <IconLine
-                key={handover.key}
-                icon="swap-horizontal"
-                text={`${handover.timeLabel} ${handover.text}`}
-              />
-            ))}
-            {person.events.length === 0 ? (
-              <AppText variant="footnote" tone="muted">
-                {t("home.nothingPlanned")}
-              </AppText>
-            ) : (
-              person.events.map((event) => <EventLine key={event.id} event={event} />)
-            )}
+            <DayInOrder events={person.events} handovers={person.handovers} />
           </View>
         </View>
       ))}
@@ -200,20 +187,44 @@ function ComingDays({ dates, userId }: { dates: Date[]; userId: string | undefin
               text={t("calendar.handoverDay", { text: line.text })}
             />
           ))}
-          {day.handovers.map((handover) => (
-            <IconLine
-              key={handover.key}
-              icon="swap-horizontal"
-              text={`${handover.timeLabel} ${handover.text}`}
-            />
-          ))}
-          {day.events.map((event) => (
-            <EventLine key={event.id} event={event} showName />
-          ))}
+          <DayInOrder events={day.events} handovers={day.handovers} showName />
         </View>
       ))}
     </Card>
   );
+}
+
+const isAllDay = (event: AgendaEvent) =>
+  event.startLabel === "00:00" && event.endLabel === "23:59";
+
+/** Events and handovers by the clock, all-day events first, like the calendar. */
+function DayInOrder({
+  events,
+  handovers,
+  showName,
+}: {
+  events: AgendaEvent[];
+  handovers: HandoverLine[];
+  showName?: boolean;
+}) {
+  return [
+    ...events.map((event) => ({
+      sort: isAllDay(event) ? "" : event.startLabel,
+      node: <EventLine key={event.id} event={event} showName={showName} />,
+    })),
+    ...handovers.map((handover) => ({
+      sort: handover.timeLabel,
+      node: (
+        <IconLine
+          key={handover.key}
+          icon="swap-horizontal"
+          text={`${handover.timeLabel} ${handover.text}`}
+        />
+      ),
+    })),
+  ]
+    .sort((a, b) => a.sort.localeCompare(b.sort))
+    .map(({ node }) => node);
 }
 
 function Notes({ notes }: { notes: string[] }) {
@@ -250,7 +261,6 @@ function IconLine({ icon, text }: { icon: "home-outline" | "swap-horizontal"; te
 
 function EventLine({ event, showName = false }: { event: AgendaEvent; showName?: boolean }) {
   const { t } = useLanguage();
-  const allDay = event.startLabel === "00:00" && event.endLabel === "23:59";
   const status = event.isWaiting
     ? t("offline.waitingShort")
     : event.isDeclined
@@ -262,7 +272,7 @@ function EventLine({ event, showName = false }: { event: AgendaEvent; showName?:
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
       <AppText variant="footnote" tone="secondary">
-        {allDay ? t("calendar.allDay") : `${event.startLabel}–${event.endLabel}`}
+        {isAllDay(event) ? t("calendar.allDay") : `${event.startLabel}–${event.endLabel}`}
       </AppText>
       <AppText
         variant="footnote"
