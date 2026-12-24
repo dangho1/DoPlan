@@ -1,4 +1,8 @@
-import { requestsAwaitingMe, requestsSentByMe } from '@/lib/calendar/custodyRequests'
+import {
+  groupOverrideRequests,
+  requestsAwaitingMe,
+  requestsSentByMe,
+} from '@/lib/calendar/custodyRequests'
 import { useCustodyOverrideRequests } from './useCustodyOverrideRequests'
 import { useCustodyScheduleProposals } from './useCustodyScheduleProposals'
 import { usePendingActivities } from './usePendingActivities'
@@ -14,8 +18,9 @@ export function useCalendarInbox(childIds: readonly string[], userId: string | u
   const requests = useCustodyOverrideRequests(childIds).data ?? []
   const pendingActivities = usePendingActivities(childIds).data ?? { events: [], series: [] }
 
-  const incomingRequests = requestsAwaitingMe(requests, userId)
-  const outgoingRequests = requestsSentByMe(requests, userId)
+  // Several days or children asked for together are one thing to answer.
+  const incomingRequests = groupOverrideRequests(requestsAwaitingMe(requests, userId))
+  const outgoingRequests = groupOverrideRequests(requestsSentByMe(requests, userId))
   const pendingItems = [...pendingActivities.events, ...pendingActivities.series]
   const myPendingItems = pendingItems.filter((item) => item.user_id === userId).length
 

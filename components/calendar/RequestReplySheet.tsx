@@ -2,19 +2,20 @@ import React, { useState } from "react";
 import { Alert, View } from "react-native";
 import { AppText, Button, Chip, Field, Segmented, Sheet, TimeField, showToast } from "@/components/ui";
 import type { ChildGuardian } from "@/hooks/queries/useChildInvites";
+import { shortDay } from "@/components/calendar/requestText";
 import { useOverrideRequestActions } from "@/hooks/queries/useCustodyOverrideRequests";
 import { useTheme } from "@/hooks/useTheme";
 import { AlreadyDecidedError } from "@/lib/calendar/custodyRequestsApi";
-import type { CustodyOverrideRequest } from "@/lib/calendar/types";
+import { splitOverDays, type OverrideRequestGroup } from "@/lib/calendar/custodyRequests";
 import { useLanguage } from "@/lib/i18n";
 
 export type RequestReply = {
   /** `time`: suggest another time back. `person`: ask somebody else instead. */
   mode: "time" | "person";
   /** The request that is replaced. */
-  request: CustodyOverrideRequest;
+  request: OverrideRequestGroup;
   /** The times to start from; the sender's own when a new time was suggested. */
-  from: CustodyOverrideRequest;
+  from: OverrideRequestGroup;
 };
 
 interface RequestReplySheetProps {
@@ -46,19 +47,21 @@ export function RequestReplySheet({
   const { spacing } = useTheme();
   const { replace } = useOverrideRequestActions();
 
-  const askedStart = from.start_time?.slice(0, 5) ?? null;
-  const askedEnd = from.end_time?.slice(0, 5) ?? null;
-  const askedAllDay = !askedStart || !askedEnd;
+  const asked = request.requests[0];
+  const severalDays = request.range.from !== request.range.to;
+  const askedStart = from.times?.start ?? null;
+  const askedEnd = from.times?.end ?? null;
+  const askedAllDay = !from.times;
   // Another time than the whole day is part of it.
   const [allDay, setAllDay] = useState(askedAllDay && mode === "person");
   const [start, setStart] = useState(askedStart ?? "08:00");
   const [end, setEnd] = useState(askedEnd ?? "17:00");
-  const [note, setNote] = useState(from.note ?? "");
+  const [note, setNote] = useState(from.requests[0].note ?? "");
   const [personId, setPersonId] = useState<string | null>(null);
   const [name, setName] = useState("");
 
   const send = () => {
-    if (!allDay && start === end) {
+    if (!allDay && !severalDays && start === end) {
       Alert.alert(t("custody.sameTimeTitle"), t("custody.sameTimeBody"));
       return;
     }
@@ -76,19 +79,19 @@ export function RequestReplySheet({
 
     replace.mutate(
       {
-        old: request,
+        old: request.requests,
         userId,
-        next: {
-          child_id: request.child_id,
-          date: request.date,
-          is_removal: false,
-          assigned_user_id: mode === "time" ? request.assigned_user_id : personId,
-          assigned_label:
-            mode === "time" ? request.assigned_label : personId ? null : name.trim(),
-          start_time: allDay ? null : start,
-          end_time: allDay ? null : end,
-          note: note.trim() || null,
-        },
+        next: request.childIds.flatMap((childId) =>
+          splitOverDays(request.range, allDay ? null : { start, end }).map((day) => ({
+            ...day,
+            child_id: childId,
+            is_removal: false,
+            assigned_user_id: mode === "time" ? asked.assigned_user_id : personId,
+            assigned_label:
+              mode === "time" ? asked.assigned_label : personId ? null : name.trim(),
+            note: note.trim() || null,
+          })),
+        ),
       },
       {
         onSuccess: () => {
@@ -176,12 +179,12 @@ export function RequestReplySheet({
       ) : null}
 
       <AppText variant="label" tone="secondary" style={{ marginBottom: 6 }}>
-        {t("custody.howLong")}
+        {t(severalDays ? "custody.whichTimes" : "custody.howLong")}
       </AppText>
       <Segmented
         options={[
-          { value: "whole", label: t("custody.wholeDay") },
-          { value: "part", label: t("custody.partOfDay") },
+          { value: "whole", label: t(severalDays ? "custody.wholeDays" : "custody.wholeDay") },
+          { value: "part", label: t(severalDays ? "custody.withTimes" : "custody.partOfDay") },
         ]}
         value={allDay ? "whole" : "part"}
         onChange={(value) => setAllDay(value === "whole")}
@@ -189,13 +192,21 @@ export function RequestReplySheet({
       {allDay ? null : (
         <View style={{ flexDirection: "row", gap: spacing.md, marginTop: spacing.md }}>
           <TimeField
-            label={t("custody.fromTime")}
+            label={
+              severalDays
+                ? t("custody.fromTimeOn", { date: shortDay(request.range.from) })
+                : t("custody.fromTime")
+            }
             value={start}
             onChange={setStart}
             style={{ flex: 1, marginBottom: 0 }}
           />
           <TimeField
-            label={t("custody.toTime")}
+            label={
+              severalDays
+                ? t("custody.toTimeOn", { date: shortDay(request.range.to) })
+                : t("custody.toTime")
+            }
             value={end}
             onChange={setEnd}
             style={{ flex: 1, marginBottom: 0 }}

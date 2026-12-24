@@ -6,10 +6,12 @@ import {
   getCounteredRequest,
   getOverrideAssignee,
   getOverrideSpans,
+  groupOverrideRequests,
   needsOverrideApproval,
   peopleToAsk,
   requestsAwaitingMe,
   requestsSentByMe,
+  splitOverDays,
 } from "../lib/calendar/custodyRequests";
 import type { CustodyOverrideRequest } from "../lib/calendar/types";
 
@@ -38,6 +40,80 @@ describe("needsOverrideApproval", () => {
   test("two or more guardians need approval", () => {
     assert.equal(needsOverrideApproval(2), true);
     assert.equal(needsOverrideApproval(3), true);
+  });
+});
+
+describe("splitOverDays", () => {
+  const range = { from: "2026-12-30", to: "2027-01-01" };
+
+  test("whole days, across the new year", () => {
+    assert.deepEqual(splitOverDays(range, null), [
+      { date: "2026-12-30", start_time: null, end_time: null },
+      { date: "2026-12-31", start_time: null, end_time: null },
+      { date: "2027-01-01", start_time: null, end_time: null },
+    ]);
+  });
+
+  test("the times belong to the first and the last day", () => {
+    assert.deepEqual(splitOverDays(range, { start: "17:00", end: "18:00" }), [
+      { date: "2026-12-30", start_time: "17:00", end_time: "00:00" },
+      { date: "2026-12-31", start_time: null, end_time: null },
+      { date: "2027-01-01", start_time: "00:00", end_time: "18:00" },
+    ]);
+    // Until midnight is the rest of the day, and nothing else.
+    assert.deepEqual(getOverrideSpans({ start_time: "17:00", end_time: "00:00" }), [
+      { startMinutes: 1020, endMinutes: 1440 },
+    ]);
+  });
+
+  test("a last day that ends as it begins is left out", () => {
+    assert.deepEqual(
+      splitOverDays(range, { start: "17:00", end: "00:00" }).map((day) => day.date),
+      ["2026-12-30", "2026-12-31"],
+    );
+  });
+
+  test("one day keeps both times", () => {
+    assert.deepEqual(
+      splitOverDays({ from: "2026-12-30", to: "2026-12-30" }, { start: "15:00", end: "18:00" }),
+      [{ date: "2026-12-30", start_time: "15:00", end_time: "18:00" }],
+    );
+  });
+});
+
+describe("groupOverrideRequests", () => {
+  const at = "2026-12-24T10:00:00.123456+00:00";
+  const sent = (id: string, child_id: string, date: string, patch = {}) =>
+    request({ id, child_id, date, created_at: at, ...patch });
+
+  test("the same days for two children, sent together, are one", () => {
+    const groups = groupOverrideRequests([
+      sent("b2", "c2", "2026-12-31", { start_time: "00:00", end_time: "18:00" }),
+      sent("a1", "c1", "2026-12-30", { start_time: "17:00", end_time: "00:00" }),
+      sent("a2", "c1", "2026-12-31", { start_time: "00:00", end_time: "18:00" }),
+      sent("b1", "c2", "2026-12-30", { start_time: "17:00", end_time: "00:00" }),
+    ]);
+    assert.equal(groups.length, 1);
+    assert.equal(groups[0].requests.length, 4);
+    assert.deepEqual([...groups[0].childIds].sort(), ["c1", "c2"]);
+    assert.deepEqual(groups[0].range, { from: "2026-12-30", to: "2026-12-31" });
+    assert.deepEqual(groups[0].times, { start: "17:00", end: "18:00" });
+  });
+
+  test("a gap, another moment, another answer or no time sent keeps them apart", () => {
+    const count = (...requests: CustodyOverrideRequest[]) =>
+      groupOverrideRequests(requests).length;
+    const first = sent("1", "c1", "2026-12-30");
+    assert.equal(count(first, sent("2", "c1", "2027-01-01")), 2);
+    assert.equal(count(first, sent("2", "c1", "2026-12-31", { created_at: "2026-12-24" })), 2);
+    assert.equal(count(first, sent("2", "c1", "2026-12-31", { status: "rejected" })), 2);
+    assert.equal(
+      count(
+        request({ id: "1", date: "2026-12-30" }),
+        request({ id: "2", date: "2026-12-31" }),
+      ),
+      2,
+    );
   });
 });
 

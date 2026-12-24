@@ -1,4 +1,4 @@
-import { createOverrideRequest, type NewOverrideRequest } from "@/lib/calendar/custodyRequestsApi";
+import { createOverrideRequests, type NewOverrideRequest } from "@/lib/calendar/custodyRequestsApi";
 import { isOffline } from "@/lib/network";
 import {
   isAlreadySaved,
@@ -72,10 +72,8 @@ async function withLimit<T>(work: PromiseLike<T>): Promise<T> {
 
 async function insertRows(table: OutboxTable, rows: OutboxRow[], userId: string) {
   if (table === "custody_override_requests") {
-    // Replaces your own earlier question about the same day.
-    for (const row of rows) {
-      await createOverrideRequest(row as unknown as NewOverrideRequest, userId);
-    }
+    // Replaces your own earlier question about the same days.
+    await createOverrideRequests(rows as unknown as NewOverrideRequest[], userId);
     return;
   }
   const { error } = await supabase.from(table).insert(rows as never);

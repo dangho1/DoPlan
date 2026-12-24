@@ -9,7 +9,7 @@ import {
   type HandoverOption,
   type HandoverRule,
 } from "@/lib/calendar/handover";
-import { useLanguage } from "@/lib/i18n";
+import { translate, useLanguage, type TranslationKey } from "@/lib/i18n";
 
 type Person = { name: string; color: string };
 
@@ -24,6 +24,31 @@ interface HandoverEditorProps {
   /** The time in the rule comes from the form around this, and is chosen there. */
   timeGiven?: boolean;
 }
+
+const LABELS: Record<HandoverOption, TranslationKey> = {
+  schoolStart: "custody.handoverSchoolStart",
+  schoolEnd: "custody.handoverSchoolEnd",
+  custom: "custody.handoverAtTime",
+  afterCare: "custody.handoverAfterCare",
+  activity: "custody.handoverActivity",
+  broughtHome: "custody.handoverBroughtHome",
+  collectedHome: "custody.handoverCollectedHome",
+};
+
+/** The choice in words. A change with times of its own hands over when it starts. */
+export const getHandoverLabel = (rule: HandoverRule, allDay: boolean, startTime: string) =>
+  rule.kind === "none"
+    ? ""
+    : translate(LABELS[rule.kind], { time: allDay ? rule.time : startTime });
+
+/** The same, with what the form says about handing back after whole days. */
+export const getHandoverText = (rule: HandoverRule, allDay: boolean, startTime: string) =>
+  [
+    `${getHandoverLabel(rule, allDay, startTime)}.`,
+    allDay ? translate("custody.handoverBack") : null,
+  ]
+    .filter(Boolean)
+    .join(" ");
 
 /** What moves the responsibility, and what that means if the child gets sick at school. */
 export function HandoverEditor({

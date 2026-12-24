@@ -1,4 +1,5 @@
 import { OfflineBar } from "@/components/OfflineBar";
+import { describeRequestDays } from "@/components/calendar/requestText";
 import { RequestReplySheet, type RequestReply } from "@/components/calendar/RequestReplySheet";
 import {
   AppText,
@@ -21,10 +22,11 @@ import {
   canAskSomeoneElse,
   getCounteredRequest,
   getOverrideAssignee,
+  groupOverrideRequests,
   peopleToAsk,
+  type OverrideRequestGroup,
 } from "@/lib/calendar/custodyRequests";
 import { getEventRange } from "@/lib/calendar/eventDays";
-import type { CustodyOverrideRequest } from "@/lib/calendar/types";
 import { formatLocalDateKey, nextOccurrence, parseLocalDateInput } from "@/lib/calendar/utils";
 import { getLocale, useLanguage } from "@/lib/i18n";
 import { getReminderStatus, type ReminderKind } from "@/lib/reminders";
@@ -128,23 +130,40 @@ export default function InboxScreen() {
     Object.values(guardians)
       .flat()
       .find((guardian) => guardian.userId === id)?.name || t("child.guardian");
-  const othersFor = (childId: string) =>
-    (guardians[childId] ?? [])
-      .filter((guardian) => guardian.userId !== user?.id)
-      .map((guardian) => guardian.name || t("child.guardian"))
-      .join(", ");
+  const childNames = (ids: readonly string[]) => ids.map(childName).filter(Boolean).join(", ");
+  const othersFor = (childIds: readonly string[]) =>
+    [
+      ...new Map(
+        childIds
+          .flatMap((id) => guardians[id] ?? [])
+          .filter((guardian) => guardian.userId !== user?.id)
+          .map((guardian) => [guardian.userId, guardian.name || t("child.guardian")]),
+      ).values(),
+    ].join(", ");
   const failed = () => Alert.alert(t("common.tryAgain"));
 
-  const timeText = (request: CustodyOverrideRequest) =>
-    request.start_time && request.end_time
-      ? `${request.start_time.slice(0, 5)}–${request.end_time.slice(0, 5)}`
-      : t("custody.wholeDay");
+  const timeText = (group: OverrideRequestGroup) => {
+    const { days, times } = describeRequestDays(group);
+    if (times) return times;
+    if (group.times) return days;
+    return t(group.range.from === group.range.to ? "custody.wholeDay" : "custody.wholeDays");
+  };
 
+  const answeredGroups = groupOverrideRequests(inbox.answeredDays);
   const allDayRequests = [
-    ...calendar.incomingRequests,
-    ...calendar.outgoingRequests,
+    ...calendar.incomingRequests.flatMap((group) => group.requests),
+    ...calendar.outgoingRequests.flatMap((group) => group.requests),
     ...inbox.answeredDays,
   ];
+  const counteredBy = (group: OverrideRequestGroup) => {
+    const answered = getCounteredRequest(group.requests[0], inbox.answeredDays);
+    return answered && answeredGroups.find(({ requests }) => requests.includes(answered));
+  };
+  const canPassOn = (group: OverrideRequestGroup) =>
+    group.requests.every((request) =>
+      canAskSomeoneElse(request, allDayRequests, user?.id, today),
+    );
+  const idsOf = (group: OverrideRequestGroup) => group.requests.map((request) => request.id);
   const today = formatLocalDateKey(new Date());
 
   const openReply = (next: RequestReply) => {
@@ -155,7 +174,9 @@ export default function InboxScreen() {
   // The calendar sends you here with the request you want another time for.
   const { suggest } = useLocalSearchParams<{ suggest?: string }>();
   const suggested = suggest
-    ? calendar.incomingRequests.find((request) => request.id === suggest && !request.is_removal)
+    ? calendar.incomingRequests.find((group) =>
+        group.requests.some((request) => request.id === suggest && !request.is_removal),
+      )
     : undefined;
   useEffect(() => {
     if (!suggested) return;
@@ -174,25 +195,22 @@ export default function InboxScreen() {
       onPress={onPress}
     />
   );
-  const askSomeoneElse = (request: CustodyOverrideRequest, from = request) =>
+  const askSomeoneElse = (request: OverrideRequestGroup, from = request) =>
     smallButton(t("inbox.askSomeoneElse"), () => openReply({ mode: "person", request, from }));
 
-  const dayText = (request: CustodyOverrideRequest) => {
-    const day = parseLocalDateInput(request.date.slice(0, 10));
-    const child = childName(request.child_id);
+  const dayText = (group: OverrideRequestGroup) => {
+    const [request] = group.requests;
+    const child = childNames(group.childIds);
     const assignee = getOverrideAssignee(request, personName);
-    const times =
-      request.start_time && request.end_time
-        ? ` · ${request.start_time.slice(0, 5)}–${request.end_time.slice(0, 5)}`
-        : "";
+    const { days, times } = describeRequestDays(group);
     return {
-      title: [child, day ? shortDate(day) : request.date].filter(Boolean).join(" · "),
+      title: [child, days].filter(Boolean).join(" · "),
       detail: request.is_removal
         ? t("custody.requestRemoval", { child })
         : `${t("custody.requestAssignee", {
             child,
             who: assignee.kind === "none" ? t("custody.noOne") : assignee.name,
-          })}${times}`,
+          })}${times ? ` · ${times}` : ""}`,
       note: request.note,
     };
   };
@@ -248,9 +266,10 @@ export default function InboxScreen() {
     Date.parse(a.createdAt ?? "") - Date.parse(b.createdAt ?? "") || 0;
 
   const toAnswer: Item[] = [
-    ...calendar.incomingRequests.map((request): Item => {
-      const countered = getCounteredRequest(request, inbox.answeredDays);
-      const text = dayText(request);
+    ...calendar.incomingRequests.map((group): Item => {
+      const [request] = group.requests;
+      const countered = counteredBy(group);
+      const text = dayText(group);
       return {
         kind: "custody_day",
         id: request.id,
@@ -259,7 +278,7 @@ export default function InboxScreen() {
           ? [
               t("inbox.counterFrom", { name: personName(request.requested_by) }),
               text.detail,
-              t(countered.requested_by === user?.id ? "inbox.youAsked" : "inbox.theyAsked", {
+              t(countered.requests[0].requested_by === user?.id ? "inbox.youAsked" : "inbox.theyAsked", {
                 time: timeText(countered),
               }),
             ].join("\n")
@@ -269,16 +288,16 @@ export default function InboxScreen() {
         actions: yesNo(
           t("custody.approve"),
           t("custody.decline"),
-          () => decide.mutate({ id: request.id, decision: "approved" }, { onError: failed }),
-          () => decide.mutate({ id: request.id, decision: "rejected" }, { onError: failed }),
+          () => decide.mutate({ ids: idsOf(group), decision: "approved" }, { onError: failed }),
+          () => decide.mutate({ ids: idsOf(group), decision: "rejected" }, { onError: failed }),
         ),
         moreActions: request.is_removal ? null : (
           <>
             {smallButton(t("inbox.suggestTime"), () =>
-              openReply({ mode: "time", request, from: request }),
+              openReply({ mode: "time", request: group, from: group }),
             )}
-            {countered && countered.requested_by === user?.id && request.assigned_user_id !== user?.id
-              ? askSomeoneElse(request, countered)
+            {countered?.requests[0].requested_by === user?.id && request.assigned_user_id !== user?.id
+              ? askSomeoneElse(group, countered)
               : null}
           </>
         ),
@@ -361,12 +380,12 @@ export default function InboxScreen() {
 
   const waiting: Item[] = [
     ...calendar.outgoingRequests.map(
-      (request): Item => ({
+      (group): Item => ({
         kind: "custody_day",
-        id: request.id,
-        ...dayText(request),
-        createdAt: request.created_at,
-        who: othersFor(request.child_id),
+        id: group.id,
+        ...dayText(group),
+        createdAt: group.requests[0].created_at,
+        who: othersFor(group.childIds),
         actions: (
           <Button
             label={t("inbox.withdraw")}
@@ -374,12 +393,10 @@ export default function InboxScreen() {
             size="sm"
             style={{ flex: 1 }}
             disabled={busy}
-            onPress={() => cancel.mutate(request.id, { onError: failed })}
+            onPress={() => cancel.mutate(idsOf(group), { onError: failed })}
           />
         ),
-        moreActions: canAskSomeoneElse(request, allDayRequests, user?.id, today)
-          ? askSomeoneElse(request)
-          : null,
+        moreActions: canPassOn(group) ? askSomeoneElse(group) : null,
       }),
     ),
     ...calendar.sentProposals.map(
@@ -389,7 +406,7 @@ export default function InboxScreen() {
         title: childName(proposal.child_id),
         detail: t("inbox.newSchedule"),
         createdAt: proposal.created_at,
-        who: othersFor(proposal.child_id),
+        who: othersFor([proposal.child_id]),
       }),
     ),
     ...activities
@@ -401,7 +418,7 @@ export default function InboxScreen() {
           title: activityTitle(row),
           detail,
           createdAt: row.created_at,
-          who: othersFor(row.child_id),
+          who: othersFor([row.child_id]),
         }),
       ),
     ...inbox.sentInvites.map(
@@ -507,7 +524,17 @@ export default function InboxScreen() {
     );
   };
 
+  // Days answered together are one line, under the id of the first.
+  const answered = inbox.answered.filter(
+    (item) =>
+      item.kind !== "custody_day" ||
+      !answeredGroups.some(
+        (group) => group.id !== item.id && group.requests.some(({ id }) => id === item.id),
+      ),
+  );
   const answeredTitle = (item: (typeof inbox.answered)[number]) => {
+    const group = answeredGroups.find(({ id }) => id === item.id);
+    if (item.kind === "custody_day" && group) return dayText(group).title;
     const day = item.kind === "custody_day" ? parseLocalDateInput(item.subject.slice(0, 10)) : null;
     return [childName(item.childId), day ? shortDate(day) : item.subject].filter(Boolean).join(" · ");
   };
@@ -574,24 +601,22 @@ export default function InboxScreen() {
             ? waiting.length > 0
               ? waiting.map((item) => renderItem(item, true))
               : empty("checkmark-circle-outline", t("inbox.waitingEmpty"))
-            : inbox.answered.length > 0
-              ? inbox.answered.map((item) => {
-                  const request =
+            : answered.length > 0
+              ? answered.map((item) => {
+                  const group =
                     item.kind === "custody_day"
-                      ? inbox.answeredDays.find((day) => day.id === item.id)
+                      ? answeredGroups.find(({ id }) => id === item.id)
                       : undefined;
                   const countered =
-                    !!request &&
-                    allDayRequests.some(
-                      (other) => getCounteredRequest(other, [request])?.id === request.id,
-                    );
+                    !!group &&
+                    allDayRequests.some((other) => getCounteredRequest(other, group.requests));
                   return (
                     <RequestCard
                       key={`${item.kind}-${item.id}`}
                       icon={ICONS[item.kind]}
                       type={t(`inbox.kind.${item.kind}`)}
                       title={answeredTitle(item)}
-                      detail={request ? dayText(request).detail : undefined}
+                      detail={group ? dayText(group).detail : undefined}
                       meta={[
                         item.answeredBy && item.kind !== "child_invite" && personName(item.answeredBy),
                         shortDate(new Date(item.answeredAt)),
@@ -600,9 +625,7 @@ export default function InboxScreen() {
                         .join(" · ")}
                       result={item.approved ? "approved" : countered ? "countered" : "declined"}
                       moreActions={
-                        request && canAskSomeoneElse(request, allDayRequests, user?.id, today)
-                          ? askSomeoneElse(request)
-                          : null
+                        group && canPassOn(group) ? askSomeoneElse(group) : null
                       }
                     />
                   );
@@ -616,16 +639,24 @@ export default function InboxScreen() {
           visible={replyOpen}
           onClose={() => setReplyOpen(false)}
           userId={user.id}
-          childName={childName(reply.request.child_id)}
+          childName={childNames(reply.request.childIds)}
           summary={`${dayText(reply.from).title} · ${timeText(reply.from)}`}
-          people={peopleToAsk(guardians[reply.request.child_id] ?? [], [
-            user.id,
-            reply.request.assigned_user_id,
-            reply.request.requested_by,
-            reply.request.reviewed_by ??
-              inbox.answeredDays.find((day) => day.id === reply.request.id)?.reviewed_by,
-          ])}
-          approvers={othersFor(reply.request.child_id)}
+          people={peopleToAsk(
+            // Only those who share every child it is about.
+            (guardians[reply.request.childIds[0]] ?? []).filter(({ userId }) =>
+              reply.request.childIds.every((id) =>
+                guardians[id]?.some((guardian) => guardian.userId === userId),
+              ),
+            ),
+            [
+              user.id,
+              reply.request.requests[0].assigned_user_id,
+              reply.request.requests[0].requested_by,
+              reply.request.requests[0].reviewed_by ??
+                inbox.answeredDays.find((day) => day.id === reply.request.id)?.reviewed_by,
+            ],
+          )}
+          approvers={othersFor(reply.request.childIds)}
         />
       ) : null}
     </Screen>

@@ -1,5 +1,6 @@
 import type { CustodyOverride, CustodyOverrideRequest } from "./types";
-import { parseMinutes } from "./utils";
+import { getRangeDates, type OverrideRange } from "./overrideRange";
+import { formatLocalDateKey, parseMinutes } from "./utils";
 
 const MINUTES_PER_DAY = 24 * 60;
 
@@ -34,8 +35,107 @@ export const getOverrideSpans = (
   return [
     { startMinutes: 0, endMinutes: end },
     { startMinutes: start, endMinutes: MINUTES_PER_DAY },
-  ];
+  ].filter((span) => span.endMinutes > span.startMinutes);
 };
+
+export type RequestTimes = { start: string; end: string };
+type DayTimes = Pick<CustodyOverrideRequest, "date" | "start_time" | "end_time">;
+
+/**
+ * One row per day, which is how changes are stored. The times are when the
+ * first day starts and the last one ends; the days between are whole.
+ */
+export function splitOverDays(range: OverrideRange, times: RequestTimes | null): DayTimes[] {
+  const dates = getRangeDates(range).map(formatLocalDateKey);
+  const last = dates.length - 1;
+  return dates.flatMap((date, index): DayTimes[] => {
+    const start = times && index === 0 ? times.start : "00:00";
+    const end = times && index === last ? times.end : "00:00";
+    // Until midnight when the last day begins: nothing of that day is left.
+    if (times && last > 0 && index === last && end === "00:00") return [];
+    // The same time twice is read as the whole day.
+    return [
+      start === end
+        ? { date, start_time: null, end_time: null }
+        : { date, start_time: start, end_time: end },
+    ];
+  });
+}
+
+/** What was asked in one go: the same change for some children and days in a row. */
+export type OverrideRequestGroup = {
+  /** The first request's id. */
+  id: string;
+  requests: CustodyOverrideRequest[];
+  childIds: string[];
+  range: OverrideRange;
+  /** From when on the first day until when on the last; null for whole days. */
+  times: RequestTimes | null;
+};
+
+const nextDay = (date: string) => {
+  const [year, month, day] = date.split("-").map(Number);
+  return formatLocalDateKey(new Date(year, month - 1, day + 1));
+};
+
+/**
+ * Puts together requests that were sent together. They are saved in one
+ * statement, so the database gives them the very same `created_at`.
+ */
+export function groupOverrideRequests(
+  requests: readonly CustodyOverrideRequest[],
+): OverrideRequestGroup[] {
+  const sentTogether = (request: CustodyOverrideRequest) =>
+    request.created_at
+      ? JSON.stringify([
+          request.created_at,
+          request.requested_by,
+          request.status,
+          request.reviewed_at ?? null,
+          request.is_removal,
+          request.assigned_user_id,
+          request.assigned_label,
+          request.note,
+        ])
+      : request.id;
+  const perChild = new Map<string, CustodyOverrideRequest[]>();
+  for (const request of requests) {
+    const key = `${request.child_id} ${sentTogether(request)}`;
+    perChild.set(key, [...(perChild.get(key) ?? []), request]);
+  }
+
+  const groups = new Map<string, CustodyOverrideRequest[]>();
+  for (const all of perChild.values()) {
+    const runs: CustodyOverrideRequest[][] = [];
+    for (const request of [...all].sort((a, b) => a.date.localeCompare(b.date))) {
+      const run = runs[runs.length - 1];
+      const previous = run?.[run.length - 1].date.slice(0, 10);
+      if (previous && nextDay(previous) === request.date.slice(0, 10)) run.push(request);
+      else runs.push([request]);
+    }
+    for (const run of runs) {
+      // The same days for another child belong together.
+      const key = `${run[0].date} ${run[run.length - 1].date} ${sentTogether(run[0])}`;
+      groups.set(key, [...(groups.get(key) ?? []), ...run]);
+    }
+  }
+
+  return [...groups.values()].map((rows) => {
+    const childIds = [...new Set(rows.map((row) => row.child_id))];
+    const days = rows.filter((row) => row.child_id === childIds[0]);
+    const first = days[0];
+    const last = days[days.length - 1];
+    const start = first.start_time?.slice(0, 5);
+    const end = last.end_time?.slice(0, 5);
+    return {
+      id: first.id,
+      requests: rows,
+      childIds,
+      range: { from: first.date.slice(0, 10), to: last.date.slice(0, 10) },
+      times: start || end ? { start: start ?? "00:00", end: end ?? "00:00" } : null,
+    };
+  });
+}
 
 export type OverrideAssignee =
   | { kind: "parent"; userId: string; name: string }

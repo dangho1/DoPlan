@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { findHandover, isMoreHandover, splitHandovers } from "../lib/calendar/handover";
+import { addHandoverToNote, findHandover, isMoreHandover, splitHandovers } from "../lib/calendar/handover";
 
 describe("handover days", () => {
   test("only days that change hands show two people", () => {
@@ -22,5 +22,21 @@ describe("handover days", () => {
     assert.equal(isMoreHandover("activity"), true);
     assert.equal(isMoreHandover("schoolEnd"), false);
     assert.equal(isMoreHandover("none"), false);
+  });
+});
+
+describe("addHandoverToNote", () => {
+  test("goes first and replaces an earlier choice", () => {
+    const once = addHandoverToNote("Pack skates", "Hands over:", "after school");
+    assert.equal(once, "Hands over: after school\nPack skates");
+    assert.equal(
+      addHandoverToNote(once, "Hands over:", "at 17:00"),
+      "Hands over: at 17:00\nPack skates",
+    );
+  });
+
+  test("without a choice the note is as written", () => {
+    assert.equal(addHandoverToNote(" Pack skates ", "Hands over:", null), "Pack skates");
+    assert.equal(addHandoverToNote("", "Hands over:", null), "");
   });
 });

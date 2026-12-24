@@ -82,14 +82,22 @@ import { confirmClashes, fetchClashes } from "@/lib/calendar/clashesApi";
 import { CustodyDayTimes } from "@/components/calendar/CustodyDayTimes";
 import { CustodyPlanEditor } from "@/components/calendar/CustodyPlanEditor";
 import { DayTimeline } from "@/components/calendar/DayTimeline";
-import { HandoverEditor } from "@/components/calendar/HandoverEditor";
+import {
+  getHandoverLabel,
+  getHandoverText,
+  HandoverEditor,
+} from "@/components/calendar/HandoverEditor";
 import { OverrideRequestCard } from "@/components/calendar/OverrideRequestCard";
-import { needsOverrideApproval } from "@/lib/calendar/custodyRequests";
+import {
+  groupOverrideRequests,
+  needsOverrideApproval,
+  splitOverDays,
+} from "@/lib/calendar/custodyRequests";
 import { indexOccurrenceExceptions, resolveOccurrence } from "@/lib/calendar/exceptions";
 import {
   AlreadyDecidedError,
-  cancelOverrideRequest,
-  decideOverrideRequest,
+  cancelOverrideRequests,
+  decideOverrideRequests,
   fetchPendingOverrideRequests,
 } from "@/lib/calendar/custodyRequestsApi";
 import type { RollingPlan } from "@/lib/calendar/custodyRolling";
@@ -100,7 +108,7 @@ import {
   moveEventToRange,
 } from "@/lib/calendar/eventDays";
 import { getCurrentHolders, NO_ONE_ID, OTHER_PREFIX } from "@/lib/calendar/custodyDay";
-import { DEFAULT_HANDOVER, type HandoverRule } from "@/lib/calendar/handover";
+import { addHandoverToNote, DEFAULT_HANDOVER, type HandoverRule } from "@/lib/calendar/handover";
 import { PERSONAL_ID } from "@/lib/calendar/personal";
 import { sharedGuardianIds, toggleChild } from "@/lib/calendar/severalChildren";
 import {
@@ -332,8 +340,7 @@ export function ChildCalendarSheets({
     mode === "override" || (mode === "add" && initialForm === "responsibility"),
   );
   // The days picked in the add form: an event's, or those of a change of
-  // responsibility. Requests for the latter are stored one day at a time, with
-  // a push and an approval each, so only a single day can be sent for now.
+  // responsibility.
   const [overrideRange, setOverrideRange] = useState<OverrideRange>(() => {
     const day = formatLocalDateInput(initialDate ?? new Date());
     return initialRange ?? { from: day, to: day };
@@ -506,11 +513,11 @@ export function ChildCalendarSheets({
     setTarget({ id: option.id, name: option.name });
   };
 
-  // Several children: an event is saved for each. A change of responsibility is
-  // preview only then, and so is the handover: requests are stored and approved
-  // per child, without a handover rule.
+  // Several children: an event is saved for each, and a change of
+  // responsibility is sent for all of them as one request.
   const [extraChildIds, setExtraChildIds] = useState<string[]>(initialExtraChildIds);
   const [overrideHandover, setOverrideHandover] = useState<HandoverRule>(DEFAULT_HANDOVER);
+  const [overrideMore, setOverrideMore] = useState(false);
   const chosenChildIds = target ? [target.id, ...extraChildIds] : [];
   const severalChildren = extraChildIds.length > 0;
   const { data: childrenGuardians } = useChildrenGuardians(
@@ -561,6 +568,7 @@ export function ChildCalendarSheets({
     overrideFilledFor.current = null;
     setExtraChildIds([]);
     setOverrideHandover(DEFAULT_HANDOVER);
+    setOverrideMore(false);
     if (!overrideFromAdd) return;
     setOverrideFromAdd(false);
     resetAddEventForm();
@@ -1709,6 +1717,23 @@ export function ChildCalendarSheets({
       .map((parent) => parent.name)
       .join(", ") || translate("custody.otherGuardian");
 
+  const childNeedsApproval = (childId: string) =>
+    severalChildren
+      ? needsOverrideApproval(childrenGuardians?.[childId]?.length ?? 0)
+      : approvalNeeded;
+
+  /** Everyone who can approve a change for these children. */
+  const approverNames = (childIds: readonly string[]) => {
+    if (!severalChildren) return otherGuardianNames();
+    const others = childIds
+      .flatMap((id) => childrenGuardians?.[id] ?? [])
+      .filter((guardian) => guardian.id !== currentUserId);
+    return (
+      [...new Map(others.map(({ id, name }) => [id, name])).values()].filter(Boolean).join(", ") ||
+      translate("custody.otherGuardian")
+    );
+  };
+
   const runOverrideRequestAction = async (action: () => Promise<void>) => {
     setOverrideRequestBusy(true);
     try {
@@ -1782,6 +1807,8 @@ export function ChildCalendarSheets({
       endTime: existing.end_time || EMPTY_OVERRIDE_DRAFT.endTime,
       note: existing.note ?? "",
     });
+    // What it already says beyond the simple form is in sight.
+    if (assignment === "other" || existing.start_time || existing.note) setOverrideMore(true);
     setOverrideModalVisible(true);
   };
 
@@ -1789,16 +1816,16 @@ export function ChildCalendarSheets({
     setOverrideDraft((previous) => ({ ...previous, ...patch }));
   };
 
-  // With times of its own the change already says when, so handing over at that
-  // time adds nothing that has to be stored.
-  const handoverChosen =
-    overrideHandover.kind !== "none" &&
-    (overrideDraft.allDay || overrideHandover.kind !== "custom");
+  const handoverChosen = overrideHandover.kind !== "none";
 
   const saveCustodyOverride = async () => {
-    if (countRangeDays(overrideRange) !== 1 || severalChildren || handoverChosen) return;
-    const date = parseLocalDateInput(overrideRange.from);
-    if (!date) return;
+    const days = splitOverDays(
+      overrideRange,
+      overrideDraft.allDay
+        ? null
+        : { start: overrideDraft.startTime, end: overrideDraft.endTime },
+    );
+    if (days.length === 0) return;
 
     if (overrideDraft.assignment === "parent" && !overrideDraft.parentId) {
       Alert.alert(translate("custody.pickGuardian"), translate("custody.pickGuardianBody"));
@@ -1823,7 +1850,11 @@ export function ChildCalendarSheets({
     }
 
     // An empty window is read as the whole day, which is not what was asked.
-    if (!overrideDraft.allDay && overrideDraft.startTime === overrideDraft.endTime) {
+    if (
+      !overrideDraft.allDay &&
+      countRangeDays(overrideRange) === 1 &&
+      overrideDraft.startTime === overrideDraft.endTime
+    ) {
       Alert.alert(translate("custody.sameTimeTitle"), translate("custody.sameTimeBody"));
       return;
     }
@@ -1837,63 +1868,75 @@ export function ChildCalendarSheets({
         return;
       }
 
-      const proposal = {
-        child_id: resolvedChildId,
-        date: formatLocalDateKey(date),
-        assigned_user_id:
-          overrideDraft.assignment === "parent" ? overrideDraft.parentId : null,
-        assigned_label:
-          overrideDraft.assignment === "other"
-            ? overrideDraft.label.trim()
-            : null,
-        start_time: overrideDraft.allDay ? null : overrideDraft.startTime,
-        end_time: overrideDraft.allDay ? null : overrideDraft.endTime,
-        note: overrideDraft.note.trim() ? overrideDraft.note.trim() : null,
-      };
+      const note = addHandoverToNote(
+        overrideDraft.note,
+        translate("custody.handoverInNote"),
+        handoverChosen
+          ? getHandoverText(overrideHandover, overrideDraft.allDay, overrideDraft.startTime)
+          : null,
+      );
+      const proposalsFor = (childIds: readonly string[]) =>
+        childIds.flatMap((childId) =>
+          days.map((day) => ({
+            ...day,
+            child_id: childId,
+            assigned_user_id:
+              overrideDraft.assignment === "parent" ? overrideDraft.parentId : null,
+            assigned_label:
+              overrideDraft.assignment === "other" ? overrideDraft.label.trim() : null,
+            note: note || null,
+          })),
+        );
 
       // With another guardian involved the change is a request they approve
-      // (DOP-139); it only takes effect once they do.
-      const sendRequest = async () => {
-        const result = await saveOrQueue(
+      // (DOP-139); it only takes effect once they do. Everything goes in one
+      // go, so the other one gets a single request to answer.
+      const sendRequest = (childIds: readonly string[]) =>
+        saveOrQueue(
           currentUserId,
           "custody_override_requests",
-          [{ ...proposal, id: newId(), is_removal: false }],
-          `${resolvedChildName} · ${proposal.date}`,
+          proposalsFor(childIds).map((row) => ({ ...row, id: newId(), is_removal: false })),
+          `${childOptions
+            .filter((option) => childIds.includes(option.id))
+            .map((option) => option.name.trim())
+            .join(", ") || resolvedChildName} · ${pickedDays}`,
         );
-        if (result === "queued") {
-          setOverrideModalVisible(false);
-          showToast(translate("offline.saved"));
-          return;
+
+      const asked = chosenChildIds.filter(childNeedsApproval);
+      const direct = chosenChildIds.filter((id) => !childNeedsApproval(id));
+      const results = asked.length > 0 ? [await sendRequest(asked)] : [];
+
+      if (direct.length > 0) {
+        const { error } = await supabase
+          .from("custody_overrides")
+          .upsert(
+            proposalsFor(direct).map((row) => ({ ...row, created_by: currentUserId })),
+            { onConflict: "child_id,date" },
+          );
+        // 42501: the database knows of another guardian we haven't listed, so
+        // direct changes are closed. Ask for approval instead.
+        if ((error as { code?: string } | null)?.code === "42501") {
+          results.push(await sendRequest(direct));
+        } else if (error) {
+          throw error;
         }
+      }
+
+      if (results.includes("queued")) {
+        setOverrideModalVisible(false);
+        showToast(translate("offline.saved"));
+        return;
+      }
+      if (results.length > 0) {
         await fetchOverrideRequests();
+        if (direct.length > 0) await fetchCustodyOverrides();
         refreshFamilyViews();
         setOverrideModalVisible(false);
         Alert.alert(
           translate("custody.requestSent"),
-          translate("custody.requestSentBody", { names: otherGuardianNames() }),
+          translate("custody.requestSentBody", { names: approverNames(asked) }),
         );
-      };
-
-      if (approvalNeeded) {
-        await sendRequest();
         return;
-      }
-
-      const { error } = await supabase
-        .from("custody_overrides")
-        .upsert(
-          { ...proposal, created_by: currentUserId },
-          { onConflict: "child_id,date" },
-        );
-
-      if (error) {
-        // 42501: the database knows of another guardian we haven't listed, so
-        // direct changes are closed for this child. Ask for approval instead.
-        if ((error as { code?: string }).code === "42501") {
-          await sendRequest();
-          return;
-        }
-        throw error;
       }
 
       await fetchCustodyOverrides();
@@ -3139,9 +3182,15 @@ export function ChildCalendarSheets({
 
   const renderPendingRequestCard = (request: CustodyOverrideRequest) => {
     const mine = request.requested_by === currentUserId;
+    // Days asked for together are answered together.
+    const group = groupOverrideRequests(overrideRequests).find(({ requests }) =>
+      requests.some(({ id }) => id === request.id),
+    );
+    if (!group) return null;
+    const ids = group.requests.map(({ id }) => id);
     return (
       <OverrideRequestCard
-        request={request}
+        group={group}
         mode={mine ? "outgoing" : "incoming"}
         childName={resolvedChildName}
         requesterName={
@@ -3153,16 +3202,16 @@ export function ChildCalendarSheets({
         busy={overrideRequestBusy}
         onApprove={() =>
           runOverrideRequestAction(() =>
-            decideOverrideRequest(request.id, "approved"),
+            decideOverrideRequests(ids, "approved"),
           )
         }
         onDecline={() =>
           runOverrideRequestAction(() =>
-            decideOverrideRequest(request.id, "rejected"),
+            decideOverrideRequests(ids, "rejected"),
           )
         }
         onWithdraw={() =>
-          runOverrideRequestAction(() => cancelOverrideRequest(request.id))
+          runOverrideRequestAction(() => cancelOverrideRequests(ids))
         }
         onSuggestTime={() => {
           setOverrideModalVisible(false);
@@ -3247,14 +3296,21 @@ export function ChildCalendarSheets({
           : translate("custody.noApproval"),
       };
     }
-    const previewOnly = severalDays || severalChildren || handoverChosen;
+    // Until every child's guardians are known, it is not clear who to ask.
+    const ready = overrideReady && (!severalChildren || !!childrenGuardians);
+    const asksFirst = !ready || chosenChildIds.some(childNeedsApproval);
     const guardians = lastOverrideView.current.guardians.filter(
       (guardian) => guardian.id !== soleHolder && (!sharedIds || sharedIds.includes(guardian.id)),
     );
     const chosenChildren = childOptions.filter((option) => chosenChildIds.includes(option.id));
+    const sameApprovers =
+      new Set(chosenChildIds.map((id) => approverNames([id]))).size === 1 &&
+      chosenChildIds.every(childNeedsApproval);
     const approval =
       severalChildren && childrenGuardians
-        ? translate("custody.needsApprovalEach", {
+        ? sameApprovers
+          ? translate("custody.needsApproval", { names: approverNames(chosenChildIds) })
+          : translate("custody.needsApprovalEach", {
             list: chosenChildren
               .map((option) => {
                 const names = (childrenGuardians[option.id] ?? [])
@@ -3306,57 +3362,65 @@ export function ChildCalendarSheets({
       (item) => item.holders.join() === holdersNow[0].holders.join(),
     );
     const renderResponsibility = () => (
-      <View
-        style={{
-          padding: spacing.lg,
-          gap: spacing.md,
-          marginBottom: spacing.lg,
-          borderRadius: 12,
-          borderWidth: 1,
-          borderColor: colors.line,
-          backgroundColor: colors.surface,
-        }}
-      >
-        <View style={{ gap: spacing.xs }}>
-          <AppText variant="footnote" tone="secondary">
-            {translate("custody.responsibleNow")}
+      <View style={{ gap: spacing.xs, marginBottom: spacing.lg }}>
+        <AppText variant="label" tone="secondary">
+          {translate("custody.responsibleNow")}
+        </AppText>
+        {holdersNow?.length ? null : (
+          <AppText variant="callout" tone="secondary">
+            –
           </AppText>
-          {(sameHolders ? holdersNow?.slice(0, 1) : holdersNow)?.map((item) => (
-            <View key={item.childId} style={{ gap: spacing.xs }}>
-              {sameHolders ? null : (
-                <AppText variant="footnote" tone="secondary">
-                  {childOptions.find((option) => option.id === item.childId)?.name.trim()}
-                </AppText>
-              )}
-              {item.holders.length > 0 ? (
-                item.holders.map((id) => renderPerson(id, personOf(id)))
-              ) : (
-                <AppText variant="callout" weight="600">
-                  {translate("custody.nobodyScheduled")}
-                </AppText>
-              )}
-              {item.holders.length > 1 ? (
-                <AppText variant="footnote" tone="secondary">
-                  {translate("custody.responsibleSeveral")}
-                </AppText>
-              ) : null}
-            </View>
-          ))}
-        </View>
-        <Ionicons name="arrow-down" size={18} color={colors.inkTertiary} />
-        <View style={{ gap: spacing.xs }}>
-          <AppText variant="footnote" tone="secondary">
-            {translate("custody.takesOver")}
-          </AppText>
-          {takesOver ? (
-            renderPerson("takesOver", takesOver)
-          ) : (
-            <AppText variant="callout" tone="secondary">
-              {translate("custody.takesOverUnset")}
-            </AppText>
-          )}
-        </View>
+        )}
+        {(sameHolders ? holdersNow?.slice(0, 1) : holdersNow)?.map((item) => (
+          <View
+            key={item.childId}
+            style={{
+              flexDirection: "row",
+              flexWrap: "wrap",
+              alignItems: "center",
+              columnGap: spacing.md,
+              rowGap: spacing.xs,
+            }}
+          >
+            {sameHolders ? null : (
+              <AppText variant="callout" tone="secondary">
+                {childOptions.find((option) => option.id === item.childId)?.name.trim()}
+              </AppText>
+            )}
+            {(item.holders.length > 0 ? item.holders : [NO_ONE_ID]).map((id) =>
+              renderPerson(id, personOf(id)),
+            )}
+          </View>
+        ))}
       </View>
+    );
+
+    // What is chosen under "More options" is never hidden when it is folded.
+    const chosenMore = [
+      overrideDraft.assignment === "other" ? overrideDraft.label.trim() : null,
+      overrideDraft.allDay ? null : `${overrideDraft.startTime}–${overrideDraft.endTime}`,
+      handoverChosen
+        ? getHandoverLabel(overrideHandover, overrideDraft.allDay, overrideDraft.startTime)
+        : null,
+      overrideDraft.note.trim() ? `“${overrideDraft.note.trim()}”` : null,
+    ].filter(Boolean);
+
+    const renderSomeoneElse = () => (
+      <Field
+        label={translate("custody.orSomeoneElse")}
+        value={overrideDraft.label}
+        onChangeText={(label) =>
+          updateOverrideDraft({
+            assignment: label.trim() ? "other" : "parent",
+            parentId: null,
+            label,
+          })
+        }
+        placeholder={translate("custody.orSomeoneElsePlaceholder")}
+        autoCapitalize="words"
+        maxLength={60}
+        containerStyle={{ marginBottom: 0 }}
+      />
     );
 
     // The example under the handover: who the child would come from, and go to.
@@ -3400,7 +3464,7 @@ export function ChildCalendarSheets({
     return {
       onClose: () => setOverrideModalVisible(false),
       title:
-          (approvalNeeded || !overrideReady ? translate("custody.requestTitle") : translate("custody.changeTitle")) +
+          (asksFirst ? translate("custody.requestTitle") : translate("custody.changeTitle")) +
           (overrideFromAdd
             ? ""
             : severalChildren
@@ -3430,15 +3494,11 @@ export function ChildCalendarSheets({
             />
             <Button
               label={
-                previewOnly
-                  ? translate("custody.rangePreviewOnly")
-                  : approvalNeeded || !overrideReady
-                    ? translate("custody.sendRequest")
-                    : translate("common.save")
+                asksFirst ? translate("custody.sendRequest") : translate("common.save")
               }
               style={{ flex: 2 }}
               loading={overrideSaving}
-              disabled={previewOnly || blockedByOtherRequest || !overrideReady}
+              disabled={blockedByOtherRequest || !ready}
               onPress={saveCustodyOverride}
             />
           </View>
@@ -3447,20 +3507,12 @@ export function ChildCalendarSheets({
         <>
         {overrideFromAdd ? renderAddChoice("responsibility") : null}
         {renderChildChoice()}
-        {overrideFromAdd ? (
-          <AppText variant="footnote" tone="secondary" style={{ marginBottom: spacing.sm }}>
-            {translate("custody.temporaryHint")}
-          </AppText>
-        ) : null}
         <View
           pointerEvents={overrideReady ? "auto" : "none"}
           accessibilityElementsHidden={!overrideReady}
           importantForAccessibility={overrideReady ? "auto" : "no-hide-descendants"}
           style={{ opacity: overrideReady ? 1 : 0.4 }}
         >
-        <AppText variant="footnote" tone="secondary" style={{ marginBottom: spacing.md }}>
-          {approval}
-        </AppText>
         {pendingRequest ? (
           <View style={{ marginBottom: spacing.md }}>
             {renderPendingRequestCard(pendingRequest)}
@@ -3472,13 +3524,18 @@ export function ChildCalendarSheets({
           onChange={setOverrideRange}
         />
         {renderResponsibility()}
-        <AppText variant="label" tone="secondary">
+        <AppText variant="label" tone="secondary" style={{ marginBottom: 6 }}>
           {translate("custody.whoTakesOver")}
         </AppText>
-        <AppText variant="footnote" tone="secondary" style={{ marginBottom: spacing.sm }}>
-          {translate("custody.whoTakesOverHint")}
-        </AppText>
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
+        <View
+          style={{
+            flexDirection: "row",
+            flexWrap: "wrap",
+            gap: spacing.sm,
+            // Nobody to show before a child is chosen; the form keeps its height.
+            minHeight: guardians.length > 0 || !ready ? 28 : undefined,
+          }}
+        >
           {guardians.map((parent) => (
             <Chip
               key={parent.id}
@@ -3498,23 +3555,21 @@ export function ChildCalendarSheets({
             {translate("custody.sharedGuardiansOnly")}
           </AppText>
         ) : null}
-        <View style={{ marginTop: spacing.md }}>
-          <Field
-            label={translate("custody.orSomeoneElse")}
-            value={overrideDraft.label}
-            onChangeText={(label) =>
-              updateOverrideDraft({
-                assignment: label.trim() ? "other" : "parent",
-                parentId: null,
-                label,
-              })
-            }
-            placeholder={translate("custody.orSomeoneElsePlaceholder")}
-            autoCapitalize="words"
-            maxLength={60}
-            containerStyle={{ marginBottom: 0 }}
-          />
-        </View>
+        {ready && guardians.length === 0 ? renderSomeoneElse() : null}
+        <AppText variant="footnote" tone="secondary" style={{ marginTop: spacing.md }}>
+          {approval}
+        </AppText>
+
+        {renderMoreToggle(overrideMore, () => setOverrideMore((previous) => !previous))}
+        {!overrideMore && chosenMore.length > 0 ? (
+          <AppText variant="footnote" tone="secondary">
+            {chosenMore.join(" · ")}
+          </AppText>
+        ) : null}
+
+        {overrideMore ? (
+        <>
+        {!ready || guardians.length > 0 ? renderSomeoneElse() : null}
 
         <AppText
           variant="label"
@@ -3593,6 +3648,8 @@ export function ChildCalendarSheets({
             containerStyle={{ marginBottom: 0 }}
           />
         </View>
+        </>
+        ) : null}
         </View>
         </>
       ),

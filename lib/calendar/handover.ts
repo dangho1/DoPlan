@@ -31,6 +31,20 @@ export type HandoverOption = (typeof MAIN_HANDOVERS)[number] | (typeof MORE_HAND
 export const isMoreHandover = (kind: HandoverKind) =>
   (MORE_HANDOVERS as readonly HandoverKind[]).includes(kind);
 
+/**
+ * Requests have no column for the handover, so it goes first in the note, where
+ * whoever approves can read it. `prefix` starts the line, and an earlier line
+ * with the same start is replaced.
+ */
+export const addHandoverToNote = (note: string, prefix: string, handover: string | null) =>
+  (handover === null
+    ? note
+    : [
+        `${prefix} ${handover}`,
+        ...note.split("\n").filter((line) => !line.startsWith(prefix)),
+      ].join("\n")
+  ).trim();
+
 /** Adds whoever had the child the day before to each day it changes hands. */
 export const splitHandovers = (week: string[][], before: string[]): string[][] =>
   week.map((owners, day) => {
