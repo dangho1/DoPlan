@@ -2,28 +2,40 @@ import { ensureNotificationPermission, eventAlertsEnabled } from "@/lib/eventNot
 import * as Notifications from "expo-notifications";
 import { Platform } from "react-native";
 
-const PREFIX = "todo:";
 /** iOS keeps 64 for the whole app, and events need some of them. */
-const MAX_SCHEDULED = 30;
+const KINDS = {
+  todo: { prefix: "todo:", max: 30 },
+  packing: { prefix: "packing:", max: 8 },
+} as const;
 
-export type PlannedNotification = { id: string; at: Date; title: string; body: string };
+type Kind = keyof typeof KINDS;
+
+export type PlannedNotification = {
+  id: string;
+  at: Date;
+  title: string;
+  body: string;
+  /** Where a tap on it leads. */
+  data: Record<string, unknown>;
+};
 
 let running: Promise<void> = Promise.resolve();
 
-/** Makes the phone's scheduled to-do reminders exactly these. */
-export function syncTodoReminders(planned: readonly PlannedNotification[]): Promise<void> {
+/** Makes the phone's scheduled reminders of one kind exactly these. */
+export function syncReminders(kind: Kind, planned: readonly PlannedNotification[]): Promise<void> {
   // One at a time, or two runs would undo each other.
-  running = running.then(() => replaceAll(planned)).catch((error) => {
-    console.warn("[todos] could not schedule reminders:", error);
+  running = running.then(() => replaceAll(kind, planned)).catch((error) => {
+    console.warn(`[${kind}] could not schedule reminders:`, error);
   });
   return running;
 }
 
-async function replaceAll(planned: readonly PlannedNotification[]) {
+async function replaceAll(kind: Kind, planned: readonly PlannedNotification[]) {
   if (Platform.OS === "web") return;
+  const { prefix, max } = KINDS[kind];
   const scheduled = await Notifications.getAllScheduledNotificationsAsync();
   for (const { identifier } of scheduled) {
-    if (identifier.startsWith(PREFIX)) {
+    if (identifier.startsWith(prefix)) {
       await Notifications.cancelScheduledNotificationAsync(identifier);
     }
   }
@@ -31,11 +43,11 @@ async function replaceAll(planned: readonly PlannedNotification[]) {
   // Asks nothing: this also runs when the app starts.
   if (!(await eventAlertsEnabled()) || !(await ensureNotificationPermission(false))) return;
 
-  const next = [...planned].sort((a, b) => a.at.getTime() - b.at.getTime()).slice(0, MAX_SCHEDULED);
-  for (const { id, at, title, body } of next) {
+  const next = [...planned].sort((a, b) => a.at.getTime() - b.at.getTime()).slice(0, max);
+  for (const { id, at, title, body, data } of next) {
     await Notifications.scheduleNotificationAsync({
-      identifier: `${PREFIX}${id}`,
-      content: { title, body, sound: true, data: { target: "todos" } },
+      identifier: `${prefix}${id}`,
+      content: { title, body, sound: true, data },
       trigger: {
         ...(Platform.OS === "android" ? { channelId: "event-alerts" } : {}),
         type: Notifications.SchedulableTriggerInputTypes.DATE,

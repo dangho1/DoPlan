@@ -38,6 +38,7 @@ export default function ChildMenuScreen() {
     created_at: "",
     created_by: null,
     currency: null,
+    packing_list: [],
   };
   const child = currentChild ?? fallbackChild;
 

@@ -129,6 +129,29 @@ export function useAddChild(userId: string | undefined) {
   })
 }
 
+/** Saves what some children take along when they change hands. */
+export function useSavePackingLists(userId: string | undefined) {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: async (lists: { childId: string; items: string[] }[]) => {
+      for (const { childId, items } of lists) {
+        const { error } = await supabase
+          .from('children')
+          .update({ packing_list: items })
+          .eq('id', childId)
+          .select('id')
+          .single()
+        if (error) throw error
+      }
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: ['child'] })
+      return queryClient.invalidateQueries({ queryKey: ['children', userId] })
+    },
+  })
+}
+
 export function useDeleteChild(userId: string | undefined) {
   const queryClient = useQueryClient()
 

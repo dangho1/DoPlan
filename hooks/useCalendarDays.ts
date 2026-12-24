@@ -19,7 +19,9 @@ import type { HandoverRule } from "@/lib/calendar/handover";
 import {
   activityOccursOnDate,
   formatLocalDateKey,
+  formatMinutes,
   getShiftedDate,
+  lowerFirst,
   parseMinutes,
 } from "@/lib/calendar/utils";
 import { parseBirthDate } from "@/lib/dateUtils";
@@ -28,11 +30,6 @@ import { useLanguage } from "@/lib/i18n";
 import { useMemo } from "react";
 
 const PARENT_FALLBACK_COLORS = ["#1D3557", "#E76F51", "#2A9D8F", "#6A4C93"];
-
-const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
-
-const timeLabel = (minutes: number) =>
-  `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 
 /**
  * What a day holds: events, who has the children, handovers, holidays and
@@ -201,9 +198,9 @@ export function useCalendarDays(
     const yesterday = getShiftedDate(day, "prev");
     const groups = new Map<
       string,
-      { names: string[]; info: NonNullable<ReturnType<typeof describeCustodyDay>>; rule: HandoverRule | null }
+      { ids: string[]; names: string[]; info: NonNullable<ReturnType<typeof describeCustodyDay>>; rule: HandoverRule | null }
     >();
-    const handoverGroups = new Map<string, { names: string[]; minute: number; owners: string[]; note: string }>();
+    const handoverGroups = new Map<string, { ids: string[]; names: string[]; minute: number; owners: string[]; note: string }>();
 
     of.forEach((child) => {
       const info = describeCustodyDay(slotsFor(child.id, day), slotsFor(child.id, yesterday));
@@ -213,13 +210,18 @@ export function useCalendarDays(
       // One with a time is a handover of its own, further down.
       const rule = line.changedOvernight && agreed?.kind !== "custom" ? agreed : null;
       const key = JSON.stringify([line, rule && getHandoverSummary(rule)]);
-      groups.set(key, { info, rule, names: [...(groups.get(key)?.names ?? []), child.name.trim()] });
+      groups.set(key, {
+        info,
+        rule,
+        ids: [...(groups.get(key)?.ids ?? []), child.id],
+        names: [...(groups.get(key)?.names ?? []), child.name.trim()] });
       childHandovers.forEach((change) => {
         const isAgreed = agreed?.kind === "custom" && parseMinutes(agreed.time) === change.minute;
         const handover = { ...change, note: isAgreed ? agreed.note.trim() : "" };
         const handoverKey = JSON.stringify(handover);
         handoverGroups.set(handoverKey, {
           ...handover,
+          ids: [...(handoverGroups.get(handoverKey)?.ids ?? []), child.id],
           names: [...(handoverGroups.get(handoverKey)?.names ?? []), child.name.trim()],
         });
       });
@@ -227,7 +229,7 @@ export function useCalendarDays(
 
     const total = of.length;
     return {
-      custody: [...groups].map(([key, { names, info, rule }]) => {
+      custody: [...groups].map(([key, { ids, names, info, rule }]) => {
         const who = ownerNames(info.owners);
         const base =
           names.length < total
@@ -237,11 +239,11 @@ export function useCalendarDays(
               : t(total === 2 ? "custody.bothWith" : "custody.allWith", { who });
         const text =
           info.from !== null && info.until !== null
-            ? t("custody.between", { text: base, from: timeLabel(info.from), until: timeLabel(info.until) })
+            ? t("custody.between", { text: base, from: formatMinutes(info.from), until: formatMinutes(info.until) })
             : info.until !== null
-              ? t("custody.until", { text: base, time: timeLabel(info.until) })
+              ? t("custody.until", { text: base, time: formatMinutes(info.until) })
               : info.from !== null
-                ? t("custody.from", { text: base, time: timeLabel(info.from) })
+                ? t("custody.from", { text: base, time: formatMinutes(info.from) })
                 : base;
         return {
           key,
@@ -252,15 +254,17 @@ export function useCalendarDays(
               : t("calendar.handoverDay", { text }),
           mine: !!userId && info.owners.includes(userId),
           changed: info.changedOvernight,
+          childIds: ids,
         };
       }),
-      handovers: [...handoverGroups].map(([key, { names, minute, owners, note }]) => {
+      handovers: [...handoverGroups].map(([key, { ids, names, minute, owners, note }]) => {
         const text = [t("custody.handoverTo", { who: ownerNames(owners) }), note && `“${note}”`]
           .filter(Boolean)
           .join(" · ");
         return {
           key,
-          timeLabel: timeLabel(minute),
+          childIds: ids,
+          timeLabel: formatMinutes(minute),
           text: names.length < total ? `${joinNames(names)}: ${text}` : text,
         };
       }),

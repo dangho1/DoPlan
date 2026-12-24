@@ -5,7 +5,8 @@ import {
 } from "@/components/calendar/ChildCalendarSheets";
 import { PickedDaysBar } from "@/components/calendar/PickedDaysBar";
 import { useOpenOutsideEvent } from "@/components/calendar/useDayActions";
-import { DayAgenda, type AgendaEvent } from "@/components/calendar/DayAgenda";
+import { PackingSheet } from "@/components/calendar/PackingSheet";
+import { DayAgenda, type AgendaEvent, type Packing } from "@/components/calendar/DayAgenda";
 import { TodoRows } from "@/components/todos/TodoRows";
 import { MonthPicker } from "./MonthPicker";
 import { AppText, Button, Chip, EmptyState, Field, IconButton, ScreenHeader, Sheet } from "@/components/ui";
@@ -13,7 +14,7 @@ import { EMPTY_CALENDAR, useFamilyCalendar } from "@/hooks/queries/useFamilyCale
 import { useWithPhoneEvents } from "@/hooks/queries/usePhoneCalendar";
 import { useIsOffline } from "@/lib/network";
 import { useWithWaiting } from "@/hooks/queries/useOutbox";
-import { useIsKid } from "@/hooks/queries/useKids";
+import { useIsKid, useKidChildIds } from "@/hooks/queries/useKids";
 import { useTodos } from "@/hooks/queries/useTodos";
 import { useFamilySearch } from "@/hooks/queries/useTodayFamily";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
@@ -29,6 +30,8 @@ import {
 } from "@/lib/calendar/utils";
 import { getHolidayForDate } from "@/lib/holidays";
 import { useLanguage } from "@/lib/i18n";
+import { describePacking } from "@/lib/packing";
+import type { Child } from "@/lib/types";
 import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect } from "@react-navigation/native";
 import { useRouter } from "expo-router";
@@ -131,6 +134,10 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
   const calendar = useFamilyCalendar(user?.id, childId, selectedDate);
   // One child's calendar shows only that child, but its forms offer them all.
   const { data: allChildren } = useChildren(user?.id);
+  const kidOf = useKidChildIds();
+  const [packing, setPacking] = useState<{ key: number; going: Child[]; visible: boolean } | null>(
+    null,
+  );
   const openOutside = useOpenOutsideEvent();
   const withWaiting = useWithWaiting(calendar.data ?? EMPTY_CALENDAR, childId);
   const data = useWithPhoneEvents(withWaiting, user?.id, selectedDate, !childId);
@@ -330,6 +337,21 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
 
   // --- Rendering ------------------------------------------------------------
 
+  /** What the children bring; only guardians change it, and only they are asked to. */
+  const packingFor = (ids: string[]): Packing | null => {
+    const going = (allChildren ?? []).filter((child) => ids.includes(child.id));
+    const mine = going.filter((child) => !kidOf.includes(child.id));
+    const text = describePacking(
+      going.map((child) => ({ name: child.name.trim(), items: child.packing_list ?? [] })),
+    );
+    if (mine.length === 0) return text ? { text } : null;
+    return {
+      text,
+      onPress: () =>
+        setPacking((open) => ({ key: (open?.key ?? 0) + 1, going: mine, visible: true })),
+    };
+  };
+
   const renderDay = (day: Date) => {
     const dateKey = formatLocalDateKey(day);
     const { custody, handovers } = getCustodyText(day);
@@ -345,6 +367,7 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
         events={getEventsForDate(day)}
         custody={custody}
         handovers={handovers}
+        packingFor={(ids) => (dateKey < formatLocalDateKey(new Date()) ? null : packingFor(ids))}
         notes={getNotesForDate(day)}
         onOpenDay={() => selectAction("day", day)}
         onOpenEvent={(event) => {
@@ -892,6 +915,16 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
           </>
         )}
       </Sheet>
+
+      {packing ? (
+        <PackingSheet
+          key={packing.key}
+          going={packing.going}
+          visible={packing.visible}
+          onClose={() => setPacking({ ...packing, visible: false })}
+          userId={user?.id}
+        />
+      ) : null}
 
       {action ? (
         <ChildCalendarSheets

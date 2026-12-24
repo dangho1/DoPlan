@@ -96,7 +96,6 @@ function DaySummary({
   tomorrow?: boolean;
 }) {
   const { colors, spacing } = useTheme();
-  const { t } = useLanguage();
   const { children, childColorMap, getEventsForDate, getCustodyText, getNotesForDate } =
     useFamilyDays(userId, date);
   if (children.length === 0) return null;

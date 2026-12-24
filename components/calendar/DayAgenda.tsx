@@ -52,8 +52,12 @@ export type CustodyLine = {
   mine: boolean;
   /** A handover without a time, which `text` says. */
   changed: boolean;
+  childIds: string[];
 };
-export type HandoverLine = { key: string; timeLabel: string; text: string };
+export type HandoverLine = { key: string; timeLabel: string; text: string; childIds: string[] };
+
+/** What to bring on a handover, and how to change it for who may. */
+export type Packing = { text: string | null; onPress?: () => void };
 
 interface DayAgendaProps {
   date: Date;
@@ -64,6 +68,7 @@ interface DayAgendaProps {
   events: AgendaEvent[];
   custody: CustodyLine[];
   handovers: HandoverLine[];
+  packingFor: (childIds: string[]) => Packing | null;
   /** Holiday and birthdays. */
   notes: string[];
   onOpenDay: () => void;
@@ -82,6 +87,7 @@ export function DayAgenda({
   events,
   custody,
   handovers,
+  packingFor,
   notes,
   onOpenDay,
   onOpenEvent,
@@ -194,29 +200,51 @@ export function DayAgenda({
     );
   }
 
-  function renderHandover(handover: HandoverLine) {
+  function renderHandover({
+    key,
+    timeLabel,
+    text,
+    childIds,
+  }: Omit<HandoverLine, "timeLabel"> & { timeLabel?: string }) {
+    const packing = packingFor(childIds);
     return (
-      <View
-        key={handover.key}
+      <Pressable
+        key={key}
         accessible
-        style={{
+        accessibilityRole={packing?.onPress ? "button" : undefined}
+        disabled={!packing?.onPress}
+        onPress={packing?.onPress}
+        style={({ pressed }) => ({
           flexDirection: "row",
           alignItems: "center",
           gap: spacing.sm,
-          paddingHorizontal: spacing.md,
+          paddingHorizontal: timeLabel ? spacing.md : spacing.sm,
           paddingVertical: spacing.sm,
           borderRadius: radius.md,
           backgroundColor: colors.primarySoft,
-        }}
+          opacity: pressed ? 0.7 : 1,
+        })}
       >
-        <AppText variant="caption" weight="600" tone="primary" style={{ minWidth: 40 }}>
-          {handover.timeLabel}
-        </AppText>
+        {timeLabel ? (
+          <AppText variant="caption" weight="600" tone="primary" style={{ minWidth: 40 }}>
+            {timeLabel}
+          </AppText>
+        ) : null}
         <Ionicons name="swap-horizontal" size={16} color={colors.primary} />
-        <AppText variant="footnote" weight="600" tone="primary" style={{ flex: 1 }}>
-          {handover.text}
-        </AppText>
-      </View>
+        <View style={{ flex: 1 }}>
+          <AppText variant="footnote" weight="600" tone="primary">
+            {text}
+          </AppText>
+          {packing ? (
+            <AppText variant="caption" tone="secondary">
+              {packing.text ? t("packing.bring", { items: packing.text }) : t("packing.add")}
+            </AppText>
+          ) : null}
+        </View>
+        {packing?.onPress ? (
+          <Ionicons name="bag-handle-outline" size={16} color={colors.primary} />
+        ) : null}
+      </Pressable>
     );
   }
 
@@ -257,24 +285,7 @@ export function DayAgenda({
             <View style={{ gap: 2 }}>
               {custody.map((line) =>
                 line.changed ? (
-                  // Looks like the handovers that have a time, further down.
-                  <View
-                    key={line.key}
-                    style={{
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: spacing.sm,
-                      paddingHorizontal: spacing.sm,
-                      paddingVertical: 6,
-                      borderRadius: radius.sm,
-                      backgroundColor: colors.primarySoft,
-                    }}
-                  >
-                    <Ionicons name="swap-horizontal" size={16} color={colors.primary} />
-                    <AppText variant="footnote" weight="600" tone="primary" style={{ flex: 1 }}>
-                      {line.text}
-                    </AppText>
-                  </View>
+                  renderHandover(line)
                 ) : (
                   <AppText
                     key={line.key}

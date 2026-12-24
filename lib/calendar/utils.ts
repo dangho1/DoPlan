@@ -162,6 +162,12 @@ export const parseLocalDateInput = (text: string) => {
   return parsed;
 };
 
+export const formatMinutes = (minutes: number) =>
+  `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+
+/** For a label in the middle of a sentence. */
+export const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
+
 export const parseMinutes = (time: string) => {
   const match = /^(\d{2}):(\d{2})$/.exec(time);
   if (!match) return null;

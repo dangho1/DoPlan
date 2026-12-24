@@ -10,7 +10,7 @@ import { formatLocalDateKey, parseLocalDateInput } from "@/lib/calendar/utils";
 import { getLocale, useLanguage } from "@/lib/i18n";
 import { isOffline } from "@/lib/network";
 import { supabase } from "@/lib/supabase";
-import { syncTodoReminders, type PlannedNotification } from "@/lib/todoNotifications";
+import { syncReminders, type PlannedNotification } from "@/lib/plannedNotifications";
 import {
   addDays,
   canSee,
@@ -132,6 +132,7 @@ export function useTodoReminders(userId: string | undefined) {
             return {
               id: `${todo.id}:${kind}:${day}`,
               at,
+              data: { target: "todos" },
               title: child ? `${child}: ${todo.title}` : todo.title,
               body:
                 kind === "start"
@@ -147,7 +148,7 @@ export function useTodoReminders(userId: string | undefined) {
           },
         );
       });
-      if (!stopped) await syncTodoReminders(planned);
+      if (!stopped) await syncReminders("todo", planned);
     };
 
     const timer = setTimeout(
@@ -163,6 +164,6 @@ export function useTodoReminders(userId: string | undefined) {
   // The tabs go away when you sign out, and so does what was yours.
   useEffect(() => {
     if (!userId) return;
-    return () => void syncTodoReminders([]);
+    return () => void syncReminders("todo", []);
   }, [userId]);
 }

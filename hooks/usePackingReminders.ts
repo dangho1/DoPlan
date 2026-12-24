@@ -1,0 +1,116 @@
+import { getHandoverSummary } from "@/components/calendar/HandoverEditor";
+import { useChildren } from "@/hooks/queries/useChildren";
+import {
+  familyCalendarQuery,
+  useFamilyCalendar,
+  type FamilyCalendarData,
+} from "@/hooks/queries/useFamilyCalendar";
+import { useKidChildIds } from "@/hooks/queries/useKids";
+import { OTHER_PREFIX } from "@/lib/calendar/custodyDay";
+import { formatMinutes, lowerFirst } from "@/lib/calendar/utils";
+import { useLanguage } from "@/lib/i18n";
+import { isOffline } from "@/lib/network";
+import { describePacking, planPackingReminders } from "@/lib/packing";
+import { syncReminders, type PlannedNotification } from "@/lib/plannedNotifications";
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
+
+const DAYS_AHEAD = 28;
+/** Several changes in a row become one round. */
+const WAIT_MS = 1500;
+
+/** Keeps this phone's reminders about what to pack in step with the calendar. */
+export function usePackingReminders(userId: string | undefined) {
+  const { t, language } = useLanguage();
+  const queryClient = useQueryClient();
+  const { data: children } = useChildren(userId);
+  const kidOf = useKidChildIds();
+  const { dataUpdatedAt: custodyChangedAt } = useFamilyCalendar(userId, undefined, new Date());
+
+  useEffect(() => {
+    if (!userId || !children) return;
+    let stopped = false;
+
+    const plan = async () => {
+      const now = new Date();
+      const packing = children.map((child) => ({
+        id: child.id,
+        name: child.name.trim(),
+        // Undefined until packing_list.sql has been run.
+        items: child.packing_list ?? [],
+        isMe: kidOf.includes(child.id),
+      }));
+
+      const months = new Map<number, FamilyCalendarData>();
+      if (packing.some(({ items }) => items.length > 0)) {
+        const lastDay = new Date(now.getFullYear(), now.getMonth(), now.getDate() + DAYS_AHEAD);
+        for (
+          let month = new Date(now.getFullYear(), now.getMonth(), 1);
+          month <= lastDay;
+          month = new Date(month.getFullYear(), month.getMonth() + 1, 1)
+        ) {
+          const query = familyCalendarQuery(userId, undefined, month);
+          const data = isOffline()
+            ? queryClient.getQueryData(query.queryKey)
+            : await queryClient
+                .fetchQuery(query)
+                .catch(() => queryClient.getQueryData(query.queryKey));
+          if (data) months.set(month.getMonth(), data);
+        }
+      }
+      const guardians = [...months.values()].flatMap((data) => data.guardians);
+      const nameOf = (owner: string) =>
+        owner === userId
+          ? t("custody.you")
+          : owner.startsWith(OTHER_PREFIX)
+            ? owner.slice(OTHER_PREFIX.length)
+            : guardians.find(({ id }) => id === owner)?.name.trim() || t("child.guardian");
+
+      const planned = planPackingReminders({
+        children: packing,
+        userId,
+        now,
+        daysAhead: DAYS_AHEAD,
+        custodyOn: (day) => {
+          const data = months.get(day.getMonth());
+          return data ? { schedules: data.custodySchedules, overrides: data.overrides } : null;
+        },
+      }).map(({ day, at, minute, rule, owners, childIds }): PlannedNotification => {
+        const going = packing.filter(({ id }) => childIds.includes(id));
+        const when =
+          minute !== null
+            ? ` ${formatMinutes(minute)}`
+            : rule
+              ? `, ${lowerFirst(getHandoverSummary(rule))}`
+              : "";
+        return {
+          id: `${day}:${minute ?? ""}:${childIds.join(",")}`,
+          at,
+          title: t("packing.remindTitle", {
+            names: going.map(({ name }) => name).join(", "),
+            who: owners.map(nameOf).join(", "),
+            when,
+          }),
+          body: t("packing.remindBody", { items: describePacking(going) ?? "" }),
+          data: { target: "calendar", childId: childIds[0], date: day, info: true },
+        };
+      });
+      if (!stopped) await syncReminders("packing", planned);
+    };
+
+    const timer = setTimeout(
+      () => void plan().catch((error) => console.warn("[packing] could not plan reminders:", error)),
+      WAIT_MS,
+    );
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [children, custodyChangedAt, kidOf, language, queryClient, t, userId]);
+
+  // The tabs go away when you sign out, and so does what was yours.
+  useEffect(() => {
+    if (!userId) return;
+    return () => void syncReminders("packing", []);
+  }, [userId]);
+}

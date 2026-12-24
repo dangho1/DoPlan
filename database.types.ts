@@ -172,6 +172,7 @@ export type Database = {
           date_of_birth: string | null
           id: string
           name: string
+          packing_list: string[]
         }
         ComputedFields: never
         Insert: {
@@ -183,6 +184,7 @@ export type Database = {
           date_of_birth?: string | null
           id?: string
           name: string
+          packing_list?: string[]
         }
         Update: {
           avatar_url?: string | null
@@ -193,6 +195,7 @@ export type Database = {
           date_of_birth?: string | null
           id?: string
           name?: string
+          packing_list?: string[]
         }
         Relationships: [
           {
