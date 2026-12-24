@@ -1331,6 +1331,8 @@ export type Database = {
           id: string
           is_active: boolean
           payer: string
+          share_weights: Json | null
+          shared_with: string[] | null
           payer_user_id: string | null
           start_date: string
           user_id: string
@@ -1350,6 +1352,8 @@ export type Database = {
           is_active?: boolean
           payer: string
           payer_user_id?: string | null
+          share_weights?: Json | null
+          shared_with?: string[] | null
           start_date?: string
           user_id: string
         }
@@ -1367,6 +1371,8 @@ export type Database = {
           is_active?: boolean
           payer?: string
           payer_user_id?: string | null
+          share_weights?: Json | null
+          shared_with?: string[] | null
           start_date?: string
           user_id?: string
         }

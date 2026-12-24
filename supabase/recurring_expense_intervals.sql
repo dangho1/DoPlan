@@ -6,6 +6,7 @@
 -- * add_due_recurring_expenses() adds what has become due since last time, also
 --   when nobody has opened the app for a while. An expense somebody removed
 --   does not come back.
+-- * They are split like any other expense (`shared_with`, `share_weights`).
 -- * Older app versions only know "once a month", and still handle those.
 --
 -- Run after expenses_extras.sql and expense_payments.sql. Idempotent.
@@ -16,11 +17,19 @@ alter table public.recurring_expenses
     add column if not exists interval_unit text not null default 'month',
     add column if not exists interval_count integer not null default 1,
     -- Everything due up to and including this day has been added.
-    add column if not exists added_until date;
+    add column if not exists added_until date,
+    -- As in public.expenses.
+    add column if not exists shared_with uuid[],
+    add column if not exists share_weights jsonb;
 
 alter table public.recurring_expenses drop constraint if exists recurring_expenses_interval_check;
 alter table public.recurring_expenses add constraint recurring_expenses_interval_check
     check (interval_unit in ('day', 'week', 'month', 'year') and interval_count between 1 and 99);
+
+alter table public.recurring_expenses drop constraint if exists recurring_expenses_shares_check;
+alter table public.recurring_expenses add constraint recurring_expenses_shares_check
+    check ((shared_with is null or cardinality(shared_with) > 0)
+           and (share_weights is null or jsonb_typeof(share_weights) = 'object'));
 
 -- Older app versions send the day of the month and today's date. For the other
 -- intervals the day of the month means nothing; see skip_unknown_interval().
@@ -113,14 +122,14 @@ begin
 
             insert into public.expenses
                 (child_id, user_id, description, amount, category, date, payer, payer_user_id,
-                 recurring_expense_id, recurring_period, paid)
+                 recurring_expense_id, recurring_period, paid, shared_with, share_weights)
             values
                 (template.child_id, template.user_id, template.description, template.amount,
                  template.category, due, template.payer, template.payer_user_id, template.id,
                  -- The first of the month is what older versions look for.
                  case when template.interval_unit = 'month' and template.interval_count = 1
                       then date_trunc('month', due)::date else due end,
-                 false)
+                 false, template.shared_with, template.share_weights)
             on conflict do nothing;
             if found then added := added + 1; end if;
         end loop;

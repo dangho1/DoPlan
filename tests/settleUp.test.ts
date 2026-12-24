@@ -14,6 +14,9 @@ import {
   getRemainder,
   getRest,
   getShares,
+  getSplit,
+  getSplitChoice,
+  getSplitFields,
   getPaymentStatus,
   isExpenseSettled,
   isPaymentToAnswer,
@@ -247,4 +250,32 @@ test("different amounts for each of them", () => {
   assert.equal(getRemainder(0.3, [0.1, 0.2]), 0);
   assert.equal(getRemainder(100, [120]), null);
   assert.equal(getRemainder(100, [null]), null);
+});
+
+test("what is filled in is what is saved, and read back", () => {
+  const ids = ["me", "b", "c"];
+  assert.deepEqual(getSplitFields({ sharers: ids, parts: null }, 500, "me", ids), {});
+  assert.deepEqual(getSplitFields({ sharers: ["me", "b"], parts: null }, 500, "me", ids), {
+    shared_with: ["me", "b"],
+  });
+
+  const uneven = { sharers: ids, parts: { b: "120", c: "0" } };
+  assert.equal(getSplit(uneven, 500, "me").remainder, 380);
+  const saved = getSplitFields(uneven, 500, "me", ids);
+  assert.deepEqual(saved, { shared_with: ["me", "b"], share_weights: { me: 380, b: 120 } });
+  assert.deepEqual(getSplitChoice({ amount: 500, ...saved }, ids), {
+    sharers: ["me", "b"],
+    parts: { me: "380", b: "120" },
+  });
+  // Back to all, equally.
+  assert.deepEqual(getSplitFields({ sharers: ids, parts: null }, 500, "me", ids, saved), {
+    share_weights: null,
+    shared_with: null,
+  });
+
+  // More than all of it, or one left empty.
+  assert.equal(getSplitFields({ sharers: ids, parts: { b: "600", c: "0" } }, 500, "me", ids), null);
+  assert.equal(getSplitFields({ sharers: ids, parts: { b: "100" } }, 500, "me", ids), null);
+  // Without you, the first one stands for the rest.
+  assert.equal(getSplit({ sharers: ["b", "c"], parts: { c: "100" } }, 500, "me").lastSharer, "b");
 });

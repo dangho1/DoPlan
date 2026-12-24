@@ -1,6 +1,6 @@
 import { WaitingRows } from "@/components/WaitingRows";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
-import { getLocale, translate, useLanguage } from "@/lib/i18n";
+import { getLocale, useLanguage } from "@/lib/i18n";
 import {
   COMMON_INTERVALS,
   getInterval,
@@ -24,6 +24,7 @@ import {
   useSaveRecurringExpense,
   useToggleExpensePaid,
   useUpdateCurrency,
+  type RecurringExpense,
 } from "@/hooks/queries/useExpenses";
 import {
   DEFAULT_CURRENCY,
@@ -34,8 +35,10 @@ import {
 import { getRegion } from "@/lib/region";
 import {
   getOthersShare,
-  getRemainder,
   getShares,
+  getSplitChoice,
+  getSplitFields,
+  type SplitChoice,
   getExpenseOwner,
   getOpenPayments,
   getPaymentChildren,
@@ -47,6 +50,7 @@ import {
 } from "@/lib/settleUp";
 import { payWithSwish } from "@/lib/payWithSwish";
 import { swishNumber } from "@/lib/swish";
+import { CostSplit } from "@/components/payments/CostSplit";
 import { CurrencySheet } from "@/components/payments/CurrencySheet";
 import { PaymentActions } from "@/components/payments/PaymentActions";
 import { PaymentRequestSheet } from "@/components/payments/PaymentRequestSheet";
@@ -89,23 +93,6 @@ interface EconomicsProps {
   childId?: string;
   onBack?: () => void;
 }
-
-const EXPENSE_CATEGORIES = [
-  { value: "school", labelKey: "expenses.catSchool" },
-  { value: "activities", labelKey: "expenses.catActivities" },
-  { value: "health", labelKey: "expenses.catHealth" },
-  { value: "clothes", labelKey: "expenses.catClothes" },
-  { value: "food", labelKey: "expenses.catFood" },
-  { value: "travel", labelKey: "expenses.catTravel" },
-  { value: "gifts", labelKey: "expenses.catGifts" },
-  { value: "other", labelKey: "expenses.catOther" },
-] as const;
-
-const categoryLabel = (value: string | null | undefined) =>
-  translate(
-    EXPENSE_CATEGORIES.find((category) => category.value === value)?.labelKey ??
-      "expenses.catOther",
-  );
 
 const SPENT_KEYS = {
   week: "expenses.spentWeek",
@@ -173,12 +160,9 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
   const [date, setDate] = useState(() => new Date().toISOString().split("T")[0]);
   const [payer, setPayer] = useState("");
   const [payerUserId, setPayerUserId] = useState<string | null>(null);
-  const [sharers, setSharers] = useState<readonly string[]>([]);
-  /** What each of them pays, or null when they split it equally. */
-  const [parts, setParts] = useState<Record<string, string> | null>(null);
+  const [split, setSplit] = useState<SplitChoice>({ sharers: [], parts: null });
   const [requestFor, setRequestFor] = useState<Debt | null>(null);
   const [swishDebt, setSwishDebt] = useState<Debt | null>(null);
-  const [category, setCategory] = useState<string>("other");
   const [receiptUrl, setReceiptUrl] = useState<string | null>(null);
   const [uploadingReceipt, setUploadingReceipt] = useState(false);
   const [recurringOpen, setRecurringOpen] = useState(false);
@@ -189,9 +173,12 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
   /** Text while it is typed; null for one of the usual intervals. */
   const [recCount, setRecCount] = useState<string | null>(null);
   const [recPayerId, setRecPayerId] = useState<string | null>(null);
+  const [recSplit, setRecSplit] = useState<SplitChoice>({ sharers: [], parts: null });
+  const [recEditing, setRecEditing] = useState<RecurringExpense | null>(null);
+  const [recError, setRecError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
-  const parentNames = parents.map((parent) => getParentName(parent));
+  const people = parents.map((parent) => ({ id: parent.user_id, name: getParentName(parent) }));
 
   const getPayerId = (expense: Expense) => findPayerId(expense, parents);
   /** A tick nobody can vouch for does not count. */
@@ -275,9 +262,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
     const me = parents.find((parent) => parent.user_id === userId) ?? parents[0];
     setPayer(me ? getParentName(me) : "");
     setPayerUserId(me?.user_id ?? null);
-    setSharers(memberIds);
-    setParts(null);
-    setCategory("other");
+    setSplit({ sharers: memberIds, parts: null });
     setReceiptUrl(null);
     setFormError(null);
     setSheetOpen(true);
@@ -302,33 +287,12 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
     setAmount(expense.amount.toString());
     setDate(expense.date);
     setPayer(expense.payer);
-    setCategory(expense.category ?? "other");
     setReceiptUrl(expense.receipt_url);
-    const shares = getShares(expense, memberIds);
-    setSharers(shares.map(({ id }) => id));
-    setParts(
-      expense.share_weights
-        ? Object.fromEntries(
-            shares.map(({ id, part }) => [id, String(Math.round(expense.amount * part * 100) / 100)]),
-          )
-        : null,
-    );
+    setSplit(getSplitChoice(expense, memberIds));
     setPayerUserId(getPayerId(expense));
     setFormError(null);
     setSheetOpen(true);
   };
-
-  // The others say what they pay, and the last one stands for the rest.
-  const lastSharer = sharers.includes(userId ?? "") ? userId : sharers[0];
-  const uneven = parts !== null && sharers.length > 1;
-  const remainder = uneven
-    ? getRemainder(
-        parseAmount(amount) ?? 0,
-        sharers
-          .filter((id) => id !== lastSharer)
-          .map((id) => (parts[id]?.trim() === "0" ? 0 : parseAmount(parts[id] ?? ""))),
-      )
-    : null;
 
   const handleSave = () => {
     if (!ensurePro()) return;
@@ -350,18 +314,11 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
       return;
     }
     if (!userId) return;
-    const sharedByAll = memberIds.every((id) => sharers.includes(id));
-    if (uneven && remainder === null) {
+    const shares = getSplitFields(split, numericAmount, userId, memberIds, editing);
+    if (!shares) {
       setFormError(t("expenses.needShares"));
       return;
     }
-    const weights = uneven
-      ? Object.fromEntries(
-          sharers
-            .map((id) => [id, id === lastSharer ? (remainder ?? 0) : (parseAmount(parts[id]) ?? 0)] as const)
-            .filter(([, value]) => value > 0),
-        )
-      : null;
 
     saveExpense.mutate(
       {
@@ -371,21 +328,8 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
           date,
           payer: payer.trim(),
           payer_user_id: payerUserId,
-          category,
           receipt_url: receiptUrl,
-          // Everyone is the same as nobody chosen, also for whoever joins later.
-          ...(weights
-            ? { shared_with: Object.keys(weights), share_weights: weights }
-            : editing?.share_weights
-              ? { share_weights: null }
-              : {}),
-          ...(weights
-            ? {}
-            : sharedByAll
-            ? editing?.shared_with
-              ? { shared_with: null }
-              : {}
-            : { shared_with: [...sharers] }),
+          ...shares,
         },
         userId,
         editingId: editing?.id,
@@ -555,7 +499,9 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
   };
 
   /** "Andy pays all of it", or nothing when everyone splits it. */
-  const shareText = (expense: Expense) => {
+  const shareText = (
+    expense: Pick<Expense, "amount"> & Partial<Pick<Expense, "shared_with" | "share_weights">>,
+  ) => {
     const people = getShares(expense, memberIds);
     if (people.length === 1) return t("expenses.shareWhole", { name: settlementName(people[0].id) });
     if (expense.share_weights) {
@@ -581,9 +527,6 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
       },
     ]);
 
-  const recPayer =
-    parents.find((parent) => parent.user_id === (recPayerId ?? userId)) ?? parents[0];
-
   const intervalText = ({ unit, count }: Interval) =>
     count === 1
       ? t(`expenses.every.${unit}`)
@@ -591,7 +534,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
         ? t("expenses.everyOtherWeek")
         : t(`expenses.everyMany.${unit}`, { count: String(count) });
 
-  const recurringText = (template: (typeof recurringExpenses)[number]) => {
+  const recurringText = (template: RecurringExpense) => {
     const next = parseDateInput(getNextDue(template, formatDateInput(new Date())));
     return [
       formatCurrency(template.amount),
@@ -604,21 +547,50 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
       .join(" · ");
   };
 
+  const clearRecurring = () => {
+    setRecEditing(null);
+    setRecDescription("");
+    setRecAmount("");
+    setRecStart(formatDateInput(new Date()));
+    setRecInterval({ unit: "month", count: 1 });
+    setRecCount(null);
+    setRecPayerId(people.find(({ id }) => id === userId)?.id ?? people[0]?.id ?? null);
+    setRecSplit({ sharers: memberIds, parts: null });
+    setRecError(null);
+  };
+
+  const editRecurring = (template: RecurringExpense) => {
+    if (template.user_id !== userId) {
+      const name = settlementName(template.user_id).trim();
+      Alert.alert(t("expenses.onlyPayer", { name }), t("expenses.recurringOnlyOwner", { name }));
+      return;
+    }
+    const interval = getInterval(template);
+    setRecEditing(template);
+    setRecDescription(template.description);
+    setRecAmount(String(template.amount));
+    setRecStart(template.start_date);
+    setRecInterval(interval);
+    setRecCount(
+      COMMON_INTERVALS.some((usual) => sameInterval(usual, interval)) ? null : String(interval.count),
+    );
+    setRecPayerId(template.payer_user_id);
+    setRecSplit(getSplitChoice(template, memberIds));
+    setRecError(null);
+  };
+
   const saveRecurring = () => {
-    if (!recDescription.trim()) {
-      Alert.alert(t("expenses.recurringNameTitle"), t("expenses.recurringNameBody"));
-      return;
-    }
-    const amount = Number.parseFloat(recAmount.replace(",", "."));
-    if (!Number.isFinite(amount) || amount <= 0) {
-      Alert.alert(t("expenses.checkAmount"), t("expenses.needAmount"));
-      return;
-    }
+    if (!recDescription.trim()) return setRecError(t("expenses.needDescription"));
+    const amount = parseAmount(recAmount);
+    if (!amount) return setRecError(t("expenses.needAmount"));
     const count = recCount === null ? recInterval.count : Number(recCount);
     if (!Number.isInteger(count) || count < 1 || count > 99) {
-      Alert.alert(t("expenses.howOften"), t("expenses.checkInterval"));
-      return;
+      return setRecError(t("expenses.checkInterval"));
     }
+    const recPayer = people.find(({ id }) => id === recPayerId);
+    if (!recPayer) return setRecError(t("expenses.needPayer"));
+    const shares = getSplitFields(recSplit, amount, userId, memberIds, recEditing);
+    if (!shares) return setRecError(t("expenses.needShares"));
     if (!userId) return;
 
     saveRecurringExpense.mutate(
@@ -626,29 +598,26 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
         template: {
           description: recDescription.trim(),
           amount,
-          payer: recPayer ? getParentName(recPayer) : t("child.guardian"),
-          payer_user_id: recPayer?.user_id ?? null,
+          payer: recPayer.name,
+          payer_user_id: recPayer.id,
           day_of_month: Math.min(Number(recStart.slice(8)), 28),
           start_date: recStart,
           interval_unit: recInterval.unit,
           interval_count: count,
+          ...shares,
         },
         userId,
+        editingId: recEditing?.id,
       },
       {
         onSuccess: () => {
-          setRecDescription("");
-          setRecAmount("");
-          setRecStart(formatDateInput(new Date()));
-          setRecInterval({ unit: "month", count: 1 });
-          setRecCount(null);
+          clearRecurring();
           // The first time may already be here.
           materialisedRef.current = false;
         },
         onError: (error) =>
-          Alert.alert(
-            t("common.saveFailed"),
-            t(isNotInstalled(error) ? "expenses.intervalNotReady" : "common.tryAgain"),
+          setRecError(
+            t(isNotInstalled(error) ? "expenses.intervalNotReady" : "expenses.saveFailed"),
           ),
       },
     );
@@ -695,7 +664,9 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
               icon="repeat"
               label={t("expenses.recurring")}
               onPress={() => {
-                if (ensurePro()) setRecurringOpen(true);
+                if (!ensurePro()) return;
+                clearRecurring();
+                setRecurringOpen(true);
               }}
             />
             <IconButton icon="add" label={t("expenses.add")} onPress={openAdd} filled />
@@ -1057,8 +1028,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
                       })}{" "}
                       · {[
                         expense.payer,
-                        shareText(expense) ??
-                          (expense.category === "other" ? null : categoryLabel(expense.category)),
+                        shareText(expense),
                       ]
                         .filter(Boolean)
                         .join(" · ")}
@@ -1163,78 +1133,28 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
 
         <DateField label={t("expenses.date")} value={date} onChange={setDate} maximumDate={new Date()} />
 
-        <AppText variant="label" tone="secondary" style={{ marginBottom: 6 }}>
-          {t("expenses.category")}
-        </AppText>
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
-          {EXPENSE_CATEGORIES.map((option) => {
-            const selected = category === option.value;
-            return (
-              <Pressable
-                key={option.value}
-                accessibilityRole="button"
-                accessibilityState={{ selected }}
-                onPress={() => setCategory(option.value)}
-                style={{
-                  paddingHorizontal: spacing.md,
-                  paddingVertical: 8,
-                  borderRadius: radius.pill,
-                  borderWidth: 1,
-                  borderColor: selected ? colors.primary : colors.line,
-                  backgroundColor: selected ? colors.primarySoft : colors.surface,
-                }}
-              >
-                <AppText variant="caption" tone={selected ? "primary" : "secondary"}>
-                  {t(option.labelKey)}
-                </AppText>
-              </Pressable>
-            );
-          })}
-        </View>
-
-        <AppText
-          variant="label"
-          tone="secondary"
-          style={{ marginTop: spacing.lg, marginBottom: 6 }}
-        >
-          {t("expenses.whoPaid")}
-        </AppText>
-        {parentNames.length > 0 ? (
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
-            {parents.map((parent) => {
-              const name = getParentName(parent);
-              const selected = payerUserId
-                ? payerUserId === parent.user_id
-                : payer === name;
-              return (
-                <Pressable
-                  key={parent.user_id}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected }}
-                  onPress={() => {
-                    setPayer(name);
-                    setPayerUserId(parent.user_id);
-                    setFormError(null);
-                  }}
-                  style={{
-                    paddingHorizontal: spacing.md,
-                    paddingVertical: 9,
-                    borderRadius: radius.pill,
-                    borderWidth: 1,
-                    borderColor: selected ? colors.primary : colors.line,
-                    backgroundColor: selected ? colors.primarySoft : colors.surface,
-                  }}
-                >
-                  <AppText variant="callout" tone={selected ? "primary" : "secondary"}>
-                    {name}
-                  </AppText>
-                </Pressable>
-              );
-            })}
-          </View>
+        {people.length > 0 ? (
+          <CostSplit
+            people={people}
+            userId={userId}
+            payerLabel={t("expenses.whoPaid")}
+            payerId={payerUserId ?? people.find(({ name }) => name === payer)?.id ?? null}
+            onPayer={(id) => {
+              setPayer(settlementName(id));
+              setPayerUserId(id);
+              setFormError(null);
+            }}
+            value={split}
+            onChange={(value) => {
+              setSplit(value);
+              setFormError(null);
+            }}
+            amount={parseAmount(amount)}
+            currency={currency}
+          />
         ) : (
           <Field
-            label=""
+            label={t("expenses.whoPaid")}
             value={payer}
             onChangeText={(value) => {
               setPayer(value);
@@ -1245,93 +1165,6 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
             containerStyle={{ marginBottom: 0 }}
           />
         )}
-
-        {parents.length > 1 ? (
-          <>
-            <AppText
-              variant="label"
-              tone="secondary"
-              style={{ marginTop: spacing.lg, marginBottom: 6 }}
-            >
-              {t("expenses.whoShares")}
-            </AppText>
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
-              {parents.map((parent) => {
-                const selected = sharers.includes(parent.user_id);
-                return (
-                  <Chip
-                    key={parent.user_id}
-                    label={getParentName(parent)}
-                    selected={selected}
-                    onPress={() => {
-                      setFormError(null);
-                      // Someone always has to stand for it.
-                      if (selected && sharers.length === 1) return;
-                      setSharers(
-                        selected
-                          ? sharers.filter((id) => id !== parent.user_id)
-                          : [...sharers, parent.user_id],
-                      );
-                    }}
-                  />
-                );
-              })}
-            </View>
-            <View style={{ flexDirection: "row", gap: spacing.md, marginTop: spacing.sm }}>
-              <AppText variant="footnote" tone="secondary" style={{ flex: 1 }}>
-                {sharers.length === 1
-                  ? t("expenses.shareWhole", { name: settlementName(sharers[0]) })
-                  : uneven || !parseAmount(amount)
-                    ? t(uneven ? "expenses.shareUneven" : "expenses.shareEqual")
-                    : t("expenses.shareEach", {
-                        amount: formatCurrency((parseAmount(amount) ?? 0) / sharers.length),
-                      })}
-              </AppText>
-              {sharers.length > 1 ? (
-                <AppText
-                  variant="footnote"
-                  weight="600"
-                  tone="primary"
-                  accessibilityRole="button"
-                  onPress={() => {
-                    setParts(parts ? null : {});
-                    setFormError(null);
-                  }}
-                >
-                  {t(uneven ? "expenses.splitEqually" : "expenses.splitUnevenly")}
-                </AppText>
-              ) : null}
-            </View>
-            {uneven ? (
-              <View style={{ marginTop: spacing.md }}>
-                {sharers
-                  .filter((id) => id !== lastSharer)
-                  .map((id) => (
-                    <Field
-                      key={id}
-                      label={`${t("payments.pays", { name: settlementName(id) })} (${currency})`}
-                      value={parts[id] ?? ""}
-                      onChangeText={(value) => {
-                        setParts({ ...parts, [id]: value });
-                        setFormError(null);
-                      }}
-                      placeholder="0"
-                      keyboardType="decimal-pad"
-                      containerStyle={{ marginBottom: spacing.sm }}
-                    />
-                  ))}
-                {remainder !== null && lastSharer ? (
-                  <AppText variant="footnote" tone="secondary">
-                    {t("expenses.paysRest", {
-                      name: settlementName(lastSharer),
-                      amount: formatCurrency(remainder),
-                    })}
-                  </AppText>
-                ) : null}
-              </View>
-            ) : null}
-          </>
-        ) : null}
 
         <View
           style={{
@@ -1379,6 +1212,24 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
         onClose={() => setRecurringOpen(false)}
         title={t("expenses.recurring")}
         subtitle={t("expenses.recurringSubtitle")}
+        footer={
+          <View style={{ flexDirection: "row", gap: spacing.md }}>
+            {recEditing ? (
+              <Button
+                label={t("common.cancel")}
+                variant="ghost"
+                onPress={clearRecurring}
+                style={{ flex: 1 }}
+              />
+            ) : null}
+            <Button
+              label={t(recEditing ? "common.save" : "expenses.recurringAdd")}
+              loading={saveRecurringExpense.isPending}
+              onPress={saveRecurring}
+              style={{ flex: 2 }}
+            />
+          </View>
+        }
       >
         {recurringExpenses.length === 0 ? (
           <AppText variant="footnote" tone="secondary" style={{ marginBottom: spacing.lg }}>
@@ -1397,17 +1248,35 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
                 borderBottomColor: colors.line,
               }}
             >
-              <View style={{ flex: 1 }}>
-                <AppText variant="callout">{template.description}</AppText>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityHint={t("expenses.recurringEdit")}
+                onPress={() => editRecurring(template)}
+                style={{ flex: 1 }}
+              >
+                <AppText
+                  variant="callout"
+                  tone={recEditing?.id === template.id ? "primary" : "default"}
+                >
+                  {template.description}
+                </AppText>
                 <AppText variant="caption" tone="secondary">
                   {recurringText(template)}
                 </AppText>
-              </View>
+                <AppText variant="caption" tone="secondary">
+                  {[t("payments.pays", { name: template.payer }), shareText(template)]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </AppText>
+              </Pressable>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={t("common.deleteItem", { name: template.description })}
                 onPress={() =>
                   deleteRecurringExpense.mutate(template.id, {
+                    onSuccess: () => {
+                      if (recEditing?.id === template.id) clearRecurring();
+                    },
                     onError: () =>
                       Alert.alert(t("common.deleteFailed"), t("common.tryAgain")),
                   })
@@ -1421,7 +1290,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
         )}
 
         <AppText variant="label" tone="secondary" style={{ marginTop: spacing.lg, marginBottom: 6 }}>
-          {t("expenses.recurringAddTitle")}
+          {t(recEditing ? "expenses.recurringEdit" : "expenses.recurringAddTitle")}
         </AppText>
         <Field
           label={t("expenses.recurringWhat")}
@@ -1432,7 +1301,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
         <View style={{ flexDirection: "row", gap: spacing.md }}>
           <View style={{ flex: 1 }}>
             <Field
-              label={t("expenses.amount")}
+              label={t("expenses.amountIn", { currency })}
               value={recAmount}
               onChangeText={setRecAmount}
               keyboardType="decimal-pad"
@@ -1505,34 +1374,22 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
             </View>
           </View>
         ) : null}
-        {parents.length > 1 ? (
-          <>
-            <AppText
-              variant="label"
-              tone="secondary"
-              style={{ marginTop: spacing.lg, marginBottom: 6 }}
-            >
-              {t("expenses.whoPays")}
-            </AppText>
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
-              {parents.map((parent) => (
-                <Chip
-                  key={parent.user_id}
-                  label={getParentName(parent)}
-                  selected={parent.user_id === recPayer?.user_id}
-                  onPress={() => setRecPayerId(parent.user_id)}
-                />
-              ))}
-            </View>
-          </>
-        ) : null}
-        <Button
-          label={t("expenses.recurringAdd")}
-          variant="secondary"
-          loading={saveRecurringExpense.isPending}
-          onPress={saveRecurring}
-          style={{ marginTop: spacing.lg }}
+        <CostSplit
+          people={people}
+          userId={userId}
+          payerLabel={t("expenses.whoPays")}
+          payerId={recPayerId}
+          onPayer={setRecPayerId}
+          value={recSplit}
+          onChange={setRecSplit}
+          amount={parseAmount(recAmount)}
+          currency={currency}
         />
+        {recError ? (
+          <AppText variant="footnote" tone="danger" style={{ marginTop: spacing.md }}>
+            {recError}
+          </AppText>
+        ) : null}
       </Sheet>
     </View>
   );

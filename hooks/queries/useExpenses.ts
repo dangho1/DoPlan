@@ -184,21 +184,39 @@ export function useSaveRecurringExpense(childId: string | undefined) {
     mutationFn: async ({
       template,
       userId,
+      editingId,
     }: {
       template: Omit<
         RecurringExpense,
-        'id' | 'created_at' | 'child_id' | 'user_id' | 'is_active' | 'category' | 'added_until'
-      >
+        | 'id'
+        | 'created_at'
+        | 'child_id'
+        | 'user_id'
+        | 'is_active'
+        | 'category'
+        | 'added_until'
+        | 'shared_with'
+        | 'share_weights'
+      > &
+        Partial<Pick<RecurringExpense, 'shared_with' | 'share_weights'>>
       userId: string
+      editingId?: string
     }) => {
       const { interval_unit, interval_count, ...rest } = template
       const row = { ...rest, child_id: childId!, user_id: userId, is_active: true }
-      let { error } = await supabase
-        .from('recurring_expenses')
-        .insert([{ ...row, interval_unit, interval_count }])
+      const save = (values: Database['public']['Tables']['recurring_expenses']['Insert']) =>
+        editingId
+          ? supabase.from('recurring_expenses').update(values).eq('id', editingId)
+          : supabase.from('recurring_expenses').insert([values])
+      let { error } = await save({ ...row, interval_unit, interval_count })
       // Once a month also works before recurring_expense_intervals.sql has been run.
-      if (isNotInstalled(error) && interval_unit === 'month' && interval_count === 1) {
-        ;({ error } = await supabase.from('recurring_expenses').insert([row]))
+      if (
+        isNotInstalled(error) &&
+        interval_unit === 'month' &&
+        interval_count === 1 &&
+        !rest.shared_with
+      ) {
+        ;({ error } = await save(row))
       }
       if (error) throw error
     },

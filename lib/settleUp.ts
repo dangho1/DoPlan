@@ -207,3 +207,72 @@ export function getRest(debt: Debt, open: readonly (AboutChildren & { amount: nu
   const left = open.reduce((sum, payment) => sum - getChildPart(payment), debt.amount);
   return { ...debt, amount: Math.max(0, Math.round(left * 100) / 100) };
 }
+
+/** How a cost is split, as it is filled in. */
+export type SplitChoice = {
+  sharers: readonly string[];
+  /** What each of them pays, as typed. Null when they split it equally. */
+  parts: Record<string, string> | null;
+};
+
+/** The others say what they pay, and the last one, preferably you, stands for the rest. */
+export function getSplit(
+  { sharers, parts }: SplitChoice,
+  amount: number | null,
+  userId: string | undefined,
+) {
+  const uneven = parts !== null && sharers.length > 1;
+  const lastSharer = userId && sharers.includes(userId) ? userId : sharers[0];
+  const typed = (id: string) => (parts?.[id]?.trim() === "0" ? 0 : parseAmount(parts?.[id] ?? ""));
+  const remainder = uneven
+    ? getRemainder(amount ?? 0, sharers.filter((id) => id !== lastSharer).map(typed))
+    : null;
+  const weights =
+    uneven && remainder !== null
+      ? Object.fromEntries(
+          sharers
+            .map((id) => [id, id === lastSharer ? remainder : (typed(id) ?? 0)] as const)
+            .filter(([, weight]) => weight > 0),
+        )
+      : null;
+  return { uneven, lastSharer, remainder, weights };
+}
+
+type SavedSplit = { shared_with?: string[] | null; share_weights?: unknown };
+
+/** The choice a saved cost was made with. */
+export function getSplitChoice(
+  saved: SavedSplit & { amount: number },
+  memberIds: readonly string[],
+): SplitChoice {
+  const shares = getShares(saved, memberIds);
+  return {
+    sharers: shares.map(({ id }) => id),
+    parts: saved.share_weights
+      ? Object.fromEntries(
+          shares.map(({ id, part }) => [id, String(Math.round(saved.amount * part * 100) / 100)]),
+        )
+      : null,
+  };
+}
+
+/**
+ * What to save, or null when the amounts do not add up. Everyone is the same as
+ * nobody chosen, also for whoever joins later. Only what is set or has been, so
+ * it works before the database knows about it.
+ */
+export function getSplitFields(
+  choice: SplitChoice,
+  amount: number,
+  userId: string | undefined,
+  memberIds: readonly string[],
+  before?: SavedSplit | null,
+): { shared_with?: string[] | null; share_weights?: Record<string, number> | null } | null {
+  const { uneven, weights } = getSplit(choice, amount, userId);
+  if (uneven) return weights && { shared_with: Object.keys(weights), share_weights: weights };
+  const byAll = memberIds.every((id) => choice.sharers.includes(id));
+  return {
+    ...(before?.share_weights ? { share_weights: null } : null),
+    ...(!byAll ? { shared_with: [...choice.sharers] } : before?.shared_with ? { shared_with: null } : null),
+  };
+}
