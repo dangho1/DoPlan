@@ -6,7 +6,7 @@ import {
   type FamilyCalendarData,
 } from "@/hooks/queries/useFamilyCalendar";
 import { useKidChildIds } from "@/hooks/queries/useKids";
-import { OTHER_PREFIX } from "@/lib/calendar/custodyDay";
+import { ownerName, PACKING_DAYS_AHEAD } from "@/hooks/useUpcomingHandovers";
 import { formatMinutes, lowerFirst } from "@/lib/calendar/utils";
 import { useLanguage } from "@/lib/i18n";
 import { isOffline } from "@/lib/network";
@@ -15,7 +15,6 @@ import { syncReminders, type PlannedNotification } from "@/lib/plannedNotificati
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 
-const DAYS_AHEAD = 28;
 /** Several changes in a row become one round. */
 const WAIT_MS = 1500;
 
@@ -43,7 +42,7 @@ export function usePackingReminders(userId: string | undefined) {
 
       const months = new Map<number, FamilyCalendarData>();
       if (packing.some(({ hasAny }) => hasAny)) {
-        const lastDay = new Date(now.getFullYear(), now.getMonth(), now.getDate() + DAYS_AHEAD);
+        const lastDay = new Date(now.getFullYear(), now.getMonth(), now.getDate() + PACKING_DAYS_AHEAD);
         for (
           let month = new Date(now.getFullYear(), now.getMonth(), 1);
           month <= lastDay;
@@ -60,17 +59,13 @@ export function usePackingReminders(userId: string | undefined) {
       }
       const guardians = [...months.values()].flatMap((data) => data.guardians);
       const nameOf = (owner: string) =>
-        owner === userId
-          ? t("custody.you")
-          : owner.startsWith(OTHER_PREFIX)
-            ? owner.slice(OTHER_PREFIX.length)
-            : guardians.find(({ id }) => id === owner)?.name.trim() || t("child.guardian");
+        ownerName(owner, userId, guardians, t);
 
       const planned = planPackingReminders({
         children: packing,
         userId,
         now,
-        daysAhead: DAYS_AHEAD,
+        daysAhead: PACKING_DAYS_AHEAD,
         custodyOn: (day) => {
           const data = months.get(day.getMonth());
           return data ? { schedules: data.custodySchedules, overrides: data.overrides } : null;

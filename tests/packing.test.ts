@@ -4,6 +4,7 @@ import type { getCustodySlots } from "../lib/calendar/custodyDay";
 import {
   describePacking,
   itemsOn,
+  listHandovers,
   planPackingReminders,
   readPackingText,
   withItemsOn,
@@ -45,6 +46,10 @@ describe("the packing list", () => {
     assert.equal(describePacking([one, { ...one, name: "B" }]), "book, cap");
     assert.equal(describePacking([one, { name: "B", items: [] }]), "A: book, cap");
     assert.equal(describePacking([{ name: "B", items: [] }]), null);
+    assert.equal(
+      describePacking([one, { name: "B", items: ["cap"] }], "\n"),
+      "A: book, cap\nB: cap",
+    );
   });
 });
 
@@ -112,5 +117,58 @@ describe("the reminder to pack", () => {
       { child_id: "a", user_id: "erik", days_of_week: [0] },
     ];
     assert.deepEqual(plan({}, joining), []);
+  });
+});
+
+describe("all the coming handovers", () => {
+  const list = (
+    patch: Partial<Parameters<typeof listHandovers>[0]> = {},
+    schedules: Parameters<typeof getCustodySlots>[2] = [
+      ...schedulesFor("a", handover),
+      ...schedulesFor("b", handover),
+    ],
+  ) =>
+    listHandovers({
+      children: [{ id: "a" }, { id: "b" }],
+      now,
+      daysAhead: 9,
+      custodyOn: () => ({ schedules, overrides: [] }),
+      ...patch,
+    });
+  const short = (rows: ReturnType<typeof listHandovers>) =>
+    rows.map(({ day, minute, owners, childIds }) => [day, minute, owners.join(), childIds.join()]);
+
+  test("come in order, both ways, with or without a list", () => {
+    assert.deepEqual(short(list()), [
+      ["2026-12-21", 1020, "erik", "a,b"],
+      ["2026-12-28", 1020, "me", "a,b"],
+    ]);
+  });
+
+  test("children who do not go at the same time have a row each", () => {
+    assert.deepEqual(
+      short(list({}, [...schedulesFor("a", handover), ...schedulesFor("b")])).slice(0, 2),
+      [
+        ["2026-12-21", null, "erik", "b"],
+        ["2026-12-21", 1020, "erik", "a"],
+      ],
+    );
+  });
+
+  test("one earlier today is over, and one later is not", () => {
+    const at = (hour: number) => short(list({ now: new Date(2026, 11, 21, hour), daysAhead: 0 }));
+    assert.equal(at(12).length, 1);
+    assert.equal(at(18).length, 0);
+  });
+
+  test("what was written for a day without a handover still shows", () => {
+    const children = [
+      { id: "a", packing_once: { "2026-12-01": ["old"], "2026-12-21": ["cap"], "2027-03-01": ["skis"] } },
+    ];
+    assert.deepEqual(short(list({ children })), [
+      ["2026-12-21", 1020, "erik", "a"],
+      ["2026-12-28", 1020, "me", "a"],
+      ["2027-03-01", null, "", "a"],
+    ]);
   });
 });

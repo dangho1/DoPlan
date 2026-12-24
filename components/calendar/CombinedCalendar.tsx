@@ -809,6 +809,15 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
                 router.push("/todos");
               }}
             />
+            <Button
+              label={t("packing.all")}
+              icon="bag-handle-outline"
+              variant="secondary"
+              onPress={() => {
+                setSheetVisible(false);
+                router.push("/packing");
+              }}
+            />
             {isKid ? null : (
               <>
                 <Button
