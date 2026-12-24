@@ -310,6 +310,10 @@ const Week = memo(function Week({
     const holiday = getHolidayForDate(day);
     const custodyText = days.getCustodyText(day);
     const isHandover = days.hasHandover(custodyText);
+    const lanes = getMyCustodyLanes(days, userId, day);
+    // One child gives the day its colour, several share the app's own.
+    const onlyColor = lanes.length === 1 ? childColorMap[lanes[0].childId]?.color : null;
+    const withYouColor = onlyColor ? `${onlyColor}26` : colors.primarySoft;
     const dotChildIds = [
       ...new Set([
         ...days.getEventsForDate(day).flatMap((event) => event.people.map((person) => person.childId)),
@@ -350,15 +354,40 @@ const Week = memo(function Week({
             backgroundColor: isSelected
               ? colors.primary
               : inRange
-                ? colors.primarySoft
+                ? `${colors.primary}40`
                 : "transparent",
             borderWidth: isToday && !isSelected ? 1.5 : 0,
             borderColor: colors.primary,
             overflow: "hidden",
           }}
         >
+          {/* Around the number, so it cannot be read as the end of the week above. */}
+          {isSelected || inRange
+            ? null
+            : lanes
+                .flatMap(({ spans }) => spans)
+                .filter(
+                  (slot, index, all) =>
+                    all.findIndex(
+                      (other) => other.start <= slot.start && other.end >= slot.end,
+                    ) === index,
+                )
+                .map((slot) => (
+                  <View
+                    key={`${slot.start}-${slot.end}`}
+                    pointerEvents="none"
+                    style={{
+                      position: "absolute",
+                      top: 0,
+                      bottom: 0,
+                      left: `${slot.start / 14.4}%`,
+                      width: `${(slot.end - slot.start) / 14.4}%`,
+                      backgroundColor: withYouColor,
+                    }}
+                  />
+                ))}
           <View pointerEvents="none" style={{ position: "absolute", top: 0, left: 0, right: 0, gap: 1 }}>
-            {getMyCustodyLanes(days, userId, day).map(({ childId: laneChildId, spans }) => (
+            {lanes.map(({ childId: laneChildId, spans }) => (
               <View key={laneChildId} style={{ height: 3 }}>
                 {spans.map((slot) => (
                   <View
