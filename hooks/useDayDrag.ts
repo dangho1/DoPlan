@@ -56,9 +56,11 @@ export function useDayDrag(options: DayDragOptions) {
       onPanResponderGrant: (_, { x0, y0 }) => {
         start = dayAt(x0, y0);
         shown = "";
-        latest.current.onStart?.();
       },
+      // A list that is already rolling may refuse to let go after the grant, and
+      // then no end is ever told. Only a drag that moves has really begun.
       onPanResponderMove: (_, { moveX, moveY }) => {
+        if (!shown) latest.current.onStart?.();
         const day = dayAt(moveX, moveY);
         if (day === shown) return;
         shown = day;

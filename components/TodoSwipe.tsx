@@ -94,6 +94,7 @@ export function TodoSwipe({ children }: { children: React.ReactNode }) {
   const touchOnPage = useRef(false);
   const startedAt = useRef(0);
   const wasShown = useRef(false);
+  const began = useRef(false);
   const setTouch = (on: boolean) => () => {
     touchOnPage.current = on;
   };
@@ -124,13 +125,19 @@ export function TodoSwipe({ children }: { children: React.ReactNode }) {
         Date.now() - startedAt.current < REST_MS,
       onPanResponderGrant: () => {
         wasShown.current = now.current.shown;
-        if (wasShown.current) return;
-        Keyboard.dismiss();
-        progress.setValue(0);
-        setShown(true);
+        began.current = false;
       },
-      // The list follows the finger.
+      // The list follows the finger. It comes in on the first move and not on the
+      // grant: a page that is already scrolling may still refuse to let go, and
+      // then no release ever follows.
       onPanResponderMove: (_, { dx }) => {
+        if (!began.current) {
+          began.current = true;
+          if (!wasShown.current) {
+            Keyboard.dismiss();
+            setShown(true);
+          }
+        }
         const at = (wasShown.current ? 1 : 0) + dx / now.current.width;
         progress.setValue(Math.min(1, Math.max(0, at)));
       },
