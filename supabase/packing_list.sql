@@ -1,7 +1,9 @@
 -- What a child takes along when changing hands: gym clothes, homework and so on.
 --
--- One list per child, written once by the guardians and shown on every handover
--- in the calendar. Each phone also reminds whoever has the child the evening
+-- * `packing_list` goes along every time, and is written once.
+-- * `packing_once` goes along one day only: {"2026-12-28": ["Skates"]}.
+--
+-- The guardians write both, and the calendar shows them on the handovers. Each phone also reminds whoever has the child the evening
 -- before, so nothing is sent from here.
 --
 -- Who may read and change it follows from the policies on `children`: everyone
@@ -13,7 +15,12 @@
 begin;
 
 alter table public.children
-    add column if not exists packing_list text[] not null default '{}';
+    add column if not exists packing_list text[] not null default '{}',
+    add column if not exists packing_once jsonb not null default '{}'::jsonb;
+
+alter table public.children drop constraint if exists children_packing_once_size;
+alter table public.children add constraint children_packing_once_size
+    check (jsonb_typeof(packing_once) = 'object' and length(packing_once::text) <= 20000);
 
 alter table public.children drop constraint if exists children_packing_list_size;
 alter table public.children add constraint children_packing_list_size

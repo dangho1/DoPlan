@@ -10,7 +10,7 @@ import { OTHER_PREFIX } from "@/lib/calendar/custodyDay";
 import { formatMinutes, lowerFirst } from "@/lib/calendar/utils";
 import { useLanguage } from "@/lib/i18n";
 import { isOffline } from "@/lib/network";
-import { describePacking, planPackingReminders } from "@/lib/packing";
+import { describePacking, itemsOn, planPackingReminders } from "@/lib/packing";
 import { syncReminders, type PlannedNotification } from "@/lib/plannedNotifications";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
@@ -36,13 +36,13 @@ export function usePackingReminders(userId: string | undefined) {
       const packing = children.map((child) => ({
         id: child.id,
         name: child.name.trim(),
-        // Undefined until packing_list.sql has been run.
-        items: child.packing_list ?? [],
+        hasAny: !!child.packing_list?.length || Object.keys(child.packing_once ?? {}).length > 0,
+        itemsOn: (day: string) => itemsOn(child, day),
         isMe: kidOf.includes(child.id),
       }));
 
       const months = new Map<number, FamilyCalendarData>();
-      if (packing.some(({ items }) => items.length > 0)) {
+      if (packing.some(({ hasAny }) => hasAny)) {
         const lastDay = new Date(now.getFullYear(), now.getMonth(), now.getDate() + DAYS_AHEAD);
         for (
           let month = new Date(now.getFullYear(), now.getMonth(), 1);
@@ -91,7 +91,7 @@ export function usePackingReminders(userId: string | undefined) {
             who: owners.map(nameOf).join(", "),
             when,
           }),
-          body: t("packing.remindBody", { items: describePacking(going) ?? "" }),
+          body: t("packing.remindBody", { items: describePacking(going.map(({ name, itemsOn }) => ({ name, items: itemsOn(day) }))) ?? "" }),
           data: { target: "calendar", childId: childIds[0], date: day, info: true },
         };
       });

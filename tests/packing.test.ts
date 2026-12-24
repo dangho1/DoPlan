@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { getCustodySlots } from "../lib/calendar/custodyDay";
-import { describePacking, planPackingReminders, readPackingText } from "../lib/packing";
+import {
+  describePacking,
+  itemsOn,
+  planPackingReminders,
+  readPackingText,
+  withItemsOn,
+} from "../lib/packing";
 
 const ALL = [0, 1, 2, 3, 4, 5, 6];
 const handover = { kind: "custom" as const, time: "17:00", note: "" };
@@ -17,8 +23,8 @@ const plan = (
 ) =>
   planPackingReminders({
     children: [
-      { id: "a", items: ["book"], isMe: false },
-      { id: "b", items: ["shoes"], isMe: false },
+      { id: "a", itemsOn: () => ["book"], isMe: false },
+      { id: "b", itemsOn: () => ["shoes"], isMe: false },
     ],
     userId: "me",
     now,
@@ -42,6 +48,32 @@ describe("the packing list", () => {
   });
 });
 
+describe("things for one day only", () => {
+  const child = { packing_list: ["Book"], packing_once: { "2026-12-21": ["skates", "book"] } };
+
+  test("come after what always goes along, each once", () => {
+    assert.deepEqual(itemsOn(child, "2026-12-21"), ["Book", "skates"]);
+    assert.deepEqual(itemsOn(child, "2026-12-28"), ["Book"]);
+    assert.deepEqual(itemsOn({}, "2026-12-28"), []);
+  });
+
+  test("other days are kept, and days that have been are not", () => {
+    const once = { "2026-12-01": ["old"], "2026-12-28": ["cap"] };
+    assert.deepEqual(withItemsOn(once, "2026-12-21", ["skates"], "2026-12-19"), {
+      "2026-12-28": ["cap"],
+      "2026-12-21": ["skates"],
+    });
+    assert.deepEqual(withItemsOn(once, "2026-12-28", [], "2026-12-19"), {});
+  });
+
+  test("remind about that day only", () => {
+    const children = [
+      { id: "a", itemsOn: (day: string) => (day === "2026-12-28" ? ["cap"] : []), isMe: true },
+    ];
+    assert.deepEqual(plan({ children }).map(({ day }) => day), ["2026-12-28"]);
+  });
+});
+
 describe("the reminder to pack", () => {
   test("comes at 18 the evening before, once for children who go together", () => {
     const reminders = plan();
@@ -57,7 +89,7 @@ describe("the reminder to pack", () => {
   });
 
   test("reaches the child too, both ways", () => {
-    const children = [{ id: "a", items: ["book"], isMe: true }];
+    const children = [{ id: "a", itemsOn: () => ["book"], isMe: true }];
     assert.deepEqual(
       plan({ children, userId: "kid" }).map(({ day }) => day),
       ["2026-12-21", "2026-12-28"],
@@ -67,7 +99,7 @@ describe("the reminder to pack", () => {
   test("works without an agreed time, and not without a list", () => {
     const [reminder] = plan({}, schedulesFor("a"));
     assert.deepEqual([reminder.minute, reminder.rule], [null, null]);
-    assert.deepEqual(plan({ children: [{ id: "a", items: [], isMe: false }] }), []);
+    assert.deepEqual(plan({ children: [{ id: "a", itemsOn: () => [], isMe: false }] }), []);
   });
 
   test("is not planned for a time that has passed", () => {

@@ -2,6 +2,8 @@ import { supabase } from '@/lib/supabase'
 import { isValidBirthDate } from '@/lib/dateUtils'
 import { currencyForRegion } from '@/lib/currency'
 import { getCountry } from '@/lib/country'
+import { formatLocalDateKey } from '@/lib/calendar/utils'
+import { withItemsOn } from '@/lib/packing'
 import { track } from '@/lib/analytics'
 import { CHILD_COLOR_SWATCHES } from '@/constants/ChildColors'
 import type { Child } from '@/lib/types'
@@ -134,11 +136,27 @@ export function useSavePackingLists(userId: string | undefined) {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: async (lists: { childId: string; items: string[] }[]) => {
-      for (const { childId, items } of lists) {
+    mutationFn: async ({
+      day,
+      lists,
+    }: {
+      day: string
+      lists: { childId: string; always: string[]; onlyThen: string[] }[]
+    }) => {
+      for (const { childId, always, onlyThen } of lists) {
+        // Asked again here: the other parent may have written for another day.
+        const { data: child, error: readError } = await supabase
+          .from('children')
+          .select('packing_once')
+          .eq('id', childId)
+          .single()
+        if (readError) throw readError
         const { error } = await supabase
           .from('children')
-          .update({ packing_list: items })
+          .update({
+            packing_list: always,
+            packing_once: withItemsOn(child.packing_once, day, onlyThen, formatLocalDateKey(new Date())),
+          })
           .eq('id', childId)
           .select('id')
           .single()

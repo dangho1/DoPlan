@@ -30,7 +30,7 @@ import {
 } from "@/lib/calendar/utils";
 import { getHolidayForDate } from "@/lib/holidays";
 import { useLanguage } from "@/lib/i18n";
-import { describePacking } from "@/lib/packing";
+import { describePacking, itemsOn } from "@/lib/packing";
 import type { Child } from "@/lib/types";
 import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect } from "@react-navigation/native";
@@ -135,9 +135,12 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
   // One child's calendar shows only that child, but its forms offer them all.
   const { data: allChildren } = useChildren(user?.id);
   const kidOf = useKidChildIds();
-  const [packing, setPacking] = useState<{ key: number; going: Child[]; visible: boolean } | null>(
-    null,
-  );
+  const [packing, setPacking] = useState<{
+    key: number;
+    going: Child[];
+    day: string;
+    visible: boolean;
+  } | null>(null);
   const openOutside = useOpenOutsideEvent();
   const withWaiting = useWithWaiting(calendar.data ?? EMPTY_CALENDAR, childId);
   const data = useWithPhoneEvents(withWaiting, user?.id, selectedDate, !childId);
@@ -338,17 +341,17 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
   // --- Rendering ------------------------------------------------------------
 
   /** What the children bring; only guardians change it, and only they are asked to. */
-  const packingFor = (ids: string[]): Packing | null => {
+  const packingFor = (ids: string[], day: string): Packing | null => {
     const going = (allChildren ?? []).filter((child) => ids.includes(child.id));
     const mine = going.filter((child) => !kidOf.includes(child.id));
     const text = describePacking(
-      going.map((child) => ({ name: child.name.trim(), items: child.packing_list ?? [] })),
+      going.map((child) => ({ name: child.name.trim(), items: itemsOn(child, day) })),
     );
     if (mine.length === 0) return text ? { text } : null;
     return {
       text,
       onPress: () =>
-        setPacking((open) => ({ key: (open?.key ?? 0) + 1, going: mine, visible: true })),
+        setPacking((open) => ({ key: (open?.key ?? 0) + 1, going: mine, day, visible: true })),
     };
   };
 
@@ -367,7 +370,7 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
         events={getEventsForDate(day)}
         custody={custody}
         handovers={handovers}
-        packingFor={(ids) => (dateKey < formatLocalDateKey(new Date()) ? null : packingFor(ids))}
+        packingFor={(ids) => (dateKey < formatLocalDateKey(new Date()) ? null : packingFor(ids, dateKey))}
         notes={getNotesForDate(day)}
         onOpenDay={() => selectAction("day", day)}
         onOpenEvent={(event) => {
@@ -920,6 +923,7 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
         <PackingSheet
           key={packing.key}
           going={packing.going}
+          day={packing.day}
           visible={packing.visible}
           onClose={() => setPacking({ ...packing, visible: false })}
           userId={user?.id}

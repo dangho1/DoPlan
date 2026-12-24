@@ -173,6 +173,7 @@ export type Database = {
           id: string
           name: string
           packing_list: string[]
+          packing_once: Json
         }
         ComputedFields: never
         Insert: {
@@ -185,6 +186,7 @@ export type Database = {
           id?: string
           name: string
           packing_list?: string[]
+          packing_once?: Json
         }
         Update: {
           avatar_url?: string | null
@@ -196,6 +198,7 @@ export type Database = {
           id?: string
           name?: string
           packing_list?: string[]
+          packing_once?: Json
         }
         Relationships: [
           {

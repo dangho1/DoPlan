@@ -2,21 +2,25 @@ import { AppText, Button, Field, Sheet, showToast } from "@/components/ui";
 import { useSavePackingLists } from "@/hooks/queries/useChildren";
 import { isNotInstalled } from "@/hooks/queries/useExpenses";
 import { useTheme } from "@/hooks/useTheme";
-import { useLanguage } from "@/lib/i18n";
+import { parseLocalDateInput } from "@/lib/calendar/utils";
+import { getLocale, useLanguage } from "@/lib/i18n";
 import { useIsOffline } from "@/lib/network";
-import { PACKING_HOUR, readPackingText } from "@/lib/packing";
+import { itemsOnlyOn, PACKING_HOUR, readPackingText } from "@/lib/packing";
 import type { Child } from "@/lib/types";
 import React, { useState } from "react";
 import { View } from "react-native";
 
-/** What the children take along on every handover. Mount it anew for each opening. */
+/** What the children take along, every time and this time only. Mount it anew for each opening. */
 export function PackingSheet({
   going,
+  day,
   visible,
   onClose,
   userId,
 }: {
   going: Child[];
+  /** The day of the handover it was opened from. */
+  day: string;
   visible: boolean;
   onClose: () => void;
   userId: string | undefined;
@@ -25,18 +29,33 @@ export function PackingSheet({
   const { t } = useLanguage();
   const offline = useIsOffline();
   const save = useSavePackingLists(userId);
+  const always = (child: Child) => (child.packing_list ?? []).join("\n");
+  const onlyThen = (child: Child) => itemsOnlyOn(child.packing_once, day).join("\n");
   const [texts, setTexts] = useState<Record<string, string>>(() =>
-    Object.fromEntries(going.map((child) => [child.id, (child.packing_list ?? []).join("\n")])),
+    Object.fromEntries(
+      going.flatMap((child) => [
+        [`${child.id}:always`, always(child)],
+        [`${child.id}:once`, onlyThen(child)],
+      ]),
+    ),
   );
-  // The column is not there until packing_list.sql has been run.
+  const date = parseLocalDateInput(day)?.toLocaleDateString(getLocale(), {
+    day: "numeric",
+    month: "long",
+  });
+  // The columns are not there until packing_list.sql has been run.
   const notReady =
-    isNotInstalled(save.error) || going.some((child) => child.packing_list === undefined);
+    isNotInstalled(save.error) || going.some((child) => child.packing_once === undefined);
 
   const changed = going.flatMap((child) => {
-    const items = readPackingText(texts[child.id] ?? "");
-    return items.join("\n") === (child.packing_list ?? []).join("\n")
+    const list = {
+      childId: child.id,
+      always: readPackingText(texts[`${child.id}:always`]),
+      onlyThen: readPackingText(texts[`${child.id}:once`]),
+    };
+    return list.always.join("\n") === always(child) && list.onlyThen.join("\n") === onlyThen(child)
       ? []
-      : [{ childId: child.id, items }];
+      : [list];
   });
 
   const message = notReady
@@ -70,7 +89,7 @@ export function PackingSheet({
             loading={save.isPending}
             disabled={notReady || offline || changed.length === 0}
             onPress={() =>
-              save.mutate(changed, {
+              save.mutate({ day, lists: changed }, {
                 onSuccess: () => {
                   onClose();
                   showToast(t("packing.saved"));
@@ -83,17 +102,27 @@ export function PackingSheet({
     >
       <View>
         {going.map((child) => (
-          <Field
-            key={child.id}
-            label={child.name.trim()}
-            value={texts[child.id]}
-            onChangeText={(text) => setTexts((current) => ({ ...current, [child.id]: text }))}
-            placeholder={t("packing.placeholder")}
-            multiline
-            editable={!notReady}
-            autoFocus={going.length === 1 && !notReady}
-            maxLength={2000}
-          />
+          <View key={child.id}>
+            <AppText variant="subhead" style={{ marginBottom: spacing.sm }}>
+              {child.name.trim()}
+            </AppText>
+            {(["always", "once"] as const).map((kind) => (
+              <Field
+                key={kind}
+                label={
+                  kind === "always" ? t("packing.always") : t("packing.once", { date: date ?? day })
+                }
+                value={texts[`${child.id}:${kind}`]}
+                onChangeText={(text) =>
+                  setTexts((current) => ({ ...current, [`${child.id}:${kind}`]: text }))
+                }
+                placeholder={t(kind === "always" ? "packing.placeholder" : "packing.onceExample")}
+                multiline
+                editable={!notReady}
+                maxLength={2000}
+              />
+            ))}
+          </View>
         ))}
       </View>
     </Sheet>

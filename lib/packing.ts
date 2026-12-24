@@ -28,6 +28,33 @@ export const readPackingText = (text: string): string[] => {
   });
 };
 
+/** What goes along on one day only. */
+export const itemsOnlyOn = (once: unknown, day: string): string[] => {
+  const items = once && typeof once === "object" ? (once as Record<string, unknown>)[day] : null;
+  return Array.isArray(items) ? items.filter((item): item is string => typeof item === "string") : [];
+};
+
+type Lists = { packing_list?: readonly string[]; packing_once?: unknown };
+
+/** Everything to bring that day. Both are undefined until packing_list.sql has been run. */
+export const itemsOn = (child: Lists, day: string): string[] =>
+  readPackingText([...(child.packing_list ?? []), ...itemsOnlyOn(child.packing_once, day)].join("\n"));
+
+/** `once` with other things for one day, and without the days that have been. */
+export const withItemsOn = (
+  once: unknown,
+  day: string,
+  items: readonly string[],
+  today: string,
+): Record<string, string[]> => {
+  const days = Object.keys(once && typeof once === "object" ? once : {});
+  return Object.fromEntries(
+    [...new Set([...days, day])]
+      .map((key) => [key, key === day ? [...items] : itemsOnlyOn(once, key)] as const)
+      .filter(([key, list]) => key >= today && list.length > 0),
+  );
+};
+
 export type Packer = { name: string; items: readonly string[] };
 
 /** "gym clothes, book", or with names when the children bring different things. */
@@ -80,7 +107,7 @@ export function planPackingReminders({
   daysAhead,
   custodyOn,
 }: {
-  children: readonly { id: string; items: readonly string[]; isMe: boolean }[];
+  children: readonly { id: string; itemsOn: (day: string) => readonly string[]; isMe: boolean }[];
   userId: string;
   now: Date;
   daysAhead: number;
@@ -93,13 +120,14 @@ export function planPackingReminders({
 
   for (let ahead = 1; ahead <= daysAhead; ahead++) {
     const date = dayFrom(ahead);
+    const day = formatLocalDateKey(date);
     const at = dayFrom(ahead - 1, PACKING_HOUR);
     const custody = custodyOn(date);
     if (!custody || at <= now) continue;
     const { schedules, overrides } = custody;
 
     for (const child of children) {
-      if (child.items.length === 0) continue;
+      if (child.itemsOn(day).length === 0) continue;
       const slots = getCustodySlots(child.id, date, schedules, overrides);
       const previous = getCustodySlots(child.id, dayFrom(ahead - 1), schedules, overrides);
       for (const { minute, before, owners } of takeovers(slots, previous)) {
@@ -107,7 +135,7 @@ export function planPackingReminders({
         if ((!leavesMe && !child.isMe) || owners.includes(NO_ONE_ID)) continue;
         const agreed = getHandoverRule(child.id, date, schedules, overrides);
         const reminder: PackingReminder = {
-          day: formatLocalDateKey(date),
+          day,
           at,
           minute: minute > 0 ? minute : null,
           rule: minute === 0 && agreed?.kind !== "custom" ? agreed : null,
