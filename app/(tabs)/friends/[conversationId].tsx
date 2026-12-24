@@ -31,6 +31,7 @@ import { PaymentRequestSheet } from "@/components/payments/PaymentRequestSheet";
 import { useChildren } from "@/hooks/queries/useChildren";
 import { useMyPayments } from "@/hooks/queries/useExpenses";
 import { DEFAULT_CURRENCY } from "@/lib/currency";
+import { AttachmentPanel, type AttachmentChoice } from "@/components/chat/AttachmentPanel";
 import { AttachmentMessage } from "@/components/chat/AttachmentMessage";
 import { ChatAvatar } from "@/components/chat/ChatAvatar";
 import { ReportSheet, type ReportTarget } from "@/components/chat/ReportSheet";
@@ -59,6 +60,7 @@ import {
   Clipboard,
   FlatList,
   Image,
+  Keyboard,
   KeyboardAvoidingView,
   Linking,
   Platform,
@@ -269,6 +271,7 @@ export default function ChatConversationScreen() {
   const { data: myPayments = [] } = useMyPayments(currentUserId);
   const { data: myChildren = [] } = useChildren(currentUserId);
   const [requestOpen, setRequestOpen] = useState(false);
+  const [attachOpen, setAttachOpen] = useState(false);
 
   const [draft, setDraft] = useState("");
   const [uploadingAttachment, setUploadingAttachment] = useState(false);
@@ -747,16 +750,30 @@ export default function ChatConversationScreen() {
     );
   };
 
-  const openAttachmentMenu = () => {
-    Alert.alert(t("chat.addAttachment"), undefined, [
-      ...(conversationId && participantCount > 1
-        ? [{ text: t("payments.request"), onPress: () => setRequestOpen(true) }]
-        : []),
-      { text: t("common.photo"), onPress: pickPhoto },
-      { text: t("common.file"), onPress: pickFile },
-      { text: t("common.cancel"), style: "cancel" },
-    ]);
+  const toggleAttachments = () => {
+    Keyboard.dismiss();
+    setAttachOpen((open) => !open);
   };
+
+  const choose = (action: () => void) => () => {
+    setAttachOpen(false);
+    action();
+  };
+
+  const attachmentChoices: AttachmentChoice[] = [
+    { label: t("common.photo"), icon: "images", color: "#3F7FD9", onPress: choose(pickPhoto) },
+    { label: t("common.file"), icon: "document-text", color: "#D9812F", onPress: choose(pickFile) },
+    ...(conversationId && participantCount > 1
+      ? [
+          {
+            label: t("payments.request"),
+            icon: "cash" as const,
+            color: "#2F9468",
+            onPress: choose(() => setRequestOpen(true)),
+          },
+        ]
+      : []),
+  ];
 
   const handleSend = () => {
     const content = draft.trim();
@@ -1296,6 +1313,7 @@ export default function ChatConversationScreen() {
           }}
           onScrollBeginDrag={() => {
             draggedRef.current = true;
+            setAttachOpen(false);
           }}
           scrollEventThrottle={32}
           onContentSizeChange={followNewest}
@@ -1524,7 +1542,7 @@ export default function ChatConversationScreen() {
             gap: spacing.sm,
             paddingHorizontal: spacing.lg,
             paddingTop: spacing.sm,
-            paddingBottom: Math.max(insets.bottom, spacing.sm),
+            paddingBottom: attachOpen ? spacing.sm : Math.max(insets.bottom, spacing.sm),
             backgroundColor: chatCanvas,
             borderTopWidth: 1,
             borderTopColor: colors.line,
@@ -1594,8 +1612,9 @@ export default function ChatConversationScreen() {
             <>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={t("chat.attach")}
-            onPress={openAttachmentMenu}
+            accessibilityLabel={t(attachOpen ? "common.close" : "chat.attach")}
+            accessibilityState={{ expanded: attachOpen }}
+            onPress={toggleAttachments}
             disabled={uploadingAttachment}
             hitSlop={6}
             style={{
@@ -1606,15 +1625,22 @@ export default function ChatConversationScreen() {
             }}
           >
             <Ionicons
-              name={uploadingAttachment ? "hourglass-outline" : "attach"}
-              size={22}
-              color={colors.inkSecondary}
+              name={
+                uploadingAttachment
+                  ? "hourglass-outline"
+                  : attachOpen
+                    ? "close-circle"
+                    : "add-circle"
+              }
+              size={30}
+              color={attachOpen ? colors.inkSecondary : colors.primary}
             />
           </Pressable>
 
           <TextInput
             ref={composerRef}
             value={draft}
+            onFocus={() => setAttachOpen(false)}
             onChangeText={(value) => {
               setDraft(value);
               if (value.trim()) notifyTyping();
@@ -1679,6 +1705,9 @@ export default function ChatConversationScreen() {
           )}
         </View>
         )}
+        {attachOpen && !isAlone && !voice.isRecording && !voice.busy ? (
+          <AttachmentPanel choices={attachmentChoices} />
+        ) : null}
       </KeyboardAvoidingView>
 
       {currentUserId && requestOpen ? (
