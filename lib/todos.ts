@@ -1,4 +1,5 @@
 import { formatLocalDateKey, parseLocalDateInput } from "./calendar/utils";
+import { groupSentTogether } from "./sentTogether";
 
 export type TodoStatus = "open" | "started" | "done";
 
@@ -16,6 +17,7 @@ export type Todo = {
   status_by: string | null;
   status_at: string | null;
   created_by: string | null;
+  created_at?: string | null;
   /** The only ones who see it. Null when everyone who shares the child does. */
   visible_to: string[] | null;
   /** Added without internet and not sent yet. */
@@ -39,10 +41,19 @@ export const visibleToOf = (
   return shown.length === others.length ? null : [me, ...shown];
 };
 
+/** One to-do for several people is a row for each, but always shown as one. */
+export const todosTogether = (todos: readonly Todo[]): Todo[][] =>
+  groupSentTogether(todos, (todo) =>
+    todo.created_at
+      ? JSON.stringify([todo.created_at, todo.title, todo.due_date])
+      : null,
+  );
+
 /** What saving a change means when a to-do should be for exactly these. */
-export const planTodoMove = (current: string, chosen: readonly string[]) => ({
-  keep: chosen.includes(current),
-  add: chosen.filter((id) => id !== current),
+export const planTodoMove = (current: readonly string[], chosen: readonly string[]) => ({
+  keep: current.filter((id) => chosen.includes(id)),
+  add: chosen.filter((id) => !current.includes(id)),
+  remove: current.filter((id) => !chosen.includes(id)),
 });
 
 /** How many days before the due day to begin, unless another day is picked. */
@@ -70,26 +81,35 @@ export const suggestStart = (due: string, today: string): string => {
 const byDue = (a: Todo, b: Todo) =>
   a.due_date.localeCompare(b.due_date) || a.title.localeCompare(b.title);
 
-/** What has to be done on a day. Today also has what is late. */
+/**
+ * What has to be done on a day. Today also has what is late. Something ticked
+ * off stays until tomorrow, so a slip of the finger is easy to take back.
+ */
 export const todosForDay = (todos: readonly Todo[], day: string, today: string) =>
-  todos
-    .filter(
+  todosTogether([...todos].sort(byDue)).filter((together) =>
+    together.some(
       (todo) =>
-        todo.status !== "done" &&
+        (todo.status !== "done" ||
+          (!!todo.status_at && formatLocalDateKey(new Date(todo.status_at)) === today)) &&
         (todo.due_date === day || (day === today && todo.due_date < today)),
-    )
-    .sort(byDue);
+    ),
+  ).flat();
 
 /** What to work on now, what comes later and what is done. */
 export const groupTodos = (todos: readonly Todo[], today: string) => {
-  const left = todos.filter((todo) => todo.status !== "done").sort(byDue);
+  const together = todosTogether([...todos].sort(byDue));
+  // Done once it is done for everyone it is for.
+  const isLeft = (rows: Todo[]) => rows.some((todo) => todo.status !== "done");
+  const left = together.filter(isLeft);
   // Something begun early is something to work on.
-  const isNow = (todo: Todo) => todo.start_date <= today || todo.status === "started";
+  const isNow = (rows: Todo[]) =>
+    rows.some((todo) => todo.start_date <= today || todo.status === "started");
   return {
-    now: left.filter(isNow),
-    later: left.filter((todo) => !isNow(todo)),
-    done: todos
-      .filter((todo) => todo.status === "done")
+    now: left.filter(isNow).flat(),
+    later: left.filter((rows) => !isNow(rows)).flat(),
+    done: together
+      .filter((rows) => !isLeft(rows))
+      .flat()
       .sort((a, b) => (b.status_at ?? "").localeCompare(a.status_at ?? "")),
   };
 };

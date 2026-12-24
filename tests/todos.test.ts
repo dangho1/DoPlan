@@ -9,6 +9,7 @@ import {
   planTodoReminders,
   suggestStart,
   todosForDay,
+  todosTogether,
   visibleToOf,
   type Holder,
   type Todo,
@@ -73,12 +74,13 @@ describe("the list", () => {
       todo({ id: "tomorrow", due_date: "2026-12-24" }),
       todo({ id: "today", due_date: "2026-12-23" }),
       todo({ id: "late", due_date: "2026-12-20" }),
-      todo({ id: "done", due_date: "2026-12-23", status: "done" }),
+      todo({ id: "done", due_date: "2026-12-23", status: "done", status_at: "2026-12-22T12:00:00Z" }),
+      todo({ id: "ticked", due_date: "2026-12-25", status: "done", status_at: "2026-12-23T12:00:00Z" }),
     ];
     const on = (day: string) => todosForDay(todos, day, "2026-12-23").map(({ id }) => id);
     assert.deepEqual(on("2026-12-23"), ["late", "today"]);
     assert.deepEqual(on("2026-12-24"), ["tomorrow"]);
-    assert.deepEqual(on("2026-12-25"), []);
+    assert.deepEqual(on("2026-12-25"), ["ticked"]);
   });
 });
 
@@ -155,7 +157,27 @@ describe("who sees it", () => {
 });
 
 test("changing who a to-do is for keeps, copies or moves it", () => {
-  assert.deepEqual(planTodoMove("josef", ["josef"]), { keep: true, add: [] });
-  assert.deepEqual(planTodoMove("josef", ["josef", "me"]), { keep: true, add: ["me"] });
-  assert.deepEqual(planTodoMove("josef", ["morgan"]), { keep: false, add: ["morgan"] });
+  assert.deepEqual(planTodoMove(["josef"], ["josef"]), { keep: ["josef"], add: [], remove: [] });
+  assert.deepEqual(planTodoMove(["josef", "dodo"], ["josef", "me"]), {
+    keep: ["josef"],
+    add: ["me"],
+    remove: ["dodo"],
+  });
+  assert.deepEqual(planTodoMove(["josef"], ["morgan"]), {
+    keep: [],
+    add: ["morgan"],
+    remove: ["josef"],
+  });
+});
+
+test("one to-do for several people is one line, however far each is", () => {
+  const at = { created_at: "2026-12-24T12:00:00Z" };
+  const groups = (todos: Todo[]) => todosTogether(todos).map((rows) => rows.map(({ id }) => id));
+  const rows = [todo({ id: "a", ...at }), todo({ id: "b", ...at }), todo({ id: "c", ...at })];
+  assert.deepEqual(groups(rows), [["a", "b", "c"]]);
+  const mixed = [{ ...rows[0], status: "done" as const }, rows[1], rows[2]];
+  assert.deepEqual(groups(mixed), [["a", "b", "c"]]);
+  assert.equal(groupTodos(mixed, "2026-12-30").now.length, 3);
+  assert.equal(groupTodos(mixed, "2026-12-30").done.length, 0);
+  assert.deepEqual(groups([todo({ id: "x" }), todo({ id: "y" })]), [["x"], ["y"]]);
 });

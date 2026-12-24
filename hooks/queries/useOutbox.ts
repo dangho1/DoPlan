@@ -104,12 +104,17 @@ export function useWithWaiting(data: FamilyCalendarData, childId?: string): Fami
 }
 
 /** What waits is not on the server, so all one can do is take it back. */
-export const askAboutWaitingRow = (rowId: string, label: string, onRemoved?: () => void) =>
+export const askAboutWaitingRow = (
+  rowIds: string | readonly string[],
+  label: string,
+  onRemoved?: () => void,
+) =>
   Alert.alert(label, translate("offline.waitingBody"), [
     {
       text: translate("common.remove"),
       style: "destructive",
-      onPress: () => void removeWaitingRow(rowId).then(onRemoved),
+      onPress: () =>
+        void Promise.all([rowIds].flat().map((rowId) => removeWaitingRow(rowId))).then(onRemoved),
     },
     { text: translate("offline.keep"), style: "cancel" },
   ]);

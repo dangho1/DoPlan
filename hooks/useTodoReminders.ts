@@ -17,6 +17,7 @@ import {
   daysBetween,
   planTodoReminders,
   REMINDER_HOUR,
+  todosTogether,
   type Holder,
   type Todo,
 } from "@/lib/todos";
@@ -101,16 +102,30 @@ export function useTodoReminders(userId: string | undefined) {
             : "unknown";
         };
 
-      const planned = left.flatMap((todo) => {
-        const child = children.find(({ id }) => id === todo.child_id)?.name.trim();
-        if (todo.child_id !== null && !child) return [];
+      // One for several children reminds once, about those it concerns that day.
+      const planned = todosTogether(left).flatMap((together) => {
+        const todo = together[0];
+        const reminders = new Map<
+          string,
+          ReturnType<typeof planTodoReminders>[number] & { names: string[] }
+        >();
+        for (const row of together) {
+          const name = children.find(({ id }) => id === row.child_id)?.name.trim();
+          if (row.child_id !== null && !name) continue;
+          for (const reminder of planTodoReminders(row, holderFor(row), now)) {
+            const key = `${reminder.kind}:${reminder.day}`;
+            const names = [...(reminders.get(key)?.names ?? []), ...(name ? [name] : [])];
+            reminders.set(key, { ...reminder, names });
+          }
+        }
         const due = parseLocalDateInput(todo.due_date)?.toLocaleDateString(getLocale(), {
           weekday: "long",
           day: "numeric",
           month: "long",
         });
-        return planTodoReminders(todo, holderFor(todo), now).map(
-          ({ kind, day, at }): PlannedNotification => {
+        return [...reminders.values()].map(
+          ({ kind, day, at, names }): PlannedNotification => {
+            const child = names.join(", ");
             const days = daysBetween(day, todo.due_date);
             const daysLeft = days === 1 ? t("todo.dueTomorrow") : t("todo.daysLeft", { count: String(days) });
             const progress = t(todo.status === "started" ? "todo.started" : "todo.notStarted");
@@ -126,7 +141,7 @@ export function useTodoReminders(userId: string | undefined) {
                     : kind === "due"
                       ? `${t("todo.dueToday")}.`
                       : kind === "handover"
-                        ? `${t("todo.remindHandover", { child: child ?? "" })} ${progress}. ${daysLeft}.`
+                        ? `${t("todo.remindHandover", { child })} ${progress}. ${daysLeft}.`
                         : `${progress}. ${daysLeft}.`,
             };
           },

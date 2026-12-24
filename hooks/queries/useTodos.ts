@@ -27,7 +27,7 @@ export const todosQuery = (userId: string | undefined) =>
       // The database only gives out what you are meant to see.
       const { data, error } = await supabase
         .from("todos")
-        .select("id, child_id, title, notes, start_date, due_date, status, status_by, status_at, created_by, visible_to")
+        .select("id, child_id, title, notes, start_date, due_date, status, status_by, status_at, created_by, created_at, visible_to")
         .or(`status.neq.done,status_at.gte.${since.toISOString()}`);
       if (isTodosMissing(error)) return null;
       if (error) throw error;
@@ -53,6 +53,8 @@ export function useTodos(userId: string | undefined) {
               status_by: null,
               status_at: null,
               visible_to: null,
+              // Not the real one, but the same for all that wait together.
+              created_at: item.id,
               ...row,
               waiting: !item.sent,
             }) as unknown as Todo,
@@ -67,6 +69,26 @@ export function useTodos(userId: string | undefined) {
 export type TodoInput = Pick<Todo, "title" | "notes" | "start_date" | "due_date">;
 /** What can be changed; who sees it only by whoever added it. */
 export type TodoChange = TodoInput & Partial<Pick<Todo, "visible_to">>;
+
+export type TodoPatch = { id: string; patch: TodoChange | { status: TodoStatus } };
+
+/** Rows that change the same way go in one statement, so they stay together. */
+async function updateTodos(changes: readonly TodoPatch[]) {
+  const same = new Map<string, TodoPatch[]>();
+  for (const change of changes) {
+    const key = JSON.stringify(change.patch);
+    same.set(key, [...(same.get(key) ?? []), change]);
+  }
+  for (const group of same.values()) {
+    const { data, error } = await supabase
+      .from("todos")
+      .update(group[0].patch)
+      .in("id", group.map(({ id }) => id))
+      .select("id");
+    if (error) throw error;
+    if (data.length === 0) throw new Error("todo is gone");
+  }
+}
 
 /** `childIds` may have `PERSONAL_ID` in it, for one of your own. */
 export function useTodoActions(userId: string | undefined) {
@@ -107,18 +129,15 @@ export function useTodoActions(userId: string | undefined) {
   });
 
   const change = useMutation({
-    mutationFn: async ({ id, patch }: { id: string; patch: TodoChange | { status: TodoStatus } }) => {
-      const { data, error } = await supabase.from("todos").update(patch).eq("id", id).select("id");
-      if (error) throw error;
-      if (data.length === 0) throw new Error("todo is gone");
-    },
+    mutationFn: (changes: TodoPatch[]) => updateTodos(changes),
     // A tick shows at once; a failure takes it back.
-    onMutate: async ({ id, patch }) => {
+    onMutate: async (changes) => {
       await queryClient.cancelQueries({ queryKey });
       const before = queryClient.getQueryData<Todo[] | null>(queryKey);
       queryClient.setQueryData<Todo[] | null>(queryKey, (todos) =>
-        todos?.map((todo) =>
-          todo.id === id
+        todos?.map((todo) => {
+          const patch = changes.find(({ id }) => id === todo.id)?.patch;
+          return patch
             ? {
                 ...todo,
                 ...patch,
@@ -126,8 +145,8 @@ export function useTodoActions(userId: string | undefined) {
                   ? { status_by: userId ?? null, status_at: new Date().toISOString() }
                   : {}),
               }
-            : todo,
-        ),
+            : todo;
+        }),
       );
       return { before };
     },
@@ -148,13 +167,18 @@ export function useTodoActions(userId: string | undefined) {
       patch,
       keep,
       add: targets,
+      remove: removedIds,
     }: {
+      /** One of those it is for now. */
       todo: Todo;
-      patch: TodoChange;
-      keep: boolean;
+      patch: TodoInput;
+      keep: TodoPatch[];
       /** The ids stay the same when a failed save is tried again. */
       add: { id: string; childId: string; visibleTo: string[] | null }[];
+      remove: string[];
     }) => {
+      // Something done is not done for somebody who just got it.
+      const isNew = keep.length > 0 && todo.status === "done";
       const { error: addError } = await supabase.from("todos").upsert(
         targets.map(({ id, childId, visibleTo }) => ({
           title: patch.title,
@@ -166,25 +190,27 @@ export function useTodoActions(userId: string | undefined) {
           user_id: childId === PERSONAL_ID ? userId! : null,
           visible_to: visibleTo,
           created_by: userId!,
-          // Moved rather than copied: how far it has come goes with it.
-          status: keep ? "open" : todo.status,
-          status_by: keep ? null : todo.status_by,
-          status_at: keep ? null : todo.status_at,
+          // The same moment as the others is what makes them one.
+          ...(todo.created_at ? { created_at: todo.created_at } : {}),
+          status: isNew ? "open" : todo.status,
+          status_by: isNew ? null : todo.status_by,
+          status_at: isNew ? null : todo.status_at,
         })),
         { onConflict: "id", ignoreDuplicates: true },
       );
       if (addError) throw addError;
-      const { error } = keep
-        ? await supabase.from("todos").update(patch).eq("id", todo.id)
-        : await supabase.from("todos").delete().eq("id", todo.id);
-      if (error) throw error;
+      if (keep.length > 0) await updateTodos(keep);
+      if (removedIds.length > 0) {
+        const { error } = await supabase.from("todos").delete().in("id", removedIds);
+        if (error) throw error;
+      }
     },
     onSettled: refresh,
   });
 
   const remove = useMutation({
-    mutationFn: async (id: string) => {
-      const { error } = await supabase.from("todos").delete().eq("id", id);
+    mutationFn: async (ids: string[]) => {
+      const { error } = await supabase.from("todos").delete().in("id", ids);
       if (error) throw error;
     },
     onSettled: refresh,

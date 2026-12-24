@@ -27,6 +27,7 @@ const DEFAULT_DAYS_AHEAD = 7;
 /** The to-do form, for a sheet of its own or as a part of the calendar's. */
 export function useTodoForm({
   todo,
+  together = todo ? [todo] : [],
   childOptions,
   initialChildIds = [],
   initialDue,
@@ -36,6 +37,8 @@ export function useTodoForm({
 }: {
   /** The one to change; leave out to add. */
   todo?: Todo;
+  /** All of the rows, `todo` among them, when it is for several. */
+  together?: readonly Todo[];
   childOptions: readonly ChildOption[];
   initialChildIds?: readonly string[];
   initialDue?: string;
@@ -55,8 +58,9 @@ export function useTodoForm({
   const today = formatLocalDateKey(new Date());
   const [title, setTitle] = useState(todo?.title ?? "");
   const [notes, setNotes] = useState(todo?.notes ?? "");
+  const currentIds = together.map(({ child_id }) => child_id ?? PERSONAL_ID);
   const [pickedIds, setPickedIds] = useState<string[]>(
-    todo ? [todo.child_id ?? PERSONAL_ID] : [...initialChildIds],
+    todo ? currentIds : [...initialChildIds],
   );
   const newIds = useRef<Record<string, string>>({});
   const usesPickedDays = !!initialStart && !!initialDue && initialDue >= today;
@@ -81,10 +85,10 @@ export function useTodoForm({
   // What only concerns yourself does not depend on who has the child.
   const onlyMine = childIds.length === 1 && childIds[0] === PERSONAL_ID;
   const { data: guardians } = useChildGuardians(childOptions.map((child) => child.id));
-  const movedFrom =
-    todo && childIds.length > 0 && !childIds.includes(todo.child_id ?? PERSONAL_ID)
-      ? options.find(({ id }) => id === (todo.child_id ?? PERSONAL_ID))
-      : undefined;
+  const removedFrom =
+    childIds.length > 0
+      ? options.filter(({ id }) => currentIds.includes(id) && !childIds.includes(id))
+      : [];
   /** Everyone else who shares one of the children it is for. */
   const others = [
     ...new Map(
@@ -97,13 +101,15 @@ export function useTodoForm({
   const [pickedHidden, setPickedHidden] = useState<string[] | null>(null);
   const hidden =
     pickedHidden ??
-    (todo?.child_id && todo.visible_to
-      ? (guardians?.[todo.child_id] ?? [])
-          .map(({ userId }) => userId)
-          .filter((id) => !todo.visible_to!.includes(id))
-      : []);
+    together.flatMap(({ child_id, visible_to }) =>
+      child_id && visible_to
+        ? (guardians?.[child_id] ?? [])
+            .map(({ userId }) => userId)
+            .filter((id) => !visible_to.includes(id))
+        : [],
+    );
   const someHidden = others.some(({ userId }) => hidden.includes(userId));
-  const mayChooseWho = !todo || todo.created_by === user?.id;
+  const mayChooseWho = together.every(({ created_by }) => created_by === user?.id);
   const visibleToFor = (childId: string) =>
     user && guardians?.[childId]
       ? visibleToOf(guardians[childId].map(({ userId }) => userId), hidden, user.id)
@@ -142,18 +148,24 @@ export function useTodoForm({
       due_date: due,
     };
     if (todo) {
-      const patch =
-        pickedHidden && mayChooseWho && todo.child_id
-          ? { ...input, visible_to: visibleToFor(todo.child_id) }
-          : input;
-      const { keep, add: added } = planTodoMove(todo.child_id ?? PERSONAL_ID, childIds);
-      if (added.length > 0) {
+      const plan = planTodoMove(currentIds, childIds);
+      const rowsOf = (ids: string[]) =>
+        together.filter(({ child_id }) => ids.includes(child_id ?? PERSONAL_ID));
+      const kept = rowsOf(plan.keep).map(({ id, child_id }) => ({
+        id,
+        patch:
+          pickedHidden && mayChooseWho && child_id
+            ? { ...input, visible_to: visibleToFor(child_id) }
+            : input,
+      }));
+      if (plan.add.length + plan.remove.length > 0) {
         move.mutate(
           {
             todo,
-            patch,
-            keep,
-            add: added.map((childId) => ({
+            patch: input,
+            keep: kept,
+            remove: rowsOf(plan.remove).map(({ id }) => id),
+            add: plan.add.map((childId) => ({
               id: (newIds.current[childId] ??= newId()),
               childId,
               visibleTo: visibleToFor(childId),
@@ -163,7 +175,7 @@ export function useTodoForm({
         );
         return;
       }
-      change.mutate({ id: todo.id, patch }, { onSuccess: onDone, onError: failed });
+      change.mutate(kept, { onSuccess: onDone, onError: failed });
       return;
     }
     add.mutate(
@@ -188,7 +200,7 @@ export function useTodoForm({
       {
         text: t("common.delete"),
         style: "destructive",
-        onPress: () => remove.mutate(todo!.id, { onSuccess: onDone, onError: failed }),
+        onPress: () => remove.mutate(together.map(({ id }) => id), { onSuccess: onDone, onError: failed }),
       },
     ]);
 
@@ -241,9 +253,9 @@ export function useTodoForm({
                 {t("todo.mineHint")}
               </AppText>
             ) : null}
-            {movedFrom ? (
+            {removedFrom.length > 0 ? (
               <AppText variant="footnote" tone="secondary" style={{ marginTop: spacing.sm }}>
-                {t("todo.movedFrom", { name: movedFrom.name.trim() })}
+                {t("todo.removedFrom", { names: removedFrom.map(({ name }) => name.trim()).join(", ") })}
               </AppText>
             ) : null}
           </View>

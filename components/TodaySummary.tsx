@@ -10,7 +10,7 @@ import { isAllDay } from "@/lib/calendar/eventDays";
 import { PERSONAL_ID } from "@/lib/calendar/personal";
 import { formatLocalDateKey } from "@/lib/calendar/utils";
 import { getLocale, useLanguage } from "@/lib/i18n";
-import { todosForDay, type Todo } from "@/lib/todos";
+import { todosForDay, todosTogether, type Todo } from "@/lib/todos";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import React from "react";
@@ -53,7 +53,9 @@ export function TodaySummary({ userId }: { userId: string | undefined }) {
         todos={dueOn(days[0])}
         footer={
           unavailable ? null : (
-            <AllTodos count={todos.filter(({ status }) => status !== "done").length} />
+            <AllTodos
+              count={todosTogether(todos.filter(({ status }) => status !== "done")).length}
+            />
           )
         }
       />
