@@ -17,6 +17,7 @@ import {
   scaleParts,
   splitRequest,
   canPay,
+  onlyMyPart,
   getDefaultSharers,
   withSharers,
   getShares,
@@ -422,4 +423,20 @@ test("knows a number that cannot have Swish", () => {
   assert.equal(isForeignNumber("+46 70 123 45 67"), false);
   assert.equal(isForeignNumber("070-123 45 67"), false);
   assert.equal(isForeignNumber(null), false);
+});
+
+test("someone with a child's account is not an adult, whatever the birthday says", () => {
+  const members = [{ user_id: "mum" }, { user_id: "teen", isKid: true, birth_date: "2000-01-01" }];
+  assert.deepEqual(getDefaultSharers(members, "2026-12-24"), ["mum"]);
+  assert.equal(canPay(members[1], "2026-12-24"), true);
+});
+
+test("a child only sees their own part of what others have paid", () => {
+  const members = ["mum", "dad", "teen"];
+  const cost = { amount: 90, paid: false, payerId: "mum", shared_with: members };
+  const mine = onlyMyPart(cost, "teen", members);
+  assert.equal(getOthersShare(mine, members), 30);
+  assert.equal(onlyMyPart({ ...cost, shared_with: ["dad"] }, "teen", members).amount, 0);
+  const own = { ...cost, payerId: "teen" };
+  assert.equal(onlyMyPart(own, "teen", members), own);
 });

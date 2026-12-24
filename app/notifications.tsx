@@ -34,6 +34,7 @@ import {
   useNotificationPreferences,
   useUpdateNotificationPreferences,
 } from "@/hooks/queries/useNotificationPreferences";
+import { useIsKid } from "@/hooks/queries/useKids";
 import { useTheme } from "@/hooks/useTheme";
 import { cancelAllEventAlerts } from "@/lib/eventNotifications";
 import { useLanguage } from "@/lib/i18n";
@@ -129,6 +130,9 @@ export default function NotificationSettingsScreen() {
     });
   };
 
+  // A child approves nothing, and is not told what the guardians decide.
+  const isKid = useIsKid();
+
   const rowStyle = {
     flexDirection: "row" as const,
     alignItems: "center" as const,
@@ -194,28 +198,30 @@ export default function NotificationSettingsScreen() {
 
         </Card>
 
-        <Section title={t("changes.settings")} description={t("changes.settingsHint")}>
-          <Card>
-            {CHANGE_KINDS.map((kind) => (
-              <View key={kind} style={{ paddingVertical: spacing.sm }}>
-                <AppText variant="callout" weight="600" style={{ marginBottom: 6 }}>
-                  {t(`changes.kind.${kind}`)}
-                </AppText>
-                <Segmented
-                  compact
-                  value={getLevel(preferences, kind)}
-                  onChange={(level) => chooseLevel(kind, level)}
-                  options={(["approve", "notify", "list"] as const)
-                    .filter((level) => level !== "approve" || canRequireApproval(kind))
-                    .map((level) => ({ value: level, label: t(`changes.level.${level}`) }))}
-                />
-              </View>
-            ))}
-          </Card>
-          <AppText variant="footnote" tone="secondary" style={{ marginTop: spacing.sm }}>
-            {t("changes.settingsFootnote")}
-          </AppText>
-        </Section>
+        {isKid ? null : (
+          <Section title={t("changes.settings")} description={t("changes.settingsHint")}>
+            <Card>
+              {CHANGE_KINDS.map((kind) => (
+                <View key={kind} style={{ paddingVertical: spacing.sm }}>
+                  <AppText variant="callout" weight="600" style={{ marginBottom: 6 }}>
+                    {t(`changes.kind.${kind}`)}
+                  </AppText>
+                  <Segmented
+                    compact
+                    value={getLevel(preferences, kind)}
+                    onChange={(level) => chooseLevel(kind, level)}
+                    options={(["approve", "notify", "list"] as const)
+                      .filter((level) => level !== "approve" || canRequireApproval(kind))
+                      .map((level) => ({ value: level, label: t(`changes.level.${level}`) }))}
+                  />
+                </View>
+              ))}
+            </Card>
+            <AppText variant="footnote" tone="secondary" style={{ marginTop: spacing.sm }}>
+              {t("changes.settingsFootnote")}
+            </AppText>
+          </Section>
+        )}
 
         {permission !== "granted" ? (
           <>

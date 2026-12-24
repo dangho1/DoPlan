@@ -144,6 +144,8 @@ begin
           union
           select uc.user_id from public.user_children uc
            where v_invitee is null and uc.child_id = v_child and uc.user_id <> caller
+             -- Not a child with an account, nor whoever has nothing to approve.
+             and not public.push_muted(uc.user_id, p_kind)
       ) person
       left join public.notification_preferences np on np.user_id = person.user_id
      where coalesce(np.push_enabled, true)

@@ -9,6 +9,7 @@ import {
 } from "@/hooks/queries/useChildInvites";
 import { useAddChild, useChildren } from "@/hooks/queries/useChildren";
 import { useUpcomingEvents } from "@/hooks/queries/useUpcomingEvents";
+import { useIsKid } from "@/hooks/queries/useKids";
 import { useTheme } from "@/hooks/useTheme";
 import { ageLabel, isValidBirthDate, toDate } from "@/lib/dateUtils";
 import { getLocale, useLanguage } from "@/lib/i18n";
@@ -215,6 +216,7 @@ export function MyChildren({
   const { colors, spacing } = useTheme();
   const { t } = useLanguage();
   const offline = useIsOffline();
+  const isKid = useIsKid();
   const {
     data: children = [],
     isPending,
@@ -335,7 +337,7 @@ export function MyChildren({
         ) : onlyWhenEmpty ? null : (
           <>
             <AppText variant="subhead" style={{ marginBottom: spacing.md }}>
-              {children.length === 1 ? t("home.child") : t("home.children")}
+              {isKid ? t("kid.family") : children.length === 1 ? t("home.child") : t("home.children")}
             </AppText>
 
             {children.map((child) => (
@@ -374,17 +376,19 @@ export function MyChildren({
               />
             </View>
 
-            <Button
-              label={t("home.addAnother")}
-              variant="ghost"
-              icon="add"
-              onPress={openAddChild}
-              style={{ marginTop: spacing.sm }}
-            />
+            {isKid ? null : (
+              <Button
+                label={t("home.addAnother")}
+                variant="ghost"
+                icon="add"
+                onPress={openAddChild}
+                style={{ marginTop: spacing.sm }}
+              />
+            )}
           </>
         )}
 
-        {!isPending && !onlyWhenEmpty && childWithoutCoParent ? (
+        {!isPending && !onlyWhenEmpty && childWithoutCoParent && !isKid ? (
           <Card style={{ marginTop: spacing.md }}>
             <View
               style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}

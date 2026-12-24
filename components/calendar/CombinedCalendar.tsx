@@ -13,6 +13,7 @@ import { EMPTY_CALENDAR, useFamilyCalendar } from "@/hooks/queries/useFamilyCale
 import { useWithPhoneEvents } from "@/hooks/queries/usePhoneCalendar";
 import { useIsOffline } from "@/lib/network";
 import { useWithWaiting } from "@/hooks/queries/useOutbox";
+import { useIsKid } from "@/hooks/queries/useKids";
 import { useTodos } from "@/hooks/queries/useTodos";
 import { useFamilySearch } from "@/hooks/queries/useTodayFamily";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
@@ -88,6 +89,7 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { data: user } = useCurrentUser();
+  const isKid = useIsKid(childId);
 
   const [selectedDate, setSelectedDate] = useState(
     () => parseLocalDateInput(date ?? "") ?? new Date(),
@@ -316,7 +318,7 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
 
   const [openOnLoadHandled, setOpenOnLoadHandled] = useState(false);
   useEffect(() => {
-    if (!openOnLoad || openOnLoadHandled || children.length !== 1) return;
+    if (!openOnLoad || isKid || openOnLoadHandled || children.length !== 1) return;
     setOpenOnLoadHandled(true);
     openAction(openOnLoad, { child: children[0] });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -725,18 +727,22 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
                 router.push("/todos");
               }}
             />
-            <Button
-              label={t("calendar.custodyTitle")}
-              icon="people-outline"
-              variant="secondary"
-              onPress={() => selectAction("custody")}
-            />
-            <Button
-              label={t("calendar.import")}
-              icon="download-outline"
-              variant="secondary"
-              onPress={() => selectAction("import")}
-            />
+            {isKid ? null : (
+              <>
+                <Button
+                  label={t("calendar.custodyTitle")}
+                  icon="people-outline"
+                  variant="secondary"
+                  onPress={() => selectAction("custody")}
+                />
+                <Button
+                  label={t("calendar.import")}
+                  icon="download-outline"
+                  variant="secondary"
+                  onPress={() => selectAction("import")}
+                />
+              </>
+            )}
           </>
         ) : sheet === "month" ? (
           <MonthPicker

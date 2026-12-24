@@ -1,5 +1,6 @@
 import { getChildCalendarColor } from "@/constants/ChildColors";
 import { useUpcomingEvents } from "@/hooks/queries/useUpcomingEvents";
+import { useIsKid } from "@/hooks/queries/useKids";
 import { useTheme } from "@/hooks/useTheme";
 import { ageLabel, toDate } from "@/lib/dateUtils";
 import { getLocale, useLanguage } from "@/lib/i18n";
@@ -41,13 +42,17 @@ export default function ChildMenu({
   const insets = useSafeAreaInsets();
   const tabBarHeight = useBottomTabBarHeight();
   const next = useNextEventText(child.id);
+  // With an account of their own, a child sees the family but does not run it.
+  const isKid = useIsKid(child.id);
 
   const boxes: {
     title: string;
     icon: keyof typeof Ionicons.glyphMap;
     onPress: () => void;
   }[] = [
-    { title: t("child.custody"), icon: "swap-horizontal", onPress: onCustody },
+    ...(isKid
+      ? []
+      : [{ title: t("child.custody"), icon: "swap-horizontal" as const, onPress: onCustody }]),
     { title: t("child.activities"), icon: "repeat-outline", onPress: onActivities },
     { title: t("child.expenses"), icon: "wallet-outline", onPress: onEconomics },
     { title: t("child.contacts"), icon: "people-outline", onPress: onContacts },
@@ -75,7 +80,10 @@ export default function ChildMenu({
       >
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`${t("child.settings")}. ${t("child.settingsCaption")}`}
+          disabled={isKid}
+          accessibilityLabel={
+            isKid ? child.name : `${t("child.settings")}. ${t("child.settingsCaption")}`
+          }
           onPress={onEdit}
           style={({ pressed }) => ({
             ...card,
@@ -94,13 +102,19 @@ export default function ChildMenu({
           />
           <View style={{ flex: 1 }}>
             <AppText variant="callout" weight="600">
-              {[ageLabel(child.date_of_birth), t("child.settings")].filter(Boolean).join(" · ")}
+              {[ageLabel(child.date_of_birth), !isKid && t("child.settings")]
+                .filter(Boolean)
+                .join(" · ")}
             </AppText>
-            <AppText variant="caption" tone="secondary">
-              {t("child.settingsCaption")}
-            </AppText>
+            {isKid ? null : (
+              <AppText variant="caption" tone="secondary">
+                {t("child.settingsCaption")}
+              </AppText>
+            )}
           </View>
-          <Ionicons name="chevron-forward" size={18} color={colors.inkTertiary} />
+          {isKid ? null : (
+            <Ionicons name="chevron-forward" size={18} color={colors.inkTertiary} />
+          )}
         </Pressable>
 
         <Pressable
@@ -154,7 +168,7 @@ export default function ChildMenu({
           ))}
         </View>
 
-        {onCopy ? (
+        {onCopy && !isKid ? (
           <Pressable
             accessibilityRole="button"
             onPress={onCopy}

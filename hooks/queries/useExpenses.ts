@@ -35,7 +35,7 @@ export const childParentsQuery = (childId: string | undefined) =>
     queryFn: async () => {
       const { data: userChildrenData, error: userChildrenError } = await supabase
         .from('user_children')
-        .select('user_id')
+        .select('*')
         .eq('child_id', childId!)
 
       if (userChildrenError) throw userChildrenError
@@ -49,7 +49,13 @@ export const childParentsQuery = (childId: string | undefined) =>
         .in('user_id', userIds)
 
       if (error) throw error
-      return (data ?? []) as Pick<
+      const kids = new Set(
+        userChildrenData.filter(({ role }) => role === 'child').map(({ user_id }) => user_id),
+      )
+      return (data ?? []).map((profile) => ({
+        ...profile,
+        isKid: kids.has(profile.user_id),
+      })) as (Pick<
         UserProfile,
         | 'user_id'
         | 'email'
@@ -58,7 +64,7 @@ export const childParentsQuery = (childId: string | undefined) =>
         | 'last_name'
         | 'phone_number'
         | 'birth_date'
-      >[]
+      > & { isKid?: boolean })[]
     },
     enabled: !!childId,
     staleTime: 5 * 60 * 1000,

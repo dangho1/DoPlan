@@ -15,7 +15,7 @@ export function useChildrenGuardians(childIds: string[]) {
     // The profile page has them all, and is what is saved for offline.
     placeholderData: () => {
       const saved = queryClient
-        .getQueriesData<Record<string, { userId: string; name: string | null }[]>>({
+        .getQueriesData<Record<string, { userId: string; name: string | null; isKid?: boolean }[]>>({
           queryKey: ['childGuardians'],
         })
         .map(([, byChild]) => byChild)
@@ -25,7 +25,9 @@ export function useChildrenGuardians(childIds: string[]) {
         Object.fromEntries(
           ids.map((id) => [
             id,
-            saved[id].map(({ userId, name }) => ({ id: userId, name: name ?? '' })),
+            saved[id]
+              .filter(({ isKid }) => !isKid)
+              .map(({ userId, name }) => ({ id: userId, name: name ?? '' })),
           ]),
         )
       )
@@ -33,7 +35,7 @@ export function useChildrenGuardians(childIds: string[]) {
     queryFn: async (): Promise<Record<string, ChildGuardian[]>> => {
       const { data: links, error } = await supabase
         .from('user_children')
-        .select('child_id, user_id')
+        .select('*')
         .in('child_id', ids)
       if (error) throw error
 
@@ -56,7 +58,8 @@ export function useChildrenGuardians(childIds: string[]) {
         ids.map((id) => [
           id,
           (links ?? [])
-            .filter((link) => link.child_id === id)
+            // A child with an account is never the one to look after another.
+            .filter((link) => link.child_id === id && link.role !== 'child')
             .map((link) => ({ id: link.user_id, name: names.get(link.user_id) ?? '' })),
         ]),
       )

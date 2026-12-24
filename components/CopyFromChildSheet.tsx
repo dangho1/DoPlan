@@ -92,7 +92,7 @@ export function CopyFromChildSheet({
   const { data: guardians } = useChildGuardians(
     visible ? [...new Set([...children.map((child) => child.id), target.id])] : [],
   );
-  const idsOf = (childId: string) => (guardians?.[childId] ?? []).map((guardian) => guardian.userId);
+  const idsOf = (childId: string) => (guardians?.[childId] ?? []).filter(({ isKid }) => !isKid).map((guardian) => guardian.userId);
 
   const [chosenId, setChosenId] = useState<string | null>(null);
   const [ticked, setTicked] = useState<string[]>([]);

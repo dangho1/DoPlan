@@ -54,7 +54,7 @@ export function CoParentInvites() {
                 {t("home.invited", { name: invite.inviter_name })}
               </AppText>
               <AppText variant="caption" tone="secondary">
-                {t("home.invitedBody", { name: invite.child_name })}
+                {t(invite.asKid ? "invite.askedAsChild" : "home.invitedBody", { name: invite.child_name })}
               </AppText>
             </View>
           </View>

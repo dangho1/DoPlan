@@ -5,6 +5,7 @@ import { useChildren } from "@/hooks/queries/useChildren";
 import { askAboutWaitingRow } from "@/hooks/queries/useOutbox";
 import { useTodoActions } from "@/hooks/queries/useTodos";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { useKidChildIds } from "@/hooks/queries/useKids";
 import { useTheme } from "@/hooks/useTheme";
 import { formatLocalDateKey, parseLocalDateInput } from "@/lib/calendar/utils";
 import { getLocale, useLanguage } from "@/lib/i18n";
@@ -59,6 +60,11 @@ export function TodoRows({
   const myColor = Object.values(guardians)
     .flat()
     .find(({ userId }) => userId === user?.id)?.color;
+
+  const kidOf = useKidChildIds();
+  /** A child ticks off what others have added, but does not change it. */
+  const mayEdit = (todo: Todo) =>
+    !todo.child_id || todo.created_by === user?.id || !kidOf.includes(todo.child_id);
 
   const byName = (todo: Todo) =>
     todo.status_by === user?.id
@@ -131,6 +137,7 @@ export function TodoRows({
             </Pressable>
             <Pressable
               accessibilityRole="button"
+              disabled={!mayEdit(todo)}
               onPress={() =>
                 todo.waiting
                   ? askAboutWaitingRow(together.map(({ id }) => id), todo.title)

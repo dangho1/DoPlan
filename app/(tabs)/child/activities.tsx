@@ -4,6 +4,7 @@ import { WhoToChange } from "@/components/calendar/EventPeople";
 import { useFamilyCalendar } from "@/hooks/queries/useFamilyCalendar";
 import { groupSentTogether, seriesKey } from "@/lib/sentTogether";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { useIsKid } from "@/hooks/queries/useKids";
 import { useTheme } from "@/hooks/useTheme";
 import {
   useActivities,
@@ -179,6 +180,7 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
     setShowMore(false);
   };
 
+  const isKid = useIsKid(resolvedChildId);
   const openAdd = () => {
     resetForm();
     setOpen(true);
@@ -371,7 +373,11 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
         subtitle={resolvedChildName || undefined}
         showBack
         onBack={handleBack}
-        right={<IconButton icon="add" label={t("activities.add")} onPress={openAdd} filled />}
+        right={
+          isKid ? undefined : (
+            <IconButton icon="add" label={t("activities.add")} onPress={openAdd} filled />
+          )
+        }
       />
 
       {isLoading ? (
@@ -417,8 +423,8 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
               icon="repeat-outline"
               title={t("activities.emptyTitle")}
               message={t("activities.emptyMessage")}
-              actionLabel={t("activities.emptyAction")}
-              onAction={openAdd}
+              actionLabel={isKid ? undefined : t("activities.emptyAction")}
+              onAction={isKid ? undefined : openAdd}
             />
           ) : visibleActivities.length === 0 ? (
             <EmptyState
@@ -451,6 +457,7 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
                       decidedBy={activity.decided_by}
                       decidedAt={activity.decided_at}
                       currentUserId={userId}
+                      canDecide={!isKid}
                     />
                   </View>
                   <View style={{ flexDirection: "row", alignItems: "flex-start", gap: spacing.md }}>
@@ -474,30 +481,36 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
                           : daysLabel(activity.days_of_week) + (activity.recurrence === "biweekly" ? " · " + t("calendar.biweekly") : "")}
                       </AppText>
                     </View>
-                    <IconButton
-                      icon={activity.is_active ? "pause-circle-outline" : "play-circle-outline"}
-                      label={activity.is_active ? t("activities.pause") : t("activities.resume")}
-                      onPress={() =>
-                        toggleActivity.mutate({
-                          activityId: activity.id,
-                          isActive: activity.is_active ?? true,
-                        })
-                      }
-                      size={20}
-                    />
-                    <IconButton
-                      icon="pencil"
-                      label={t("activities.edit", { name: activity.activity_name })}
-                      onPress={() => openEdit(activity)}
-                      size={18}
-                    />
-                    <IconButton
-                      icon="trash-outline"
-                      label={t("activities.delete", { name: activity.activity_name })}
-                      onPress={() => confirmDelete(activity)}
-                      size={18}
-                      tint={colors.danger}
-                    />
+                    {/* A child can take back what they suggested until it is approved. */}
+                    {!isKid ||
+                    (activity.user_id === userId && activity.approval_status !== "approved") ? (
+                      <>
+                        <IconButton
+                          icon={activity.is_active ? "pause-circle-outline" : "play-circle-outline"}
+                          label={activity.is_active ? t("activities.pause") : t("activities.resume")}
+                          onPress={() =>
+                            toggleActivity.mutate({
+                              activityId: activity.id,
+                              isActive: activity.is_active ?? true,
+                            })
+                          }
+                          size={20}
+                        />
+                        <IconButton
+                          icon="pencil"
+                          label={t("activities.edit", { name: activity.activity_name })}
+                          onPress={() => openEdit(activity)}
+                          size={18}
+                        />
+                        <IconButton
+                          icon="trash-outline"
+                          label={t("activities.delete", { name: activity.activity_name })}
+                          onPress={() => confirmDelete(activity)}
+                          size={18}
+                          tint={colors.danger}
+                        />
+                      </>
+                    ) : null}
                   </View>
 
                   <View

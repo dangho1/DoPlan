@@ -20,6 +20,8 @@ type Props = {
   /** A guardian's name when the screen already knows it; else it is looked up. */
   nameFor?: (userId: string) => string | undefined;
   onDecided?: (decision: "approved" | "declined") => void;
+  /** False for a child with an account of their own. */
+  canDecide?: boolean;
 };
 
 /**
@@ -36,6 +38,7 @@ export function ActivityDecision({
   currentUserId,
   nameFor,
   onDecided,
+  canDecide = true,
 }: Props) {
   const { t } = useLanguage();
   const { colors, spacing, radius } = useTheme();
@@ -74,7 +77,7 @@ export function ActivityDecision({
     : null;
   const isPending = status === "pending";
   const isDeclined = status === "declined";
-  const canAnswer = isPending && !!currentUserId && !!authorId && authorId !== currentUserId;
+  const canAnswer = canDecide && isPending && !!currentUserId && !!authorId && authorId !== currentUserId;
 
   const statusLine = isPending
     ? t("activities.waitingForAnswer")

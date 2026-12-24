@@ -377,12 +377,11 @@ begin
               from public.custody_override_requests r
               join public.children c on c.id = r.child_id
               join public.user_children uc on uc.child_id = r.child_id
-              left join public.notification_preferences np on np.user_id = uc.user_id
              where r.requested_by is not distinct from req.requested_by
                and r.created_at = req.created_at
                and r.status = 'pending'
                and uc.user_id is distinct from req.requested_by
-               and coalesce(np.push_enabled, true)
+               and not public.push_muted(uc.user_id, 'custody_day')
              group by uc.user_id
         loop
             perform public.send_translated_push(
@@ -508,9 +507,8 @@ begin
         select name into names from public.children where id = new.child_id;
         select array_agg(uc.user_id) into recipients
           from public.user_children uc
-          left join public.notification_preferences np on np.user_id = uc.user_id
          where uc.child_id = new.child_id and uc.user_id <> new.user_id
-           and coalesce(np.push_enabled, true);
+           and not public.push_muted(uc.user_id, 'activity');
         perform public.send_translated_push(
             recipients,
             'Activity to approve',

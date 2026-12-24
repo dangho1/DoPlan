@@ -4,6 +4,7 @@ import { getChildCalendarColor } from "@/constants/ChildColors";
 import { useChildrenCustody } from "@/hooks/queries/useChildrenCustody";
 import { useChildrenGuardians } from "@/hooks/queries/useChildrenGuardians";
 import { useChild } from "@/hooks/queries/useChildren";
+import { useIsKid } from "@/hooks/queries/useKids";
 import { usePastActivities } from "@/hooks/queries/usePastActivities";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { suggestActivities, type PastActivity } from "@/lib/calendar/pastActivities";
@@ -337,6 +338,9 @@ export function ChildCalendarSheets({
   >([]);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const { data: authUser } = useCurrentUser();
+  /** A child with an account of their own: they suggest, and guardians decide. */
+  const kidHere = useIsKid(initialChild?.id);
+  const isKid = kidHere && !personal;
   const [overrideRequestBusy, setOverrideRequestBusy] = useState(false);
   const [custodyOverridesUnavailable, setCustodyOverridesUnavailable] =
     useState(false);
@@ -467,7 +471,14 @@ export function ChildCalendarSheets({
       <Segmented
         options={[
           { value: "event", label: translate("calendar.event") },
-          { value: "responsibility", label: translate("custody.changeResponsibility") },
+          ...(isKid
+            ? []
+            : [
+                {
+                  value: "responsibility" as const,
+                  label: translate("custody.changeResponsibility"),
+                },
+              ]),
           { value: "todo", label: translate("todo.title") },
         ]}
         value={value}
@@ -761,7 +772,7 @@ export function ChildCalendarSheets({
       const { data: userChildrenData, error: userChildrenError } =
         await supabase
           .from("user_children")
-          .select("user_id")
+          .select("*")
           .eq("child_id", resolvedChildId);
 
       if (userChildrenError) {
@@ -776,7 +787,10 @@ export function ChildCalendarSheets({
       }
 
       // Get the user IDs
-      const userIds = userChildrenData.map((uc) => uc.user_id);
+      // Those who can have the child: not a child with an account of their own.
+      const userIds = userChildrenData
+        .filter(({ role }) => role !== "child")
+        .map((uc) => uc.user_id);
 
       // Fetch user profiles for those user IDs. `color` is the guardian's own
       // personal calendar colour and is only present once
@@ -2248,7 +2262,19 @@ export function ChildCalendarSheets({
       return;
     }
 
-    if (event.isRecurring || event.id?.toString().startsWith("recurring-")) {
+    const repeats = event.isRecurring || !!event.id?.toString().startsWith("recurring-");
+    const ownSuggestion =
+      !repeats && event.user_id === authUser?.id && event.approval_status !== "approved";
+    if (isKid && !ownSuggestion) {
+      Alert.alert(
+        event.activity_name || translate("calendar.event"),
+        [event.location, event.notes, translate("kid.guardiansChange")].filter(Boolean).join("\n"),
+        [{ text: "OK" }],
+      );
+      return;
+    }
+
+    if (repeats) {
       const activityId = (event as { recurringActivityId?: string })
         .recurringActivityId;
       const dateKey = (event as { recurrenceDate?: string }).recurrenceDate;

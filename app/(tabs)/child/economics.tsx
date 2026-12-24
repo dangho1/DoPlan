@@ -30,6 +30,7 @@ import {
   isCurrencyCode,
   type CurrencyCode,
 } from "@/lib/currency";
+import { useIsKid } from "@/hooks/queries/useKids";
 import { getCountry } from "@/lib/country";
 import { usesSwish } from "@/lib/paymentMethod";
 import {
@@ -219,6 +220,8 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
 
   const swish = usesSwish(getCountry());
 
+  // Guardians add what things cost. A child asks for their money in the chat.
+  const isKid = useIsKid(resolvedChildId);
   const openAdd = () => {
     if (!ensurePro()) return;
     setEditing(null);
@@ -567,18 +570,20 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
         showBack
         onBack={handleBack}
         right={
-          <View style={{ flexDirection: "row", gap: spacing.sm }}>
-            <IconButton
-              icon="repeat"
-              label={t("expenses.recurring")}
-              onPress={() => {
-                if (!ensurePro()) return;
-                clearRecurring();
-                setRecurringOpen(true);
-              }}
-            />
-            <IconButton icon="add" label={t("expenses.add")} onPress={openAdd} filled />
-          </View>
+          isKid ? undefined : (
+            <View style={{ flexDirection: "row", gap: spacing.sm }}>
+              <IconButton
+                icon="repeat"
+                label={t("expenses.recurring")}
+                onPress={() => {
+                  if (!ensurePro()) return;
+                  clearRecurring();
+                  setRecurringOpen(true);
+                }}
+              />
+              <IconButton icon="add" label={t("expenses.add")} onPress={openAdd} filled />
+            </View>
+          )
         }
       />
 
@@ -627,6 +632,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={t("expenses.changeCurrency")}
+                disabled={isKid}
                 onPress={() => setCurrencyOpen(true)}
                 style={{
                   flexDirection: "row",
@@ -639,7 +645,9 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
                 }}
               >
                 <AppText variant="caption">{currency}</AppText>
-                <Ionicons name="chevron-down" size={14} color={colors.inkSecondary} />
+                {isKid ? null : (
+                  <Ionicons name="chevron-down" size={14} color={colors.inkSecondary} />
+                )}
               </Pressable>
             </View>
 
@@ -764,11 +772,13 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
               title={expenses.length === 0 ? t("expenses.emptyTitle") : t("expenses.emptyFiltered")}
               message={
                 expenses.length === 0
-                  ? t("expenses.emptyMessage")
+                  ? isKid
+                    ? undefined
+                    : t("expenses.emptyMessage")
                   : t("expenses.emptyFilteredMessage")
               }
-              actionLabel={expenses.length === 0 ? t("expenses.emptyAction") : undefined}
-              onAction={expenses.length === 0 ? openAdd : undefined}
+              actionLabel={expenses.length === 0 && !isKid ? t("expenses.emptyAction") : undefined}
+              onAction={expenses.length === 0 && !isKid ? openAdd : undefined}
             />
           ) : (
             visibleExpenses.map((expense) => {

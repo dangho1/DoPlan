@@ -1,5 +1,6 @@
 import { WaitingRows } from "@/components/WaitingRows";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { useIsKid } from "@/hooks/queries/useKids";
 import { useTheme } from "@/hooks/useTheme";
 import { useChildGuardians } from "@/hooks/queries/useChildInvites";
 import { useChildren } from "@/hooks/queries/useChildren";
@@ -141,6 +142,7 @@ export function ContactBook({
     chooseChildren(defaultIds);
   };
 
+  const isKid = useIsKid(childId);
   const openAdd = () => {
     resetForm();
     setOpen(true);
@@ -468,7 +470,9 @@ export function ContactBook({
         showBack
         backFallback="/(tabs)/profile"
         right={
-          <IconButton icon="add" label={t("contacts.add")} onPress={openAdd} filled />
+          isKid ? undefined : (
+            <IconButton icon="add" label={t("contacts.add")} onPress={openAdd} filled />
+          )
         }
       />
 
@@ -556,8 +560,8 @@ export function ContactBook({
                   ? t("contacts.emptyMessageNamed", { name: childName })
                   : t("contacts.emptyMessage")
               }
-              actionLabel={t("contacts.emptyAction")}
-              onAction={openAdd}
+              actionLabel={isKid ? undefined : t("contacts.emptyAction")}
+              onAction={isKid ? undefined : openAdd}
             />
           ) : visibleContacts.length === 0 ? (
             <EmptyState
@@ -597,14 +601,18 @@ export function ContactBook({
                       </AppText>
                     ) : null}
                   </View>
-                  <IconButton icon="pencil" label={t("common.editItem", { name: contact.name })} onPress={() => openEdit(contact)} size={18} />
-                  <IconButton
-                    icon="trash-outline"
-                    label={t("common.deleteItem", { name: contact.name })}
-                    onPress={() => confirmDelete(contact)}
-                    size={18}
-                    tint={colors.danger}
-                  />
+                  {isKid ? null : (
+                    <>
+                      <IconButton icon="pencil" label={t("common.editItem", { name: contact.name })} onPress={() => openEdit(contact)} size={18} />
+                      <IconButton
+                        icon="trash-outline"
+                        label={t("common.deleteItem", { name: contact.name })}
+                        onPress={() => confirmDelete(contact)}
+                        size={18}
+                        tint={colors.danger}
+                      />
+                    </>
+                  )}
                 </View>
 
                 {contact.phone_number ||

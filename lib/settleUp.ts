@@ -119,7 +119,12 @@ type SharedExpense = {
   share_weights?: unknown;
 };
 
-type Member = { user_id: string; birth_date?: string | null };
+type Member = {
+  user_id: string;
+  birth_date?: string | null;
+  /** Has the account of a child, whatever the birthday says. */
+  isKid?: boolean;
+};
 
 /** The youngest who can be chosen to pay or share a cost. */
 const PAYS_FROM_AGE = 13;
@@ -139,7 +144,9 @@ export const canPay = (member: Member, date: string) => isAged(member, PAYS_FROM
  * day of the cost, so an 18th birthday does not change what is already split.
  */
 export function getDefaultSharers(members: readonly Member[], date: string): string[] {
-  const adults = members.filter((member) => isAged(member, ADULT_AGE, date));
+  const adults = members.filter(
+    (member) => !member.isKid && isAged(member, ADULT_AGE, date),
+  );
   return (adults.length > 0 ? adults : members).map((member) => member.user_id);
 }
 
@@ -151,6 +158,20 @@ export function withSharers<T extends { date: string; shared_with?: string[] | n
   if (expense.shared_with?.length || expense.share_weights) return expense;
   const sharers = getDefaultSharers(members, expense.date);
   return sharers.length === members.length ? expense : { ...expense, shared_with: sharers };
+}
+
+/**
+ * An expense as it is between a child and whoever paid. A child does not see
+ * everything the others owe each other, so that is left out and not half right.
+ */
+export function onlyMyPart<T extends SharedExpense>(
+  expense: T,
+  userId: string,
+  memberIds: readonly string[],
+): T {
+  if (expense.payerId === userId) return expense;
+  const part = getShares(expense, memberIds).find(({ id }) => id === userId)?.part ?? 0;
+  return { ...expense, amount: expense.amount * part, shared_with: [userId], share_weights: null };
 }
 
 /** Who splits an expense equally: those chosen, else everyone who shares the child. */

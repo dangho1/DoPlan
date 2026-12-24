@@ -232,12 +232,13 @@ export const ADULT_AGE = 18;
  * Who a request can be passed on to: adults who share the child and have not
  * already been asked. Someone whose age is unknown is not ruled out.
  */
-export const peopleToAsk = <T extends { userId: string; age?: number | null }>(
+export const peopleToAsk = <T extends { userId: string; age?: number | null; isKid?: boolean }>(
   guardians: readonly T[],
   alreadyAsked: readonly (string | null | undefined)[],
 ): T[] =>
   guardians.filter(
     (guardian) =>
+      !guardian.isKid &&
       !alreadyAsked.includes(guardian.userId) &&
       (guardian.age === null || guardian.age === undefined || guardian.age >= ADULT_AGE),
   );

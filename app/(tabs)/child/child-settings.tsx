@@ -43,6 +43,7 @@ interface Parent {
   display_name: string | null;
   first_name: string;
   last_name: string;
+  isKid: boolean;
 }
 
 interface ChildSettingsProps {
@@ -107,7 +108,7 @@ export default function ChildSettings({
     setLoading(true);
     const { data: links, error: linkError } = await supabase
       .from("user_children")
-      .select("user_id")
+      .select("*")
       .eq("child_id", resolvedChildId);
 
     if (linkError) {
@@ -127,7 +128,10 @@ export default function ChildSettings({
       .select("user_id, email, display_name, first_name, last_name")
       .in("user_id", userIds);
 
-    setParents(profiles ?? []);
+    const kids = (links ?? []).filter(({ role }) => role === "child").map((row) => row.user_id);
+    setParents(
+      (profiles ?? []).map((profile) => ({ ...profile, isKid: kids.includes(profile.user_id) })),
+    );
     setLoading(false);
   };
 
@@ -249,7 +253,7 @@ export default function ChildSettings({
   };
 
   const handleRemoveParent = (parent: Parent) => {
-    if (parents.length <= 1) {
+    if (!parent.isKid && parents.filter(({ isKid }) => !isKid).length <= 1) {
       Alert.alert(t("childSettings.lastParent"), t("childSettings.lastParentBody"));
       return;
     }
@@ -502,7 +506,9 @@ export default function ChildSettings({
                       {parent.user_id === currentUser?.id ? t("childSettings.you") : ""}
                     </AppText>
                     <AppText variant="caption" tone="secondary" numberOfLines={1}>
-                      {parent.email}
+                      {[parent.isKid && t("invite.asChild"), parent.email]
+                        .filter(Boolean)
+                        .join(" · ")}
                     </AppText>
                   </View>
                   {parents.length > 1 ? (

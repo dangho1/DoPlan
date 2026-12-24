@@ -1,5 +1,6 @@
 import type { AddFormKind } from "@/components/calendar/ChildCalendarSheets";
 import { AppText, formatDateRange, IconButton } from "@/components/ui";
+import { useIsKid } from "@/hooks/queries/useKids";
 import { useTheme } from "@/hooks/useTheme";
 import type { OverrideRange } from "@/lib/calendar/overrideRange";
 import { useLanguage } from "@/lib/i18n";
@@ -77,9 +78,10 @@ export function DayChoices({
 }) {
   const { colors, radius } = useTheme();
   const { t } = useLanguage();
+  const isKid = useIsKid();
   return (
     <View style={{ flexGrow: 1, flexShrink: 1, flexDirection: "row", gap: 6 }}>
-      {CHOICES.map(({ kind, icon, label }) => (
+      {CHOICES.filter(({ kind }) => !isKid || kind !== "responsibility").map(({ kind, icon, label }) => (
         <Pressable
           key={kind}
           accessibilityRole="button"

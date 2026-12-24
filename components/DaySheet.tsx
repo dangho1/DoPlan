@@ -3,6 +3,7 @@ import type { AgendaEvent } from "@/components/calendar/DayAgenda";
 import { DayChoices } from "@/components/calendar/PickedDaysBar";
 import { TodoRows } from "@/components/todos/TodoRows";
 import type { FamilyChild } from "@/hooks/queries/useFamilyCalendar";
+import { useKidChildIds } from "@/hooks/queries/useKids";
 import { useTodos } from "@/hooks/queries/useTodos";
 import { useFamilyDays } from "@/hooks/useFamilyDays";
 import { useTheme } from "@/hooks/useTheme";
@@ -40,6 +41,7 @@ export function DaySheet({
   const { children, childColorMap, getEventsForDate, getCustodyText, getNotesForDate } =
     useFamilyDays(userId, date);
   const { todos } = useTodos(userId);
+  const kidOf = useKidChildIds();
   const dateKey = formatLocalDateKey(date);
   const dueTodos = todos.filter((todo) => todo.due_date === dateKey);
   const events = getEventsForDate(date);
@@ -84,7 +86,7 @@ export function DaySheet({
               color={childColorMap[child.id]?.color}
               title={child.name.trim()}
               detail={lines.join("\n") || t("home.noCustody")}
-              onPress={() => onChangeCustody(child)}
+              onPress={kidOf.includes(child.id) ? undefined : () => onChangeCustody(child)}
             />
           );
         })}
@@ -134,12 +136,14 @@ function Row({
   title: string;
   detail: string;
   struck?: boolean;
-  onPress: () => void;
+  /** Left out when there is nothing to change. */
+  onPress?: () => void;
 }) {
   const { colors, radius, spacing } = useTheme();
   const { t } = useLanguage();
   return (
     <Pressable
+      disabled={!onPress}
       accessibilityRole="button"
       accessibilityLabel={`${t("common.edit")}: ${title}, ${detail}`}
       onPress={onPress}
@@ -178,7 +182,7 @@ function Row({
           {detail}
         </AppText>
       </View>
-      <Ionicons name="create-outline" size={17} color={colors.primary} />
+      {onPress ? <Ionicons name="create-outline" size={17} color={colors.primary} /> : null}
     </Pressable>
   );
 }

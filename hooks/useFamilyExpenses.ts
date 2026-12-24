@@ -58,6 +58,7 @@ export function useFamilyExpenses(
         allExpenses[index],
         allPayments[index],
         child.id,
+        userId,
       ),
     }));
     return {

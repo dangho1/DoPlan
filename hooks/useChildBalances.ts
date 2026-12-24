@@ -3,7 +3,8 @@ import {
   useExpenseSettlements,
   useExpenses,
 } from "@/hooks/queries/useExpenses";
-import { getBalances, getDebts, getOpenExpenses, withSharers } from "@/lib/settleUp";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { getBalances, getDebts, getOpenExpenses, onlyMyPart, withSharers } from "@/lib/settleUp";
 import type { Expense } from "@/lib/types";
 import { useMemo } from "react";
 
@@ -34,22 +35,32 @@ export function calculateChildBalances(
   expenses: readonly Expense[],
   payments: readonly Payment[],
   childId: string | undefined,
+  userId?: string,
 ) {
-  const paidBy = expenses.map((expense) => ({
-    ...withSharers(expense, parents),
-    payerId: findPayerId(expense, parents),
-  }));
+  const kid = parents.find((parent) => parent.user_id === userId && parent.isKid);
+  const memberIds = parents.map((parent) => parent.user_id);
+  const paidBy = expenses.map((expense) => {
+    const shared = {
+      ...withSharers(expense, parents),
+      payerId: findPayerId(expense, parents),
+    };
+    return kid ? onlyMyPart(shared, kid.user_id, memberIds) : shared;
+  });
   const balances = getBalances(
     parents.map((parent) => ({ userId: parent.user_id, name: getParentName(parent) })),
     paidBy,
     payments,
     childId,
   );
-  return { balances, debts: getDebts(balances), openExpenses: getOpenExpenses(paidBy, balances) };
+  const debts = getDebts(balances).filter(
+    ({ from, to }) => !kid || from.userId === kid.user_id || to.userId === kid.user_id,
+  );
+  return { balances, debts, openExpenses: getOpenExpenses(paidBy, balances) };
 }
 
 /** Who owes whom for one child. */
 export function useChildBalances(childId: string | undefined) {
+  const { data: user } = useCurrentUser();
   const { data: parents = NO_PARENTS } = useChildParents(childId);
   const { data: expenses = NO_EXPENSES } = useExpenses(childId);
   const { data: payments = NO_PAYMENTS } = useExpenseSettlements(childId);
@@ -59,8 +70,8 @@ export function useChildBalances(childId: string | undefined) {
       parents,
       expenses,
       payments,
-      ...calculateChildBalances(parents, expenses, payments, childId),
+      ...calculateChildBalances(parents, expenses, payments, childId, user?.id),
     }),
-    [childId, expenses, parents, payments],
+    [childId, expenses, parents, payments, user?.id],
   );
 }

@@ -94,6 +94,7 @@ export type Database = {
           invited_by: string
           invited_user_id: string
           responded_at: string | null
+          role: string
           status: string
         }
         ComputedFields: never
@@ -105,6 +106,7 @@ export type Database = {
           invited_by: string
           invited_user_id: string
           responded_at?: string | null
+          role?: string
           status?: string
         }
         Update: {
@@ -115,6 +117,7 @@ export type Database = {
           invited_by?: string
           invited_user_id?: string
           responded_at?: string | null
+          role?: string
           status?: string
         }
         Relationships: [
@@ -1535,6 +1538,7 @@ export type Database = {
           child_id: string
           created_at: string | null
           id: string
+          role: string
           user_id: string
         }
         ComputedFields: never
@@ -1542,12 +1546,14 @@ export type Database = {
           child_id: string
           created_at?: string | null
           id?: string
+          role?: string
           user_id: string
         }
         Update: {
           child_id?: string
           created_at?: string | null
           id?: string
+          role?: string
           user_id?: string
         }
         Relationships: [
@@ -1908,6 +1914,11 @@ export type Database = {
         Args: { p_child: string; p_user: string }
         Returns: Json
       }
+      invite_family_child: {
+        Args: { p_child: string; p_email?: string; p_user?: string }
+        Returns: Json
+      }
+      am_kid_of: { Args: { p_child: string }; Returns: boolean }
       is_child_guardian: { Args: { target_child: string }; Returns: boolean }
       is_placeholder_display_name: {
         Args: { input_text: string }
