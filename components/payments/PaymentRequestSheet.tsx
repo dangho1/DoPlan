@@ -79,18 +79,20 @@ export function PaymentRequestSheet({
     : (person?.name ?? "");
   const sharesWith = (childId: string, id: string) =>
     !!guardians[childId]?.some((guardian) => guardian.userId === id);
-  // Everyone who is asked has to share the child, or the cost is not theirs.
-  const shared = asked.length
-    ? children.filter((child) => asked.every((item) => sharesWith(child.id, item.userId)))
-    : [];
-  const noCommonChild =
-    several &&
-    shared.length === 0 &&
-    children.some((child) => asked.some((item) => sharesWith(child.id, item.userId)));
-  // Most of what they pay each other is about a child, so one is chosen from the start.
+  const isShared = (child: { id: string }) =>
+    asked.every((item) => sharesWith(child.id, item.userId));
+  // The same children to choose from in every chat. Most of what parents pay each
+  // other is about one they share, so that one is chosen from the start.
   const about = chosen
-    ? shared.filter((child) => chosen.includes(child.id))
-    : shared.slice(0, 1);
+    ? children.filter((child) => chosen.includes(child.id))
+    : children.filter(isShared).slice(0, 1);
+  // Everyone who is asked has to share the child for it to be added to Expenses.
+  // Otherwise the child is only named in the request.
+  const notShared = about.filter((child) => !isShared(child));
+  const withoutChild = asked.filter((item) =>
+    notShared.some((child) => !sharesWith(child.id, item.userId)),
+  );
+  const isExpense = about.length > 0 && notShared.length === 0;
   const childIds = about.map((child) => child.id);
   const childNames = about.map((child) => child.name.trim()).join(", ");
   // What they owe is counted for each child.
@@ -117,11 +119,9 @@ export function PaymentRequestSheet({
   const number = swish && currency === "SEK" ? swishNumber(profile?.phone_number, true) : null;
 
   const total = settling && amount === null ? debt.amount : parseAmount(amount ?? "");
-  // Without a child it is not an expense to split: they pay what is asked for.
-  const splitting = about.length > 0 && !settling;
-  const dividing = splitting || several;
+  const splitting = isExpense && !settling;
   const ids = asked.map(({ userId: id }) => id);
-  const result = splitRequest(total, dividing ? split : "whole", ids, parts);
+  const result = splitRequest(total, settling ? "whole" : split, ids, parts);
   const share = result && total ? Math.round((total - result.mine) * 100) / 100 : null;
 
   const choose = (ids: string[]) => {
@@ -140,7 +140,7 @@ export function PaymentRequestSheet({
     if (!total) return setError(t("expenses.needAmount"));
     if (!result || !share) {
       const missing =
-        dividing && split === "other"
+        !settling && split === "other"
           ? asked.find((item) => !parseAmount(parts[item.userId] ?? ""))
           : undefined;
       return setError(
@@ -148,7 +148,7 @@ export function PaymentRequestSheet({
       );
     }
     if (differ) return setError(t("payments.currenciesDiffer"));
-    if (about.length > 0 && !isPro) {
+    if (isExpense && !isPro) {
       onClose();
       if (!checkingPro) router.push("/paywall");
       return;
@@ -158,7 +158,9 @@ export function PaymentRequestSheet({
       return;
     }
     setError(null);
-    const note = settling ? null : what.trim();
+    const note = settling
+      ? null
+      : [what.trim(), isExpense ? null : childNames].filter(Boolean).join(" · ");
     request.mutate(
       {
         p_from: ids[0],
@@ -171,13 +173,13 @@ export function PaymentRequestSheet({
             amount: money(share),
           }),
           note,
-          childNames,
+          isExpense ? childNames : null,
         ]
           .filter(Boolean)
           .join(" · "),
         p_note: note ?? undefined,
         p_children:
-          debtParts?.map((part) => part.childId) ?? (about.length > 0 ? childIds : undefined),
+          debtParts?.map((part) => part.childId) ?? (isExpense ? childIds : undefined),
         ...(debtParts && debtParts.length > 1
           ? { p_child_parts: toPartsColumn(scaleParts(debtParts, share)) }
           : {}),
@@ -265,20 +267,20 @@ export function PaymentRequestSheet({
         </View>
       ) : null}
 
-      {!debtParts && shared.length > 0 ? (
+      {!debtParts && children.length > 0 ? (
         <View style={{ marginBottom: spacing.lg }}>
           {label(t("payments.child"))}
           <View style={chips}>
-            {shared.length > 1 ? (
+            {children.length > 1 ? (
               <Chip
                 label={t("calendar.allChildren")}
-                selected={about.length === shared.length}
+                selected={about.length === children.length}
                 onPress={() =>
-                  choose(about.length === shared.length ? [] : shared.map(({ id }) => id))
+                  choose(about.length === children.length ? [] : children.map(({ id }) => id))
                 }
               />
             ) : null}
-            {shared.map(({ id, name }) => (
+            {children.map(({ id, name }) => (
               <Chip
                 key={id}
                 label={name.trim()}
@@ -341,7 +343,7 @@ export function PaymentRequestSheet({
         keyboardType="decimal-pad"
       />
 
-      {dividing ? (
+      {settling ? null : (
         <View style={{ marginBottom: spacing.lg }}>
           {label(
             person ? t("payments.pays", { name: person.name }) : t("payments.howSplit"),
@@ -397,7 +399,7 @@ export function PaymentRequestSheet({
             </AppText>
           ) : null}
         </View>
-      ) : null}
+      )}
 
       {differ || (swish && currency !== "SEK") ? (
         <AppText
@@ -418,9 +420,12 @@ export function PaymentRequestSheet({
           {t(about.length > 1 ? "payments.splitInExpenses" : "payments.alsoInExpenses")}
         </AppText>
       ) : null}
-      {noCommonChild ? (
+      {withoutChild.length > 0 ? (
         <AppText variant="caption" tone="secondary">
-          {t("payments.noCommonChild")}
+          {t("payments.childNotShared", {
+            child: notShared.map((child) => child.name.trim()).join(", "),
+            name: withoutChild.map(({ name }) => name).join(", "),
+          })}
         </AppText>
       ) : null}
       {error ? (
