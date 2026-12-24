@@ -311,9 +311,6 @@ const Week = memo(function Week({
     const custodyText = days.getCustodyText(day);
     const isHandover = days.hasHandover(custodyText);
     const lanes = getMyCustodyLanes(days, userId, day);
-    // One child gives the day its colour, several share the app's own.
-    const onlyColor = lanes.length === 1 ? childColorMap[lanes[0].childId]?.color : null;
-    const withYouColor = onlyColor ? `${onlyColor}26` : colors.primarySoft;
     const dotChildIds = [
       ...new Set([
         ...days.getEventsForDate(day).flatMap((event) => event.people.map((person) => person.childId)),
@@ -382,7 +379,7 @@ const Week = memo(function Week({
                       bottom: 0,
                       left: `${slot.start / 14.4}%`,
                       width: `${(slot.end - slot.start) / 14.4}%`,
-                      backgroundColor: withYouColor,
+                      backgroundColor: colors.primarySoft,
                     }}
                   />
                 ))}
