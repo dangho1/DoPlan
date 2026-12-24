@@ -19,8 +19,10 @@
 -- Replaces functions from push_language.sql and activity_decisions.sql: run this
 -- again after re-running either of them. No tables or columns change.
 --
+--   * a change nobody else wants to approve (change_settings.sql) applies at once.
+--
 -- Run after custody_override_requests.sql, custody_request_reminders.sql,
--- activity_decisions.sql and push_language.sql. Idempotent.
+-- activity_decisions.sql, push_language.sql and change_settings.sql. Idempotent.
 
 begin;
 
@@ -57,7 +59,9 @@ as $$
 begin
     if old.status = 'pending'
        and new.status in ('approved', 'rejected')
-       and auth.uid() is not null then
+       and auth.uid() is not null
+       -- Not when it applies at once, see approve_unasked_custody_request().
+       and new.requested_by is distinct from auth.uid() then
         -- Nothing is left to do here for a row this very update has answered,
         -- so this ends after one round.
         update public.custody_override_requests r
@@ -83,6 +87,38 @@ after update on public.custody_override_requests
 for each row execute function public.answer_custody_request_group();
 
 -- ---------------------------------------------------------------------------
+-- Nobody wants to approve it: it applies at once
+-- ---------------------------------------------------------------------------
+-- Child by child, since they can have different guardians. The first row takes
+-- care of all of them, before notify_on_custody_override_request looks.
+
+create or replace function public.approve_unasked_custody_request()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+    if new.requested_by = auth.uid() then
+        update public.custody_override_requests r
+           set status = 'approved'
+         where r.requested_by = new.requested_by
+           and r.created_at = new.created_at
+           and r.status = 'pending'
+           and not public.needs_approval(r.child_id, r.requested_by, 'custody_day');
+    end if;
+    return new;
+end;
+$$;
+
+revoke all on function public.approve_unasked_custody_request() from public, anon, authenticated;
+
+drop trigger if exists approve_unasked_custody_request on public.custody_override_requests;
+create trigger approve_unasked_custody_request
+after insert on public.custody_override_requests
+for each row execute function public.approve_unasked_custody_request();
+
+-- ---------------------------------------------------------------------------
 -- Asked, and answered
 -- ---------------------------------------------------------------------------
 
@@ -100,6 +136,14 @@ begin
         if old.status <> 'pending' or new.status not in ('approved', 'rejected') then
             return new;
         end if;
+        -- It applied at once, and notify_on_custody_change tells the others. Only
+        -- a removal is not a row there.
+        if new.requested_by = new.reviewed_by and not new.is_removal then
+            return new;
+        end if;
+    elsif not exists (select 1 from public.custody_override_requests r
+                       where r.id = new.id and r.status = 'pending') then
+        return new;
     end if;
 
     -- After-row triggers run when the whole statement is done, so every row of
@@ -129,6 +173,7 @@ begin
                and r.created_at = new.created_at
                and r.status = 'pending'
                and uc.user_id is distinct from new.requested_by
+               and not public.push_muted(uc.user_id, 'custody_day')
              group by uc.user_id
         loop
             perform public.send_translated_push(
@@ -148,6 +193,38 @@ begin
     if new.requested_by is null then
         return new;
     end if;
+
+    if new.requested_by = new.reviewed_by then
+        for person in
+            select uc.user_id,
+                   string_agg(distinct trim(c.name), ', ') as names,
+                   min(r.date) as first_day,
+                   max(r.date) as last_day
+              from public.custody_override_requests r
+              join public.children c on c.id = r.child_id
+              join public.user_children uc on uc.child_id = r.child_id
+             where r.requested_by = new.requested_by
+               and r.created_at = new.created_at
+               and r.status = 'approved'
+               and r.is_removal
+               and uc.user_id <> new.requested_by
+               and not public.push_muted(uc.user_id, 'custody_day')
+             group by uc.user_id
+        loop
+            perform public.send_translated_push(
+                array[person.user_id],
+                'Custody change',
+                format('Custody for %s changed on %s', person.names,
+                       public.push_days(person.first_day, person.last_day, false)),
+                'Ändrad vårdnad',
+                format('Vårdnaden för %s har ändrats den %s', person.names,
+                       public.push_days(person.first_day, person.last_day, true)),
+                jsonb_build_object('target', 'child', 'childId', new.child_id)
+            );
+        end loop;
+        return new;
+    end if;
+
     select nullif(trim(display_name), '') into reviewer
       from public.user_profiles where user_id = new.reviewed_by;
 
@@ -243,6 +320,7 @@ begin
          where uc.user_id is distinct from actor
            -- Whoever asked gets the answer to the request instead.
            and (request.id is null or uc.user_id is distinct from request.requested_by)
+           and not public.push_muted(uc.user_id, 'custody_day')
          group by uc.user_id
     loop
         perform public.send_translated_push(
@@ -351,11 +429,10 @@ begin
            from public.%I a
            join public.children c on c.id = a.child_id
            join public.user_children uc on uc.child_id = a.child_id
-           left join public.notification_preferences np on np.user_id = uc.user_id
           where a.user_id = $1 and a.created_at = $2
             and a.activity_name is not distinct from $3 and a.start_time = $4
             and uc.user_id <> $1
-            and coalesce(np.push_enabled, true)
+            and not public.push_muted(uc.user_id, ''activity'')
           group by uc.user_id
          -- Once per person: from the first of the rows about their children.
          having min(a.id::text) = $5', tg_table_name)

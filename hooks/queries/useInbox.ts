@@ -13,10 +13,11 @@ import {
 } from "@/lib/calendar/custodyRequests";
 import { getPaymentChildren, getPaymentStatus, isPaymentToAnswer } from "@/lib/settleUp";
 import { activityKey, groupSentTogether, isNewAnswer } from "@/lib/sentTogether";
+import { getChanges, type Change, type ChangeRow } from "@/lib/changes";
 import { supabase } from "@/lib/supabase";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback } from "react";
+import { useCallback, useMemo } from "react";
 
 /** How long an answer stays in the list. */
 const ANSWERED_DAYS = 14;
@@ -25,13 +26,19 @@ const ANSWERED_DAYS = 14;
 export type InboxKind = ReminderKind | "payment";
 
 /** What the bell counts: what only this user can answer, and answers not seen yet. */
-export function useInboxCount(): { toAnswer: number; newAnswers: number } {
+export function useInboxCount(): {
+  toAnswer: number;
+  newAnswers: number;
+  newChanges: number;
+} {
   const { data: user } = useCurrentUser();
   const { data: children = [] } = useChildren(user?.id);
   const childIds = children.map((child) => child.id);
   const calendar = useCalendarInbox(childIds, user?.id);
   const { answered, payments } = useAnswers(user?.id, childIds, calendar);
-  const { data: seenAt } = useAnswersSeenAt(user?.id);
+  const { data: seenAt } = useSeenAt("answers", user?.id);
+  const changes = useChanges(user?.id);
+  const { data: changesSeenAt } = useSeenAt("changes", user?.id);
   const { data: invites = [] } = useMyChildInvites();
   const { data: friends = [] } = useFriendRequests(user?.id);
   return {
@@ -41,6 +48,7 @@ export function useInboxCount(): { toAnswer: number; newAnswers: number } {
       friends.length +
       payments.filter((payment) => isPaymentToAnswer(payment, user?.id)).length,
     newAnswers: countNewAnswers(answered, seenAt),
+    newChanges: countNewChanges(changes, changesSeenAt),
   };
 }
 
@@ -54,28 +62,35 @@ export const countNewAnswers = (
     ? 0
     : answered.filter((item) => !item.countered && isNewAnswer(item.answeredAt, seenAt)).length;
 
-const seenKey = (userId: string) => `doplan-answers-seen-${userId}`;
+export const countNewChanges = (changes: readonly Change[], seenAt: string | null | undefined) =>
+  seenAt === undefined
+    ? 0
+    : changes.filter((change) => isNewAnswer(change.createdAt, seenAt)).length;
 
-/** The newest answer that was there when the answers were last looked at. */
-export function useAnswersSeenAt(userId: string | undefined) {
+type SeenList = "answers" | "changes";
+
+const seenKey = (list: SeenList, userId: string) => `doplan-${list}-seen-${userId}`;
+
+/** The newest one that was there when the list was last looked at. */
+export function useSeenAt(list: SeenList, userId: string | undefined) {
   return useQuery({
-    queryKey: ["answersSeenAt", userId],
-    queryFn: () => AsyncStorage.getItem(seenKey(userId!)),
+    queryKey: [`${list}SeenAt`, userId],
+    queryFn: () => AsyncStorage.getItem(seenKey(list, userId!)),
     enabled: !!userId,
     networkMode: "always",
     staleTime: Infinity,
   });
 }
 
-export function useMarkAnswersSeen(userId: string | undefined) {
+export function useMarkSeen(list: SeenList, userId: string | undefined) {
   const queryClient = useQueryClient();
   return useCallback(
     (seenAt: string) => {
       if (!userId) return;
-      queryClient.setQueryData(["answersSeenAt", userId], seenAt);
-      void AsyncStorage.setItem(seenKey(userId), seenAt);
+      queryClient.setQueryData([`${list}SeenAt`, userId], seenAt);
+      void AsyncStorage.setItem(seenKey(list, userId), seenAt);
     },
-    [queryClient, userId],
+    [queryClient, list, userId],
   );
 }
 
@@ -157,6 +172,7 @@ export function useInbox() {
   const { data: sentFriendRequests = [] } = useSentRequests(user?.id);
   const { data: sentInvites = [] } = useSentChildInvites(user?.id);
   const { data: reminders = {} } = useRequestReminders(user?.id);
+  const changes = useChanges(user?.id);
 
   return {
     user,
@@ -169,6 +185,7 @@ export function useInbox() {
     sentInvites,
     ...answers,
     reminders,
+    changes,
   };
 }
 
@@ -222,11 +239,13 @@ function useAnsweredRequests(userId: string | undefined) {
           .from("custody_override_requests")
           .select("id, child_id, date, status, reviewed_by, reviewed_at")
           .eq("requested_by", userId!)
+          // Your own name: it applied at once, nobody was asked.
+          .neq("reviewed_by", userId!)
           .neq("status", "pending")
           .gte("reviewed_at", from),
         supabase
           .from("custody_schedule_change_requests")
-          .select("id, child_id, status, reviewed_at")
+          .select("id, child_id, status, created_at, reviewed_at")
           .eq("requested_by", userId!)
           .neq("status", "pending")
           .gte("reviewed_at", from),
@@ -286,17 +305,20 @@ function useAnsweredRequests(userId: string | undefined) {
             answeredAt: row.reviewed_at ?? "",
           }),
         ),
-        ...(schedules.data ?? []).map(
-          (row): AnsweredRequest => ({
-            kind: "custody_schedule",
-            id: row.id,
-            childIds: row.child_id ? [row.child_id] : [],
-            subject: "",
-            approved: row.status === "approved",
-            answeredBy: null,
-            answeredAt: row.reviewed_at ?? "",
-          }),
-        ),
+        ...(schedules.data ?? [])
+          .filter((row) => row.reviewed_at !== row.created_at)
+          // The same moment: it applied at once, nobody was asked.
+          .map(
+            (row): AnsweredRequest => ({
+              kind: "custody_schedule",
+              id: row.id,
+              childIds: row.child_id ? [row.child_id] : [],
+              subject: "",
+              approved: row.status === "approved",
+              answeredBy: null,
+              answeredAt: row.reviewed_at ?? "",
+            }),
+          ),
         ...together(events.data ?? []).map(activity("event")),
         ...together(series.data ?? []).map(activity("activity")),
         ...(invites.data ?? []).map(
@@ -319,6 +341,33 @@ function useAnsweredRequests(userId: string | undefined) {
 
 /** Postgres and PostgREST codes for a table or function that is not there. */
 const NOT_INSTALLED = ["42P01", "42883", "PGRST202", "PGRST205"];
+
+/** What others have changed for the children, one per thing they did. */
+export function useChanges(userId: string | undefined): Change[] {
+  const { data = NO_CHANGES } = useQuery({
+    queryKey: ["changes", userId],
+    queryFn: async (): Promise<ChangeRow[]> => {
+      const since = new Date();
+      since.setDate(since.getDate() - ANSWERED_DAYS);
+      const { data: rows, error } = await supabase
+        .from("change_log")
+        .select("id, child_id, user_id, approved_by, kind, action, subject, details, created_at")
+        .neq("user_id", userId!)
+        .gte("created_at", since.toISOString())
+        .order("created_at", { ascending: false })
+        .limit(500);
+      // change_settings.sql has not been run yet.
+      if (error && NOT_INSTALLED.includes(error.code)) return [];
+      if (error) throw error;
+      return rows;
+    },
+    enabled: !!userId,
+    staleTime: 30 * 1000,
+  });
+  return useMemo(() => getChanges(data, userId), [data, userId]);
+}
+
+const NO_CHANGES: ChangeRow[] = [];
 
 /** When each request was last brought up again, by `kind:id`. */
 function useRequestReminders(userId: string | undefined) {

@@ -1,10 +1,10 @@
+import type { ChangePreferences } from "@/lib/changeLevels";
 import { supabase } from "@/lib/supabase";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-export type NotificationPreferences = {
+export type NotificationPreferences = ChangePreferences & {
   push_enabled: boolean;
   event_alerts_enabled: boolean;
-  activities_require_approval?: boolean;
 };
 
 const DEFAULTS: NotificationPreferences = {
@@ -33,6 +33,7 @@ export function useNotificationPreferences(userId: string | undefined) {
 
 export function useUpdateNotificationPreferences(userId: string | undefined) {
   const queryClient = useQueryClient();
+  const queryKey = ["notificationPreferences", userId];
 
   return useMutation({
     mutationFn: async (patch: Partial<NotificationPreferences>) => {
@@ -46,10 +47,16 @@ export function useUpdateNotificationPreferences(userId: string | undefined) {
       if (error) throw error;
       return patch;
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({
-        queryKey: ["notificationPreferences", userId],
-      });
+    // Shown at once, and put back if it could not be saved.
+    onMutate: async (patch) => {
+      await queryClient.cancelQueries({ queryKey });
+      const before = queryClient.getQueryData<NotificationPreferences>(queryKey);
+      queryClient.setQueryData(queryKey, { ...DEFAULTS, ...before, ...patch });
+      return { before };
     },
+    onError: (_error, _patch, context) => {
+      queryClient.setQueryData(queryKey, context?.before);
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey }),
   });
 }

@@ -15,7 +15,7 @@
 -- but the app shows them as unpaid until the payer ticks them again.
 --
 -- After expenses_extras.sql, expenses_payer_user_id.sql, children_currency.sql
--- chat_block_report.sql and push_language.sql. Run it again after re-running
+-- chat_block_report.sql, push_language.sql and change_settings.sql. Run it again after re-running
 -- expenses_extras.sql or push_language.sql.
 -- Idempotent.
 
@@ -376,10 +376,9 @@ begin
     select array_agg(link.user_id)
       into recipients
       from public.user_children link
-      left join public.notification_preferences np on np.user_id = link.user_id
      where link.child_id = new.child_id
        and link.user_id <> auth.uid()
-       and coalesce(np.push_enabled, true);
+       and not public.push_muted(link.user_id, 'expense');
 
     select * into child from public.children where id = new.child_id;
     details := concat_ws(' · ', trim(child.name), new.description,
@@ -425,7 +424,8 @@ begin
       into recipients
       from public.user_children
      where child_id = new.child_id
-       and user_id <> new.user_id;
+       and user_id <> new.user_id
+       and not public.push_muted(user_id, 'expense');
 
     select name into child_name from public.children where id = new.child_id;
 

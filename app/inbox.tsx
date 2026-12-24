@@ -1,4 +1,5 @@
 import { PaymentActions } from "@/components/payments/PaymentActions";
+import { ChangeList } from "@/components/ChangeList";
 import { OfflineBar } from "@/components/OfflineBar";
 import { describeRequestDays } from "@/components/calendar/requestText";
 import { RequestReplySheet, type RequestReply } from "@/components/calendar/RequestReplySheet";
@@ -19,9 +20,10 @@ import type { ExpenseSettlement } from "@/hooks/queries/useExpenses";
 import { useAcceptFriendRequest, useDenyFriendRequest } from "@/hooks/queries/useFriendships";
 import {
   countNewAnswers,
-  useAnswersSeenAt,
+  countNewChanges,
   useInbox,
-  useMarkAnswersSeen,
+  useMarkSeen,
+  useSeenAt,
   useSendReminder,
   type InboxKind,
 } from "@/hooks/queries/useInbox";
@@ -48,7 +50,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { Alert, RefreshControl, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-type Tab = "toAnswer" | "waiting" | "answered";
+type Tab = "toAnswer" | "waiting" | "answered" | "changes";
 
 type Item = {
   kind: InboxKind;
@@ -74,6 +76,7 @@ const INBOX_QUERIES = [
   "answeredRequests",
   "requestReminders",
   "expenseSettlements",
+  "changes",
 ];
 
 const ICONS: Record<InboxKind, keyof typeof Ionicons.glyphMap> = {
@@ -499,11 +502,19 @@ export default function InboxScreen() {
   ].sort(oldestFirst);
 
   // What was new when the page was opened stays marked until it is left.
-  const { data: seenAt } = useAnswersSeenAt(user?.id);
-  const markSeen = useMarkAnswersSeen(user?.id);
+  const { data: seenAt } = useSeenAt("answers", user?.id);
+  const markSeen = useMarkSeen("answers", user?.id);
   const [seenBefore, setSeenBefore] = useState<string | null>();
   if (seenBefore === undefined && seenAt !== undefined) setSeenBefore(seenAt);
   const newAnswers = countNewAnswers(answered, seenAt);
+
+  const { data: changesSeenAt } = useSeenAt("changes", user?.id);
+  const markChangesSeen = useMarkSeen("changes", user?.id);
+  const [changesSeenBefore, setChangesSeenBefore] = useState<string | null>();
+  if (changesSeenBefore === undefined && changesSeenAt !== undefined) {
+    setChangesSeenBefore(changesSeenAt);
+  }
+  const newChanges = countNewChanges(inbox.changes, changesSeenAt);
 
   const tab: Tab =
     chosenTab ??
@@ -511,7 +522,9 @@ export default function InboxScreen() {
       ? "toAnswer"
       : newAnswers > 0
         ? "answered"
-        : waiting.length > 0
+        : newChanges > 0
+          ? "changes"
+          : waiting.length > 0
           ? "waiting"
           : "toAnswer");
 
@@ -522,6 +535,13 @@ export default function InboxScreen() {
     setChosenTab("answered");
     if (isNewAnswer(newestAnswer, seenAt)) markSeen(newestAnswer);
   }, [tab, newestAnswer, seenAt, markSeen]);
+
+  const newestChange = inbox.changes[0]?.createdAt;
+  useEffect(() => {
+    if (tab !== "changes" || !newestChange || changesSeenAt === undefined) return;
+    setChosenTab("changes");
+    if (isNewAnswer(newestChange, changesSeenAt)) markChangesSeen(newestChange);
+  }, [tab, newestChange, changesSeenAt, markChangesSeen]);
 
   const remind = (kind: Exclude<InboxKind, "payment">, id: string) =>
     sendReminder.mutate(
@@ -642,6 +662,7 @@ export default function InboxScreen() {
               label: t("inbox.answered"),
               count: newAnswers || undefined,
             },
+            { value: "changes", label: t("inbox.changes"), count: newChanges || undefined },
           ]}
         />
       </View>
@@ -668,7 +689,21 @@ export default function InboxScreen() {
         <AppText variant="footnote" tone="secondary">
           {t(`inbox.${tab}Hint`)}
         </AppText>
-        {tab === "toAnswer"
+        {tab === "changes" ? (
+          inbox.changes.length > 0 ? (
+            <ChangeList
+              changes={inbox.changes}
+              seenBefore={changesSeenBefore}
+              childNames={childNames}
+              personName={personName}
+              currencyOf={(childId) =>
+                children.find((child) => child.id === childId)?.currency ?? DEFAULT_CURRENCY
+              }
+            />
+          ) : (
+            empty("checkmark-circle-outline", t("inbox.changesEmpty"))
+          )
+        ) : tab === "toAnswer"
           ? toAnswer.length > 0
             ? toAnswer.map((item) => renderItem(item, false))
             : empty("checkmark-circle-outline", t("inbox.toAnswerEmpty"))

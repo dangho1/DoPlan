@@ -100,6 +100,7 @@ import {
   cancelOverrideRequests,
   decideOverrideRequests,
   fetchPendingOverrideRequests,
+  isWaitingForApproval,
 } from "@/lib/calendar/custodyRequestsApi";
 import type { RollingPlan } from "@/lib/calendar/custodyRolling";
 import {
@@ -1008,7 +1009,7 @@ export function ChildCalendarSheets({
         since.setDate(since.getDate() - PROPOSAL_ANSWER_DAYS);
         const { data: answered } = await supabase
           .from("custody_schedule_change_requests")
-          .select("status, reviewed_at")
+          .select("status, created_at, reviewed_at")
           .eq("child_id", resolvedChildId)
           .eq("requested_by", currentUserId)
           .in("status", ["approved", "rejected"])
@@ -1017,7 +1018,8 @@ export function ChildCalendarSheets({
           .limit(1);
         const answer = answered?.[0];
         setOwnProposalAnswer(
-          answer?.reviewed_at
+          // The same moment: nobody was asked.
+          answer?.reviewed_at && answer.reviewed_at !== answer.created_at
             ? { approved: answer.status === "approved", date: answer.reviewed_at }
             : null,
         );
@@ -1589,19 +1591,33 @@ export function ChildCalendarSheets({
           .eq("requested_by", currentUserId)
           .eq("status", "pending");
 
-        const { error } = await supabase
+        const { data: sent, error } = await supabase
           .from("custody_schedule_change_requests")
           .insert({
             child_id: resolvedChildId,
             requested_by: currentUserId,
             proposed_schedules: custodyDrafts as any,
             status: "pending",
-          });
+          })
+          .select("id")
+          .single();
 
         if (error) throw error;
 
         await fetchCustodyChangeRequests();
+        // It already applies when nobody else wants to approve it.
+        const { data: saved } = await supabase
+          .from("custody_schedule_change_requests")
+          .select("status")
+          .eq("id", sent.id)
+          .maybeSingle();
         setCustodyModalVisible(false);
+        if (saved?.status === "approved") {
+          await fetchCustodySchedules();
+          refreshFamilyViews();
+          showToast(translate("changes.appliedAtOnce"));
+          return;
+        }
         Alert.alert(
           translate("custody.proposalSent"),
           translate("custody.proposalSentBody"),
@@ -1963,9 +1979,17 @@ export function ChildCalendarSheets({
       }
       if (results.length > 0) {
         await fetchOverrideRequests();
-        if (direct.length > 0) await fetchCustodyOverrides();
+        const waiting = await isWaitingForApproval(
+          proposalsFor(asked.length > 0 ? asked : direct),
+          currentUserId,
+        ).catch(() => true);
+        if (direct.length > 0 || !waiting) await fetchCustodyOverrides();
         refreshFamilyViews();
         setOverrideModalVisible(false);
+        if (!waiting) {
+          showToast(translate("changes.appliedAtOnce"));
+          return;
+        }
         Alert.alert(
           translate("custody.requestSent"),
           translate("custody.requestSentBody", { names: approverNames(asked) }),
@@ -2037,8 +2061,17 @@ export function ChildCalendarSheets({
           return;
         }
         await fetchOverrideRequests();
+        const waiting = await isWaitingForApproval(
+          [{ child_id: resolvedChildId!, date: formatLocalDateKey(date) }],
+          userId,
+        ).catch(() => true);
+        if (!waiting) await fetchCustodyOverrides();
         refreshFamilyViews();
         setOverrideModalVisible(false);
+        if (!waiting) {
+          showToast(translate("changes.appliedAtOnce"));
+          return;
+        }
         Alert.alert(
           translate("custody.requestSent"),
           translate("custody.removalSentBody", { names: otherGuardianNames() }),

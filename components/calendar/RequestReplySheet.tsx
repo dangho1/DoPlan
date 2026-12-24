@@ -94,9 +94,17 @@ export function RequestReplySheet({
         ),
       },
       {
-        onSuccess: () => {
+        onSuccess: ({ waiting }) => {
           onClose();
-          showToast(t(mode === "time" ? "inbox.suggestionSent" : "custody.requestSent"));
+          showToast(
+            t(
+              !waiting
+                ? "changes.appliedAtOnce"
+                : mode === "time"
+                  ? "inbox.suggestionSent"
+                  : "custody.requestSent",
+            ),
+          );
         },
         onError: (error) => {
           if (error instanceof AlreadyDecidedError) {

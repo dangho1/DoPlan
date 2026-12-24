@@ -20,6 +20,10 @@ const plainDay = (value: string) => {
   });
 };
 
+/** One day with its weekday, or the first and the last. */
+export const describeRange = ({ from, to }: { from: string; to: string }) =>
+  from === to ? shortDay(from) : `${plainDay(from)} – ${plainDay(to)}`;
+
 /**
  * Which days a request is about. Over several days the times belong to the
  * first and the last one, so they are written there; `times` is for one day.
@@ -31,7 +35,7 @@ export function describeRequestDays({ range, times }: OverrideRequestGroup) {
   return {
     days: times
       ? `${shortDay(range.from)} ${times.start} – ${shortDay(range.to)} ${times.end}`
-      : `${plainDay(range.from)} – ${plainDay(range.to)}`,
+      : describeRange(range),
     times: null,
   };
 }

@@ -141,6 +141,24 @@ export type Database = {
           },
         ]
       }
+      change_log: {
+        Row: {
+          action: string
+          approved_by: string | null
+          child_id: string
+          created_at: string
+          details: Json
+          id: string
+          kind: string
+          subject: string
+          user_id: string
+          visible_to: string[] | null
+        }
+        ComputedFields: never
+        Insert: never
+        Update: never
+        Relationships: []
+      }
       children: {
         Row: {
           avatar_url: string | null
@@ -1073,6 +1091,9 @@ export type Database = {
       }
       notification_preferences: {
         Row: {
+          custody_days_require_approval: boolean
+          custody_schedules_require_approval: boolean
+          muted: string[]
           activities_require_approval: boolean
           event_alerts_enabled: boolean
           push_enabled: boolean
@@ -1081,6 +1102,9 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          custody_days_require_approval?: boolean
+          custody_schedules_require_approval?: boolean
+          muted?: string[]
           activities_require_approval?: boolean
           event_alerts_enabled?: boolean
           push_enabled?: boolean
@@ -1088,6 +1112,9 @@ export type Database = {
           user_id: string
         }
         Update: {
+          custody_days_require_approval?: boolean
+          custody_schedules_require_approval?: boolean
+          muted?: string[]
           activities_require_approval?: boolean
           event_alerts_enabled?: boolean
           push_enabled?: boolean

@@ -127,6 +127,27 @@ export async function createOverrideRequests(
   if (error) throw error;
 }
 
+/**
+ * Whether anybody has to say yes first. When nobody wants to be asked, the
+ * database applies the change right away.
+ */
+export async function isWaitingForApproval(
+  requests: readonly Pick<NewOverrideRequest, "child_id" | "date">[],
+  userId: string,
+): Promise<boolean> {
+  const pending = await fetchPendingOverrideRequests([
+    ...new Set(requests.map((request) => request.child_id)),
+  ]);
+  return pending.some(
+    (row) =>
+      row.requested_by === userId &&
+      requests.some(
+        (request) =>
+          request.child_id === row.child_id && request.date.slice(0, 10) === row.date.slice(0, 10),
+      ),
+  );
+}
+
 /** The request was decided, or stopped being yours, while you had it open. */
 export class AlreadyDecidedError extends Error {
   constructor() {
@@ -194,4 +215,5 @@ export async function replaceOverrideRequests(
   // Your own are withdrawn here, day by day; what is left had no day in the new one.
   await createOverrideRequests(next, userId);
   if (ids.length > 0 && mine) await cancelOverrideRequests(ids);
+  return { waiting: await isWaitingForApproval(next, userId).catch(() => true) };
 }

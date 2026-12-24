@@ -12,7 +12,7 @@ export function NotificationBell() {
   const { colors } = useTheme();
   const { t } = useLanguage();
   const router = useRouter();
-  const { toAnswer, newAnswers } = useInboxCount();
+  const { toAnswer, newAnswers, newChanges } = useInboxCount();
   const count = toAnswer + newAnswers;
 
   return (
@@ -28,6 +28,8 @@ export function NotificationBell() {
           t(newAnswers === 1 ? "inbox.oneNewAnswer" : "inbox.newAnswers", {
             count: String(newAnswers),
           }),
+        newChanges > 0 &&
+          t(newChanges === 1 ? "changes.oneNew" : "changes.manyNew", { count: String(newChanges) }),
       ]
         .filter(Boolean)
         .join(", ")}
@@ -66,6 +68,19 @@ export function NotificationBell() {
             {count > 99 ? "99+" : count}
           </AppText>
         </View>
+      ) : newChanges > 0 ? (
+        // Nothing to answer: a quiet dot, no number.
+        <View
+          style={{
+            position: "absolute",
+            top: 7,
+            right: 8,
+            width: 9,
+            height: 9,
+            borderRadius: 5,
+            backgroundColor: colors.primary,
+          }}
+        />
       ) : null}
     </Pressable>
   );
