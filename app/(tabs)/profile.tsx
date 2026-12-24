@@ -30,6 +30,7 @@ import {
   prepareImageUpload,
 } from "../../lib/imageUpload";
 import { ensurePhotoPermission } from "../../lib/photoPermission";
+import { getRegion } from "../../lib/region";
 import { useLanguage, type TranslationKey } from "../../lib/i18n";
 import type { UserProfile } from "../../lib/types";
 
@@ -453,6 +454,7 @@ export default function ProfileScreen() {
               keyboardType="phone-pad"
               textContentType="telephoneNumber"
               autoComplete="tel"
+              hint={getRegion() === "SE" ? t("profile.phoneSwish") : undefined}
               placeholder={t("common.optional")}
             />
             <DateField

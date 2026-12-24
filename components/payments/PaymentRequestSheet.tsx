@@ -1,8 +1,8 @@
 import { AppText, Button, Chip, Field, Segmented, Sheet, showToast } from "@/components/ui";
 import { useChildGuardians } from "@/hooks/queries/useChildInvites";
 import { useChildren } from "@/hooks/queries/useChildren";
-import { isNotInstalled, toPartsColumn, useMyPayments, useRequestPayment } from "@/hooks/queries/useExpenses";
-import { useUpdateUserProfile, useUserProfile } from "@/hooks/queries/useUserProfile";
+import { isNotInstalled, toPartsColumn, useRequestPayment } from "@/hooks/queries/useExpenses";
+import { useUserProfile } from "@/hooks/queries/useUserProfile";
 import { useChildBalances } from "@/hooks/useChildBalances";
 import { useTheme } from "@/hooks/useTheme";
 import { formatLocalDateKey } from "@/lib/calendar/utils";
@@ -55,7 +55,6 @@ export function PaymentRequestSheet({
   const { data: children = [] } = useChildren(userId);
   const { data: guardians = {} } = useChildGuardians(children.map((child) => child.id));
   const { data: profile } = useUserProfile(userId);
-  const updateProfile = useUpdateUserProfile(userId);
   const request = useRequestPayment();
 
   const [personId, setPersonId] = useState<string | null>(people.length === 1 ? people[0].userId : null);
@@ -67,7 +66,6 @@ export function PaymentRequestSheet({
   const [amount, setAmount] = useState<string | null>(null);
   const [split, setSplit] = useState<"half" | "whole" | "other">("half");
   const [part, setPart] = useState("");
-  const [phone, setPhone] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   const person = people.find((item) => item.userId === personId);
@@ -100,16 +98,8 @@ export function PaymentRequestSheet({
   const differ = about.length > 0 && !common;
   const money = (value: number) => formatMoney(value, currency, getLocale());
   const inSweden = region === "SE";
-  // Someone with a foreign number in their profile has given another one for Swish.
-  const { data: myPayments = [] } = useMyPayments(userId);
-  const savedNumber =
-    swishNumber(profile?.phone_number, inSweden) ??
-    swishNumber(
-      myPayments.find((payment) => payment.to_user_id === userId && payment.swish_number)
-        ?.swish_number,
-      true,
-    );
-  const askNumber = inSweden && !differ && currency === "SEK" && !!profile && !savedNumber;
+  // From My details. Without it, whoever pays fills it in when they open Swish.
+  const number = currency === "SEK" ? swishNumber(profile?.phone_number, inSweden) : null;
 
   const total = settling && amount === null ? debt.amount : parseAmount(amount ?? "");
   // Without a child it is not an expense to split: they pay what is asked for.
@@ -134,8 +124,6 @@ export function PaymentRequestSheet({
     if (!share) return setError(t("payments.needPart", { name: person.name }));
     if (splitting && myPart === null) return setError(t("payments.partTooBig"));
     if (differ) return setError(t("payments.currenciesDiffer"));
-    const number = askNumber ? swishNumber(phone, inSweden) : savedNumber;
-    if (askNumber && phone.trim() && !number) return setError(t("payments.badNumber"));
     if (about.length > 0 && !isPro) {
       onClose();
       if (!checkingPro) router.push("/paywall");
@@ -146,10 +134,6 @@ export function PaymentRequestSheet({
       return;
     }
     setError(null);
-    // Kept even if the request fails, so it is only ever filled in once.
-    if (askNumber && number && !profile?.phone_number) {
-      updateProfile.mutate({ phone_number: phone.trim() });
-    }
     const note = settling ? null : what.trim();
     request.mutate(
       {
@@ -170,7 +154,7 @@ export function PaymentRequestSheet({
           ? { p_child_parts: toPartsColumn(scaleParts(debtParts, share)) }
           : {}),
         p_conversation: conversationId,
-        p_swish_number: (currency === "SEK" && number) || undefined,
+        p_swish_number: number ?? undefined,
         ...(splitting
           ? {
               p_expense_amount: total,
@@ -353,21 +337,6 @@ export function PaymentRequestSheet({
         </View>
       ) : null}
 
-      {askNumber ? (
-        <Field
-          label={t("payments.myNumber")}
-          hint={t("payments.myNumberHint")}
-          value={phone}
-          onChangeText={(value) => {
-            setPhone(value);
-            setError(null);
-          }}
-          placeholder="070 123 45 67"
-          keyboardType="phone-pad"
-          textContentType="telephoneNumber"
-          autoComplete="tel"
-        />
-      ) : null}
       {differ || (inSweden && currency !== "SEK") ? (
         <AppText
           variant="caption"
