@@ -5,6 +5,7 @@ import type { Database, Tables } from '@/database.types'
 import { track } from '@/lib/analytics'
 import { newId } from '@/lib/outbox'
 import { saveOrQueue } from '@/lib/outboxStore'
+import type { ChildPart } from '@/lib/settleUp'
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 export const expensesQuery = (childId: string | undefined) =>
@@ -336,7 +337,24 @@ export function useExpenseSettlements(childId: string | undefined) {
   return useQuery(expenseSettlementsQuery(childId))
 }
 
-export function useRecordSettlement(childId: string | undefined) {
+/**
+ * Whether one payment can cover several children. Asked before the money is
+ * sent, so nobody pays something that cannot be saved.
+ */
+export function useCanPayForSeveral(enabled: boolean) {
+  return useQuery({
+    queryKey: ['canPayForSeveral'],
+    queryFn: async () => {
+      const { error } = await supabase.from('expense_settlements').select('child_parts').limit(1)
+      if (error && !isNotInstalled(error)) throw error
+      return !error
+    },
+    enabled,
+    staleTime: 60 * 1000,
+  })
+}
+
+export function useRecordSettlement() {
   const queryClient = useQueryClient()
 
   return useMutation({
@@ -344,10 +362,20 @@ export function useRecordSettlement(childId: string | undefined) {
       fromUserId: string
       toUserId: string
       amount: number
+      currency: string
+      /** The children it is for, and how much for each. */
+      parts: ChildPart[]
       userId: string
     }) => {
+      const { parts } = settlement
       const { error } = await supabase.from('expense_settlements').insert({
-        child_id: childId!,
+        ...(parts.length === 1
+          ? { child_id: parts[0].childId }
+          : {
+              child_ids: parts.map((part) => part.childId),
+              child_parts: toPartsColumn(parts),
+              currency: settlement.currency,
+            }),
         created_by: settlement.userId,
         from_user_id: settlement.fromUserId,
         to_user_id: settlement.toUserId,
@@ -362,6 +390,9 @@ export function useRecordSettlement(childId: string | undefined) {
     },
   })
 }
+
+export const toPartsColumn = (parts: readonly ChildPart[]) =>
+  Object.fromEntries(parts.map(({ childId, amount }) => [childId, amount]))
 
 /** Payments to and from this user, for all children. */
 export function useMyPayments(userId: string | undefined) {
@@ -422,7 +453,7 @@ export function useRequestPayment() {
 }
 
 /** Takes back a payment: who recorded it can, and once it is confirmed only who paid. */
-export function useDeleteSettlement(childId: string | undefined) {
+export function useDeleteSettlement() {
   const queryClient = useQueryClient()
 
   return useMutation({

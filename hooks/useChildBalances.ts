@@ -3,11 +3,11 @@ import {
   useExpenseSettlements,
   useExpenses,
 } from "@/hooks/queries/useExpenses";
-import { getBalances, getDebts } from "@/lib/settleUp";
+import { getBalances, getDebts, getOpenExpenses } from "@/lib/settleUp";
 import type { Expense } from "@/lib/types";
 import { useMemo } from "react";
 
-type Parent = NonNullable<ReturnType<typeof useChildParents>["data"]>[number];
+export type Parent = NonNullable<ReturnType<typeof useChildParents>["data"]>[number];
 
 const NO_PARENTS: Parent[] = [];
 const NO_EXPENSES: Expense[] = [];
@@ -33,13 +33,16 @@ export function calculateChildBalances(
   parents: readonly Parent[],
   expenses: readonly Expense[],
   payments: readonly Payment[],
+  childId: string | undefined,
 ) {
+  const paidBy = expenses.map((expense) => ({ ...expense, payerId: findPayerId(expense, parents) }));
   const balances = getBalances(
     parents.map((parent) => ({ userId: parent.user_id, name: getParentName(parent) })),
-    expenses.map((expense) => ({ ...expense, payerId: findPayerId(expense, parents) })),
+    paidBy,
     payments,
+    childId,
   );
-  return { balances, debts: getDebts(balances) };
+  return { balances, debts: getDebts(balances), openExpenses: getOpenExpenses(paidBy, balances) };
 }
 
 /** Who owes whom for one child. */
@@ -49,7 +52,12 @@ export function useChildBalances(childId: string | undefined) {
   const { data: payments = NO_PAYMENTS } = useExpenseSettlements(childId);
 
   return useMemo(
-    () => ({ parents, expenses, payments, ...calculateChildBalances(parents, expenses, payments) }),
-    [expenses, parents, payments],
+    () => ({
+      parents,
+      expenses,
+      payments,
+      ...calculateChildBalances(parents, expenses, payments, childId),
+    }),
+    [childId, expenses, parents, payments],
   );
 }

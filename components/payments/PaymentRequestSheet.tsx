@@ -1,7 +1,7 @@
 import { AppText, Button, Chip, Field, Segmented, Sheet, showToast } from "@/components/ui";
 import { useChildGuardians } from "@/hooks/queries/useChildInvites";
 import { useChildren } from "@/hooks/queries/useChildren";
-import { isNotInstalled, useRequestPayment } from "@/hooks/queries/useExpenses";
+import { isNotInstalled, toPartsColumn, useRequestPayment } from "@/hooks/queries/useExpenses";
 import { useUpdateUserProfile, useUserProfile } from "@/hooks/queries/useUserProfile";
 import { useChildBalances } from "@/hooks/useChildBalances";
 import { useTheme } from "@/hooks/useTheme";
@@ -10,7 +10,14 @@ import { commonCurrency, currencyForRegion, formatMoney } from "@/lib/currency";
 import { getLocale, useLanguage } from "@/lib/i18n";
 import { isOffline } from "@/lib/network";
 import { getRegion } from "@/lib/region";
-import { getOpenPayments, getRemainder, getRest, parseAmount } from "@/lib/settleUp";
+import {
+  getOpenPayments,
+  getRemainder,
+  getRest,
+  parseAmount,
+  scaleParts,
+  type ChildPart,
+} from "@/lib/settleUp";
 import { useSubscription } from "@/lib/subscription";
 import { swishNumber } from "@/lib/swish";
 import { useRouter } from "expo-router";
@@ -30,7 +37,7 @@ export function PaymentRequestSheet({
   userId,
   people,
   conversationId,
-  debtFor,
+  debtParts,
 }: {
   visible: boolean;
   onClose: () => void;
@@ -38,8 +45,8 @@ export function PaymentRequestSheet({
   /** Who can be asked. */
   people: Person[];
   conversationId?: string;
-  /** The child whose debt it is about. */
-  debtFor?: string;
+  /** What they owe for each child, when that is what it is about. */
+  debtParts?: ChildPart[];
 }) {
   const { t } = useLanguage();
   const { spacing } = useTheme();
@@ -52,8 +59,10 @@ export function PaymentRequestSheet({
   const request = useRequestPayment();
 
   const [personId, setPersonId] = useState<string | null>(people.length === 1 ? people[0].userId : null);
-  const [chosen, setChosen] = useState<string[] | null>(debtFor ? [debtFor] : null);
-  const [aboutDebt, setAboutDebt] = useState(!!debtFor);
+  const [chosen, setChosen] = useState<string[] | null>(
+    debtParts?.map((part) => part.childId) ?? null,
+  );
+  const [aboutDebt, setAboutDebt] = useState(!!debtParts);
   const [what, setWhat] = useState("");
   const [amount, setAmount] = useState<string | null>(null);
   const [split, setSplit] = useState<"half" | "whole" | "other">("half");
@@ -77,8 +86,12 @@ export function PaymentRequestSheet({
   const owed = debts.find(
     (item) => item.from.userId === personId && item.to.userId === userId,
   );
-  const rest = owed && getRest(owed, getOpenPayments(payments, owed));
-  const debt = rest && rest.amount > 0 ? rest : undefined;
+  const rest = owed && getRest(owed, getOpenPayments(payments, owed, childId), childId);
+  const debt = debtParts
+    ? { amount: Math.round(debtParts.reduce((sum, part) => sum + part.amount, 0) * 100) / 100 }
+    : rest && rest.amount > 0
+      ? rest
+      : undefined;
   const settling = aboutDebt && !!debt;
 
   const region = getRegion();
@@ -139,7 +152,11 @@ export function PaymentRequestSheet({
           .filter(Boolean)
           .join(" · "),
         p_note: note ?? undefined,
-        p_children: about.length > 0 ? childIds : undefined,
+        p_children:
+          debtParts?.map((part) => part.childId) ?? (about.length > 0 ? childIds : undefined),
+        ...(debtParts && debtParts.length > 1
+          ? { p_child_parts: toPartsColumn(scaleParts(debtParts, share)) }
+          : {}),
         p_conversation: conversationId,
         p_swish_number: (currency === "SEK" && number) || undefined,
         ...(splitting
@@ -184,7 +201,7 @@ export function PaymentRequestSheet({
       visible={visible}
       onClose={onClose}
       title={t("payments.request")}
-      subtitle={debtFor ? [person?.name, childNames].filter(Boolean).join(" · ") : undefined}
+      subtitle={debtParts ? [person?.name, childNames].filter(Boolean).join(" · ") : undefined}
       footer={
         <Button
           label={
@@ -216,7 +233,7 @@ export function PaymentRequestSheet({
         </View>
       ) : null}
 
-      {!debtFor && shared.length > 0 ? (
+      {!debtParts && shared.length > 0 ? (
         <View style={{ marginBottom: spacing.lg }}>
           {label(t("payments.child"))}
           <View style={chips}>
@@ -250,7 +267,7 @@ export function PaymentRequestSheet({
         </View>
       ) : null}
 
-      {!debtFor && debt ? (
+      {!debtParts && debt ? (
         <View style={{ marginBottom: spacing.lg }}>
           <Segmented
             options={[

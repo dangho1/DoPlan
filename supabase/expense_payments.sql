@@ -32,8 +32,11 @@ alter table public.expense_settlements
     add column if not exists swish_number text,
     add column if not exists conversation_id uuid references public.conversations(id) on delete set null,
     -- Filled in instead of child_id when it is about several children, who share
-    -- the amount equally.
+    -- the amount equally unless child_parts says how much is for each of them:
+    -- {"child id": amount}. Below zero when the debt for that child goes the
+    -- other way and has been taken off.
     add column if not exists child_ids uuid[],
+    add column if not exists child_parts jsonb,
     -- The expenses that were added to ask for the money.
     add column if not exists expense_ids uuid[];
 
@@ -58,6 +61,28 @@ alter table public.expense_settlements drop constraint if exists expense_settlem
 alter table public.expense_settlements
     add constraint expense_settlements_status_check
     check (status in ('requested', 'refused', 'cancelled', 'pending', 'confirmed', 'declined'));
+
+-- What the receiver confirms is the whole amount, so the parts must add up to it.
+create or replace function public.payment_parts_fit(p_children uuid[], p_parts jsonb, p_amount numeric)
+returns boolean
+language sql
+immutable
+set search_path = ''
+as $$
+    select case when jsonb_typeof(p_parts) = 'object' then (
+        select coalesce(bool_and(jsonb_typeof(part.value) = 'number'
+                                 and part.key = any(p_children::text[])), false)
+               and count(*) = cardinality(p_children)
+               and sum(case when jsonb_typeof(part.value) = 'number'
+                            then (part.value #>> '{}')::numeric end) = p_amount
+          from jsonb_each(p_parts) part
+    ) is true else false end;
+$$;
+
+alter table public.expense_settlements drop constraint if exists expense_settlements_child_parts_check;
+alter table public.expense_settlements
+    add constraint expense_settlements_child_parts_check
+    check (child_parts is null or public.payment_parts_fit(child_ids, child_parts, amount));
 
 -- Whatever the app sends, only the receiver's own word confirms a payment.
 create or replace function public.set_payment_status()
@@ -449,6 +474,8 @@ $$;
 -- Runs with the rights of whoever asks, so every rule above still applies. With
 -- several children there is one expense for each, but one request to answer. The
 -- expenses, the request and the chat message are saved together or not at all.
+drop function if exists public.request_payment(
+    uuid, numeric, text, text, text, uuid[], uuid, text, numeric, uuid[], text, date, jsonb);
 create or replace function public.request_payment(
     p_from uuid,
     p_amount numeric,
@@ -463,7 +490,9 @@ create or replace function public.request_payment(
     p_shared_with uuid[] default null,
     p_payer_name text default null,
     p_date date default current_date,
-    p_share_weights jsonb default null
+    p_share_weights jsonb default null,
+    -- What is owed for each child, when they owe for several.
+    p_child_parts jsonb default null
 )
 returns uuid
 language plpgsql
@@ -512,11 +541,12 @@ begin
 
     insert into public.expense_settlements
         (id, child_id, child_ids, created_by, from_user_id, to_user_id, amount, date, note, status,
-         currency, swish_number, conversation_id, expense_ids)
+         currency, swish_number, conversation_id, expense_ids, child_parts)
     values
         (new_payment, case when cardinality(children) = 1 then children[1] end,
          case when cardinality(children) > 1 then children end, me, p_from, me, p_amount, p_date, p_note, 'requested',
-         p_currency, p_swish_number, chat, new_expenses);
+         p_currency, p_swish_number, chat, new_expenses,
+         case when cardinality(children) > 1 then p_child_parts end);
 
     if chat is not null then
         select c.participant_ids into people from public.conversations c where c.id = chat;
@@ -530,9 +560,9 @@ end;
 $$;
 
 revoke all on function public.request_payment(
-    uuid, numeric, text, text, text, uuid[], uuid, text, numeric, uuid[], text, date, jsonb) from public, anon;
+    uuid, numeric, text, text, text, uuid[], uuid, text, numeric, uuid[], text, date, jsonb, jsonb) from public, anon;
 grant execute on function public.request_payment(
-    uuid, numeric, text, text, text, uuid[], uuid, text, numeric, uuid[], text, date, jsonb) to authenticated;
+    uuid, numeric, text, text, text, uuid[], uuid, text, numeric, uuid[], text, date, jsonb, jsonb) to authenticated;
 
 commit;
 

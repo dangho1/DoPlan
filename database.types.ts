@@ -736,6 +736,7 @@ export type Database = {
           answered_at: string | null
           child_id: string | null
           child_ids: string[] | null
+          child_parts: Json | null
           conversation_id: string | null
           created_at: string
           created_by: string
@@ -755,6 +756,7 @@ export type Database = {
           answered_at?: string | null
           child_id?: string | null
           child_ids?: string[] | null
+          child_parts?: Json | null
           conversation_id?: string | null
           created_at?: string
           created_by: string
@@ -773,6 +775,7 @@ export type Database = {
           answered_at?: string | null
           child_id?: string | null
           child_ids?: string[] | null
+          child_parts?: Json | null
           conversation_id?: string | null
           created_at?: string
           created_by?: string
@@ -1951,6 +1954,7 @@ export type Database = {
       request_payment: {
         Args: {
           p_amount: number
+          p_child_parts?: Json
           p_children?: string[]
           p_conversation?: string
           p_currency: string

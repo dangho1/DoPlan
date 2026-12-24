@@ -15,10 +15,8 @@ import {
   isNotInstalled,
   useDeleteExpense,
   useDeleteRecurringExpense,
-  useDeleteSettlement,
   useExpenses,
   useMaterialiseRecurringExpenses,
-  useRecordSettlement,
   useRecurringExpenses,
   useSaveExpense,
   useSaveRecurringExpense,
@@ -41,22 +39,15 @@ import {
   type SplitChoice,
   getExpenseOwner,
   getOpenPayments,
-  getPaymentChildren,
-  getPaymentStatus,
   getRest,
-  isExpenseSettled,
   parseAmount,
-  type Debt,
 } from "@/lib/settleUp";
-import { payWithSwish } from "@/lib/payWithSwish";
-import { swishNumber } from "@/lib/swish";
 import { PeriodPicker, SPENT_KEYS } from "@/components/payments/PeriodPicker";
 import { getPeriodStart, type Period } from "@/lib/familyExpenses";
 import { CostSplit } from "@/components/payments/CostSplit";
 import { CurrencySheet } from "@/components/payments/CurrencySheet";
-import { PaymentActions } from "@/components/payments/PaymentActions";
-import { PaymentRequestSheet } from "@/components/payments/PaymentRequestSheet";
-import { SwishNumberSheet } from "@/components/payments/SwishNumberSheet";
+import { DebtRow } from "@/components/payments/DebtRow";
+import { isInHistory, PaymentHistory } from "@/components/payments/PaymentHistory";
 import { findPayerId, getParentName, useChildBalances } from "@/hooks/useChildBalances";
 import type { Expense } from "@/lib/types";
 import { supabase } from "@/lib/supabase";
@@ -87,7 +78,6 @@ import {
   Segmented,
   Sheet,
   SkeletonRow,
-  showToast,
 } from "../../../components/ui";
 
 interface EconomicsProps {
@@ -128,6 +118,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
     payments: settlementsHistory,
     balances,
     debts,
+    openExpenses,
   } = useChildBalances(resolvedChildId);
   const memberIds = parents.map((parent) => parent.user_id);
   const { data: child } = useChild(resolvedChildId);
@@ -136,8 +127,6 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
   const saveRecurringExpense = useSaveRecurringExpense(resolvedChildId);
   const deleteRecurringExpense = useDeleteRecurringExpense(resolvedChildId);
   const materialiseRecurring = useMaterialiseRecurringExpenses();
-  const recordSettlement = useRecordSettlement(resolvedChildId);
-  const deleteSettlement = useDeleteSettlement(resolvedChildId);
   const deleteExpense = useDeleteExpense(resolvedChildId);
   const toggleExpensePaid = useToggleExpensePaid(resolvedChildId);
   const { data: allChildren = [] } = useChildren(userId);
@@ -156,8 +145,6 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
   const [payer, setPayer] = useState("");
   const [payerUserId, setPayerUserId] = useState<string | null>(null);
   const [split, setSplit] = useState<SplitChoice>({ sharers: [], parts: null });
-  const [requestFor, setRequestFor] = useState<Debt | null>(null);
-  const [swishDebt, setSwishDebt] = useState<Debt | null>(null);
   const [receiptUrl, setReceiptUrl] = useState<string | null>(null);
   const [uploadingReceipt, setUploadingReceipt] = useState(false);
   const [recurringOpen, setRecurringOpen] = useState(false);
@@ -186,6 +173,13 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
     );
   };
 
+  /** Ticked off, or covered by what they have paid each other. */
+  const isDone = (expense: Expense) =>
+    isPaid(expense) ||
+    (!openExpenses.has(expense.id) &&
+      getOthersShare({ ...expense, payerId: getPayerId(expense) }, memberIds) > 0 &&
+      memberIds.includes(getPayerId(expense) ?? ""));
+
   const filteredByPeriod = useMemo(() => {
     const start = getPeriodStart(timeFilter, new Date());
     return expenses.filter((expense) => expense.date >= start);
@@ -194,38 +188,30 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
   const visibleExpenses = useMemo(() => {
     const list =
       paidFilter === "paid"
-        ? expenses.filter(isPaid)
+        ? expenses.filter(isDone)
         : paidFilter === "unpaid"
-          ? expenses.filter((expense) => !isPaid(expense))
+          ? expenses.filter((expense) => !isDone(expense))
           : expenses;
     return [...list].sort((a, b) => (a.date < b.date ? 1 : -1));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [expenses, paidFilter, parents]);
+  }, [expenses, paidFilter, parents, openExpenses]);
 
   const formatCurrency = (value: number) => formatMoney(value, currency, getLocale());
 
   const periodTotal = filteredByPeriod.reduce((total, expense) => total + expense.amount, 0);
   const unpaidTotal = expenses
-    .filter((expense) => !isPaid(expense))
+    .filter((expense) => !isDone(expense))
     .reduce((total, expense) => total + expense.amount, 0);
 
   /** What this user stands for of what is not settled yet. */
   const myPart = expenses.reduce((total, expense) => {
     const payerId = getPayerId(expense);
     const mine = getShares(expense, memberIds).find(({ id }) => id === userId);
-    if (!payerId || !mine || isExpenseSettled(expense, payerId)) return total;
+    if (!payerId || !mine || isDone(expense)) return total;
     return total + expense.amount * mine.part;
   }, 0);
 
-  // Swish is Swedish: it only shows for kronor, to someone who can have it.
   const inSweden = getRegion() === "SE";
-  const getSwishNumber = (debt: Debt) =>
-    swishNumber(
-      parents.find((parent) => parent.user_id === debt.to.userId)?.phone_number,
-      inSweden,
-    );
-  const canSwish = (debt: Debt) =>
-    currency === "SEK" && (inSweden || getSwishNumber(debt) !== null);
 
   const openAdd = () => {
     if (!ensurePro()) return;
@@ -424,55 +410,6 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
     }
   };
 
-  const recordDebt = ({ from, to, amount: sum }: Debt) => {
-    if (!userId) return;
-    recordSettlement.mutate(
-      { fromUserId: from.userId, toUserId: to.userId, amount: sum, userId },
-      {
-        onSuccess: () => {
-          if (to.userId !== userId) showToast(t("payments.asked", { name: to.name.trim() }));
-        },
-        onError: () => Alert.alert(t("expenses.recordFailed"), t("common.tryAgain")),
-      },
-    );
-  };
-
-  const confirmSettlement = (debt: Debt) => {
-    if (!ensurePro()) return;
-    const got = debt.to.userId === userId;
-    const values = {
-      name: (got ? debt.from : debt.to).name.trim(),
-      amount: formatCurrency(debt.amount),
-    };
-    Alert.alert(
-      t(got ? "payments.gotTitle" : "payments.sentTitle", values),
-      t(got ? "payments.gotBody" : "payments.sentBody", values),
-      [
-        { text: t("common.cancel"), style: "cancel" },
-        { text: t(got ? "payments.gotYes" : "payments.sentYes"), onPress: () => recordDebt(debt) },
-      ],
-    );
-  };
-
-  const openSwish = (debt: Debt, number: string) =>
-    void payWithSwish(
-      {
-        number,
-        amount: debt.amount,
-        message: `DoPlan ${resolvedChildName.trim()}`,
-        name: debt.to.name,
-        sum: formatCurrency(debt.amount),
-      },
-      () => recordDebt(debt),
-    );
-
-  const startSwish = (debt: Debt) => {
-    if (!ensurePro()) return;
-    const number = getSwishNumber(debt);
-    if (number) openSwish(debt, number);
-    else setSwishDebt(debt);
-  };
-
   /** "Andy pays all of it", or nothing when everyone splits it. */
   const shareText = (
     expense: Pick<Expense, "amount"> & Partial<Pick<Expense, "shared_with" | "share_weights">>,
@@ -488,19 +425,6 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
       ? null
       : t("expenses.shareOf", { names: people.map(({ id }) => settlementName(id)).join(", ") });
   };
-
-  const confirmDeleteSettlement = (id: string) =>
-    Alert.alert(t("expenses.undoPaymentTitle"), t("expenses.undoPaymentBody"), [
-      { text: t("common.cancel"), style: "cancel" },
-      {
-        text: t("common.delete"),
-        style: "destructive",
-        onPress: () =>
-          deleteSettlement.mutate(id, {
-            onError: () => Alert.alert(t("common.deleteFailed"), t("common.tryAgain")),
-          }),
-      },
-    ]);
 
   const intervalText = ({ unit, count }: Interval) =>
     count === 1
@@ -602,20 +526,6 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
     const parent = parents.find((entry) => entry.user_id === id);
     return parent ? getParentName(parent) : t("child.guardian");
   };
-
-  /** The names, when a payment is about more children than this one. */
-  const severalChildren = (payment: (typeof settlementsHistory)[number]) => {
-    const ids = getPaymentChildren(payment);
-    if (ids.length < 2) return "";
-    return allChildren
-      .filter(({ id }) => ids.includes(id))
-      .map(({ name }) => name.trim())
-      .join(", ");
-  };
-
-  const paidHistory = settlementsHistory.filter((payment) =>
-    ["pending", "confirmed", "declined"].includes(getPaymentStatus(payment)),
-  );
 
   const handleCurrency = (code: CurrencyCode) => {
     setCurrencyOpen(false);
@@ -765,93 +675,23 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
                     </View>
                   ) : (
                     debts.map((debt) => {
-                      const open = getOpenPayments(settlementsHistory, debt);
-                      const rest = getRest(debt, open);
-                      const iOwe = debt.from.userId === userId;
-                      const mine = iOwe || debt.to.userId === userId;
-                      const other = iOwe ? debt.to.name : debt.from.name;
+                      const open = getOpenPayments(settlementsHistory, debt, resolvedChildId);
+                      const rest = getRest(debt, open, resolvedChildId);
                       return (
-                        <View
+                        <DebtRow
                           key={`${debt.from.userId}-${debt.to.userId}`}
-                          style={{
-                            gap: spacing.sm,
-                            paddingVertical: 8,
-                            borderBottomWidth: 1,
-                            borderBottomColor: colors.line,
+                          debt={debt}
+                          open={open}
+                          rest={{
+                            ...rest,
+                            parts: [{ childId: resolvedChildId, amount: rest.amount }],
                           }}
-                        >
-                          <View
-                            style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}
-                          >
-                            <AppText variant="callout" style={{ flex: 1 }}>
-                              <AppText variant="callout" weight="600">
-                                {debt.from.name}
-                              </AppText>{" "}
-                              {t("expenses.owes", { name: debt.to.name })}
-                            </AppText>
-                            <AppText variant="callout" weight="600" tone="danger">
-                              {formatCurrency(debt.amount)}
-                            </AppText>
-                          </View>
-                          {open.map((payment) => {
-                            const amount = formatCurrency(payment.amount);
-                            const requested = getPaymentStatus(payment) === "requested";
-                            return (
-                              <View key={payment.id} style={{ gap: spacing.sm }}>
-                                <AppText variant="footnote" tone="secondary">
-                                  {[
-                                    requested
-                                      ? t(iOwe ? "payments.asksAmount" : "payments.waitingPay", {
-                                          name: iOwe ? debt.to.name : debt.from.name,
-                                          amount,
-                                        })
-                                      : debt.to.userId === userId
-                                        ? `${t("payments.gotTitle")} ${amount}`
-                                        : t("payments.waitingFor", { name: debt.to.name, amount }),
-                                    payment.note,
-                                    severalChildren(payment),
-                                  ]
-                                    .filter(Boolean)
-                                    .join(" · ")}
-                                </AppText>
-                                <PaymentActions
-                                  payment={payment}
-                                  userId={userId}
-                                  currency={currency}
-                                  otherName={other}
-                                />
-                              </View>
-                            );
-                          })}
-                          {mine && rest.amount > 0 ? (
-                            <View style={{ flexDirection: "row", gap: spacing.sm }}>
-                              <Button
-                                label={t(iOwe ? "payments.havePaid" : "payments.received")}
-                                size="sm"
-                                variant="secondary"
-                                style={{ flex: 1 }}
-                                onPress={() => confirmSettlement(rest)}
-                              />
-                              {!iOwe ? (
-                                <Button
-                                  label={t("payments.request")}
-                                  size="sm"
-                                  style={{ flex: 1 }}
-                                  onPress={() => {
-                                    if (ensurePro()) setRequestFor(rest);
-                                  }}
-                                />
-                              ) : canSwish(debt) ? (
-                                <Button
-                                  label={t("expenses.swish")}
-                                  size="sm"
-                                  style={{ flex: 1 }}
-                                  onPress={() => startSwish(rest)}
-                                />
-                              ) : null}
-                            </View>
-                          ) : null}
-                        </View>
+                          currency={currency}
+                          userId={userId}
+                          parents={parents}
+                          childList={allChildren}
+                          ensurePro={ensurePro}
+                        />
                       );
                     })
                   )}
@@ -870,62 +710,12 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
             )}
           </Card>
 
-          {paidHistory.length > 0 ? (
-            <Card style={{ marginBottom: spacing.lg }}>
-              <AppText variant="subhead">{t("expenses.settledUp")}</AppText>
-              {paidHistory.slice(0, 5).map((settlement) => {
-                const status = getPaymentStatus(settlement);
-                // Once confirmed, only who paid can take it back.
-                const remover =
-                  status === "confirmed" ? settlement.from_user_id : settlement.created_by;
-                return (
-                <View
-                  key={settlement.id}
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: spacing.sm,
-                    paddingVertical: 8,
-                    borderBottomWidth: 1,
-                    borderBottomColor: colors.line,
-                  }}
-                >
-                  <View style={{ flex: 1 }}>
-                    <AppText variant="callout">
-                      {t("expenses.paidTo", {
-                        from: settlementName(settlement.from_user_id),
-                        to: settlementName(settlement.to_user_id),
-                      })}
-                    </AppText>
-                    <AppText variant="caption" tone="secondary">
-                      {new Date(`${settlement.date}T00:00:00`).toLocaleDateString(getLocale(), {
-                        year: "numeric",
-                        month: "short",
-                        day: "numeric",
-                      })}
-                      {status === "confirmed" ? "" : ` · ${t(`payments.${status}`)}`}
-                      {severalChildren(settlement) ? ` · ${severalChildren(settlement)}` : ""}
-                    </AppText>
-                  </View>
-                  <AppText variant="callout" weight="600">
-                    {formatCurrency(settlement.amount)}
-                  </AppText>
-                  {remover === userId ? (
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={t("expenses.undoPaymentTitle")}
-                      hitSlop={12}
-                      onPress={() => confirmDeleteSettlement(settlement.id)}
-                    >
-                      <Ionicons name="trash-outline" size={17} color={colors.inkTertiary} />
-                    </Pressable>
-                  ) : null}
-                </View>
-                );
-              })}
-            </Card>
-          ) : null}
+          <PaymentHistory
+            payments={settlementsHistory.filter(isInHistory)}
+            parents={parents}
+            childList={allChildren}
+            userId={userId}
+          />
 
           <View style={{ marginBottom: spacing.md }}>
             <Segmented
@@ -959,7 +749,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
             />
           ) : (
             visibleExpenses.map((expense) => {
-              const paid = isPaid(expense);
+              const paid = isDone(expense);
               return (
                 <Pressable
                   key={expense.id}
@@ -1045,25 +835,6 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
           )}
         </ScrollView>
       )}
-
-      {requestFor && userId ? (
-        <PaymentRequestSheet
-          visible
-          onClose={() => setRequestFor(null)}
-          userId={userId}
-          people={[requestFor.from]}
-          debtFor={resolvedChildId}
-        />
-      ) : null}
-      {swishDebt ? (
-        <SwishNumberSheet
-          visible
-          onClose={() => setSwishDebt(null)}
-          name={swishDebt.to.name}
-          sum={formatCurrency(swishDebt.amount)}
-          onPay={(number) => openSwish(swishDebt, number)}
-        />
-      ) : null}
 
       <CurrencySheet
         visible={currencyOpen}

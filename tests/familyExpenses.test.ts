@@ -72,8 +72,9 @@ test("people who share no child never owe each other, and yours come first", () 
   );
 });
 
-test("a payment for two children waits once, and other currencies stay apart", () => {
+test("a payment for two children is there once, and other currencies stay apart", () => {
   const payment = {
+    id: "p",
     from_user_id: "me",
     to_user_id: "b",
     created_by: "me",
@@ -81,7 +82,7 @@ test("a payment for two children waits once, and other currencies stay apart", (
     amount: 60,
     child_ids: ["a", "b"],
   };
-  const debts = getFamilyDebts(
+  const [sek, eur] = getFamilyDebts(
     [
       child("a", [debt("me", "b", 50)], { payments: [payment] }),
       child("b", [debt("me", "b", 50)], { payments: [payment] }),
@@ -89,11 +90,32 @@ test("a payment for two children waits once, and other currencies stay apart", (
     ],
     "me",
   );
-  assert.deepEqual(
-    debts.map(({ currency, amount, waiting }) => [currency, amount, waiting]),
+  assert.deepEqual([sek.amount, sek.open.length, sek.rest.amount], [100, 1, 40]);
+  assert.deepEqual(sek.rest.parts, [
+    { childId: "a", amount: 20 },
+    { childId: "b", amount: 20 },
+  ]);
+  assert.deepEqual([eur.currency, eur.amount, eur.open.length], ["EUR", 5, 0]);
+});
+
+test("what is left can go the other way", () => {
+  const payment = {
+    id: "p",
+    from_user_id: "me",
+    to_user_id: "b",
+    created_by: "me",
+    status: "pending",
+    amount: 50,
+    child_id: "a",
+  };
+  const [one] = getFamilyDebts(
     [
-      ["SEK", 100, 60],
-      ["EUR", 5, 0],
+      child("a", [debt("me", "b", 50)], { payments: [payment] }),
+      child("b", [debt("b", "me", 30)]),
     ],
+    "me",
   );
+  assert.deepEqual([one.from.userId, one.amount], ["me", 20]);
+  assert.deepEqual([one.rest.from.userId, one.rest.amount], ["b", 30]);
+  assert.deepEqual(one.rest.parts, [{ childId: "b", amount: 30 }]);
 });

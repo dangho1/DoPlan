@@ -1,5 +1,11 @@
 import { formatLocalDateKey } from "@/lib/calendar/utils";
-import { getChildPart, getPaymentStatus, type Balance, type Debt } from "@/lib/settleUp";
+import {
+  getOpenPayments,
+  getRest,
+  type Balance,
+  type ChildPart,
+  type Debt,
+} from "@/lib/settleUp";
 
 export type Period = "week" | "month" | "year" | "total";
 
@@ -21,71 +27,80 @@ export function sumByCurrency(
   return [...sums].map(([currency, amount]) => ({ currency, amount }));
 }
 
-type ChildDebts = {
+type Payment = Parameters<typeof getOpenPayments>[0][number] & { id: string };
+
+type ChildDebts<P extends Payment> = {
   childId: string;
   currency: string;
   debts: readonly Debt[];
-  payments: readonly (Parameters<typeof getPaymentStatus>[0] &
-    Parameters<typeof getChildPart>[0] & { from_user_id: string })[];
+  payments: readonly P[];
 };
 
-export type FamilyDebt = {
-  from: Balance;
-  to: Balance;
+/** Below zero for a child when the debt for that child goes the other way. */
+export type SplitDebt = Debt & { parts: ChildPart[] };
+
+export type FamilyDebt<P extends Payment = Payment> = SplitDebt & {
   currency: string;
-  amount: number;
-  /** Paid according to one of them, but not confirmed by the other. */
-  waiting: number;
-  /** What it is made of. Below zero when it goes the other way for that child. */
-  parts: { childId: string; amount: number }[];
+  /** Asked for, or paid but not confirmed. */
+  open: P[];
+  /** What is left to pay or ask for when those are taken off. */
+  rest: SplitDebt;
 };
 
-const round = (value: number) => Math.round(value * 100) / 100;
+/** Whoever owes the most in total is the one who pays. */
+function addUp(from: Balance, to: Balance, parts: ChildPart[]): SplitDebt {
+  const cents = parts.reduce((sum, part) => sum + Math.round(part.amount * 100), 0);
+  return cents >= 0
+    ? { from, to, amount: cents / 100, parts }
+    : {
+        from: to,
+        to: from,
+        amount: -cents / 100,
+        parts: parts.map((part) => ({ ...part, amount: -part.amount })),
+      };
+}
 
 /**
  * What two people owe each other for all children together. It is only ever between
  * two who owe each other for a child, so it is always the sum of the children's pages.
  */
-export function getFamilyDebts(
-  children: readonly ChildDebts[],
+export function getFamilyDebts<P extends Payment>(
+  children: readonly ChildDebts<P>[],
   userId: string | undefined,
-): FamilyDebt[] {
-  const pairs = new Map<string, FamilyDebt>();
-  for (const { childId, currency, debts } of children) {
-    for (const { from, to, amount } of debts) {
+): FamilyDebt<P>[] {
+  type Pair = {
+    from: Balance;
+    to: Balance;
+    currency: string;
+    parts: ChildPart[];
+    rest: ChildPart[];
+    open: Map<string, P>;
+  };
+  const pairs = new Map<string, Pair>();
+  for (const { childId, currency, debts, payments } of children) {
+    for (const debt of debts) {
+      const { from, to, amount } = debt;
       const key = [currency, ...[from.userId, to.userId].sort()].join("|");
-      const pair = pairs.get(key) ?? { from, to, currency, amount: 0, waiting: 0, parts: [] };
-      const signed = pair.from.userId === from.userId ? amount : -amount;
-      pair.amount += signed;
-      pair.parts.push({ childId, amount: signed });
+      const pair: Pair =
+        pairs.get(key) ?? { from, to, currency, parts: [], rest: [], open: new Map() };
       pairs.set(key, pair);
+      const sign = pair.from.userId === from.userId ? 1 : -1;
+      pair.parts.push({ childId, amount: sign * amount });
+      const open = getOpenPayments(payments, debt, childId);
+      // One for several children is there once for each of them.
+      for (const payment of open) pair.open.set(payment.id, payment);
+      const left = getRest(debt, open, childId).amount;
+      if (left > 0) pair.rest.push({ childId, amount: sign * left });
     }
   }
 
-  const isMine = ({ from, to }: FamilyDebt) => from.userId === userId || to.userId === userId;
+  const isMine = ({ from, to }: Debt) => from.userId === userId || to.userId === userId;
   return [...pairs.values()]
-    .map((pair) => {
-      const turned = pair.amount < 0;
-      const from = turned ? pair.to : pair.from;
-      const to = turned ? pair.from : pair.to;
-      const waiting = children
-        .filter(({ currency }) => currency === pair.currency)
-        .flatMap(({ payments }) => payments)
-        .filter(
-          (payment) =>
-            payment.from_user_id === from.userId &&
-            payment.to_user_id === to.userId &&
-            getPaymentStatus(payment) === "pending",
-        )
-        .reduce((sum, payment) => sum + getChildPart(payment), 0);
-      return {
-        ...pair,
-        from,
-        to,
-        amount: round(Math.abs(pair.amount)),
-        waiting: round(waiting),
-        parts: pair.parts.map((part) => ({ ...part, amount: turned ? -part.amount : part.amount })),
-      };
-    })
+    .map(({ from, to, currency, parts, rest, open }) => ({
+      ...addUp(from, to, parts),
+      currency,
+      open: [...open.values()],
+      rest: addUp(from, to, rest),
+    }))
     .sort((a, b) => Number(isMine(b)) - Number(isMine(a)) || b.amount - a.amount);
 }

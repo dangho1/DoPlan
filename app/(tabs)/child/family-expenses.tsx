@@ -1,3 +1,5 @@
+import { DebtRow } from "@/components/payments/DebtRow";
+import { isInHistory, PaymentHistory } from "@/components/payments/PaymentHistory";
 import { PeriodPicker, SPENT_KEYS } from "@/components/payments/PeriodPicker";
 import {
   AppText,
@@ -5,6 +7,7 @@ import {
   EmptyState,
   ErrorState,
   ScreenHeader,
+  Segmented,
   SkeletonRow,
 } from "@/components/ui";
 import { getChildCalendarColor } from "@/constants/ChildColors";
@@ -36,7 +39,7 @@ export default function FamilyExpensesScreen() {
   const tabBarHeight = useBottomTabBarHeight();
   const { from } = useLocalSearchParams<{ from?: string }>();
   const offline = useIsOffline();
-  const { isPro } = useSubscription();
+  const { isPro, isLoading: checkingPro } = useSubscription();
   const { data: currentUser } = useCurrentUser();
   const userId = currentUser?.id;
   const { data: children = NO_CHILDREN } = useChildren(userId);
@@ -45,10 +48,32 @@ export default function FamilyExpensesScreen() {
   });
   const [period, setPeriod] = useState<Period>("month");
 
-  const visible = useMemo(() => {
+  const [view, setView] = useState<"toPay" | "paid" | "all">("toPay");
+
+  const { visible, listed, payments } = useMemo(() => {
     const start = getPeriodStart(period, new Date());
-    return (family?.expenses ?? []).filter(({ expense }) => expense.date >= start);
-  }, [family, period]);
+    const all = family?.expenses ?? [];
+    const visible = all.filter(({ expense }) => expense.date >= start);
+    return {
+      visible,
+      // What is not paid is there until it is, however old.
+      listed:
+        view === "toPay"
+          ? all.filter(({ paid }) => !paid)
+          : view === "paid"
+            ? visible.filter(({ paid }) => paid)
+            : visible,
+      payments: (family?.payments ?? []).filter(
+        (payment) => isInHistory(payment) && payment.date >= start,
+      ),
+    };
+  }, [family, period, view]);
+
+  const ensurePro = () => {
+    if (isPro) return true;
+    if (!checkingPro) router.push("/paywall");
+    return false;
+  };
 
   const money = (amount: number, currency: string) => formatMoney(amount, currency, getLocale());
   /** Usually one sum, but one for each currency when the children have different ones. */
@@ -126,57 +151,53 @@ export default function FamilyExpensesScreen() {
         </View>
       </Card>
 
-      <Card style={{ marginBottom: spacing.lg }}>
-        <AppText variant="subhead">{t("expenses.balance")}</AppText>
-        {family.debts.length === 0 ? (
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: spacing.sm,
-              marginTop: spacing.md,
-            }}
-          >
-            <Ionicons name="checkmark-circle" size={18} color={colors.success} />
-            <AppText variant="callout" tone="primary">
-              {t("expenses.allSettled")}
-            </AppText>
-          </View>
-        ) : (
-          family.debts.map((debt, index) => (
-            <View
+      <View style={{ marginBottom: spacing.lg }}>
+        <Segmented
+          options={[
+            { value: "toPay", label: t("expenses.toPay") },
+            { value: "paid", label: t("expenses.isPaid") },
+            { value: "all", label: t("expenses.all") },
+          ]}
+          value={view}
+          onChange={setView}
+          compact
+        />
+      </View>
+
+      {view === "toPay" && family.debts.length > 0 ? (
+        <Card style={{ marginBottom: spacing.lg, paddingVertical: spacing.sm }}>
+          {family.debts.map((debt) => (
+            <DebtRow
               key={`${debt.currency}-${debt.from.userId}-${debt.to.userId}`}
-              style={{
-                paddingTop: spacing.md,
-                marginTop: index ? spacing.sm : 0,
-                borderTopWidth: index ? 1 : 0,
-                borderTopColor: colors.line,
-              }}
-            >
-              <View style={{ flexDirection: "row", gap: spacing.sm }}>
-                <AppText variant="callout" style={{ flex: 1 }}>
-                  <AppText variant="callout" weight="600">
-                    {debt.from.name}
-                  </AppText>{" "}
-                  {t("expenses.owes", { name: debt.to.name })}
-                </AppText>
-                <AppText variant="callout" weight="600" tone="danger">
-                  {money(debt.amount, debt.currency)}
-                </AppText>
-              </View>
-              {debt.waiting > 0 ? (
-                <AppText variant="footnote" tone="secondary">
-                  {t("expenses.waitingConfirm", { amount: money(debt.waiting, debt.currency) })}
-                </AppText>
-              ) : null}
-              {debt.parts.map((part) => {
-                const child = children.find(({ id }) => id === part.childId);
-                return child ? childLine(child, money(part.amount, debt.currency)) : null;
-              })}
-            </View>
-          ))
-        )}
-      </Card>
+              debt={debt}
+              open={debt.open}
+              rest={debt.rest}
+              currency={debt.currency}
+              userId={userId}
+              parents={family.parents}
+              childList={children}
+              ensurePro={ensurePro}
+              details={
+                <View>
+                  {debt.parts.map((part) => {
+                    const child = children.find(({ id }) => id === part.childId);
+                    return child ? childLine(child, money(part.amount, debt.currency)) : null;
+                  })}
+                </View>
+              }
+            />
+          ))}
+        </Card>
+      ) : null}
+      {view === "paid" ? (
+        <PaymentHistory
+          payments={payments}
+          parents={family.parents}
+          childList={children}
+          userId={userId}
+          alwaysNameChild
+        />
+      ) : null}
     </>
   ) : null;
 
@@ -184,7 +205,7 @@ export default function FamilyExpensesScreen() {
     <View style={{ flex: 1, backgroundColor: colors.canvas, paddingTop: insets.top }}>
       <ScreenHeader title={t("expenses.title")} subtitle={t("expenses.family")} showBack onBack={goBack} />
       <FlatList
-        data={visible}
+        data={listed}
         keyExtractor={({ expense }) => expense.id}
         ListHeaderComponent={summary}
         showsVerticalScrollIndicator={false}
@@ -200,9 +221,27 @@ export default function FamilyExpensesScreen() {
         }}
         ListEmptyComponent={
           family ? (
-            <AppText variant="footnote" tone="secondary" align="center">
-              {t("expenses.nonePeriod")}
-            </AppText>
+            view === "toPay" ? (
+              family.debts.length > 0 ? null : (
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: spacing.sm,
+                  }}
+                >
+                  <Ionicons name="checkmark-circle" size={18} color={colors.success} />
+                  <AppText variant="callout" tone="primary">
+                    {t("expenses.allSettled")}
+                  </AppText>
+                </View>
+              )
+            ) : view === "paid" && payments.length > 0 ? null : (
+              <AppText variant="footnote" tone="secondary" align="center">
+                {t(view === "paid" ? "expenses.nonePaid" : "expenses.nonePeriod")}
+              </AppText>
+            )
           ) : failed ? (
             <ErrorState title={t("expenses.loadFailed")} onRetry={() => void refetch()} />
           ) : offline ? (
@@ -221,7 +260,7 @@ export default function FamilyExpensesScreen() {
         renderItem={({ item: { expense, child, currency, paid } }) => (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`${expense.description}, ${child.name.trim()}, ${money(expense.amount, currency)}${paid ? `, ${t("expenses.paid")}` : ""}`}
+            accessibilityLabel={`${expense.description}, ${child.name.trim()}, ${money(expense.amount, currency)}${view === "all" ? `, ${t(paid ? "expenses.isPaid" : "expenses.isUnpaid")}` : ""}`}
             onPress={() => openChild(child)}
             style={({ pressed }) => ({
               flexDirection: "row",
@@ -246,11 +285,7 @@ export default function FamilyExpensesScreen() {
               }}
             />
             <View style={{ flex: 1 }}>
-              <AppText
-                variant="callout"
-                numberOfLines={1}
-                style={paid ? { textDecorationLine: "line-through" } : undefined}
-              >
+              <AppText variant="callout" numberOfLines={1}>
                 {expense.description}
               </AppText>
               <AppText variant="caption" tone="secondary" numberOfLines={1}>
@@ -266,9 +301,16 @@ export default function FamilyExpensesScreen() {
                   .join(" · ")}
               </AppText>
             </View>
-            <AppText variant="callout" weight="600">
-              {money(expense.amount, currency)}
-            </AppText>
+            <View style={{ alignItems: "flex-end" }}>
+              <AppText variant="callout" weight="600">
+                {money(expense.amount, currency)}
+              </AppText>
+              {view === "all" ? (
+                <AppText variant="caption" tone={paid ? "primary" : "danger"}>
+                  {t(paid ? "expenses.isPaid" : "expenses.isUnpaid")}
+                </AppText>
+              ) : null}
+            </View>
           </Pressable>
         )}
       />

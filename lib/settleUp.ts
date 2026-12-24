@@ -16,15 +16,26 @@ const PAYMENT_STATUSES = [
 ] as const;
 export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
 
-type AboutChildren = { child_id?: string | null; child_ids?: string[] | null };
+type AboutChildren = {
+  child_id?: string | null;
+  child_ids?: string[] | null;
+  /** What is for each child, when it is not the same for all of them. */
+  child_parts?: unknown;
+};
 
 /** The children a payment is about: none, one or several. */
 export const getPaymentChildren = (payment: AboutChildren): string[] =>
   payment.child_ids?.length ? payment.child_ids : payment.child_id ? [payment.child_id] : [];
 
-/** The part of a payment that belongs to each child. */
-export const getChildPart = (payment: AboutChildren & { amount: number }): number =>
-  payment.amount / Math.max(1, getPaymentChildren(payment).length);
+/** The part of a payment that belongs to a child. Below zero when it was taken off. */
+export function getChildPart(
+  payment: AboutChildren & { amount: number },
+  childId?: string,
+): number {
+  const parts = payment.child_parts as Record<string, number> | null | undefined;
+  if (parts && childId) return Number(parts[childId]) || 0;
+  return payment.amount / Math.max(1, getPaymentChildren(payment).length);
+}
 
 /** Only the word of whoever was to get the money makes a payment certain. */
 export function getPaymentStatus(payment: {
@@ -55,6 +66,7 @@ export const getExpenseOwner = (
 export function applyPayments(
   balances: readonly Balance[],
   payments: readonly ({ from_user_id: string; to_user_id: string; amount: number } & AboutChildren)[],
+  childId?: string,
 ): Balance[] {
   const known = new Set(balances.map(({ userId }) => userId));
   const between = payments.filter((p) => known.has(p.from_user_id) && known.has(p.to_user_id));
@@ -63,8 +75,8 @@ export function applyPayments(
     amount: between.reduce(
       (sum, payment) =>
         sum +
-        (payment.from_user_id === balance.userId ? getChildPart(payment) : 0) -
-        (payment.to_user_id === balance.userId ? getChildPart(payment) : 0),
+        (payment.from_user_id === balance.userId ? getChildPart(payment, childId) : 0) -
+        (payment.to_user_id === balance.userId ? getChildPart(payment, childId) : 0),
       balance.amount,
     ),
   }));
@@ -154,6 +166,7 @@ export function getBalances(
   expenses: readonly SharedExpense[],
   payments: readonly (Parameters<typeof applyPayments>[1][number] &
     Parameters<typeof getPaymentStatus>[0])[],
+  childId?: string,
 ): Balance[] {
   const memberIds = members.map(({ userId }) => userId);
   const amounts = new Map(memberIds.map((id) => [id, 0]));
@@ -168,7 +181,33 @@ export function getBalances(
   return applyPayments(
     members.map((member) => ({ ...member, amount: amounts.get(member.userId) ?? 0 })),
     payments.filter((payment) => getPaymentStatus(payment) === "confirmed"),
+    childId,
   );
+}
+
+/**
+ * The expenses there still is something to pay for. Payments are not tied to
+ * expenses, so the oldest ones count as paid first.
+ */
+export function getOpenExpenses(
+  expenses: readonly (SharedExpense & { id: string; date: string })[],
+  balances: readonly Balance[],
+): Set<string> {
+  const memberIds = balances.map(({ userId }) => userId);
+  const newestFirst = [...expenses].sort((a, b) => b.date.localeCompare(a.date));
+  const open = new Set<string>();
+  for (const { userId, amount } of balances) {
+    let left = amount;
+    for (const expense of newestFirst) {
+      if (left <= EPSILON) break;
+      if (expense.payerId !== userId || isExpenseSettled(expense, userId)) continue;
+      const share = getOthersShare(expense, memberIds);
+      if (share <= EPSILON) continue;
+      open.add(expense.id);
+      left -= share;
+    }
+  }
+  return open;
 }
 
 /** "1 250,50" as a number, or null when it is not a sum of money. */
@@ -190,22 +229,48 @@ export function isPaymentToAnswer(
   );
 }
 
+type Transfer = AboutChildren & { amount: number; from_user_id: string; to_user_id: string };
+
+/** How much of a debt a payment covers. The payment can go the other way, for this child. */
+function getCovered(payment: Transfer, debt: Debt, childId?: string): number {
+  const [from, to] = [debt.from.userId, debt.to.userId];
+  const part = getChildPart(payment, childId);
+  if (payment.from_user_id === from && payment.to_user_id === to) return part;
+  return payment.from_user_id === to && payment.to_user_id === from ? -part : 0;
+}
+
 /** Asked for, or paid but not confirmed: it must not be asked for or paid again. */
 export function getOpenPayments<
-  Payment extends Parameters<typeof getPaymentStatus>[0] & { from_user_id: string },
->(payments: readonly Payment[], debt: Debt): Payment[] {
+  Payment extends Parameters<typeof getPaymentStatus>[0] & Transfer,
+>(payments: readonly Payment[], debt: Debt, childId?: string): Payment[] {
   return payments.filter(
     (payment) =>
       ["requested", "pending"].includes(getPaymentStatus(payment)) &&
-      payment.from_user_id === debt.from.userId &&
-      payment.to_user_id === debt.to.userId,
+      getCovered(payment, debt, childId) > 0,
   );
 }
 
 /** What is left of a debt when the open payments have been taken off. */
-export function getRest(debt: Debt, open: readonly (AboutChildren & { amount: number })[]): Debt {
-  const left = open.reduce((sum, payment) => sum - getChildPart(payment), debt.amount);
+export function getRest(debt: Debt, open: readonly Transfer[], childId?: string): Debt {
+  const left = open.reduce(
+    (sum, payment) => sum - getCovered(payment, debt, childId),
+    debt.amount,
+  );
   return { ...debt, amount: Math.max(0, Math.round(left * 100) / 100) };
+}
+
+/** What a debt or a payment is for each child. They add up to the whole amount. */
+export type ChildPart = { childId: string; amount: number };
+
+/** The same proportions for another sum, still adding up to the cent. */
+export function scaleParts(parts: readonly ChildPart[], total: number): ChildPart[] {
+  const cents = (value: number) => Math.round(value * 100);
+  const sum = parts.reduce((all, { amount }) => all + amount, 0);
+  if (cents(sum) === cents(total) || sum === 0) return [...parts];
+  const scaled = parts.map((part) => ({ ...part, amount: cents((part.amount * total) / sum) }));
+  const largest = scaled.reduce((a, b) => (b.amount > a.amount ? b : a));
+  largest.amount += cents(total) - scaled.reduce((all, { amount }) => all + amount, 0);
+  return scaled.map((part) => ({ ...part, amount: part.amount / 100 }));
 }
 
 /** How a cost is split, as it is filled in. */

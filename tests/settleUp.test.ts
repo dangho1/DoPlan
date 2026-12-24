@@ -9,10 +9,12 @@ import {
   getOthersShare,
   getExpenseOwner,
   getChildPart,
+  getOpenExpenses,
   getOpenPayments,
   getPaymentChildren,
   getRemainder,
   getRest,
+  scaleParts,
   getShares,
   getSplit,
   getSplitChoice,
@@ -205,7 +207,7 @@ test("what is asked for already is not asked for again", () => {
   );
   assert.equal(open.length, 1);
   assert.equal(getRest(debt, open).amount, 200);
-  assert.equal(getRest(debt, [{ amount: 500 }]).amount, 0);
+  assert.equal(getRest(debt, [{ ...open[0], amount: 500 }]).amount, 0);
 });
 
 test("a payment for several children counts a part for each", () => {
@@ -278,4 +280,72 @@ test("what is filled in is what is saved, and read back", () => {
   assert.equal(getSplitFields({ sharers: ids, parts: { b: "100" } }, 500, "me", ids), null);
   // Without you, the first one stands for the rest.
   assert.equal(getSplit({ sharers: ["b", "c"], parts: { c: "100" } }, 500, "me").lastSharer, "b");
+});
+
+test("a payment for several children clears the exact debt of each", () => {
+  const people = ["me", "b"].map((userId) => ({ userId, name: userId }));
+  const cost = (payerId: string, amount: number) => ({ amount, paid: false, payerId });
+  const paid = {
+    from_user_id: "me",
+    to_user_id: "b",
+    created_by: "b",
+    status: "confirmed",
+    amount: 20,
+    child_ids: ["x", "y"],
+    child_parts: { x: 50, y: -30 },
+  };
+  // I owe 50 for x, and am owed 30 for y.
+  assert.deepEqual(getDebts(getBalances(people, [cost("b", 100)], [paid], "x")), []);
+  assert.deepEqual(getDebts(getBalances(people, [cost("me", 60)], [paid], "y")), []);
+
+  // Before it is confirmed neither of them can be paid again.
+  const pending = { ...paid, created_by: "me", status: "pending" };
+  for (const [child, payer, amount] of [["x", "b", 100], ["y", "me", 60]] as const) {
+    const [debt] = getDebts(getBalances(people, [cost(payer, amount)], [pending], child));
+    const open = getOpenPayments([pending], debt, child);
+    assert.equal(open.length, 1);
+    assert.equal(getRest(debt, open, child).amount, 0);
+  }
+});
+
+test("another sum keeps the proportions and adds up to the cent", () => {
+  const parts = [
+    { childId: "x", amount: 50 },
+    { childId: "y", amount: 50 },
+    { childId: "z", amount: 50 },
+  ];
+  const scaled = scaleParts(parts, 100);
+  assert.deepEqual(scaled.map(({ amount }) => amount), [33.34, 33.33, 33.33]);
+  assert.deepEqual(scaleParts(parts, 150), parts);
+});
+
+test("payments cover the oldest expenses first", () => {
+  const people = ["a", "b"].map((userId) => ({ userId, name: userId }));
+  const cost = (id: string, date: string, more = {}) => ({
+    id,
+    date,
+    amount: 100,
+    paid: false,
+    payerId: "a",
+    ...more,
+  });
+  const costs = [
+    cost("old", "2026-01-01"),
+    cost("new", "2026-02-01"),
+    cost("own", "2026-03-01", { shared_with: ["a"] }),
+    cost("ticked", "2026-03-01", { paid: true, paid_confirmed_by: "a" }),
+  ];
+  const payment = (amount: number) => ({
+    from_user_id: "b",
+    to_user_id: "a",
+    created_by: "a",
+    status: "confirmed",
+    amount,
+  });
+  const open = (amount: number) => [
+    ...getOpenExpenses(costs, getBalances(people, costs, [payment(amount)])),
+  ];
+  assert.deepEqual(open(0.001), ["new", "old"]);
+  assert.deepEqual(open(50), ["new"]);
+  assert.deepEqual(open(100), []);
 });

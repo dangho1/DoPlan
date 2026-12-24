@@ -5,7 +5,7 @@ import {
   recurringExpensesQuery,
   useMaterialiseRecurringExpenses,
 } from "@/hooks/queries/useExpenses";
-import { calculateChildBalances, findPayerId } from "@/hooks/useChildBalances";
+import { calculateChildBalances } from "@/hooks/useChildBalances";
 import { DEFAULT_CURRENCY, isCurrencyCode } from "@/lib/currency";
 import { getFamilyDebts } from "@/lib/familyExpenses";
 import { getShares } from "@/lib/settleUp";
@@ -53,27 +53,34 @@ export function useFamilyExpenses(
       childId: child.id,
       currency: isCurrencyCode(child.currency) ? child.currency : DEFAULT_CURRENCY,
       payments: allPayments[index],
-      debts: calculateChildBalances(allParents[index], allExpenses[index], allPayments[index]).debts,
+      ...calculateChildBalances(
+        allParents[index],
+        allExpenses[index],
+        allPayments[index],
+        child.id,
+      ),
     }));
     return {
       debts: getFamilyDebts(perChild, userId),
+      parents: [
+        ...new Map(allParents.flat().map((parent) => [parent.user_id, parent])).values(),
+      ],
+      // One for several children is there once for each of them.
+      payments: [
+        ...new Map(allPayments.flat().map((payment) => [payment.id, payment])).values(),
+      ].sort((a, b) => b.created_at.localeCompare(a.created_at)),
       expenses: children
         .flatMap((child, index) => {
           const memberIds = allParents[index].map((parent) => parent.user_id);
           return allExpenses[index].map((expense) => {
-            const payerId = findPayerId(expense, allParents[index]);
             const mine = getShares(expense, memberIds).find(({ id }) => id === userId);
             return {
               expense,
               child,
               currency: perChild[index].currency,
               myPart: expense.amount * (mine?.part ?? 0),
-              // The same rule as on the child's page.
-              paid:
-                !!expense.paid &&
-                (expense.paid_confirmed_by === undefined ||
-                  !payerId ||
-                  expense.paid_confirmed_by === payerId),
+              /** Nobody owes anybody for it any more. */
+              paid: !perChild[index].openExpenses.has(expense.id),
             };
           });
         })
