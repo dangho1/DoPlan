@@ -120,6 +120,8 @@ export function MonthStrip({
   const offset = useRef(firstWeek * ROW_HEIGHT);
   const shown = useRef(monthAt(offset.current).getTime());
   const [settled, setSettled] = useState(shown.current);
+  /** The same month as in the title. */
+  const [bright, setBright] = useState(shown.current);
   const settling = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => {
     if (settling.current) clearTimeout(settling.current);
@@ -140,6 +142,7 @@ export function MonthStrip({
   const show = (month: Date) => {
     if (month.getTime() === shown.current) return;
     shown.current = month.getTime();
+    setBright(shown.current);
     onShowMonth(month);
     if (settling.current) clearTimeout(settling.current);
     settling.current = setTimeout(() => setSettled(shown.current), SETTLE_MS);
@@ -198,6 +201,10 @@ export function MonthStrip({
       const first = formatLocalDateKey(dayInWeek(week, 0));
       const last = formatLocalDateKey(dayInWeek(week, 6));
       const has = (day: string) => day >= first && day <= last;
+      const month = new Date(bright);
+      const hasBright =
+        first <= formatLocalDateKey(new Date(month.getFullYear(), month.getMonth() + 1, 0)) &&
+        last >= formatLocalDateKey(month);
       const touched = !!pickedRange && pickedRange.from <= last && pickedRange.to >= first;
       return (
         <Week
@@ -205,6 +212,7 @@ export function MonthStrip({
           userId={userId}
           childId={childId}
           shownChildIds={shownChildIds}
+          brightMonth={hasBright ? month.getMonth() : null}
           range={touched ? pickedRange : null}
           selectedKey={!pickedRange && has(selectedKey) ? selectedKey : null}
           todayKey={has(todayKey) ? todayKey : null}
@@ -213,7 +221,7 @@ export function MonthStrip({
         />
       );
     },
-    [childId, locale, pickedRange, selectedKey, shownChildIds, tapDay, todayKey, userId],
+    [bright, childId, locale, pickedRange, selectedKey, shownChildIds, tapDay, todayKey, userId],
   );
 
   return (
@@ -255,6 +263,8 @@ interface WeekProps {
   userId: string | undefined;
   childId?: string;
   shownChildIds: readonly string[];
+  /** The month in the title, when any of it is in this week. */
+  brightMonth: number | null;
   /** The picked days, when any of them is in this week. */
   range: OverrideRange | null;
   selectedKey: string | null;
@@ -268,6 +278,7 @@ const Week = memo(function Week({
   userId,
   childId,
   shownChildIds,
+  brightMonth,
   range,
   selectedKey,
   todayKey,
@@ -316,11 +327,8 @@ const Week = memo(function Week({
           flex: 1,
           height: ROW_HEIGHT,
           padding: 2,
-          // Every other month is shaded, with a line where the next one begins.
-          backgroundColor: day.getMonth() % 2 === 0 ? colors.surfaceSunken : "transparent",
-          borderColor: colors.primary,
-          borderTopWidth: day.getDate() <= 7 ? 1.5 : 0,
-          borderLeftWidth: isFirst && weekday > 0 ? 1.5 : 0,
+          // The month in the title stands out from the days around it.
+          opacity: day.getMonth() === brightMonth || isSelected || inRange ? 1 : 0.3,
         }}
       >
         <Pressable
@@ -342,8 +350,7 @@ const Week = memo(function Week({
             backgroundColor: isSelected
               ? colors.primary
               : inRange
-                ? // Strong enough to stand out in a shaded month too.
-                  `${colors.primary}40`
+                ? colors.primarySoft
                 : "transparent",
             borderWidth: isToday && !isSelected ? 1.5 : 0,
             borderColor: colors.primary,
