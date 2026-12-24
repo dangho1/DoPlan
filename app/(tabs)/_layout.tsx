@@ -67,6 +67,24 @@ export default function TabLayout() {
         }}
       />
       <Tabs.Screen
+        name="combined-calendar"
+        options={{
+          title: t("tab.calendar"),
+          tabBarBadge: toAnswer > 0 ? toAnswer : undefined,
+          tabBarBadgeStyle: { backgroundColor: colors.danger, color: "#FFFFFF" },
+          tabBarAccessibilityLabel:
+            toAnswer > 0
+              ? `${t("tab.calendar")}, ${t(
+                  toAnswer === 1 ? "calendar.oneToAnswer" : "calendar.manyToAnswer",
+                  { count: String(toAnswer) },
+                )}`
+              : undefined,
+          tabBarIcon: ({ color, focused }) => (
+            <TabBarIcon name={focused ? "calendar" : "calendar-outline"} color={color} size={24} />
+          ),
+        }}
+      />
+      <Tabs.Screen
         name="friends"
         options={{
           title: t("tab.messages"),
@@ -82,24 +100,6 @@ export default function TabLayout() {
               color={color}
               size={24}
             />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="combined-calendar"
-        options={{
-          title: t("tab.calendar"),
-          tabBarBadge: toAnswer > 0 ? toAnswer : undefined,
-          tabBarBadgeStyle: { backgroundColor: colors.danger, color: "#FFFFFF" },
-          tabBarAccessibilityLabel:
-            toAnswer > 0
-              ? `${t("tab.calendar")}, ${t(
-                  toAnswer === 1 ? "calendar.oneToAnswer" : "calendar.manyToAnswer",
-                  { count: String(toAnswer) },
-                )}`
-              : undefined,
-          tabBarIcon: ({ color, focused }) => (
-            <TabBarIcon name={focused ? "calendar" : "calendar-outline"} color={color} size={24} />
           ),
         }}
       />
