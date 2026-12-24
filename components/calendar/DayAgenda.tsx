@@ -248,17 +248,38 @@ export function DayAgenda({
 
         <View style={{ flex: 1, gap: 2 }}>
           {custody.length > 0 ? (
-            <View>
-              {custody.map((line) => (
-                <AppText
-                  key={line.key}
-                  variant="footnote"
-                  weight="600"
-                  tone={line.mine ? "primary" : "secondary"}
-                >
-                  {line.changed ? t("calendar.handoverDay", { text: line.text }) : line.text}
-                </AppText>
-              ))}
+            <View style={{ gap: 2 }}>
+              {custody.map((line) =>
+                line.changed ? (
+                  // Looks like the handovers that have a time, further down.
+                  <View
+                    key={line.key}
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: spacing.sm,
+                      paddingHorizontal: spacing.sm,
+                      paddingVertical: 6,
+                      borderRadius: radius.sm,
+                      backgroundColor: colors.primarySoft,
+                    }}
+                  >
+                    <Ionicons name="swap-horizontal" size={16} color={colors.primary} />
+                    <AppText variant="footnote" weight="600" tone="primary" style={{ flex: 1 }}>
+                      {t("calendar.handoverDay", { text: line.text })}
+                    </AppText>
+                  </View>
+                ) : (
+                  <AppText
+                    key={line.key}
+                    variant="footnote"
+                    weight="600"
+                    tone={line.mine ? "primary" : "secondary"}
+                  >
+                    {line.text}
+                  </AppText>
+                ),
+              )}
             </View>
           ) : null}
 

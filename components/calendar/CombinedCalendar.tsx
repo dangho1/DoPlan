@@ -187,6 +187,10 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
       .slice(0, MAX_CUSTODY_LANES);
   };
 
+  /** Whether a child changes hands this day, with or without a time set. */
+  const hasHandover = ({ custody, handovers }: ReturnType<typeof getCustodyText>) =>
+    handovers.length > 0 || custody.some((line) => line.changed);
+
   // --- Moving around --------------------------------------------------------
 
   const goToDate = (day: Date) => {
@@ -372,6 +376,8 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
       : formatLocalDateKey(selectedDate) === dateKey;
     const isToday = formatLocalDateKey(new Date()) === dateKey;
     const holiday = getHolidayForDate(day);
+    const custodyText = getCustodyText(day);
+    const isHandover = hasHandover(custodyText);
     const dotChildIds = [
       ...new Set([
         ...getEventsForDate(day).flatMap((event) => event.people.map(({ childId }) => childId)),
@@ -388,7 +394,8 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
           accessibilityLabel={[
             day.toLocaleDateString(locale, { dateStyle: "full" }),
             holiday,
-            ...getCustodyText(day).custody.map((line) => line.text),
+            isHandover ? t("calendar.handover") : null,
+            ...custodyText.custody.map((line) => line.text),
           ].filter(Boolean).join(", ")}
           accessibilityState={{ selected: isSelected || inRange }}
           onPress={() => tapDay(dateKey)}
@@ -429,8 +436,32 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
           </View>
 
           {getBirthdaysForDate(day).length > 0 ? (
-            <View pointerEvents="none" style={{ position: "absolute", top: 11, right: 2 }}>
+            <View pointerEvents="none" style={{ position: "absolute", top: 11, left: 2 }}>
               <AppText style={{ fontSize: 9, lineHeight: 11 }}>🎂</AppText>
+            </View>
+          ) : null}
+
+          {isHandover ? (
+            <View
+              pointerEvents="none"
+              style={{
+                position: "absolute",
+                // Between the stripes and the number, clear of both.
+                right: 1,
+                top: 12,
+                width: 13,
+                height: 13,
+                borderRadius: 7,
+                alignItems: "center",
+                justifyContent: "center",
+                backgroundColor: isSelected ? colors.onPrimary : colors.primary,
+              }}
+            >
+              <Ionicons
+                name="swap-horizontal"
+                size={10}
+                color={isSelected ? colors.primary : colors.onPrimary}
+              />
             </View>
           ) : null}
 
@@ -472,6 +503,9 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
     const cells = getDaysInMonth(selectedDate);
     const weeks = Array.from({ length: 6 }, (_, index) => cells.slice(index * 7, index * 7 + 7))
       .filter((week) => week.some((cell) => cell.isCurrentMonth));
+    const anyHandover = cells.some(
+      (cell) => cell.isCurrentMonth && hasHandover(getCustodyText(cell.date)),
+    );
     const childrenWithYou = [
       ...new Set(
         cells
@@ -518,19 +552,22 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
               </View>
             ))}
           </View>
-          {childrenWithYou.length > 0 ? (
+          {childrenWithYou.length > 0 || anyHandover ? (
             <View
               style={{
                 flexDirection: "row",
                 flexWrap: "wrap",
                 alignItems: "center",
-                gap: spacing.md,
+                columnGap: spacing.md,
+                rowGap: spacing.xs,
                 marginTop: spacing.sm,
               }}
             >
-              <AppText variant="caption" tone="secondary">
-                {t("calendar.withYouLegend")}
-              </AppText>
+              {childrenWithYou.length > 0 ? (
+                <AppText variant="caption" tone="secondary">
+                  {t("calendar.withYouLegend")}
+                </AppText>
+              ) : null}
               {childrenWithYou.map((id) => (
                 <View key={id} style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
                   <View
@@ -546,6 +583,25 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
                   </AppText>
                 </View>
               ))}
+              {anyHandover ? (
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+                  <View
+                    style={{
+                      width: 13,
+                      height: 13,
+                      borderRadius: 7,
+                      alignItems: "center",
+                      justifyContent: "center",
+                      backgroundColor: colors.primary,
+                    }}
+                  >
+                    <Ionicons name="swap-horizontal" size={10} color={colors.onPrimary} />
+                  </View>
+                  <AppText variant="caption" tone="secondary">
+                    {t("calendar.handover")}
+                  </AppText>
+                </View>
+              ) : null}
             </View>
           ) : null}
         </View>
