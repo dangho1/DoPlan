@@ -58,9 +58,6 @@ export default function ChildMenuScreen() {
         onEconomics={() =>
           router.push({ pathname: "/child/economics", params: childRouteParams })
         }
-        onSettings={() =>
-          router.push({ pathname: "/child/child-settings", params: childRouteParams })
-        }
         onEdit={() =>
           router.push({ pathname: "/child/child-settings", params: childRouteParams })
         }
