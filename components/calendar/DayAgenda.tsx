@@ -150,17 +150,17 @@ export function DayAgenda({
           opacity: pressed ? 0.7 : 1,
         })}
       >
-        <View style={{ minWidth: 44 }}>
+        <View style={{ minWidth: 40 }}>
           {isAllDay(event) ? (
-            <AppText variant="footnote" tone="secondary">
+            <AppText variant="caption" tone="secondary">
               {t("calendar.allDay")}
             </AppText>
           ) : (
             <>
-              <AppText variant="footnote" weight="600">
+              <AppText variant="caption" weight="600">
                 {event.startLabel}
               </AppText>
-              <AppText variant="footnote" tone="muted">
+              <AppText variant="caption" tone="muted">
                 {event.endLabel}
               </AppText>
             </>
@@ -168,7 +168,7 @@ export function DayAgenda({
         </View>
         <View style={{ flex: 1 }}>
           <AppText
-            variant="body"
+            variant="callout"
             weight="600"
             numberOfLines={2}
             style={event.isDeclined ? { textDecorationLine: "line-through" } : undefined}
@@ -176,7 +176,7 @@ export function DayAgenda({
             {event.title}
           </AppText>
           {details.length > 0 ? (
-            <AppText variant="footnote" tone="secondary" numberOfLines={1}>
+            <AppText variant="caption" tone="secondary" numberOfLines={1}>
               {details.join(" · ")}
             </AppText>
           ) : null}
@@ -189,7 +189,7 @@ export function DayAgenda({
             />
             {showChildNames ? (
               <AppText
-                variant="footnote"
+                variant="caption"
                 tone="secondary"
                 numberOfLines={1}
                 style={{ flexShrink: 1 }}
@@ -234,12 +234,12 @@ export function DayAgenda({
           })}
         >
           {timeLabel ? (
-            <AppText variant="footnote" weight="600" tone="primary" style={{ minWidth: 44 }}>
+            <AppText variant="caption" weight="600" tone="primary" style={{ minWidth: 40 }}>
               {timeLabel}
             </AppText>
           ) : null}
           <Ionicons name="swap-horizontal" size={16} color={colors.primary} />
-          <AppText variant="callout" weight="600" tone="primary" style={{ flex: 1 }}>
+          <AppText variant="footnote" weight="600" tone="primary" style={{ flex: 1 }}>
             {text}
           </AppText>
           {change ? <Ionicons name="create-outline" size={16} color={colors.primary} /> : null}
@@ -263,9 +263,9 @@ export function DayAgenda({
             })}
           >
             {/* In line with the arrows above. */}
-            {timeLabel ? <View style={{ minWidth: 44 }} /> : null}
+            {timeLabel ? <View style={{ minWidth: 40 }} /> : null}
             <Ionicons name="bag-handle-outline" size={16} color={colors.primary} />
-            <AppText variant="footnote" tone="secondary" style={{ flex: 1 }}>
+            <AppText variant="caption" tone="secondary" style={{ flex: 1 }}>
               {packing.text ? t("packing.bring", { items: packing.text }) : t("packing.add")}
             </AppText>
           </Pressable>
@@ -283,10 +283,8 @@ export function DayAgenda({
           onPress={onOpenDay}
           hitSlop={6}
           style={({ pressed }) => ({
-            minWidth: 48,
-            minHeight: 70,
-            paddingHorizontal: 4,
-            paddingVertical: spacing.xs,
+            width: 44,
+            height: 64,
             alignItems: "center",
             justifyContent: "center",
             borderRadius: radius.sm,
@@ -294,7 +292,7 @@ export function DayAgenda({
           })}
         >
           <AppText
-            variant="footnote"
+            variant="caption"
             tone="secondary"
             style={isToday ? { color: colors.onPrimary } : undefined}
           >
@@ -308,7 +306,7 @@ export function DayAgenda({
           </AppText>
           {/* The months above may have been scrolled to another one. */}
           <AppText
-            variant="footnote"
+            variant="caption"
             tone="secondary"
             style={isToday ? { color: colors.onPrimary } : undefined}
           >
@@ -325,7 +323,7 @@ export function DayAgenda({
                 ) : (
                   <AppText
                     key={line.key}
-                    variant="callout"
+                    variant="footnote"
                     weight="600"
                     tone={line.mine ? "primary" : "secondary"}
                   >
@@ -337,7 +335,7 @@ export function DayAgenda({
           ) : null}
 
           {notes.map((note) => (
-            <AppText key={note} variant="callout" tone="danger">
+            <AppText key={note} variant="footnote" tone="danger">
               {note}
             </AppText>
           ))}
@@ -353,7 +351,7 @@ export function DayAgenda({
                 opacity: pressed ? 0.6 : 1,
               })}
             >
-              <AppText variant="callout" tone="muted">
+              <AppText variant="footnote" tone="muted">
                 {t("home.nothingPlanned")}
               </AppText>
             </Pressable>

@@ -12,7 +12,7 @@ export function EventPeople({ people }: { people: EventPerson[] }) {
       {people.map((person) => (
         <View key={person.rowId} style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
           <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: person.color }} />
-          <AppText variant="footnote" tone="secondary">
+          <AppText variant="caption" tone="secondary">
             {person.name}
           </AppText>
         </View>
