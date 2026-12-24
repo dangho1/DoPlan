@@ -1,6 +1,7 @@
 import { PaymentActions } from "@/components/payments/PaymentActions";
 import { ChangeList } from "@/components/ChangeList";
 import { OfflineBar } from "@/components/OfflineBar";
+import { ChildCalendarSheets } from "@/components/calendar/ChildCalendarSheets";
 import { describeRequestDays } from "@/components/calendar/requestText";
 import { RequestReplySheet, type RequestReply } from "@/components/calendar/RequestReplySheet";
 import {
@@ -110,6 +111,11 @@ export default function InboxScreen() {
   const [reply, setReply] = useState<RequestReply | null>(null);
   // Kept apart from `reply`, so the sheet has its content while it closes.
   const [replyOpen, setReplyOpen] = useState(false);
+
+  /** The proposed schedule being looked at. */
+  const [schedule, setSchedule] = useState<{ key: number; childId: string; date: Date } | null>(
+    null,
+  );
 
   const { answer: answerActivity, isPending: answeringActivity } = useAnswerActivity();
   const { decide, cancel } = useOverrideRequestActions();
@@ -370,10 +376,11 @@ export default function InboxScreen() {
             size="sm"
             style={{ flex: 1 }}
             onPress={() =>
-              router.push({
-                pathname: "/child/calendar",
-                params: { childId: proposal.child_id, open: "custody" },
-              })
+              setSchedule((opened) => ({
+                key: (opened?.key ?? 0) + 1,
+                childId: proposal.child_id,
+                date: new Date(),
+              }))
             }
           />
         ),
@@ -774,6 +781,15 @@ export default function InboxScreen() {
             ],
           )}
           approvers={othersFor(reply.request.childIds)}
+        />
+      ) : null}
+      {schedule ? (
+        <ChildCalendarSheets
+          key={`schedule-${schedule.key}`}
+          child={{ id: schedule.childId, name: childName(schedule.childId) }}
+          childOptions={children}
+          initialDate={schedule.date}
+          mode="custody"
         />
       ) : null}
     </Screen>

@@ -36,7 +36,7 @@ import {
   rangeBetween,
   type OverrideRange,
 } from "@/lib/calendar/overrideRange";
-import React, { useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
+import React, { useCallback, useImperativeHandle, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -45,7 +45,6 @@ interface CombinedCalendarProps {
   childId?: string;
   date?: string;
   /** Opens this for `childId` as soon as the calendar has loaded. */
-  openOnLoad?: ChildCalendarMode;
 }
 
 type ChildRef = { id: string; name: string };
@@ -123,7 +122,7 @@ function DaysOfMonth({
   );
 }
 
-export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: CombinedCalendarProps) {
+export default function CombinedCalendar({ onBack, childId, date }: CombinedCalendarProps) {
   const { colors, spacing, radius } = useTheme();
   const { language, t } = useLanguage();
   const locale = language === "sv" ? "sv-SE" : "en-GB";
@@ -288,14 +287,6 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
       personal: pickedPersonal && visibleChildren.length === 0,
       date: day,
     });
-
-  const [openOnLoadHandled, setOpenOnLoadHandled] = useState(false);
-  useEffect(() => {
-    if (!openOnLoad || isKid || openOnLoadHandled || children.length !== 1) return;
-    setOpenOnLoadHandled(true);
-    openAction(openOnLoad, { child: children[0] });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [children, openOnLoad, openOnLoadHandled]);
 
   // --- Rendering ------------------------------------------------------------
 

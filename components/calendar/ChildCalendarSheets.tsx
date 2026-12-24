@@ -239,9 +239,9 @@ interface ChildCalendarSheetsProps {
 
 /**
  * Everything you can do in one child's calendar: the event forms, the day view
- * and the custody schedule. It draws only modals, so it opens on top of the
- * calendar the user is already looking at and closing it, or saving from it,
- * never navigates.
+ * and the custody schedule. It draws only modals, so it opens on top of the page
+ * the user is already looking at and closing it, or saving from it, never
+ * navigates.
  */
 export function ChildCalendarSheets({
   child: initialChild,
@@ -529,6 +529,9 @@ export function ChildCalendarSheets({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialModeHandled, loading, mode, parents.length, personal]);
+
+  // The sheet comes up at once, and says so while it loads.
+  const custodyLoading = mode === "custody" && !initialModeHandled;
 
   // What the form showed last, kept on screen (dimmed) while another child
   // loads, so the sheet does not shrink and grow on every choice.
@@ -4254,11 +4257,15 @@ export function ChildCalendarSheets({
 
       {/* Custody Schedule Modal */}
       <Sheet
-        visible={custodyModalVisible}
-        onClose={closeCustodyModal}
+        visible={custodyModalVisible || custodyLoading}
+        // As tall while it loads, so nothing jumps.
+        tall
+        onClose={custodyLoading ? () => setInitialModeHandled(true) : closeCustodyModal}
         title={`${translate("calendar.custodyTitle")} · ${resolvedChildName}`}
         subtitle={
-          parents.length === 0
+          custodyLoading
+            ? undefined
+            : parents.length === 0
             ? translate("calendar.noGuardians")
             : parents.length > 1
               ? translate("calendar.proposalsInfo")
@@ -4266,7 +4273,8 @@ export function ChildCalendarSheets({
         }
         footer={
           // Somebody waits for an answer, and this button does not give it.
-          custodyChangeRequests.length > 0 && !hasUnsavedCustodyChanges() ? undefined : (
+          custodyLoading ||
+          (custodyChangeRequests.length > 0 && !hasUnsavedCustodyChanges()) ? undefined : (
             <Button
               label={
                 parents.length > 1
@@ -4279,7 +4287,7 @@ export function ChildCalendarSheets({
         }
       >
 
-            {ownPendingProposal && custodyChangeRequests.length === 0 ? (
+            {!custodyLoading && ownPendingProposal && custodyChangeRequests.length === 0 ? (
               <View
                 style={[
                   styles.changeRequestPanel,
@@ -4303,7 +4311,7 @@ export function ChildCalendarSheets({
               </View>
             ) : null}
 
-            {ownProposalAnswer && !ownPendingProposal && custodyChangeRequests.length === 0 ? (
+            {!custodyLoading && ownProposalAnswer && !ownPendingProposal && custodyChangeRequests.length === 0 ? (
               <View
                 accessible
                 style={{
@@ -4347,7 +4355,7 @@ export function ChildCalendarSheets({
               </View>
             ) : null}
 
-            {custodyChangeRequests.map((request) => (
+            {(custodyLoading ? [] : custodyChangeRequests).map((request) => (
               <View
                 key={request.id}
                 style={{
@@ -4394,7 +4402,9 @@ export function ChildCalendarSheets({
               </View>
             ))}
 
-            {parents.length === 0 ? (
+            {custodyLoading ? (
+              <ActivityIndicator color={colors.primary} style={{ marginTop: spacing.xl }} />
+            ) : parents.length === 0 ? (
               <View style={styles.emptyState}>
                 <Text
                   style={[

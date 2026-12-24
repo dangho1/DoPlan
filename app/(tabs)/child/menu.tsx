@@ -1,4 +1,5 @@
 import ChildMenu from "@/components/ChildMenu";
+import { ChildCalendarSheets } from "@/components/calendar/ChildCalendarSheets";
 import { CopyFromChildSheet } from "@/components/CopyFromChildSheet";
 import { useChild, useChildren } from "@/hooks/queries/useChildren";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
@@ -28,6 +29,8 @@ export default function ChildMenuScreen() {
   const { data: user } = useCurrentUser();
   const { data: children = [] } = useChildren(user?.id);
   const [copying, setCopying] = useState(false);
+  /** Counts up, so the schedule opens afresh every time. */
+  const [custody, setCustody] = useState<{ key: number; date: Date } | null>(null);
 
   const fallbackChild: Child = {
     id: childId,
@@ -70,12 +73,18 @@ export default function ChildMenuScreen() {
           router.push({ pathname: "/child/contacts", params: childRouteParams })
         }
         onCustody={() =>
-          router.push({
-            pathname: "/child/calendar",
-            params: { ...childRouteParams, open: "custody" },
-          })
+          setCustody((opened) => ({ key: (opened?.key ?? 0) + 1, date: new Date() }))
         }
       />
+      {custody ? (
+        <ChildCalendarSheets
+          key={custody.key}
+          child={child}
+          childOptions={children.length > 0 ? children : [child]}
+          initialDate={custody.date}
+          mode="custody"
+        />
+      ) : null}
       <CopyFromChildSheet
         visible={copying}
         onClose={() => setCopying(false)}
