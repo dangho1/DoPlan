@@ -1,4 +1,5 @@
 import type { AgendaEvent, HandoverLine } from "@/components/calendar/DayAgenda";
+import { useDayActions } from "@/components/calendar/useDayActions";
 import { EMPTY_CALENDAR, useFamilyCalendar } from "@/hooks/queries/useFamilyCalendar";
 import { useWithPhoneEvents } from "@/hooks/queries/usePhoneCalendar";
 import { useWithWaiting } from "@/hooks/queries/useOutbox";
@@ -9,11 +10,13 @@ import { formatLocalDateKey } from "@/lib/calendar/utils";
 import { getLocale, useLanguage } from "@/lib/i18n";
 import { Ionicons } from "@expo/vector-icons";
 import React from "react";
-import { View } from "react-native";
+import { Pressable, View } from "react-native";
 import { AppText, Card } from "./ui";
 
 /** Today, tomorrow and then up to a week from today. */
 const DAYS_AHEAD = 7;
+
+type DayActions = Pick<ReturnType<typeof useDayActions>, "changeDay" | "openEvent">;
 
 /**
  * “Today across the family” (DOP-117), what to prepare for tomorrow (DOP-184)
@@ -28,6 +31,7 @@ export function TodaySummary({
   children?: React.ReactNode;
 }) {
   const { t } = useLanguage();
+  const { sheets, ...actions } = useDayActions(userId);
   const today = new Date();
   const days = Array.from(
     { length: DAYS_AHEAD },
@@ -36,10 +40,17 @@ export function TodaySummary({
 
   return (
     <>
-      <DaySummary title={t("home.today")} date={days[0]} userId={userId} />
+      <DaySummary title={t("home.today")} date={days[0]} userId={userId} actions={actions} />
       {children}
-      <DaySummary title={t("date.tomorrow")} date={days[1]} userId={userId} tomorrow />
-      <ComingDays dates={days.slice(2)} userId={userId} />
+      <DaySummary
+        title={t("date.tomorrow")}
+        date={days[1]}
+        userId={userId}
+        actions={actions}
+        tomorrow
+      />
+      <ComingDays dates={days.slice(2)} userId={userId} actions={actions} />
+      {sheets}
     </>
   );
 }
@@ -57,11 +68,13 @@ function DaySummary({
   title,
   date,
   userId,
+  actions,
   tomorrow = false,
 }: {
   title: string;
   date: Date;
   userId: string | undefined;
+  actions: DayActions;
   /** Leaves out children with nothing on, to keep the card short. You always show. */
   tomorrow?: boolean;
 }) {
@@ -99,9 +112,12 @@ function DaySummary({
         }}
       >
         <AppText variant="subhead">{title}</AppText>
-        <AppText variant="caption" tone="secondary">
-          {longDate(date)}
-        </AppText>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
+          <AppText variant="caption" tone="secondary">
+            {longDate(date)}
+          </AppText>
+          <ChangeDay date={date} onPress={actions.changeDay} />
+        </View>
       </View>
 
       <Notes notes={notes} />
@@ -128,7 +144,11 @@ function DaySummary({
                 text={line.changed ? t("calendar.handoverDay", { text: line.text }) : line.text}
               />
             ))}
-            <DayInOrder events={person.events} handovers={person.handovers} />
+            <DayInOrder
+              events={person.events}
+              handovers={person.handovers}
+              onOpenEvent={(event) => actions.openEvent(date, event)}
+            />
           </View>
         </View>
       ))}
@@ -136,7 +156,15 @@ function DaySummary({
   );
 }
 
-function ComingDays({ dates, userId }: { dates: Date[]; userId: string | undefined }) {
+function ComingDays({
+  dates,
+  userId,
+  actions,
+}: {
+  dates: Date[];
+  userId: string | undefined;
+  actions: DayActions;
+}) {
   const { colors, spacing } = useTheme();
   const { t } = useLanguage();
   // The days can fall in two months, and each month is loaded on its own.
@@ -173,12 +201,19 @@ function ComingDays({ dates, userId }: { dates: Date[]; userId: string | undefin
             borderTopColor: colors.line,
           }}
         >
-          <AppText variant="callout" weight="600" style={{ textTransform: "capitalize" }}>
-            {day.date.toLocaleDateString(getLocale(), { weekday: "long" })}{" "}
-            <AppText variant="caption" tone="secondary" style={{ textTransform: "none" }}>
-              {day.date.toLocaleDateString(getLocale(), { day: "numeric", month: "long" })}
+          <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
+            <AppText
+              variant="callout"
+              weight="600"
+              style={{ flex: 1, textTransform: "capitalize" }}
+            >
+              {day.date.toLocaleDateString(getLocale(), { weekday: "long" })}{" "}
+              <AppText variant="caption" tone="secondary" style={{ textTransform: "none" }}>
+                {day.date.toLocaleDateString(getLocale(), { day: "numeric", month: "long" })}
+              </AppText>
             </AppText>
-          </AppText>
+            <ChangeDay date={day.date} onPress={actions.changeDay} />
+          </View>
           <Notes notes={day.notes} />
           {day.changes.map((line) => (
             <IconLine
@@ -187,7 +222,12 @@ function ComingDays({ dates, userId }: { dates: Date[]; userId: string | undefin
               text={t("calendar.handoverDay", { text: line.text })}
             />
           ))}
-          <DayInOrder events={day.events} handovers={day.handovers} showName />
+          <DayInOrder
+            events={day.events}
+            handovers={day.handovers}
+            onOpenEvent={(event) => actions.openEvent(day.date, event)}
+            showName
+          />
         </View>
       ))}
     </Card>
@@ -197,20 +237,46 @@ function ComingDays({ dates, userId }: { dates: Date[]; userId: string | undefin
 const isAllDay = (event: AgendaEvent) =>
   event.startLabel === "00:00" && event.endLabel === "23:59";
 
+/** Small on purpose: every day has one. The touch area is larger than the icon. */
+function ChangeDay({ date, onPress }: { date: Date; onPress: (date: Date) => void }) {
+  const { colors } = useTheme();
+  const { t } = useLanguage();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={t("home.changeDay", { date: longDate(date) })}
+      hitSlop={14}
+      onPress={() => onPress(date)}
+      style={({ pressed }) => ({ opacity: pressed ? 0.5 : 1 })}
+    >
+      <Ionicons name="create-outline" size={17} color={colors.primary} />
+    </Pressable>
+  );
+}
+
 /** Events and handovers by the clock, all-day events first, like the calendar. */
 function DayInOrder({
   events,
   handovers,
+  onOpenEvent,
   showName,
 }: {
   events: AgendaEvent[];
   handovers: HandoverLine[];
+  onOpenEvent: (event: AgendaEvent) => void;
   showName?: boolean;
 }) {
   return [
     ...events.map((event) => ({
       sort: isAllDay(event) ? "" : event.startLabel,
-      node: <EventLine key={event.id} event={event} showName={showName} />,
+      node: (
+        <EventLine
+          key={event.id}
+          event={event}
+          onPress={() => onOpenEvent(event)}
+          showName={showName}
+        />
+      ),
     })),
     ...handovers.map((handover) => ({
       sort: handover.timeLabel,
@@ -259,7 +325,15 @@ function IconLine({ icon, text }: { icon: "home-outline" | "swap-horizontal"; te
   );
 }
 
-function EventLine({ event, showName = false }: { event: AgendaEvent; showName?: boolean }) {
+function EventLine({
+  event,
+  onPress,
+  showName = false,
+}: {
+  event: AgendaEvent;
+  onPress: () => void;
+  showName?: boolean;
+}) {
   const { t } = useLanguage();
   const status = event.isWaiting
     ? t("offline.waitingShort")
@@ -270,7 +344,17 @@ function EventLine({ event, showName = false }: { event: AgendaEvent; showName?:
       : null;
 
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+    <Pressable
+      accessibilityRole="button"
+      onPress={onPress}
+      hitSlop={{ top: 2, bottom: 2 }}
+      style={({ pressed }) => ({
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 6,
+        opacity: pressed ? 0.5 : 1,
+      })}
+    >
       <AppText variant="footnote" tone="secondary">
         {isAllDay(event) ? t("calendar.allDay") : `${event.startLabel}–${event.endLabel}`}
       </AppText>
@@ -294,6 +378,6 @@ function EventLine({ event, showName = false }: { event: AgendaEvent; showName?:
           </AppText>
         </>
       ) : null}
-    </View>
+    </Pressable>
   );
 }

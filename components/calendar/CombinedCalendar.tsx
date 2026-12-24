@@ -4,14 +4,15 @@ import {
   type ChildCalendarMode,
 } from "@/components/calendar/ChildCalendarSheets";
 import { PickedDaysBar } from "@/components/calendar/PickedDaysBar";
+import { useOpenOutsideEvent } from "@/components/calendar/useDayActions";
 import { DayAgenda, type AgendaEvent } from "@/components/calendar/DayAgenda";
 import { TodoRows } from "@/components/todos/TodoRows";
 import { MonthPicker } from "./MonthPicker";
 import { AppText, Button, Chip, EmptyState, Field, IconButton, ScreenHeader, Sheet } from "@/components/ui";
 import { EMPTY_CALENDAR, useFamilyCalendar } from "@/hooks/queries/useFamilyCalendar";
-import { useOpenPhoneEvent, useWithPhoneEvents } from "@/hooks/queries/usePhoneCalendar";
+import { useWithPhoneEvents } from "@/hooks/queries/usePhoneCalendar";
 import { useIsOffline } from "@/lib/network";
-import { askAboutWaitingRow, useWithWaiting } from "@/hooks/queries/useOutbox";
+import { useWithWaiting } from "@/hooks/queries/useOutbox";
 import { useTodos } from "@/hooks/queries/useTodos";
 import { useFamilySearch } from "@/hooks/queries/useTodayFamily";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
@@ -41,7 +42,7 @@ import {
   type OverrideRange,
 } from "@/lib/calendar/overrideRange";
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Alert, PanResponder, Pressable, ScrollView, View } from "react-native";
+import { ActivityIndicator, PanResponder, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 interface CombinedCalendarProps {
@@ -128,7 +129,7 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
   const calendar = useFamilyCalendar(user?.id, childId, selectedDate);
   // One child's calendar shows only that child, but its forms offer them all.
   const { data: allChildren } = useChildren(user?.id);
-  const openPhoneEvent = useOpenPhoneEvent();
+  const openOutside = useOpenOutsideEvent();
   const withWaiting = useWithWaiting(calendar.data ?? EMPTY_CALENDAR, childId);
   const data = useWithPhoneEvents(withWaiting, user?.id, selectedDate, !childId);
   const { children } = data;
@@ -341,17 +342,7 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
         notes={getNotesForDate(day)}
         onOpenDay={() => selectAction("day", day)}
         onOpenEvent={(event) => {
-          if (event.isWaiting) {
-            askAboutWaitingRow(event.source.recurringActivityId ?? event.id, event.title);
-            return;
-          }
-          // It is not ours to change, so the phone's calendar shows it.
-          if (event.source.phone_event_id) {
-            openPhoneEvent(event.source.phone_event_id, event.source.start_time).catch(() =>
-              Alert.alert(t("phoneCalendar.failed"), t("common.tryAgain")),
-            );
-            return;
-          }
+          if (openOutside(event)) return;
           openAction("event", {
             child:
               event.childId === PERSONAL_ID
