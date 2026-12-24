@@ -8,6 +8,7 @@ import {
   planTodoMove,
   planTodoReminders,
   suggestStart,
+  todosForDay,
   visibleToOf,
   type Holder,
   type Todo,
@@ -65,6 +66,19 @@ describe("the list", () => {
     assert.deepEqual(groups.now.map(({ id }) => id), ["late", "now", "early"]);
     assert.deepEqual(groups.later.map(({ id }) => id), ["later"]);
     assert.deepEqual(groups.done.map(({ id }) => id), ["done"]);
+  });
+
+  test("puts each on the day it is due, and what is late on today", () => {
+    const todos = [
+      todo({ id: "tomorrow", due_date: "2026-12-24" }),
+      todo({ id: "today", due_date: "2026-12-23" }),
+      todo({ id: "late", due_date: "2026-12-20" }),
+      todo({ id: "done", due_date: "2026-12-23", status: "done" }),
+    ];
+    const on = (day: string) => todosForDay(todos, day, "2026-12-23").map(({ id }) => id);
+    assert.deepEqual(on("2026-12-23"), ["late", "today"]);
+    assert.deepEqual(on("2026-12-24"), ["tomorrow"]);
+    assert.deepEqual(on("2026-12-25"), []);
   });
 });
 

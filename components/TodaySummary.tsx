@@ -1,12 +1,18 @@
 import type { AgendaEvent, HandoverLine } from "@/components/calendar/DayAgenda";
 import { useDayActions } from "@/components/calendar/useDayActions";
+import { TodoCard } from "@/components/todos/TodoCard";
+import { TodoRows } from "@/components/todos/TodoRows";
+import { useChildren } from "@/hooks/queries/useChildren";
+import { useTodos } from "@/hooks/queries/useTodos";
 import { useFamilyDays } from "@/hooks/useFamilyDays";
 import { useTheme } from "@/hooks/useTheme";
 import { isAllDay } from "@/lib/calendar/eventDays";
 import { PERSONAL_ID } from "@/lib/calendar/personal";
 import { formatLocalDateKey } from "@/lib/calendar/utils";
 import { getLocale, useLanguage } from "@/lib/i18n";
+import { todosForDay, type Todo } from "@/lib/todos";
 import { Ionicons } from "@expo/vector-icons";
+import { useRouter } from "expo-router";
 import React from "react";
 import { Pressable, View } from "react-native";
 import { AppText, Card } from "./ui";
@@ -18,36 +24,48 @@ type DayActions = Pick<ReturnType<typeof useDayActions>, "openDay" | "openEvent"
 
 /**
  * “Today across the family” (DOP-117), what to prepare for tomorrow (DOP-184)
- * and the days after that. It shows what the calendar shows for those days.
+ * and the days after that. It shows what the calendar shows for those days, and
+ * each to-do on the day it has to be done.
  */
-export function TodaySummary({
-  userId,
-  children,
-}: {
-  userId: string | undefined;
-  /** Shown between today and tomorrow. */
-  children?: React.ReactNode;
-}) {
+export function TodaySummary({ userId }: { userId: string | undefined }) {
   const { t } = useLanguage();
   const { sheets, ...actions } = useDayActions(userId);
+  const { data: children } = useChildren(userId);
+  const { todos, unavailable } = useTodos(userId);
   const today = new Date();
+  const dueOn = (date: Date) =>
+    todosForDay(todos, formatLocalDateKey(date), formatLocalDateKey(today));
   const days = Array.from(
     { length: DAYS_AHEAD },
     (_, index) => new Date(today.getFullYear(), today.getMonth(), today.getDate() + index),
   );
 
+  // The days are about the children: without any there is only the list.
+  if (children?.length === 0) return <TodoCard userId={userId} />;
+
   return (
     <>
-      <DaySummary title={t("home.today")} date={days[0]} userId={userId} actions={actions} />
-      {children}
+      <DaySummary
+        title={t("home.today")}
+        date={days[0]}
+        userId={userId}
+        actions={actions}
+        todos={dueOn(days[0])}
+        footer={
+          unavailable ? null : (
+            <AllTodos count={todos.filter(({ status }) => status !== "done").length} />
+          )
+        }
+      />
       <DaySummary
         title={t("date.tomorrow")}
         date={days[1]}
         userId={userId}
         actions={actions}
+        todos={dueOn(days[1])}
         tomorrow
       />
-      <ComingDays dates={days.slice(2)} userId={userId} actions={actions} />
+      <ComingDays dates={days.slice(2)} userId={userId} actions={actions} dueOn={dueOn} />
       {sheets}
     </>
   );
@@ -61,16 +79,20 @@ function DaySummary({
   date,
   userId,
   actions,
+  todos,
+  footer,
   tomorrow = false,
 }: {
   title: string;
   date: Date;
   userId: string | undefined;
   actions: DayActions;
+  todos: Todo[];
+  footer?: React.ReactNode;
   /** Leaves out children with nothing on, to keep the card short. You always show. */
   tomorrow?: boolean;
 }) {
-  const { spacing } = useTheme();
+  const { colors, spacing } = useTheme();
   const { t } = useLanguage();
   const { children, childColorMap, getEventsForDate, getCustodyText, getNotesForDate } =
     useFamilyDays(userId, date);
@@ -144,7 +166,46 @@ function DaySummary({
           </View>
         </View>
       ))}
+
+      {todos.length > 0 || footer ? (
+        <View
+          style={{
+            marginTop: spacing.sm,
+            paddingTop: spacing.sm,
+            borderTopWidth: 1,
+            borderTopColor: colors.line,
+          }}
+        >
+          <TodoRows todos={todos} underDay={formatLocalDateKey(date)} />
+          {footer}
+        </View>
+      ) : null}
     </Card>
+  );
+}
+
+/** The way to the whole list, with what is due later and what is done. */
+function AllTodos({ count }: { count: number }) {
+  const { colors, spacing } = useTheme();
+  const { t } = useLanguage();
+  const router = useRouter();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={() => router.push("/todos")}
+      style={({ pressed }) => ({
+        flexDirection: "row",
+        alignItems: "center",
+        gap: spacing.sm,
+        minHeight: 40,
+        opacity: pressed ? 0.6 : 1,
+      })}
+    >
+      <AppText variant="footnote" weight="600" tone="primary" style={{ flex: 1 }}>
+        {count > 0 ? t("home.allTodos", { count: String(count) }) : t("todo.title")}
+      </AppText>
+      <Ionicons name="chevron-forward" size={16} color={colors.primary} />
+    </Pressable>
   );
 }
 
@@ -152,10 +213,12 @@ function ComingDays({
   dates,
   userId,
   actions,
+  dueOn,
 }: {
   dates: Date[];
   userId: string | undefined;
   actions: DayActions;
+  dueOn: (date: Date) => Todo[];
 }) {
   const { colors, spacing } = useTheme();
   const { t } = useLanguage();
@@ -173,11 +236,17 @@ function ComingDays({
         // Who has the children is news on the day it changes.
         changes: custody.filter((line) => line.changed),
         handovers,
+        todos: dueOn(date),
       };
     })
     .filter(
       (day) =>
-        day.events.length + day.notes.length + day.changes.length + day.handovers.length > 0,
+        day.events.length +
+          day.notes.length +
+          day.changes.length +
+          day.handovers.length +
+          day.todos.length >
+        0,
     );
   if (days.length === 0) return null;
 
@@ -220,6 +289,7 @@ function ComingDays({
             onOpenEvent={(event) => actions.openEvent(day.date, event)}
             showName
           />
+          <TodoRows todos={day.todos} underDay={formatLocalDateKey(day.date)} />
         </View>
       ))}
     </Card>

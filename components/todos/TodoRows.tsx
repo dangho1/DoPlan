@@ -18,10 +18,13 @@ import { TodoSheet } from "./TodoSheet";
 export function TodoRows({
   todos,
   framed = false,
+  underDay,
 }: {
   todos: readonly Todo[];
   /** Draws each in a box, like the events of a day. */
   framed?: boolean;
+  /** Listed under this day: no need to say when it is due, or to begin it. */
+  underDay?: string;
 }) {
   const { t } = useLanguage();
   const { colors, radius, spacing } = useTheme();
@@ -85,7 +88,7 @@ export function TodoRows({
           <View
             key={todo.id}
             style={[
-              { flexDirection: "row", alignItems: "center", gap: spacing.sm, minHeight: 52 },
+              { flexDirection: "row", alignItems: "center", gap: spacing.sm, minHeight: underDay ? 44 : 52 },
               framed && {
                 paddingHorizontal: spacing.sm,
                 borderRadius: radius.md,
@@ -119,7 +122,7 @@ export function TodoRows({
               }
               style={({ pressed }) => ({
                 flex: 1,
-                paddingVertical: spacing.sm,
+                paddingVertical: underDay ? 4 : spacing.sm,
                 opacity: pressed ? 0.6 : 1,
               })}
             >
@@ -146,8 +149,8 @@ export function TodoRows({
                 />
                 <AppText variant="caption" tone="secondary" numberOfLines={2} style={{ flexShrink: 1 }}>
                   {todo.child_id === null ? t("personal.me") : child?.name.trim()}
-                  {" · "}
-                  {done ? (
+                  {todo.due_date === underDay ? "" : " · "}
+                  {todo.due_date === underDay ? null : done ? (
                     todo.child_id === null ? t("todo.done") : t("todo.doneBy", { name: byName(todo) })
                   ) : (
                     <AppText
@@ -166,7 +169,7 @@ export function TodoRows({
                 </AppText>
               </View>
             </Pressable>
-            {!done && !todo.waiting ? (
+            {!done && !todo.waiting && !underDay ? (
               <Button
                 label={t(todo.status === "started" ? "todo.started" : "todo.begin")}
                 icon={todo.status === "started" ? "checkmark" : undefined}

@@ -70,6 +70,16 @@ export const suggestStart = (due: string, today: string): string => {
 const byDue = (a: Todo, b: Todo) =>
   a.due_date.localeCompare(b.due_date) || a.title.localeCompare(b.title);
 
+/** What has to be done on a day. Today also has what is late. */
+export const todosForDay = (todos: readonly Todo[], day: string, today: string) =>
+  todos
+    .filter(
+      (todo) =>
+        todo.status !== "done" &&
+        (todo.due_date === day || (day === today && todo.due_date < today)),
+    )
+    .sort(byDue);
+
 /** What to work on now, what comes later and what is done. */
 export const groupTodos = (todos: readonly Todo[], today: string) => {
   const left = todos.filter((todo) => todo.status !== "done").sort(byDue);

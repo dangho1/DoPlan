@@ -29,7 +29,6 @@ import { OfflineBar } from "../../components/OfflineBar";
 import { NotificationBell } from "../../components/NotificationBell";
 import { PhoneCalendarPrompt } from "../../components/PhoneCalendarPrompt";
 import { RestOfTimePrompt } from "../../components/RestOfTimePrompt";
-import { TodoCard } from "@/components/todos/TodoCard";
 import { TodaySummary } from "../../components/TodaySummary";
 import { useFamilySearch } from "@/hooks/queries/useTodayFamily";
 
@@ -135,9 +134,7 @@ export default function HomeScreen() {
 
         {children.length > 0 ? <PhoneCalendarPrompt userId={userId} /> : null}
 
-        <TodaySummary userId={userId}>
-          <TodoCard userId={userId} />
-        </TodaySummary>
+        <TodaySummary userId={userId} />
 
         <MyChildren userId={userId} onlyWhenEmpty />
       </ScrollView>
