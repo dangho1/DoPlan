@@ -7,20 +7,29 @@ import React from "react";
 import { Pressable, View } from "react-native";
 import { AppText } from "./ui";
 
-/** What was added to a child's list without internet, above the list itself. */
+/** What was added to a list of one or more children without internet, above the list itself. */
 export function WaitingRows({
   table,
   childId,
+  childIds = childId ? [childId] : [],
   loaded,
 }: {
   table: OutboxTable;
-  childId: string | undefined;
+  childId?: string;
+  childIds?: string[];
   loaded: readonly { id: string }[];
 }) {
   const { t } = useLanguage();
   const { colors, radius, spacing } = useTheme();
   const rows = useWaitingRows(table).filter(
-    ({ row }) => row.child_id === childId && !loaded.some(({ id }) => id === row.id),
+    ({ row }, index, all) =>
+      childIds.includes(row.child_id as string) &&
+      !loaded.some(({ id }) => id === row.id) &&
+      // Written once for several children: one line is enough.
+      all.findIndex(
+        (other) =>
+          other.item.id === all[index].item.id && childIds.includes(other.row.child_id as string),
+      ) === index,
   );
 
   return rows.map(({ row, item }) => (

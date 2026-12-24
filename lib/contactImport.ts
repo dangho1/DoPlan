@@ -78,7 +78,7 @@ export function fromPhoneCard(card: PhoneCard): PhoneContact | null {
 }
 
 /** 0705551234 and +46 70 555 12 34 are the same number. */
-function sameNumber(a: string, b: string): boolean {
+export function sameNumber(a: string, b: string): boolean {
   const [x, y] = [a, b].map((value) =>
     value.replace(/\D/g, "").replace(/^00/, "").replace(/^0/, ""),
   );

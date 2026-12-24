@@ -169,7 +169,7 @@ export function MyChildren({
   onlyWhenEmpty?: boolean;
 }) {
   const router = useRouter();
-  const { colors, spacing } = useTheme();
+  const { colors, radius, spacing } = useTheme();
   const { t } = useLanguage();
   const offline = useIsOffline();
   const {
@@ -315,6 +315,33 @@ export function MyChildren({
                 }
               />
             ))}
+
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${t("contacts.title")}. ${t("contacts.allCaption")}`}
+              onPress={() => router.push("/contacts")}
+              style={({ pressed }) => ({
+                flexDirection: "row",
+                alignItems: "center",
+                gap: spacing.md,
+                padding: spacing.lg,
+                marginBottom: spacing.md,
+                borderRadius: radius.lg,
+                borderWidth: 1,
+                borderColor: colors.line,
+                backgroundColor: colors.surface,
+                opacity: pressed ? 0.9 : 1,
+              })}
+            >
+              <Ionicons name="people-outline" size={24} color={colors.primary} />
+              <View style={{ flex: 1 }}>
+                <AppText variant="subhead">{t("contacts.title")}</AppText>
+                <AppText variant="footnote" tone="secondary">
+                  {t("contacts.allCaption")}
+                </AppText>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={colors.inkTertiary} />
+            </Pressable>
 
             <Button
               label={t("home.addAnother")}
