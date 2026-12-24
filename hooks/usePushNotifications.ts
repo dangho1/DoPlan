@@ -48,6 +48,9 @@ function openTarget(target: PushTarget) {
         });
       }
       break;
+    case "todos":
+      router.push("/todos");
+      break;
     case "home":
     default:
       router.push("/(tabs)");

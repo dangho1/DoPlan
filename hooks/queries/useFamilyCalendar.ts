@@ -3,7 +3,8 @@ import type { CustodyOverride, DayTimeRange, WeekPattern } from '@/lib/calendar/
 import type { OccurrenceExceptionRow } from '@/lib/calendar/exceptions'
 import { fetchOccurrenceExceptions } from '@/lib/calendar/exceptionsApi'
 import { formatLocalDateKey, getDaysInMonth, getShiftedDate } from '@/lib/calendar/utils'
-import { useQuery } from '@tanstack/react-query'
+import { PERSONAL_ID } from '@/lib/calendar/personal'
+import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query'
 
 export type FamilyChild = {
   id: string
@@ -14,6 +15,7 @@ export type FamilyChild = {
 
 export type FamilyCalendarEvent = {
   id: string
+  /** `PERSONAL_ID` for your own activities. */
   child_id: string
   user_id: string | null
   approval_status: string
@@ -22,6 +24,10 @@ export type FamilyCalendarEvent = {
   end_time: string
   location?: string | null
   notes?: string | null
+  /** Set when it comes from the phone's own calendar and is on no server. */
+  phone_event_id?: string
+  /** Added without internet and not sent yet. */
+  waiting?: boolean
 }
 
 export type FamilyRecurringActivity = {
@@ -37,6 +43,8 @@ export type FamilyRecurringActivity = {
   end_time: string
   color?: string | null
   location?: string | null
+  /** Added without internet and not sent yet. */
+  waiting?: boolean
 }
 
 export type FamilyCustodySchedule = {
@@ -87,15 +95,25 @@ const isMissingWeekPatternColumnError = (error: unknown) => {
  * single child when `childId` is set), their events, weekly activities,
  * custody schedules and the guardians behind those schedules.
  */
-export function useFamilyCalendar(
+export const familyCalendarKey = (
   userId: string | undefined,
   childId: string | undefined,
   month: Date,
-) {
-  const monthKey = `${month.getFullYear()}-${month.getMonth()}`
+) => [
+  'familyCalendar',
+  userId,
+  childId ?? 'all',
+  `${month.getFullYear()}-${month.getMonth()}`,
+  'guardianColors',
+]
 
-  return useQuery({
-    queryKey: ['familyCalendar', userId, childId ?? 'all', monthKey, 'guardianColors'],
+export const familyCalendarQuery = (
+  userId: string | undefined,
+  childId: string | undefined,
+  month: Date,
+) =>
+  queryOptions({
+    queryKey: familyCalendarKey(userId, childId, month),
     enabled: !!userId,
     staleTime: 60 * 1000,
     queryFn: async (): Promise<FamilyCalendarData> => {
@@ -130,8 +148,15 @@ export function useFamilyCalendar(
         supabase
           .from('calendar_events')
           .select("*")
-          .in('child_id', childIds)
-          .gte('start_time', firstDay.toISOString())
+          // The whole family's calendar has your own activities too.
+          .or(
+            [
+              `child_id.in.(${childIds.join(',')})`,
+              ...(childId ? [] : [`and(child_id.is.null,user_id.eq.${userId!})`]),
+            ].join(','),
+          )
+          // An event may have started before the first day shown.
+          .gte('end_time', firstDay.toISOString())
           .lt('start_time', endExclusive.toISOString()),
         supabase
           .from('recurring_activities')
@@ -217,9 +242,10 @@ export function useFamilyCalendar(
 
       return {
         children,
-        events: (eventsRes.data ?? []).filter(
-          (event): event is typeof event & FamilyCalendarEvent =>
-            event.child_id !== null && event.activity_name !== null,
+        events: (eventsRes.data ?? []).flatMap((event) =>
+          event.activity_name === null
+            ? []
+            : [{ ...event, activity_name: event.activity_name, child_id: event.child_id ?? PERSONAL_ID }],
         ),
         recurringActivities: recurringRes.data ?? [],
         exceptions,
@@ -227,6 +253,37 @@ export function useFamilyCalendar(
         custodySchedules,
         guardians,
       }
+    },
+  })
+
+const onlyChild = (data: FamilyCalendarData, childId: string): FamilyCalendarData => {
+  const own = <T extends { child_id: string }>(rows: T[]) =>
+    rows.filter((row) => row.child_id === childId)
+  return {
+    ...data,
+    children: data.children.filter((child) => child.id === childId),
+    events: own(data.events),
+    recurringActivities: own(data.recurringActivities),
+    overrides: own(data.overrides),
+    custodySchedules: own(data.custodySchedules),
+  }
+}
+
+export function useFamilyCalendar(
+  userId: string | undefined,
+  childId: string | undefined,
+  month: Date,
+) {
+  const queryClient = useQueryClient()
+  return useQuery({
+    ...familyCalendarQuery(userId, childId, month),
+    // The whole family's month has it all, and is what is saved for offline.
+    placeholderData: () => {
+      if (!childId) return undefined
+      const family = queryClient.getQueryData<FamilyCalendarData>(
+        familyCalendarKey(userId, undefined, month),
+      )
+      return family && onlyChild(family, childId)
     },
   })
 }

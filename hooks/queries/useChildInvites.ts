@@ -1,3 +1,4 @@
+import { calculateAge } from "@/lib/dateUtils";
 import { rpcUntyped, supabase } from "@/lib/supabase";
 import { track } from "@/lib/analytics";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -66,26 +67,44 @@ export function useChildGuardianInvites(childId: string | undefined) {
   });
 }
 
-export function useInviteChildGuardian(childId: string | undefined) {
+/** Several children at once: goes on to the next one unless something is wrong. */
+async function inviteToEach<T extends { status: InviteStatus }>(
+  childIds: (string | undefined)[],
+  invite: (childId: string) => Promise<T>,
+): Promise<T> {
+  let result: T | undefined;
+  for (const childId of childIds) {
+    const latest = await invite(childId!);
+    if (latest.status !== "invited" && latest.status !== "already_guardian") return latest;
+    if (!result || latest.status === "invited") result = latest;
+  }
+  return result!;
+}
+
+export function useInviteChildGuardian(
+  childId: string | undefined,
+  moreChildIds: string[] = [],
+) {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async (email: string) => {
-      const { data, error } = await supabase.rpc("invite_child_guardian", {
-        p_child: childId!,
-        p_email: email.trim().toLowerCase(),
-      });
-      if (error) throw error;
-      const status = statusOf(data);
-      if (status === "invited") track("co_parent_invite_sent");
+    mutationFn: (email: string) =>
+      inviteToEach([childId, ...moreChildIds], async (child) => {
+        const { data, error } = await supabase.rpc("invite_child_guardian", {
+          p_child: child,
+          p_email: email.trim().toLowerCase(),
+        });
+        if (error) throw error;
+        const status = statusOf(data);
+        if (status === "invited") track("co_parent_invite_sent");
 
-      return {
-        status,
-        displayName: (data as { display_name?: string } | null)?.display_name,
-      };
-    },
+        return {
+          status,
+          displayName: (data as { display_name?: string } | null)?.display_name,
+        };
+      }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["childInvites", childId] });
+      queryClient.invalidateQueries({ queryKey: ["childInvites"] });
     },
   });
 }
@@ -94,26 +113,30 @@ export function useInviteChildGuardian(childId: string | undefined) {
  * Invite someone already discovered in-app (suggestion, @username match)
  * without ever handling their e-mail on the client (DOP-161, DOP-166).
  */
-export function useInviteChildGuardianById(childId: string | undefined) {
+export function useInviteChildGuardianById(
+  childId: string | undefined,
+  moreChildIds: string[] = [],
+) {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async (userId: string) => {
-      const { data, error } = await rpcUntyped<Record<string, unknown>>(
-        "invite_child_guardian_by_user",
-        { p_child: childId!, p_user: userId },
-      );
-      if (error) throw error;
-      const status = statusOf(data);
-      if (status === "invited") track("co_parent_invite_sent");
+    mutationFn: (userId: string) =>
+      inviteToEach([childId, ...moreChildIds], async (child) => {
+        const { data, error } = await rpcUntyped<Record<string, unknown>>(
+          "invite_child_guardian_by_user",
+          { p_child: child, p_user: userId },
+        );
+        if (error) throw error;
+        const status = statusOf(data);
+        if (status === "invited") track("co_parent_invite_sent");
 
-      return {
-        status,
-        displayName: (data as { display_name?: string } | null)?.display_name,
-      };
-    },
+        return {
+          status,
+          displayName: (data as { display_name?: string } | null)?.display_name,
+        };
+      }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["childInvites", childId] });
+      queryClient.invalidateQueries({ queryKey: ["childInvites"] });
     },
   });
 }
@@ -246,6 +269,8 @@ export type ChildGuardian = {
   name: string;
   avatarUrl: string | null;
   color: string | null;
+  /** Null when the birth date is unknown. */
+  age: number | null;
 };
 
 /** Everyone who shares each child, the signed-in user included. */
@@ -263,7 +288,7 @@ export function useChildGuardians(childIds: string[]) {
 
       const { data: profiles, error: profilesError } = await supabase
         .from("user_profiles")
-        .select("user_id, first_name, display_name, email, avatar_url, color")
+        .select("user_id, first_name, display_name, email, avatar_url, color, birth_date")
         .in("user_id", [...new Set((links ?? []).map((link) => link.user_id))]);
       if (profilesError) throw profilesError;
 
@@ -276,6 +301,7 @@ export function useChildGuardians(childIds: string[]) {
           name: (profile?.first_name || profile?.display_name || profile?.email || "").trim(),
           avatarUrl: profile?.avatar_url ?? null,
           color: profile?.color ?? null,
+          age: calculateAge(profile?.birth_date),
         });
       }
       return guardians;

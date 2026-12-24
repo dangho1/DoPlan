@@ -3,6 +3,7 @@ import { supabase } from "@/lib/supabase";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 
+/** Keeps the calendar, the bell and the number of unread messages up to date. */
 export function useCalendarRealtime() {
   const { data: user } = useCurrentUser();
   const userId = user?.id;
@@ -18,29 +19,27 @@ export function useCalendarRealtime() {
     const refreshCalendar = () => {
       void queryClient.invalidateQueries({ queryKey: ["familyCalendar"] });
     };
-    const refreshToday = () => {
-      void queryClient.invalidateQueries({ queryKey: ["todayFamily"] });
-    };
     const refreshEvents = () => {
       refreshCalendar();
-      refreshToday();
       void queryClient.invalidateQueries({ queryKey: ["activities"] });
       void queryClient.invalidateQueries({ queryKey: ["upcomingEvents"] });
       void queryClient.invalidateQueries({ queryKey: ["pendingActivities"] });
+      void queryClient.invalidateQueries({ queryKey: ["answeredRequests"] });
     };
     const refreshCustodyRequests = () => {
       void queryClient.invalidateQueries({ queryKey: ["custodyOverrideRequests"] });
       void queryClient.invalidateQueries({ queryKey: ["custodyScheduleProposals"] });
+      void queryClient.invalidateQueries({ queryKey: ["answeredRequests"] });
     };
 
     for (const table of ["calendar_events", "recurring_activities", "recurring_activity_exceptions"]) {
       watch(table, refreshEvents);
     }
 
-    watch("custody_overrides", () => {
-      refreshCalendar();
-      refreshToday();
+    watch("messages", () => {
+      void queryClient.invalidateQueries({ queryKey: ["conversations"] });
     });
+    watch("custody_overrides", refreshCalendar);
     watch("custody_schedules", refreshCalendar);
     watch("custody_override_requests", refreshCustodyRequests);
     watch("custody_schedule_change_requests", refreshCustodyRequests);

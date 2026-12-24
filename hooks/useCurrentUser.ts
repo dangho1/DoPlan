@@ -9,6 +9,8 @@ export function useCurrentUser() {
       if (error) throw error
       return user
     },
+    // Known on the phone too, so this must not wait for internet.
+    networkMode: 'always',
     staleTime: 5 * 60 * 1000,
   })
 }

@@ -1,3 +1,4 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import React, {
   createContext,
   useCallback,
@@ -29,6 +30,7 @@ import {
   subscribeToCustomerInfo,
   syncBillingUser,
 } from "./purchases";
+import { isOffline } from "./network";
 import { supabase } from "./supabase";
 
 /**
@@ -49,6 +51,8 @@ export type FamilyProStatus = {
   expires_at: string | null;
   status: string | null;
 };
+
+const familyKey = (userId: string) => `doplan-family-pro-${userId}`;
 
 export type PurchaseResult =
   | { ok: true; /** True when the entitlement is active after the call. */ entitled?: boolean; restored?: boolean }
@@ -126,13 +130,26 @@ export function SubscriptionProvider({
             error.message ?? error.code,
           );
         }
+        if (userId && isOffline()) {
+          // Pro has not gone away because the internet has.
+          const stored = await AsyncStorage.getItem(familyKey(userId));
+          const last = stored ? (JSON.parse(stored) as FamilyProStatus) : null;
+          if (last && (!last.expires_at || new Date(last.expires_at) > new Date())) setFamily(last);
+        }
         return;
       }
-      if (data) setFamily({ ...EMPTY_FAMILY, ...data });
+      if (!data) return;
+      setFamily({ ...EMPTY_FAMILY, ...data });
+      if (userId) {
+        await AsyncStorage.setItem(
+          familyKey(userId),
+          JSON.stringify({ ...EMPTY_FAMILY, ...data }),
+        );
+      }
     } catch (error) {
       if (__DEV__) console.warn("[billing] could not load family Pro status", error);
     }
-  }, []);
+  }, [userId]);
 
   const loadOffering = useCallback(async () => {
     if (!billingConfigured) return;

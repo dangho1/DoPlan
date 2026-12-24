@@ -1,50 +1,92 @@
+import type { AgendaEvent } from "@/components/calendar/DayAgenda";
+import { EMPTY_CALENDAR, useFamilyCalendar } from "@/hooks/queries/useFamilyCalendar";
+import { useWithPhoneEvents } from "@/hooks/queries/usePhoneCalendar";
+import { useWithWaiting } from "@/hooks/queries/useOutbox";
+import { useCalendarDays } from "@/hooks/useCalendarDays";
+import { useTheme } from "@/hooks/useTheme";
+import { PERSONAL_ID } from "@/lib/calendar/personal";
+import { formatLocalDateKey } from "@/lib/calendar/utils";
+import { getLocale, useLanguage } from "@/lib/i18n";
 import { Ionicons } from "@expo/vector-icons";
 import React from "react";
 import { View } from "react-native";
-import { useFamilyDay } from "@/hooks/queries/useTodayFamily";
-import { useTheme } from "@/hooks/useTheme";
-import { getLocale, useLanguage } from "@/lib/i18n";
 import { AppText, Card } from "./ui";
 
-type ChildRef = { id: string; name: string; color: string | null };
+/** Today, tomorrow and then up to a week from today. */
+const DAYS_AHEAD = 7;
 
 /**
- * “Today across the family” (DOP-117) and what to prepare for tomorrow
- * (DOP-184): what is happening for each child, including custody handovers.
+ * “Today across the family” (DOP-117), what to prepare for tomorrow (DOP-184)
+ * and the days after that. It shows what the calendar shows for those days.
  */
-export function TodaySummary({ childRefs }: { childRefs: ChildRef[] }) {
+export function TodaySummary({
+  userId,
+  children,
+}: {
+  userId: string | undefined;
+  /** Shown between today and tomorrow. */
+  children?: React.ReactNode;
+}) {
   const { t } = useLanguage();
   const today = new Date();
-  const tomorrow = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1);
+  const days = Array.from(
+    { length: DAYS_AHEAD },
+    (_, index) => new Date(today.getFullYear(), today.getMonth(), today.getDate() + index),
+  );
 
   return (
     <>
-      <DaySummary title={t("home.today")} date={today} childRefs={childRefs} />
-      <DaySummary title={t("date.tomorrow")} date={tomorrow} childRefs={childRefs} onlyPlanned />
+      <DaySummary title={t("home.today")} date={days[0]} userId={userId} />
+      {children}
+      <DaySummary title={t("date.tomorrow")} date={days[1]} userId={userId} tomorrow />
+      <ComingDays dates={days.slice(2)} userId={userId} />
     </>
   );
 }
 
+function useDays(userId: string | undefined, date: Date) {
+  const family = useFamilyCalendar(userId, undefined, date).data ?? EMPTY_CALENDAR;
+  const data = useWithPhoneEvents(useWithWaiting(family), userId, date);
+  return { children: data.children, ...useCalendarDays(data, userId, data.children, true) };
+}
+
+const longDate = (date: Date) =>
+  date.toLocaleDateString(getLocale(), { weekday: "long", day: "numeric", month: "long" });
+
 function DaySummary({
   title,
   date,
-  childRefs,
-  onlyPlanned = false,
+  userId,
+  tomorrow = false,
 }: {
   title: string;
   date: Date;
-  childRefs: ChildRef[];
-  /** Leave out children with nothing on, to keep the card short. */
-  onlyPlanned?: boolean;
+  userId: string | undefined;
+  /** Leaves out children with nothing on, to keep the card short. You always show. */
+  tomorrow?: boolean;
 }) {
-  const { colors, spacing } = useTheme();
+  const { spacing } = useTheme();
   const { t } = useLanguage();
-  const { data: all = [] } = useFamilyDay(childRefs, date);
-  const items = onlyPlanned
-    ? all.filter((item) => item.events.length > 0 || item.custodyLabel)
-    : all;
+  const { children, childColorMap, getEventsForDate, getCustodyText, getNotesForDate } =
+    useDays(userId, date);
+  if (children.length === 0) return null;
 
-  if (all.length === 0) return null;
+  const events = getEventsForDate(date);
+  const notes = getNotesForDate(date);
+  const people = [
+    { id: PERSONAL_ID, custody: [], handovers: [] },
+    ...children.map((child) => ({ id: child.id, ...getCustodyText(date, [child]) })),
+  ]
+    .map((person) => ({
+      ...person,
+      events: events.filter((event) => event.childId === person.id),
+    }))
+    .filter(
+      (person) =>
+        !tomorrow ||
+        person.id === PERSONAL_ID ||
+        person.events.length + person.custody.length + person.handovers.length > 0,
+    );
 
   return (
     <Card style={{ marginBottom: spacing.xl }}>
@@ -58,23 +100,15 @@ function DaySummary({
       >
         <AppText variant="subhead">{title}</AppText>
         <AppText variant="caption" tone="secondary">
-          {date.toLocaleDateString(getLocale(), {
-            weekday: "long",
-            day: "numeric",
-            month: "long",
-          })}
+          {longDate(date)}
         </AppText>
       </View>
 
-      {items.length === 0 ? (
-        <AppText variant="footnote" tone="muted">
-          {t("home.nothingPlanned")}
-        </AppText>
-      ) : null}
+      <Notes notes={notes} />
 
-      {items.map((item) => (
+      {people.map((person) => (
         <View
-          key={item.childId}
+          key={person.id}
           style={{
             flexDirection: "row",
             alignItems: "flex-start",
@@ -82,61 +116,174 @@ function DaySummary({
             paddingVertical: spacing.sm,
           }}
         >
-          <View
-            style={{
-              width: 8,
-              height: 8,
-              borderRadius: 4,
-              marginTop: 6,
-              backgroundColor: item.childColor ?? colors.primary,
-            }}
-          />
+          <Dot color={childColorMap[person.id]?.color} style={{ marginTop: 6 }} />
           <View style={{ flex: 1 }}>
             <AppText variant="callout" weight="600">
-              {item.childName}
+              {childColorMap[person.id]?.name}
             </AppText>
-            {item.events.length === 0 ? (
+            {person.custody.map((line) => (
+              <IconLine
+                key={line.key}
+                icon="home-outline"
+                text={line.changed ? t("calendar.handoverDay", { text: line.text }) : line.text}
+              />
+            ))}
+            {person.handovers.map((handover) => (
+              <IconLine
+                key={handover.key}
+                icon="swap-horizontal"
+                text={`${handover.timeLabel} ${handover.text}`}
+              />
+            ))}
+            {person.events.length === 0 ? (
               <AppText variant="footnote" tone="muted">
                 {t("home.nothingPlanned")}
               </AppText>
             ) : (
-              item.events.slice(0, 3).map((event) => (
-                <View
-                  key={event.id}
-                  style={{ flexDirection: "row", alignItems: "center", gap: 6 }}
-                >
-                  <AppText variant="footnote" tone="secondary">
-                    {event.start}–{event.end}
-                  </AppText>
-                  <AppText variant="footnote" numberOfLines={1} style={{ flex: 1 }}>
-                    {event.name}
-                  </AppText>
-                </View>
-              ))
+              person.events.map((event) => <EventLine key={event.id} event={event} />)
             )}
-            {item.events.length > 3 ? (
-              <AppText variant="caption" tone="muted">
-                {t("common.more", { count: `${item.events.length - 3}` })}
-              </AppText>
-            ) : null}
-            {item.custodyLabel ? (
-              <View
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 4,
-                  marginTop: 2,
-                }}
-              >
-                <Ionicons name="home-outline" size={12} color={colors.inkTertiary} />
-                <AppText variant="caption" tone="muted">
-                  {item.custodyLabel}
-                </AppText>
-              </View>
-            ) : null}
           </View>
         </View>
       ))}
     </Card>
+  );
+}
+
+function ComingDays({ dates, userId }: { dates: Date[]; userId: string | undefined }) {
+  const { colors, spacing } = useTheme();
+  const { t } = useLanguage();
+  // The days can fall in two months, and each month is loaded on its own.
+  const first = useDays(userId, dates[0]);
+  const last = useDays(userId, dates[dates.length - 1]);
+  const days = dates
+    .map((date) => {
+      const month = date.getMonth() === dates[0].getMonth() ? first : last;
+      const { custody, handovers } = month.getCustodyText(date);
+      return {
+        date,
+        events: month.getEventsForDate(date),
+        notes: month.getNotesForDate(date),
+        // Who has the children is news on the day it changes.
+        changes: custody.filter((line) => line.changed),
+        handovers,
+      };
+    })
+    .filter(
+      (day) =>
+        day.events.length + day.notes.length + day.changes.length + day.handovers.length > 0,
+    );
+  if (days.length === 0) return null;
+
+  return (
+    <Card style={{ marginBottom: spacing.xl }}>
+      <AppText variant="subhead">{t("home.comingDays")}</AppText>
+      {days.map((day, index) => (
+        <View
+          key={formatLocalDateKey(day.date)}
+          style={{
+            paddingVertical: spacing.md,
+            borderTopWidth: index === 0 ? 0 : 1,
+            borderTopColor: colors.line,
+          }}
+        >
+          <AppText variant="callout" weight="600" style={{ textTransform: "capitalize" }}>
+            {day.date.toLocaleDateString(getLocale(), { weekday: "long" })}{" "}
+            <AppText variant="caption" tone="secondary" style={{ textTransform: "none" }}>
+              {day.date.toLocaleDateString(getLocale(), { day: "numeric", month: "long" })}
+            </AppText>
+          </AppText>
+          <Notes notes={day.notes} />
+          {day.changes.map((line) => (
+            <IconLine
+              key={line.key}
+              icon="swap-horizontal"
+              text={t("calendar.handoverDay", { text: line.text })}
+            />
+          ))}
+          {day.handovers.map((handover) => (
+            <IconLine
+              key={handover.key}
+              icon="swap-horizontal"
+              text={`${handover.timeLabel} ${handover.text}`}
+            />
+          ))}
+          {day.events.map((event) => (
+            <EventLine key={event.id} event={event} showName />
+          ))}
+        </View>
+      ))}
+    </Card>
+  );
+}
+
+function Notes({ notes }: { notes: string[] }) {
+  return notes.map((note) => (
+    <AppText key={note} variant="footnote" tone="danger">
+      {note}
+    </AppText>
+  ));
+}
+
+function Dot({ color, style }: { color?: string; style?: object }) {
+  const { colors } = useTheme();
+  return (
+    <View
+      style={[
+        { width: 8, height: 8, borderRadius: 4, backgroundColor: color ?? colors.primary },
+        style,
+      ]}
+    />
+  );
+}
+
+function IconLine({ icon, text }: { icon: "home-outline" | "swap-horizontal"; text: string }) {
+  const { colors } = useTheme();
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+      <Ionicons name={icon} size={13} color={colors.inkSecondary} />
+      <AppText variant="footnote" tone="secondary" style={{ flex: 1 }}>
+        {text}
+      </AppText>
+    </View>
+  );
+}
+
+function EventLine({ event, showName = false }: { event: AgendaEvent; showName?: boolean }) {
+  const { t } = useLanguage();
+  const allDay = event.startLabel === "00:00" && event.endLabel === "23:59";
+  const status = event.isWaiting
+    ? t("offline.waitingShort")
+    : event.isDeclined
+    ? t("calendar.declined")
+    : event.isPending
+      ? t("calendar.notApproved")
+      : null;
+
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+      <AppText variant="footnote" tone="secondary">
+        {allDay ? t("calendar.allDay") : `${event.startLabel}–${event.endLabel}`}
+      </AppText>
+      <AppText
+        variant="footnote"
+        numberOfLines={1}
+        style={[{ flex: 1 }, event.isDeclined && { textDecorationLine: "line-through" }]}
+      >
+        {event.title}
+      </AppText>
+      {status ? (
+        <AppText variant="caption" tone={event.isDeclined ? "danger" : "muted"}>
+          {status}
+        </AppText>
+      ) : null}
+      {showName ? (
+        <>
+          <Dot color={event.childColor} />
+          <AppText variant="caption" tone="secondary" numberOfLines={1} style={{ maxWidth: 90 }}>
+            {event.childName}
+          </AppText>
+        </>
+      ) : null}
+    </View>
   );
 }

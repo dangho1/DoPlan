@@ -1,8 +1,12 @@
 import {
   cancelOverrideRequest,
   decideOverrideRequest,
+  fetchAnsweredOverrideRequests,
   fetchPendingOverrideRequests,
+  replaceOverrideRequest,
+  type NewOverrideRequest,
 } from '@/lib/calendar/custodyRequestsApi'
+import type { CustodyOverrideRequest } from '@/lib/calendar/types'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 /** Pending day-change requests (DOP-139) for the given children. */
@@ -12,6 +16,22 @@ export function useCustodyOverrideRequests(childIds: readonly string[]) {
   return useQuery({
     queryKey: ['custodyOverrideRequests', key],
     queryFn: () => fetchPendingOverrideRequests(childIds),
+    enabled: childIds.length > 0,
+    staleTime: 30 * 1000,
+  })
+}
+
+/** Day-change requests answered in the last `days`, whoever sent them. */
+export function useAnsweredOverrideRequests(childIds: readonly string[], days: number) {
+  const key = [...childIds].sort().join(',')
+
+  return useQuery({
+    queryKey: ['custodyOverrideRequests', 'answered', key],
+    queryFn: () => {
+      const since = new Date()
+      since.setDate(since.getDate() - days)
+      return fetchAnsweredOverrideRequests(childIds, since)
+    },
     enabled: childIds.length > 0,
     staleTime: 30 * 1000,
   })
@@ -27,8 +47,8 @@ export function useOverrideRequestActions() {
   const refresh = () =>
     Promise.all([
       queryClient.invalidateQueries({ queryKey: ['custodyOverrideRequests'] }),
+      queryClient.invalidateQueries({ queryKey: ['answeredRequests'] }),
       queryClient.invalidateQueries({ queryKey: ['familyCalendar'] }),
-      queryClient.invalidateQueries({ queryKey: ['todayFamily'] }),
     ])
 
   const decide = useMutation({
@@ -42,5 +62,14 @@ export function useOverrideRequestActions() {
     onSettled: refresh,
   })
 
-  return { decide, cancel }
+  const replace = useMutation({
+    mutationFn: (input: {
+      old: CustodyOverrideRequest
+      next: NewOverrideRequest
+      userId: string
+    }) => replaceOverrideRequest(input.old, input.next, input.userId),
+    onSettled: refresh,
+  })
+
+  return { decide, cancel, replace }
 }

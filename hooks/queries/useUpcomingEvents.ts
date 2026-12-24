@@ -6,7 +6,7 @@ import {
 } from '@/lib/calendar/exceptions'
 import { fetchOccurrenceExceptions } from '@/lib/calendar/exceptionsApi'
 import { activityOccursOnDate, formatLocalDateKey } from '@/lib/calendar/utils'
-import { useQuery } from '@tanstack/react-query'
+import { queryOptions, useQuery } from '@tanstack/react-query'
 import { translate } from '@/lib/i18n'
 
 // How many days ahead to expand recurring activities into individual occurrences.
@@ -131,8 +131,8 @@ function expandRecurringOccurrences(
  * `recurring_activities`. Sorted ascending by start time; the first item is
  * the single "next" event.
  */
-export function useUpcomingEvents(childId: string | undefined) {
-  return useQuery({
+export const upcomingEventsQuery = (childId: string | undefined) =>
+  queryOptions({
     queryKey: ['upcomingEvents', childId],
     queryFn: async (): Promise<UpcomingEventItem[]> => {
       const now = new Date()
@@ -189,5 +189,15 @@ export function useUpcomingEvents(childId: string | undefined) {
     enabled: !!childId,
     staleTime: 60 * 1000,
     refetchInterval: 60 * 1000,
+  })
+
+export function useUpcomingEvents(childId: string | undefined) {
+  return useQuery({
+    ...upcomingEventsQuery(childId),
+    // A list saved before going offline may hold what is over by now.
+    select: (events) => {
+      const now = Date.now()
+      return events.filter((event) => new Date(event.endTime).getTime() >= now)
+    },
   })
 }

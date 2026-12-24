@@ -26,6 +26,8 @@ interface SheetProps {
   footer?: React.ReactNode;
   /** Set false for short, non-form content that must not scroll. */
   scroll?: boolean;
+  /** Change it when the content becomes something else, to start at the top. */
+  scrollKey?: string;
   contentStyle?: StyleProp<ViewStyle>;
 }
 
@@ -43,6 +45,7 @@ export function Sheet({
   children,
   footer,
   scroll = true,
+  scrollKey,
   contentStyle,
 }: SheetProps) {
   const { colors, radius, spacing } = useTheme();
@@ -142,6 +145,7 @@ export function Sheet({
 
             {scroll ? (
               <KeyboardAwareScrollView
+                key={scrollKey}
                 style={{ flexShrink: 1 }}
                 disableScrollOnKeyboardHide={!!doneLabel}
                 keyboardShouldPersistTaps="handled"

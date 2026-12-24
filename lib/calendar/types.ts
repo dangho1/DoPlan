@@ -71,6 +71,9 @@ export interface CustodyOverrideRequest {
   requested_by: string | null;
   status: "pending" | "approved" | "rejected";
   created_at: string | null;
+  /** Only read for answered requests. */
+  reviewed_by?: string | null;
+  reviewed_at?: string | null;
 }
 
 export type CustodyOverrideAssignment = "parent" | "none" | "other";
@@ -131,9 +134,3 @@ export interface LaidOutDayEvent {
   columnCount: number;
 }
 
-export type CustodyTemplate =
-  | "weekdays"
-  | "weekends"
-  | "allDays"
-  | "schoolMorning"
-  | "schoolAfter";

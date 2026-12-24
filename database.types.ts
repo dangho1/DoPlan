@@ -357,6 +357,7 @@ export type Database = {
           avatar_path: string | null
           created_at: string | null
           created_by: string
+          departures: NonNullable<Json>
           id: string
           participant_ids: string[]
           theme: string | null
@@ -369,6 +370,7 @@ export type Database = {
           avatar_path?: string | null
           created_at?: string | null
           created_by: string
+          departures?: NonNullable<Json>
           id?: string
           participant_ids: string[]
           theme?: string | null
@@ -380,6 +382,7 @@ export type Database = {
           avatar_path?: string | null
           created_at?: string | null
           created_by?: string
+          departures?: NonNullable<Json>
           id?: string
           participant_ids?: string[]
           theme?: string | null
@@ -1322,6 +1325,96 @@ export type Database = {
           },
         ]
       }
+      request_reminders: {
+        Row: {
+          child_id: string | null
+          kind: string
+          request_id: string
+          sent_at: string
+          sent_by: string
+        }
+        ComputedFields: never
+        Insert: {
+          child_id?: string | null
+          kind: string
+          request_id: string
+          sent_at?: string
+          sent_by: string
+        }
+        Update: {
+          child_id?: string | null
+          kind?: string
+          request_id?: string
+          sent_at?: string
+          sent_by?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "request_reminders_child_id_fkey"
+            columns: ["child_id"]
+            isOneToOne: false
+            referencedRelation: "children"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      todos: {
+        Row: {
+          child_id: string | null
+          created_at: string
+          created_by: string | null
+          due_date: string
+          id: string
+          notes: string | null
+          start_date: string
+          status: string
+          status_at: string | null
+          status_by: string | null
+          title: string
+          user_id: string | null
+          visible_to: string[] | null
+        }
+        ComputedFields: never
+        Insert: {
+          child_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          due_date: string
+          id?: string
+          notes?: string | null
+          start_date: string
+          status?: string
+          status_at?: string | null
+          status_by?: string | null
+          title: string
+          user_id?: string | null
+          visible_to?: string[] | null
+        }
+        Update: {
+          child_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          due_date?: string
+          id?: string
+          notes?: string | null
+          start_date?: string
+          status?: string
+          status_at?: string | null
+          status_by?: string | null
+          title?: string
+          user_id?: string | null
+          visible_to?: string[] | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "todos_child_id_fkey"
+            columns: ["child_id"]
+            isOneToOne: false
+            referencedRelation: "children"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       user_blocks: {
         Row: {
           blocked_id: string
@@ -1771,6 +1864,10 @@ export type Database = {
       remove_conversation_participant: {
         Args: { p_conversation_id: string; p_user_id: string }
         Returns: undefined
+      }
+      remind_about_request: {
+        Args: { p_id: string; p_kind: string }
+        Returns: Json
       }
       respond_child_guardian_invite: {
         Args: { p_accept: boolean; p_invite: string }

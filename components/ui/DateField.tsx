@@ -21,6 +21,10 @@ const getWeekdayInitials = () => {
   );
 };
 
+// Just under a seventh: an exact 100 / 7 % can round up on some screen widths,
+// which pushed the seventh day to the next row under the wrong weekday.
+const DAY_CELL_WIDTH = "14.28%";
+
 const pad = (value: number) => `${value}`.padStart(2, "0");
 
 export const formatDateInput = (date: Date) =>
@@ -321,14 +325,14 @@ export function DateField({
         <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
           {days.map((day, index) => {
             if (!day) {
-              return <View key={`empty-${index}`} style={{ width: `${100 / 7}%`, height: 44 }} />;
+              return <View key={`empty-${index}`} style={{ width: DAY_CELL_WIDTH, height: 44 }} />;
             }
             const disabled = isDisabled(day);
             const isSelected = selected ? sameDay(day, selected) : false;
             const isToday = sameDay(day, new Date());
 
             return (
-              <View key={day.toISOString()} style={{ width: `${100 / 7}%`, height: 44, padding: 2 }}>
+              <View key={day.toISOString()} style={{ width: DAY_CELL_WIDTH, height: 44, padding: 2 }}>
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={formatDateLong(day)}

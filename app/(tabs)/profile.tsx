@@ -1,5 +1,6 @@
 import { PARENT_COLOR_PALETTE } from "@/constants/ParentColors";
 import { ageLabel, calculateAge, formatBirthDate, isValidBirthDate } from "../../lib/dateUtils";
+import { MyChildren } from "@/components/MyChildren";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useTheme } from "@/hooks/useTheme";
 import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
@@ -21,7 +22,6 @@ import {
   Field,
   IconButton,
   ScreenHeader,
-  Section,
   Sheet,
 } from "../../components/ui";
 import { supabase, rpcUntyped } from "../../lib/supabase";
@@ -51,21 +51,24 @@ const COLOUR_NAME_KEYS: Record<string, TranslationKey> = {
 function InfoRow({
   label,
   value,
-  last,
+  onChange,
 }: {
   label: string;
   value: string;
-  last?: boolean;
+  /** Leave out for what cannot be changed. */
+  onChange?: () => void;
 }) {
   const { colors, spacing } = useTheme();
+  const { t } = useLanguage();
   return (
     <View
       style={{
         flexDirection: "row",
         alignItems: "center",
         gap: spacing.md,
-        paddingVertical: 14,
-        borderBottomWidth: last ? 0 : 1,
+        minHeight: 56,
+        paddingVertical: spacing.sm,
+        borderBottomWidth: 1,
         borderBottomColor: colors.line,
       }}
     >
@@ -75,6 +78,15 @@ function InfoRow({
       <AppText variant="callout" style={{ flex: 1 }} numberOfLines={2}>
         {value}
       </AppText>
+      {onChange ? (
+        <Button
+          label={t("profile.change")}
+          accessibilityLabel={`${t("profile.change")}: ${label}`}
+          size="sm"
+          variant="ghost"
+          onPress={onChange}
+        />
+      ) : null}
     </View>
   );
 }
@@ -89,6 +101,7 @@ export default function ProfileScreen() {
   const { data: profile, isLoading } = useUserProfile(userId);
   const updateProfile = useUpdateUserProfile(userId);
 
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const [editMode, setEditMode] = useState(false);
   const [editedProfile, setEditedProfile] = useState<UserProfile | null>(null);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
@@ -179,28 +192,28 @@ export default function ProfileScreen() {
     }
   };
 
-  const handleEditPress = () => {
-    if (editMode && editedProfile) {
-      updateProfile.mutate(
-        {
-          display_name: editedProfile.display_name,
-          first_name: editedProfile.first_name,
-          last_name: editedProfile.last_name,
-          phone_number: editedProfile.phone_number,
-          birth_date: editedProfile.birth_date,
-          age: calculateAge(editedProfile.birth_date) ?? editedProfile.age,
-        },
-        {
-          onSuccess: () => setEditMode(false),
-          onError: () => Alert.alert(t("profile.saveError"), t("common.tryAgain")),
-        },
-      );
-      return;
-    }
-    if (profile) {
-      setEditedProfile(profile);
-      setEditMode(true);
-    }
+  const startEditing = () => {
+    if (!profile) return;
+    setEditedProfile(profile);
+    setEditMode(true);
+  };
+
+  const saveDetails = () => {
+    if (!editedProfile) return;
+    updateProfile.mutate(
+      {
+        display_name: editedProfile.display_name,
+        first_name: editedProfile.first_name,
+        last_name: editedProfile.last_name,
+        phone_number: editedProfile.phone_number,
+        birth_date: editedProfile.birth_date,
+        age: calculateAge(editedProfile.birth_date) ?? editedProfile.age,
+      },
+      {
+        onSuccess: () => setEditMode(false),
+        onError: () => Alert.alert(t("profile.saveError"), t("common.tryAgain")),
+      },
+    );
   };
 
   const handlePickCalendarColor = (color: string) => {
@@ -248,15 +261,11 @@ export default function ProfileScreen() {
           title={t("profile.title")}
           large
           right={
-            <>
-              <IconButton icon="settings-outline" label={t("settings.title")} onPress={() => router.push("/settings")} />
-              <IconButton
-                icon={editMode ? "checkmark" : "pencil"}
-                label={editMode ? t("profile.saveProfile") : t("profile.editProfile")}
-                onPress={handleEditPress}
-                disabled={updateProfile.isPending}
-              />
-            </>
+            <IconButton
+              icon="settings-outline"
+              label={t("settings.title")}
+              onPress={() => router.push("/settings")}
+            />
           }
         />
       </View>
@@ -270,24 +279,31 @@ export default function ProfileScreen() {
           paddingBottom: tabBarHeight + insets.bottom + 24,
         }}
       >
-        <View style={{ alignItems: "center", marginTop: spacing.sm, marginBottom: spacing.xxl }}>
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: spacing.lg,
+            marginBottom: spacing.xl,
+          }}
+        >
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={t("profile.changePicture")}
             onPress={handlePickProfileImage}
             disabled={uploadingAvatar}
           >
-            <Avatar uri={displayProfile.avatar_url} name={name} size={96} />
+            <Avatar uri={displayProfile.avatar_url} name={name} size={60} />
             <View
               style={{
                 position: "absolute",
-                right: -2,
-                bottom: -2,
-                width: 32,
-                height: 32,
-                borderRadius: 16,
+                right: -4,
+                bottom: -4,
+                width: 26,
+                height: 26,
+                borderRadius: 13,
                 backgroundColor: colors.primary,
-                borderWidth: 3,
+                borderWidth: 2,
                 borderColor: colors.canvas,
                 alignItems: "center",
                 justifyContent: "center",
@@ -296,18 +312,112 @@ export default function ProfileScreen() {
               {uploadingAvatar ? (
                 <ActivityIndicator size="small" color={colors.onPrimary} />
               ) : (
-                <Ionicons name="camera" size={15} color={colors.onPrimary} />
+                <Ionicons name="camera" size={12} color={colors.onPrimary} />
               )}
             </View>
           </Pressable>
-
-          <AppText variant="headline" align="center" style={{ marginTop: spacing.md }}>
-            {name}
-          </AppText>
-          <AppText variant="footnote" tone="secondary">
-            {profile.email}
-          </AppText>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${name}, ${t("profile.myDetails")}`}
+            accessibilityState={{ expanded: detailsOpen }}
+            disabled={editMode}
+            onPress={() => setDetailsOpen((open) => !open)}
+            style={{
+              flex: 1,
+              minHeight: 60,
+              flexDirection: "row",
+              alignItems: "center",
+              gap: spacing.md,
+            }}
+          >
+            <View style={{ flex: 1 }}>
+              <AppText variant="subhead" numberOfLines={1}>
+                {name}
+              </AppText>
+              <AppText variant="footnote" tone="secondary" numberOfLines={1}>
+                {profile.username ? `@${profile.username}` : profile.email}
+              </AppText>
+            </View>
+            {editMode ? null : (
+              <Ionicons
+                name={detailsOpen ? "chevron-up" : "chevron-down"}
+                size={20}
+                color={colors.inkSecondary}
+              />
+            )}
+          </Pressable>
         </View>
+
+        {detailsOpen && !editMode ? (
+          <Card
+            padded={false}
+            style={{ marginBottom: spacing.xl, paddingHorizontal: spacing.lg }}
+          >
+            <InfoRow
+              label={t("profile.name")}
+              value={
+                [profile.first_name, profile.last_name].filter(Boolean).join(" ") ||
+                t("common.notSet")
+              }
+              onChange={startEditing}
+            />
+            <InfoRow label={t("profile.email")} value={profile.email} />
+            <InfoRow
+              label={t("profile.username")}
+              value={profile.username ? `@${profile.username}` : t("common.notSet")}
+              onChange={() => {
+                setUsernameDraft("");
+                setUsernameError(null);
+                setUsernameOpen(true);
+              }}
+            />
+            <InfoRow
+              label={t("profile.phone")}
+              value={profile.phone_number || t("common.notSet")}
+              onChange={startEditing}
+            />
+            <InfoRow
+              label={t("profile.birthday")}
+              value={formatBirthDate(profile.birth_date) ?? t("common.notSet")}
+              onChange={startEditing}
+            />
+            <InfoRow label={t("profile.age")} value={ageLabel(profile.birth_date)} />
+            <View style={{ gap: spacing.md, paddingVertical: spacing.lg }}>
+              <AppText variant="callout" tone="secondary">
+                {t("profile.calendarColour")}
+              </AppText>
+              <AppText variant="footnote" tone="secondary">
+                {t("profile.calendarColourDescription")}
+              </AppText>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.md }}>
+                {PARENT_COLOR_PALETTE.map((option) => {
+                  const selected = displayProfile.color === option.value;
+                  return (
+                    <Pressable
+                      key={option.value}
+                      accessibilityRole="button"
+                      accessibilityLabel={t(COLOUR_NAME_KEYS[option.name] ?? "profile.calendarColour")}
+                      accessibilityState={{ selected }}
+                      onPress={() => handlePickCalendarColor(option.value)}
+                      style={{
+                        width: 48,
+                        height: 48,
+                        borderRadius: 24,
+                        backgroundColor: option.value,
+                        alignItems: "center",
+                        justifyContent: "center",
+                        borderWidth: selected ? 3 : 0,
+                        borderColor: colors.ink,
+                      }}
+                    >
+                      {selected ? <Ionicons name="checkmark" size={20} color="#FFFFFF" /> : null}
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+          </Card>
+        ) : null}
 
         {editMode && editedProfile ? (
           <Card style={{ marginBottom: spacing.xxl }}>
@@ -366,97 +476,15 @@ export default function ProfileScreen() {
               />
               <Button
                 label={t("common.save")}
-                onPress={handleEditPress}
+                onPress={saveDetails}
                 loading={updateProfile.isPending}
                 style={{ flex: 1 }}
               />
             </View>
           </Card>
-        ) : (
-          <Card padded={false} style={{ marginBottom: spacing.xxl, paddingHorizontal: spacing.lg }}>
-            <InfoRow
-              label={t("profile.name")}
-              value={
-                [profile.first_name, profile.last_name].filter(Boolean).join(" ") ||
-                t("common.notSet")
-              }
-            />
-            <InfoRow label={t("profile.email")} value={profile.email} />
-            <View
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                gap: spacing.md,
-                paddingVertical: 14,
-                borderBottomWidth: 1,
-                borderBottomColor: colors.line,
-              }}
-            >
-              <AppText variant="callout" tone="secondary" style={{ width: 110 }}>
-                {t("profile.username")}
-              </AppText>
-              <AppText variant="callout" style={{ flex: 1 }} numberOfLines={1}>
-                {profile.username ? `@${profile.username}` : t("common.notSet")}
-              </AppText>
-              <Button
-                label={t("profile.change")}
-                size="sm"
-                variant="ghost"
-                onPress={() => {
-                  setUsernameDraft("");
-                  setUsernameError(null);
-                  setUsernameOpen(true);
-                }}
-              />
-            </View>
-            <InfoRow label={t("profile.phone")} value={profile.phone_number || t("common.notSet")} />
-            <InfoRow
-              label={t("profile.birthday")}
-              value={formatBirthDate(profile.birth_date) ?? t("common.notSet")}
-            />
-            <InfoRow label={t("profile.age")} value={ageLabel(profile.birth_date)} last />
-          </Card>
-        )}
+        ) : null}
 
-        <Section
-          title={t("profile.calendarColour")}
-          description={t("profile.calendarColourDescription")}
-        >
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.md }}>
-            {PARENT_COLOR_PALETTE.map((option) => {
-              const selected = displayProfile.color === option.value;
-              return (
-                <Pressable
-                  key={option.value}
-                  accessibilityRole="button"
-                  accessibilityLabel={t(COLOUR_NAME_KEYS[option.name] ?? "profile.calendarColour")}
-                  accessibilityState={{ selected }}
-                  onPress={() => handlePickCalendarColor(option.value)}
-                  style={{
-                    width: 48,
-                    height: 48,
-                    borderRadius: 24,
-                    backgroundColor: option.value,
-                    alignItems: "center",
-                    justifyContent: "center",
-                    borderWidth: selected ? 3 : 0,
-                    borderColor: colors.ink,
-                  }}
-                >
-                  {selected ? <Ionicons name="checkmark" size={20} color="#FFFFFF" /> : null}
-                </Pressable>
-              );
-            })}
-          </View>
-        </Section>
-
-        <Button
-          label={editMode ? t("profile.saveProfile") : t("profile.editProfile")}
-          variant={editMode ? "primary" : "secondary"}
-          icon={editMode ? "checkmark" : "pencil"}
-          onPress={handleEditPress}
-          loading={updateProfile.isPending}
-        />
+        <MyChildren userId={userId} />
       </KeyboardAwareScrollView>
 
       <Sheet

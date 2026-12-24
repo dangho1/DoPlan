@@ -2,10 +2,12 @@ import { supabase } from '@/lib/supabase'
 import type { Expense, ExpenseInsert, UserProfile } from '@/lib/types'
 import type { Tables } from '@/database.types'
 import { track } from '@/lib/analytics'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { newId } from '@/lib/outbox'
+import { saveOrQueue } from '@/lib/outboxStore'
+import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
-export function useExpenses(childId: string | undefined) {
-  return useQuery({
+export const expensesQuery = (childId: string | undefined) =>
+  queryOptions({
     queryKey: ['expenses', childId],
     queryFn: async () => {
       const { data, error } = await supabase
@@ -20,6 +22,9 @@ export function useExpenses(childId: string | undefined) {
     enabled: !!childId,
     staleTime: 2 * 60 * 1000,
   })
+
+export function useExpenses(childId: string | undefined) {
+  return useQuery(expensesQuery(childId))
 }
 
 export function useChildParents(childId: string | undefined) {
@@ -73,11 +78,12 @@ export function useSaveExpense(childId: string | undefined) {
 
         if (error) throw error
       } else {
-        const { error } = await supabase.from('expenses').insert([
-          { ...expense, child_id: childId!, user_id: userId },
-        ])
-
-        if (error) throw error
+        await saveOrQueue(
+          userId,
+          'expenses',
+          [{ ...expense, id: newId(), child_id: childId!, user_id: userId }],
+          `${expense.description} · ${expense.amount}`,
+        )
         track('expense_created')
       }
     },

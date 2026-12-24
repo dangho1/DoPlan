@@ -81,6 +81,68 @@ export const requestsSentByMe = (
       request.status === "pending" && !!userId && request.requested_by === userId,
   );
 
+/** An answer this soon followed by a request back is one and the same reply. */
+const COUNTER_WINDOW_MS = 10 * 60 * 1000;
+
+const sameDay = (a: CustodyOverrideRequest, b: CustodyOverrideRequest) =>
+  a.child_id === b.child_id && a.date.slice(0, 10) === b.date.slice(0, 10);
+
+/**
+ * The declined request that this one suggests another time for. The database
+ * has no link between them: a counter-proposal is sent by the person who just
+ * declined, for the same child and day.
+ */
+export const getCounteredRequest = (
+  request: CustodyOverrideRequest,
+  all: readonly CustodyOverrideRequest[],
+): CustodyOverrideRequest | undefined =>
+  all
+    .filter((other) => {
+      if (other.status !== "rejected" || !sameDay(request, other)) return false;
+      if (!request.requested_by || other.reviewed_by !== request.requested_by) return false;
+      if (other.requested_by === request.requested_by) return false;
+      const waited = Date.parse(request.created_at ?? "") - Date.parse(other.reviewed_at ?? "");
+      return waited >= 0 && waited <= COUNTER_WINDOW_MS;
+    })
+    .sort((a, b) => Date.parse(b.reviewed_at ?? "") - Date.parse(a.reviewed_at ?? ""))[0];
+
+/** Whether the sender can still take this request to somebody else. */
+export const canAskSomeoneElse = (
+  request: CustodyOverrideRequest,
+  all: readonly CustodyOverrideRequest[],
+  userId: string | undefined,
+  today: string,
+): boolean =>
+  !!userId &&
+  request.requested_by === userId &&
+  request.status !== "approved" &&
+  !request.is_removal &&
+  // Asking to have the child yourself is not something others can take over.
+  request.assigned_user_id !== userId &&
+  request.date.slice(0, 10) >= today &&
+  !all.some(
+    (other) =>
+      other.id !== request.id &&
+      sameDay(request, other) &&
+      Date.parse(other.created_at ?? "") > Date.parse(request.created_at ?? ""),
+  );
+
+export const ADULT_AGE = 18;
+
+/**
+ * Who a request can be passed on to: adults who share the child and have not
+ * already been asked. Someone whose age is unknown is not ruled out.
+ */
+export const peopleToAsk = <T extends { userId: string; age?: number | null }>(
+  guardians: readonly T[],
+  alreadyAsked: readonly (string | null | undefined)[],
+): T[] =>
+  guardians.filter(
+    (guardian) =>
+      !alreadyAsked.includes(guardian.userId) &&
+      (guardian.age === null || guardian.age === undefined || guardian.age >= ADULT_AGE),
+  );
+
 export interface OwnedSpan extends OverrideSpan {
   userId: string;
 }

@@ -20,6 +20,8 @@ interface OverrideRequestCardProps {
   onApprove?: () => void;
   onDecline?: () => void;
   onWithdraw?: () => void;
+  /** Opens the form for suggesting another time back. */
+  onSuggestTime?: () => void;
 }
 
 /**
@@ -37,6 +39,7 @@ export function OverrideRequestCard({
   onApprove,
   onDecline,
   onWithdraw,
+  onSuggestTime,
 }: OverrideRequestCardProps) {
   const { colors, spacing } = useTheme();
   const { language, t } = useLanguage();
@@ -83,7 +86,7 @@ export function OverrideRequestCard({
         </AppText>
       ) : null}
 
-      <View style={{ flexDirection: "row", gap: spacing.sm, marginTop: spacing.md }}>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm, marginTop: spacing.md }}>
         {mode === "incoming" ? (
           <>
             <Button
@@ -101,6 +104,16 @@ export function OverrideRequestCard({
               disabled={busy}
               onPress={onDecline}
             />
+            {onSuggestTime && !request.is_removal ? (
+              <Button
+                label={t("inbox.suggestTime")}
+                size="sm"
+                variant="secondary"
+                fullWidth={false}
+                disabled={busy}
+                onPress={onSuggestTime}
+              />
+            ) : null}
           </>
         ) : (
           <Button

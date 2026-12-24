@@ -1,3 +1,4 @@
+import { WaitingRows } from "@/components/WaitingRows";
 import { ActivityDecision } from "@/components/calendar/ActivityDecision";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useTheme } from "@/hooks/useTheme";
@@ -359,6 +360,7 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
             />
           ) : null}
 
+          <WaitingRows table="recurring_activities" childId={resolvedChildId} loaded={activities} />
           {activities.length === 0 ? (
             <EmptyState
               icon="repeat-outline"

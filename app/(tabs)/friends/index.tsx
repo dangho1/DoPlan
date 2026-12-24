@@ -435,8 +435,15 @@ export default function FriendshipsScreen() {
                       numberOfLines={1}
                       style={{ marginTop: 2 }}
                     >
-                      {conversation.last_message?.trim() ||
-                        t(conversation.last_message_id ? "chat.attachment" : "chat.noMessages")}
+                      {conversation.last_departure
+                        ? t(
+                            conversation.last_departure.kind === "removed"
+                              ? "chat.wasRemoved"
+                              : "chat.hasLeft",
+                            { name: conversation.last_departure.name ?? t("chat.unknown") },
+                          )
+                        : conversation.last_message?.trim() ||
+                          t(conversation.last_message_id ? "chat.attachment" : "chat.noMessages")}
                     </AppText>
                   </View>
                   {unread > 0 ? (

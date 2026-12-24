@@ -1,8 +1,13 @@
 import { TabBarIcon } from "@/components/navigation/TabBarIcon";
 import { useCalendarInbox } from "@/hooks/queries/useCalendarInbox";
 import { useChildren } from "@/hooks/queries/useChildren";
+import { usePhoneCalendarRefresh } from "@/hooks/queries/usePhoneCalendar";
+import { useConversations } from "@/hooks/queries/useConversations";
+import { useOutboxSync } from "@/hooks/queries/useOutbox";
+import { usePrepareOffline } from "@/hooks/usePrepareOffline";
 import { useCalendarRealtime } from "@/hooks/useCalendarRealtime";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { useTodoReminders } from "@/hooks/useTodoReminders";
 import { useTheme } from "@/hooks/useTheme";
 import { useLanguage } from "@/lib/i18n";
 import { Tabs } from "expo-router";
@@ -10,10 +15,16 @@ import React from "react";
 
 export default function TabLayout() {
   useCalendarRealtime();
+  usePhoneCalendarRefresh();
   const { colors } = useTheme();
   const { t } = useLanguage();
   const { data: user } = useCurrentUser();
+  useOutboxSync(user?.id);
+  usePrepareOffline(user?.id);
+  useTodoReminders(user?.id);
   const { data: children = [] } = useChildren(user?.id);
+  const { data: conversations = [] } = useConversations(user?.id);
+  const unread = conversations.reduce((sum, chat) => sum + (chat.unread_count ?? 0), 0);
   const { toAnswer } = useCalendarInbox(
     children.map((child) => child.id),
     user?.id,
@@ -57,6 +68,12 @@ export default function TabLayout() {
         name="friends"
         options={{
           title: t("tab.messages"),
+          tabBarBadge: unread > 0 ? (unread > 99 ? "99+" : unread) : undefined,
+          tabBarBadgeStyle: { backgroundColor: colors.danger, color: "#FFFFFF" },
+          tabBarAccessibilityLabel:
+            unread > 0
+              ? `${t("tab.messages")}, ${t("messages.unread", { count: String(unread) })}`
+              : undefined,
           tabBarIcon: ({ color, focused }) => (
             <TabBarIcon
               name={focused ? "chatbubble" : "chatbubble-outline"}

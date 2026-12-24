@@ -1,7 +1,6 @@
 import type {
     CalendarDayCell,
     CalendarEvent,
-    CustodyTemplate,
     DayTimeRange,
     LaidOutDayEvent,
     WeekPattern,
@@ -224,26 +223,6 @@ export const getShiftedDate = (baseDate: Date, direction: "prev" | "next") => {
     nextDate.setDate(nextDate.getDate() + 1);
   }
   return nextDate;
-};
-
-export const buildCustodyTemplate = (
-  template: CustodyTemplate,
-): { days: number[]; range: DayTimeRange } => {
-  const days =
-    template === "weekdays"
-      ? [0, 1, 2, 3, 4]
-      : template === "weekends"
-        ? [5, 6]
-        : [0, 1, 2, 3, 4, 5, 6];
-
-  const range =
-    template === "schoolMorning"
-      ? { start: "00:00", end: "08:00" }
-      : template === "schoolAfter"
-        ? { start: "08:00", end: "23:59" }
-        : { start: "00:00", end: "23:59" };
-
-  return { days, range };
 };
 
 export const layoutDayEvents = (

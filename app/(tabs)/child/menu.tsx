@@ -1,9 +1,11 @@
 import ChildMenu from "@/components/ChildMenu";
-import { useChild } from "@/hooks/queries/useChildren";
+import { CopyFromChildSheet } from "@/components/CopyFromChildSheet";
+import { useChild, useChildren } from "@/hooks/queries/useChildren";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
 import type { Child } from "@/lib/types";
 import { translate } from "@/lib/i18n";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import React from "react";
+import React, { useState } from "react";
 
 export default function ChildMenuScreen() {
   const router = useRouter();
@@ -23,6 +25,9 @@ export default function ChildMenuScreen() {
       : null;
 
   const { data: currentChild } = useChild(childId || undefined);
+  const { data: user } = useCurrentUser();
+  const { data: children = [] } = useChildren(user?.id);
+  const [copying, setCopying] = useState(false);
 
   const fallbackChild: Child = {
     id: childId,
@@ -42,33 +47,42 @@ export default function ChildMenuScreen() {
   };
 
   return (
-    <ChildMenu
-      child={child}
-      onBack={() => router.back()}
-      onCalendar={() =>
-        router.push({ pathname: "/child/calendar", params: childRouteParams })
-      }
-      onEconomics={() =>
-        router.push({ pathname: "/child/economics", params: childRouteParams })
-      }
-      onSettings={() =>
-        router.push({ pathname: "/child/child-settings", params: childRouteParams })
-      }
-      onEdit={() =>
-        router.push({ pathname: "/child/child-settings", params: childRouteParams })
-      }
-      onActivities={() =>
-        router.push({ pathname: "/child/activities", params: childRouteParams })
-      }
-      onContacts={() =>
-        router.push({ pathname: "/child/contacts", params: childRouteParams })
-      }
-      onCustody={() =>
-        router.push({
-          pathname: "/child/calendar",
-          params: { ...childRouteParams, open: "custody" },
-        })
-      }
-    />
+    <>
+      <ChildMenu
+        child={child}
+        onCopy={children.some((other) => other.id !== childId) ? () => setCopying(true) : undefined}
+        onBack={() => router.back()}
+        onCalendar={() =>
+          router.push({ pathname: "/child/calendar", params: childRouteParams })
+        }
+        onEconomics={() =>
+          router.push({ pathname: "/child/economics", params: childRouteParams })
+        }
+        onSettings={() =>
+          router.push({ pathname: "/child/child-settings", params: childRouteParams })
+        }
+        onEdit={() =>
+          router.push({ pathname: "/child/child-settings", params: childRouteParams })
+        }
+        onActivities={() =>
+          router.push({ pathname: "/child/activities", params: childRouteParams })
+        }
+        onContacts={() =>
+          router.push({ pathname: "/child/contacts", params: childRouteParams })
+        }
+        onCustody={() =>
+          router.push({
+            pathname: "/child/calendar",
+            params: { ...childRouteParams, open: "custody" },
+          })
+        }
+      />
+      <CopyFromChildSheet
+        visible={copying}
+        onClose={() => setCopying(false)}
+        userId={user?.id}
+        target={{ id: childId, name: child.name }}
+      />
+    </>
   );
 }

@@ -76,7 +76,8 @@ const saveEventAlertMap = async (map: EventAlertMap) => {
   }
 };
 
-const ensureNotificationPermission = async () => {
+/** With `ask` false it only checks, for work the user did not start. */
+export const ensureNotificationPermission = async (ask = true) => {
   if (Platform.OS === "web") return false;
 
   if (!didInitNotificationConfig) {
@@ -106,6 +107,8 @@ const ensureNotificationPermission = async () => {
   ) {
     return true;
   }
+
+  if (!ask) return false;
 
   const requested = await Notifications.requestPermissionsAsync();
   return (

@@ -122,6 +122,7 @@ export async function unregisterPushNotifications(
 
 export type PushTarget =
   | { target: "home" }
+  | { target: "todos" }
   | { target: "chat"; conversationId?: string }
   | { target: "calendar"; childId: string; date?: string }
   | { target: "child"; childId?: string }
@@ -135,6 +136,8 @@ export function readPushTarget(
   switch (data.target) {
     case "home":
       return { target: "home" };
+    case "todos":
+      return { target: "todos" };
     case "chat":
       return {
         target: "chat",

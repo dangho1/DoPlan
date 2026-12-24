@@ -1,9 +1,11 @@
 import { supabase } from '@/lib/supabase'
 import type { RecurringActivity, RecurringActivityInsert, RecurringActivityUpdate } from '@/lib/types'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { newId } from '@/lib/outbox'
+import { saveOrQueue } from '@/lib/outboxStore'
+import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
-export function useActivities(childId: string | undefined) {
-  return useQuery({
+export const activitiesQuery = (childId: string | undefined) =>
+  queryOptions({
     queryKey: ['activities', childId],
     queryFn: async () => {
       const { data, error } = await supabase
@@ -18,6 +20,9 @@ export function useActivities(childId: string | undefined) {
     enabled: !!childId,
     staleTime: 2 * 60 * 1000,
   })
+
+export function useActivities(childId: string | undefined) {
+  return useQuery(activitiesQuery(childId))
 }
 
 export function useSaveActivity(childId: string | undefined) {
@@ -44,14 +49,9 @@ export function useSaveActivity(childId: string | undefined) {
         if (error) throw error
         return editingId
       } else {
-        const { data, error } = await supabase
-          .from('recurring_activities')
-          .insert([payload as RecurringActivityInsert])
-          .select('id')
-          .single()
-
-        if (error) throw error
-        return data.id as string
+        const row = { ...payload, id: newId() }
+        await saveOrQueue(userId, 'recurring_activities', [row], activity.activity_name)
+        return row.id
       }
     },
     onSuccess: () => {

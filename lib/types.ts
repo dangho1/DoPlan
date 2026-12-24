@@ -1,3 +1,4 @@
+import type { Departure } from './chat/departures'
 import type { Tables, TablesInsert, TablesUpdate } from '../database.types'
 
 export type Child = Tables<'children'>
@@ -61,6 +62,8 @@ export type ConversationWithDetails = {
   last_message_sender_id: string | null
   last_message_time: string | null
   last_message_read: boolean | null
+  /** The latest person to leave, when nothing has been written since. */
+  last_departure?: Departure | null
   participant_count: number | null
   other_participant_name?: string
   other_participant_avatar?: string | null

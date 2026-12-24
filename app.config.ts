@@ -55,6 +55,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     edgeToEdgeEnabled: true,
     versionCode: androidVersionCode,
     package: "com.doplan.doplan",
+    // The phone's calendar is only read.
+    blockedPermissions: ["android.permission.WRITE_CALENDAR"],
     ...(appLinkHost
       ? {
           intentFilters: [
@@ -88,6 +90,15 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       {
         contactsPermission:
           "DoPlan imports a contact you choose, so you do not have to retype their details.",
+      },
+    ],
+    [
+      "expo-calendar",
+      {
+        calendarPermission:
+          "DoPlan shows the events in your phone's calendar next to your family's. They stay on your phone.",
+        // Never asked for, but expo-calendar crashes on launch without it.
+        remindersPermission: "DoPlan does not use your reminders.",
       },
     ],
     [

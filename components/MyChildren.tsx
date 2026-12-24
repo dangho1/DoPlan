@@ -1,0 +1,479 @@
+import { CoParentInviteForm } from "@/components/CoParentInviteForm";
+import { CopyFromChildSheet } from "@/components/CopyFromChildSheet";
+import { getChildCalendarColor } from "@/constants/ChildColors";
+import {
+  useChildGuardianInvites,
+  useChildGuardians,
+  useMyChildInvites,
+  type ChildGuardian,
+} from "@/hooks/queries/useChildInvites";
+import { useAddChild, useChildren } from "@/hooks/queries/useChildren";
+import { useUpcomingEvents } from "@/hooks/queries/useUpcomingEvents";
+import { useTheme } from "@/hooks/useTheme";
+import { ageLabel, isValidBirthDate, toDate } from "@/lib/dateUtils";
+import { getLocale, useLanguage } from "@/lib/i18n";
+import { useIsOffline } from "@/lib/network";
+import type { Child } from "@/lib/types";
+import { Ionicons } from "@expo/vector-icons";
+import { useRouter } from "expo-router";
+import React, { useState } from "react";
+import { Pressable, View } from "react-native";
+import {
+  AppText,
+  Avatar,
+  Button,
+  Card,
+  DateField,
+  EmptyState,
+  ErrorState,
+  Field,
+  Sheet,
+  SkeletonRow,
+} from "./ui";
+
+interface ChildCardProps {
+  child: Child;
+  /** The other guardians, so it is clear who the child is shared with. */
+  coParents: ChildGuardian[];
+  onPress: () => void;
+}
+
+function ChildCard({ child, coParents, onPress }: ChildCardProps) {
+  const { colors, radius, spacing } = useTheme();
+  const { t } = useLanguage();
+  const { data: upcoming } = useUpcomingEvents(child.id);
+  const next = upcoming?.[0];
+  const color = getChildCalendarColor(child.id, child.color);
+
+  const age = ageLabel(child.date_of_birth);
+  const coParentNames = coParents
+    .map((parent) => parent.name || t("child.guardian"))
+    .join(", ");
+
+  const nextStart = toDate(next?.startTime);
+  const nextLabel = nextStart
+    ? `${nextStart.toLocaleDateString(getLocale(), {
+        weekday: "short",
+      })} · ${nextStart.toLocaleTimeString(getLocale(), {
+        hour: "numeric",
+        minute: "2-digit",
+      })}`
+    : null;
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={[
+        t("child.open", { name: child.name }),
+        coParentNames && t("home.sharedWith", { names: coParentNames }),
+      ]
+        .filter(Boolean)
+        .join(". ")}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        backgroundColor: colors.surface,
+        borderRadius: radius.lg,
+        borderWidth: 1,
+        borderColor: colors.line,
+        marginBottom: spacing.md,
+        overflow: "hidden",
+        flexDirection: "row",
+        opacity: pressed ? 0.9 : 1,
+      })}
+    >
+      <View style={{ width: 5, backgroundColor: color }} />
+      <View style={{ flex: 1, padding: spacing.lg }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
+          <Avatar uri={child.avatar_url} name={child.name} size={52} color={color} />
+          <View style={{ flex: 1 }}>
+            <AppText variant="subhead" numberOfLines={1}>
+              {child.name}
+            </AppText>
+            <AppText variant="footnote" tone="secondary">
+              {age}
+            </AppText>
+          </View>
+          {coParents.length > 0 ? (
+            <View style={{ alignItems: "center", maxWidth: 104, gap: 2 }}>
+              <View style={{ flexDirection: "row" }}>
+                {coParents.slice(0, 3).map((parent, index) => (
+                  <Avatar
+                    key={parent.userId}
+                    uri={parent.avatarUrl}
+                    name={parent.name}
+                    size={30}
+                    color={parent.color ?? undefined}
+                    ring={coParents.length > 1}
+                    style={{ marginLeft: index === 0 ? 0 : -10 }}
+                  />
+                ))}
+              </View>
+              <AppText variant="caption" tone="secondary" numberOfLines={1}>
+                {coParentNames}
+              </AppText>
+            </View>
+          ) : null}
+          <Ionicons name="chevron-forward" size={18} color={colors.inkTertiary} />
+        </View>
+
+        {!upcoming ? null : next ? (
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 8,
+              marginTop: spacing.md,
+              paddingTop: spacing.md,
+              borderTopWidth: 1,
+              borderTopColor: colors.line,
+            }}
+          >
+            <Ionicons name="time-outline" size={15} color={color} />
+            <AppText variant="footnote" style={{ flex: 1 }} numberOfLines={1}>
+              {next.activityName}
+            </AppText>
+            <AppText variant="caption" tone="secondary">
+              {nextLabel}
+            </AppText>
+          </View>
+        ) : (
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 8,
+              marginTop: spacing.md,
+              paddingTop: spacing.md,
+              borderTopWidth: 1,
+              borderTopColor: colors.line,
+            }}
+          >
+            <Ionicons name="calendar-outline" size={15} color={colors.inkTertiary} />
+            <AppText variant="footnote" tone="muted" style={{ flex: 1 }}>
+              {t("home.nothingScheduled")}
+            </AppText>
+          </View>
+        )}
+      </View>
+    </Pressable>
+  );
+}
+
+/** Your children, and how to add one and share it with a co-parent. */
+export function MyChildren({
+  userId,
+  onlyWhenEmpty = false,
+}: {
+  userId: string | undefined;
+  /** For Home: nothing once there is a child, but the way to add the first one. */
+  onlyWhenEmpty?: boolean;
+}) {
+  const router = useRouter();
+  const { colors, radius, spacing } = useTheme();
+  const { t } = useLanguage();
+  const offline = useIsOffline();
+  const {
+    data: children = [],
+    isPending,
+    isError: childrenFailed,
+    refetch,
+  } = useChildren(userId);
+  const addChild = useAddChild(userId);
+  const { data: invitesToMe = [] } = useMyChildInvites();
+  const { data: guardians = {} } = useChildGuardians(children.map((child) => child.id));
+
+  const [sheetVisible, setSheetVisible] = useState(false);
+  const [name, setName] = useState("");
+  const [birthDate, setBirthDate] = useState("");
+  const [formError, setFormError] = useState<string | null>(null);
+
+  // Onboarding: after the first child exists, offer the co-parent invite once.
+  const [inviteChild, setInviteChild] = useState<Child | null>(null);
+  const [inviteSent, setInviteSent] = useState<string | null>(null);
+
+  // Then, for a second child, what could be the same as for the first.
+  const [newChild, setNewChild] = useState<Child | null>(null);
+  const [copying, setCopying] = useState(false);
+
+  const childWithoutCoParent = children.find((child) => guardians[child.id]?.length === 1);
+  const { data: pending = [] } = useChildGuardianInvites(childWithoutCoParent?.id);
+
+  const openAddChild = () => {
+    setName("");
+    setBirthDate("");
+    setFormError(null);
+    setSheetVisible(true);
+  };
+
+  const handleAddChild = () => {
+    if (!name.trim()) {
+      setFormError(t("childSettings.giveName"));
+      return;
+    }
+    if (birthDate && !isValidBirthDate(birthDate)) {
+      setFormError(t("childSettings.invalidBirthday"));
+      return;
+    }
+    if (!userId) return;
+
+    addChild.mutate(
+      { name: name.trim(), dateOfBirth: birthDate },
+      {
+        onSuccess: (child) => {
+          setSheetVisible(false);
+          setName("");
+          setBirthDate("");
+          if (child) {
+            openInvite(child as Child);
+            if (children.length > 0) setNewChild(child as Child);
+          }
+        },
+        onError: (error) => {
+          if (error instanceof Error && error.message === "duplicate-child-name") {
+            setFormError(t("home.duplicate"));
+          } else if (
+            error instanceof Error &&
+            error.message === "invalid-birth-date"
+          ) {
+            setFormError(t("childSettings.invalidBirthday"));
+          } else {
+            setFormError(t("home.addFailed"));
+          }
+        },
+      },
+    );
+  };
+
+  const openInvite = (child: Child) => {
+    setInviteChild(child);
+    setInviteSent(null);
+  };
+
+  const closeInvite = () => {
+    const isNew = !!newChild && inviteChild?.id === newChild.id;
+    setInviteChild(null);
+    // iOS shows one sheet at a time, so let this one slide away first.
+    if (isNew && !copying) setTimeout(() => setCopying(true), 450);
+  };
+
+  return (
+    <View>
+        {isPending && offline ? (
+          <EmptyState
+            icon="cloud-offline-outline"
+            title={t("offline.nothingSaved")}
+            message={t("offline.nothingSavedBody")}
+          />
+        ) : isPending ? (
+          <View>
+            <SkeletonRow />
+            <SkeletonRow />
+          </View>
+        ) : childrenFailed && children.length === 0 ? (
+          <ErrorState
+            title={t("home.failedTitle")}
+            onRetry={() => refetch()}
+          />
+        ) : children.length === 0 && invitesToMe.length > 0 ? (
+          // The children are in the invite. Adding them here would make doubles.
+          <EmptyState
+            icon="mail-open-outline"
+            title={t("start.answerTitle")}
+            message={t("start.answerBody")}
+          />
+        ) : children.length === 0 ? (
+          <EmptyState
+            icon="people-outline"
+            title={t("start.welcome")}
+            message={t("start.welcomeBody")}
+            actionLabel={t("start.begin")}
+            onAction={() => router.push("/start")}
+          />
+        ) : onlyWhenEmpty ? null : (
+          <>
+            <AppText variant="subhead" style={{ marginBottom: spacing.md }}>
+              {children.length === 1 ? t("home.child") : t("home.children")}
+            </AppText>
+
+            {children.map((child) => (
+              <ChildCard
+                key={child.id}
+                child={child}
+                coParents={(guardians[child.id] ?? []).filter(
+                  (parent) => parent.userId !== userId,
+                )}
+                onPress={() =>
+                  router.push({
+                    pathname: "/child/menu",
+                    params: {
+                      childId: child.id,
+                      childName: child.name,
+                      childDob: child.date_of_birth ?? "",
+                      childAvatarUrl: child.avatar_url ?? "",
+                    },
+                  })
+                }
+              />
+            ))}
+
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${t("contacts.title")}. ${t("contacts.allCaption")}`}
+              onPress={() => router.push("/contacts")}
+              style={({ pressed }) => ({
+                flexDirection: "row",
+                alignItems: "center",
+                gap: spacing.md,
+                padding: spacing.lg,
+                marginBottom: spacing.md,
+                borderRadius: radius.lg,
+                borderWidth: 1,
+                borderColor: colors.line,
+                backgroundColor: colors.surface,
+                opacity: pressed ? 0.9 : 1,
+              })}
+            >
+              <Ionicons name="people-outline" size={24} color={colors.primary} />
+              <View style={{ flex: 1 }}>
+                <AppText variant="subhead">{t("contacts.title")}</AppText>
+                <AppText variant="footnote" tone="secondary">
+                  {t("contacts.allCaption")}
+                </AppText>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={colors.inkTertiary} />
+            </Pressable>
+
+            <Button
+              label={t("home.addAnother")}
+              variant="ghost"
+              icon="add"
+              onPress={openAddChild}
+              style={{ marginTop: spacing.sm }}
+            />
+          </>
+        )}
+
+        {!isPending && !onlyWhenEmpty && childWithoutCoParent ? (
+          <Card style={{ marginTop: spacing.md }}>
+            <View
+              style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}
+            >
+              <View
+                style={{
+                  width: 44,
+                  height: 44,
+                  borderRadius: 22,
+                  backgroundColor: colors.primarySoft,
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <Ionicons name="people-outline" size={22} color={colors.primary} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <AppText variant="callout" weight="600">
+                  {t("home.shareWith", { name: childWithoutCoParent.name })}
+                </AppText>
+                <AppText variant="caption" tone="secondary">
+                  {pending.length ? t("childSettings.invitePending") : t("home.shareBody")}
+                </AppText>
+              </View>
+            </View>
+            <Button
+              label={pending.length ? t("childSettings.title") : t("home.sendInvite")}
+              variant="secondary"
+              onPress={() => pending.length
+                ? router.push({ pathname: "/child/child-settings", params: {
+                    childId: childWithoutCoParent.id, childName: childWithoutCoParent.name,
+                  } })
+                : openInvite(childWithoutCoParent)}
+              style={{ marginTop: spacing.md }}
+            />
+          </Card>
+        ) : null}
+
+      <Sheet
+        visible={sheetVisible}
+        onClose={() => setSheetVisible(false)}
+        title={t("home.addChild")}
+        subtitle={t("home.addHint")}
+        footer={
+          <Button
+            label={t("home.addChild")}
+            size="lg"
+            loading={addChild.isPending}
+            onPress={handleAddChild}
+          />
+        }
+      >
+        <Field
+          label={t("childSettings.name")}
+          value={name}
+          onChangeText={(value) => {
+            setName(value);
+            setFormError(null);
+          }}
+          placeholder={t("home.firstName")}
+          autoCapitalize="words"
+          autoFocus
+          returnKeyType="done"
+          onSubmitEditing={handleAddChild}
+        />
+
+        <DateField
+          label={t("childSettings.dob")}
+          mode="wheels"
+          value={birthDate}
+          onChange={setBirthDate}
+          maximumDate={new Date()}
+          minimumDate={new Date(1900, 0, 1)}
+          allowClear
+          hint={t("home.birthHint")}
+        />
+
+        {formError ? (
+          <AppText variant="footnote" tone="danger">
+            {formError}
+          </AppText>
+        ) : null}
+      </Sheet>
+
+      <Sheet
+        visible={!!inviteChild}
+        onClose={closeInvite}
+        title={inviteSent ? t("home.sent") : t("home.shareWith", { name: inviteChild?.name ?? "" })}
+        footer={
+          <Button
+            label={inviteSent ? t("common.done") : t("chat.notNow")}
+            variant={inviteSent ? "primary" : "ghost"}
+            onPress={closeInvite}
+          />
+        }
+      >
+        {inviteSent ? (
+          <AppText variant="body">
+            {t("childSettings.inviteNotice", { name: inviteSent })}
+          </AppText>
+        ) : inviteChild ? (
+          <CoParentInviteForm
+            userId={userId}
+            childId={inviteChild.id}
+            onInvited={setInviteSent}
+          />
+        ) : null}
+      </Sheet>
+
+      {newChild ? (
+        <CopyFromChildSheet
+          visible={copying}
+          onClose={() => {
+            setCopying(false);
+            setTimeout(() => setNewChild(null), 450);
+          }}
+          userId={userId}
+          target={newChild}
+        />
+      ) : null}
+    </View>
+  );
+}

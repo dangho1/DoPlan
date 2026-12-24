@@ -1,6 +1,7 @@
+import { readDepartures } from '@/lib/chat/departures'
 import { supabase } from '@/lib/supabase'
 import type { ConversationDetails, ConversationWithDetails } from '@/lib/types'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 export function useConversations(userId: string | undefined) {
   return useQuery({
@@ -76,6 +77,8 @@ export function useConversations(userId: string | undefined) {
           ? profilesById.get(otherParticipantId)
           : undefined
         const summary = overviewById.get(conversation.id)
+        const lastDeparture = readDepartures(conversation.departures)?.at(-1) ?? null
+        const lastTime = summary?.last_message_time
 
         return {
           conversation_id: conversation.id,
@@ -90,8 +93,15 @@ export function useConversations(userId: string | undefined) {
           last_message_sender_id: summary?.last_message_sender_id ?? null,
           last_message_time: summary?.last_message_time ?? null,
           last_message_read: summary?.last_message_read ?? null,
+          last_departure:
+            lastDeparture && (!lastTime || Date.parse(lastDeparture.at) > Date.parse(lastTime))
+              ? lastDeparture
+              : null,
           participant_count: conversation.participant_ids.length,
-          other_participant_name: otherProfile?.display_name,
+          // Alone in the chat: it keeps the name of the one who left.
+          other_participant_name: otherParticipantId
+            ? otherProfile?.display_name
+            : (lastDeparture?.name ?? undefined),
           other_participant_avatar: otherProfile?.avatar_url,
           other_participant_id: otherParticipantId,
           unread_count: Number(summary?.unread_count ?? 0),
@@ -170,11 +180,11 @@ export function useCreateConversation(userId: string | undefined) {
   })
 }
 
-export function useConversation(
+export const conversationQuery = (
   conversationId: string | undefined,
   userId: string | undefined,
-) {
-  return useQuery({
+) =>
+  queryOptions({
     queryKey: ['conversation', conversationId, userId],
     queryFn: async () => {
       const { data: conversation, error } = await supabase
@@ -208,6 +218,12 @@ export function useConversation(
     enabled: !!conversationId && !!userId,
     staleTime: 30 * 1000,
   })
+
+export function useConversation(
+  conversationId: string | undefined,
+  userId: string | undefined,
+) {
+  return useQuery(conversationQuery(conversationId, userId))
 }
 
 export function useAddConversationParticipants(userId: string | undefined) {

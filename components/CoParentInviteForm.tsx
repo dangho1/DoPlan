@@ -22,18 +22,21 @@ import { AppText, Avatar, Button, Field } from "./ui";
 export function CoParentInviteForm({
   userId,
   childId,
+  moreChildIds,
   onInvited,
 }: {
   userId: string | undefined;
   childId: string | undefined;
+  /** Invited to these as well, in one go. */
+  moreChildIds?: string[];
   onInvited?: (displayName: string) => void;
 }) {
   const { t } = useLanguage();
   const { colors, spacing, radius } = useTheme();
   const { data: suggestions = [] } = useCoParentSuggestions(userId);
   const { data: pending = [] } = useChildGuardianInvites(childId);
-  const inviteByEmail = useInviteChildGuardian(childId);
-  const inviteById = useInviteChildGuardianById(childId);
+  const inviteByEmail = useInviteChildGuardian(childId, moreChildIds);
+  const inviteById = useInviteChildGuardianById(childId, moreChildIds);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

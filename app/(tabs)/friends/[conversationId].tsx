@@ -23,6 +23,7 @@ import {
   useSendMessage,
   useSetMessageReaction,
 } from "@/hooks/queries/useMessages";
+import { placeDepartures, readDepartures, type Departure } from "@/lib/chat/departures";
 import { splitMatches } from "@/lib/chat/searchHighlight";
 import { useTypingIndicator } from "@/hooks/useTypingIndicator";
 import { AttachmentMessage } from "@/components/chat/AttachmentMessage";
@@ -40,6 +41,8 @@ import * as ImagePicker from "expo-image-picker";
 import { ensurePhotoPermission } from "@/lib/photoPermission";
 import { useVoiceRecorder } from "@/hooks/useVoiceRecorder";
 import { getLocale, useLanguage } from "@/lib/i18n";
+import { askAboutWaitingRow, useWaitingRows } from "@/hooks/queries/useOutbox";
+import { isOffline } from "@/lib/network";
 import { supabase } from "@/lib/supabase";
 import type { Message } from "@/lib/types";
 import { Ionicons } from "@expo/vector-icons";
@@ -69,6 +72,9 @@ import {
   ScreenHeader,
   Sheet,
 } from "../../../components/ui";
+
+const NO_MESSAGES: Message[] = [];
+const NO_DEPARTURES: Departure[] = [];
 
 export default function ChatConversationScreen() {
   const { colors, spacing, radius, isDark } = useTheme();
@@ -107,6 +113,14 @@ export default function ChatConversationScreen() {
   const onBubbleColor = chatTheme?.onBubble ?? colors.onPrimary;
   const participantCount = conversation?.participant_ids.length ?? 0;
   const isGroup = participantCount > 2;
+  // Everyone else has left: the history stays, but nobody would read a reply.
+  const isAlone = participantCount === 1;
+  // Null until the database can record who leaves (chat_leave.sql).
+  const knownDepartures = useMemo(
+    () => readDepartures(conversation?.departures),
+    [conversation?.departures],
+  );
+  const departures = knownDepartures ?? NO_DEPARTURES;
   // Whoever started the chat is its admin and can hand that on (DOP-183).
   const adminIds = conversation?.admin_ids ?? [];
   const amAdmin = !!currentUserId && adminIds.includes(currentUserId);
@@ -118,10 +132,13 @@ export default function ChatConversationScreen() {
       : t("chat.conversation");
   const memberNames = useMemo(
     () =>
-      new Map(
-        conversation?.members.map((member) => [member.user_id, member.display_name]) ?? [],
-      ),
-    [conversation?.members],
+      new Map([
+        ...departures.map((item) => [item.user_id, item.name ?? ""] as const),
+        ...(conversation?.members ?? []).map(
+          (member) => [member.user_id, member.display_name] as const,
+        ),
+      ]),
+    [conversation?.members, departures],
   );
   const memberAvatars = useMemo(
     () =>
@@ -131,8 +148,14 @@ export default function ChatConversationScreen() {
     [conversation?.members],
   );
   const availableFriends = useMemo(
-    () => friends.filter((friend) => !conversation?.participant_ids.includes(friend.user_id)),
-    [conversation?.participant_ids, friends],
+    () =>
+      friends.filter(
+        (friend) =>
+          !conversation?.participant_ids.includes(friend.user_id) &&
+          // Whoever chose to leave cannot be put back.
+          !departures.some((item) => item.user_id === friend.user_id && item.kind === "left"),
+      ),
+    [conversation?.participant_ids, departures, friends],
   );
 
   const [messageLimit, setMessageLimit] = useState(MESSAGE_PAGE_SIZE);
@@ -144,7 +167,7 @@ export default function ChatConversationScreen() {
   const [selectedMatchId, setSelectedMatchId] = useState<string | null>(null);
   const searchPending = searchQuery.trim() !== search;
   const chatReady = !conversationId || !!conversation;
-  const { data: messages = [], isLoading } = useMessages(
+  const { data: loadedMessages = NO_MESSAGES, isLoading } = useMessages(
     currentUserId,
     effectiveFriendId,
     conversationId,
@@ -154,6 +177,37 @@ export default function ChatConversationScreen() {
     conversation?.cleared_at ?? null,
     chatReady,
   );
+  // Written without internet: last in the chat until they have been sent.
+  const waitingRows = useWaitingRows("messages");
+  const waitingMessages = useMemo(
+    () =>
+      waitingRows.filter(
+        ({ row }) =>
+          (conversationId
+            ? row.conversation_id === conversationId
+            : !row.conversation_id && row.receiver_id === effectiveFriendId) &&
+          !loadedMessages.some((message) => message.id === row.id),
+      ),
+    [conversationId, effectiveFriendId, loadedMessages, waitingRows],
+  );
+  const messages = useMemo(
+    () =>
+      waitingMessages.length === 0
+        ? loadedMessages
+        : [
+            ...loadedMessages,
+            ...waitingMessages.map(
+              ({ row, item }) =>
+                ({ reactions: {}, reply_to_id: null, ...row, created_at: item.createdAt }) as unknown as Message,
+            ),
+          ],
+    [loadedMessages, waitingMessages],
+  );
+  const placedDepartures = useMemo(
+    () => placeDepartures(messages, departures, loadedMessages.length >= messageLimit),
+    [departures, loadedMessages.length, messageLimit, messages],
+  );
+  const waitingItem = (id: string) => waitingMessages.find(({ row }) => row.id === id)?.item;
   // Search keeps the whole chat on screen and highlights the hits in place.
   const {
     data: matches = [],
@@ -228,6 +282,7 @@ export default function ChatConversationScreen() {
   // while scrolling also change the content size, and must not throw someone
   // reading older messages back to the end (DOP-155).
   const stickToBottomRef = useRef(true);
+  const draggedRef = useRef(false);
   const composerRef = useRef<TextInput>(null);
   const listRef = useRef<FlatList<Message>>(null);
 
@@ -240,6 +295,11 @@ export default function ChatConversationScreen() {
     message.sender_id === currentUserId
       ? t("chat.you")
       : memberNames.get(message.sender_id) || friendName || t("chat.unknown");
+
+  const departureText = (item: Departure) =>
+    t(item.kind === "removed" ? "chat.wasRemoved" : "chat.hasLeft", {
+      name: item.name || t("chat.unknown"),
+    });
 
   const messagePreview = (message: Message) => {
     const content = message.content.trim();
@@ -645,6 +705,11 @@ export default function ChatConversationScreen() {
       Alert.alert(t("chat.voiceNeedsChat"), t("chat.voiceNeedsChatBody"));
       return;
     }
+    // A recording cannot wait on the phone, so do not let anyone make one in vain.
+    if (isOffline()) {
+      Alert.alert(t("offline.needsInternet"), t("offline.needsInternetBody"));
+      return;
+    }
     const result = await voice.start();
     if (result === "denied") {
       Alert.alert(t("chat.micOffTitle"), t("chat.micOffBody"), [
@@ -677,12 +742,17 @@ export default function ChatConversationScreen() {
 
   const handleSend = () => {
     const content = draft.trim();
-    if (sendMessage.isPending || uploadingAttachment || !effectiveFriendId) {
+    if (sendMessage.isPending || uploadingAttachment || !effectiveFriendId || isAlone) {
       return;
     }
     if (!content && pendingMedia.length === 0) return;
     if (pendingMedia.length > 0 && !conversationId) {
       Alert.alert(t("chat.attachmentsNeedChat"), t("chat.attachmentsNeedChatBody"));
+      return;
+    }
+
+    if (isOffline() && (pendingMedia.length > 0 || (conversationId && !conversation))) {
+      Alert.alert(t("offline.needsInternet"), t("offline.needsInternetBody"));
       return;
     }
 
@@ -764,10 +834,29 @@ export default function ChatConversationScreen() {
     router.replace("/(tabs)/friends");
   };
 
-  // Leaving never deletes the chat for the others (DOP-183).
+  const openMedia = () => {
+    setManageOpen(false);
+    router.push({
+      pathname: "/(tabs)/friends/media",
+      params: {
+        ...(conversationId ? { conversationId } : {}),
+        friendId: effectiveFriendId,
+        title: displayTitle,
+      },
+    });
+  };
+
+  // Leaving never deletes the chat for the others (DOP-183); they see that you left.
   const handleLeave = () => {
     if (!conversationId) return;
-    Alert.alert(t("chat.leaveTitle"), isGroup ? t("chat.leaveBody") : t("chat.hideBody"), [
+    const body = isAlone
+      ? "chat.leaveLastBody"
+      : knownDepartures
+        ? "chat.leaveForGoodBody"
+        : isGroup
+          ? "chat.leaveBody"
+          : "chat.hideBody";
+    Alert.alert(t("chat.leaveTitle"), t(body), [
       { text: t("common.cancel"), style: "cancel" },
       {
         text: t("chat.leave"),
@@ -805,6 +894,27 @@ export default function ChatConversationScreen() {
     );
   };
 
+  const followNewest = () => {
+    if (jumpInProgressRef.current || pendingJumpId || !stickToBottomRef.current) return;
+    listRef.current?.scrollToEnd({ animated: false });
+  };
+
+  const renderDepartures = (items: Departure[] | undefined) =>
+    items?.map((item) => (
+      <AppText
+        key={`${item.user_id}-${item.at}`}
+        variant="caption"
+        tone="secondary"
+        align="center"
+        style={{ paddingVertical: spacing.sm, paddingHorizontal: spacing.lg }}
+      >
+        {`${departureText(item)} · ${new Date(item.at).toLocaleDateString(getLocale(), {
+          day: "numeric",
+          month: "short",
+        })}`}
+      </AppText>
+    ));
+
   const renderMessage = ({ item }: { item: Message }) => {
     const mine = item.sender_id === currentUserId;
     const sender = senderLabel(item);
@@ -818,10 +928,13 @@ export default function ChatConversationScreen() {
       : undefined;
     const reactionSummary = summarizeReactions(item.reactions);
     const isMatch = matchIds.has(item.id);
+    const waiting = waitingItem(item.id);
     const highlighted =
       highlightedId === item.id || (searchOpen && currentMatch?.id === item.id);
 
     return (
+      <>
+      {renderDepartures(placedDepartures.before.get(item.id))}
       <View
         style={{
           flexDirection: "row",
@@ -847,7 +960,7 @@ export default function ChatConversationScreen() {
             marginLeft: mine ? "auto" : 0,
           }}
         >
-          {isGroup && !mine ? (
+          {(isGroup || departures.length > 0) && !mine ? (
             <AppText variant="caption" tone="secondary" style={{ marginBottom: 3, marginLeft: 4 }}>
               {sender}
             </AppText>
@@ -861,6 +974,7 @@ export default function ChatConversationScreen() {
             ]}
             onAccessibilityAction={(event) => {
               if (
+                !waiting &&
                 event.nativeEvent.actionName === "actions" &&
                 !item.id.startsWith("optimistic-")
               ) {
@@ -869,12 +983,15 @@ export default function ChatConversationScreen() {
             }}
             delayLongPress={280}
             onLongPress={() => {
-              if (!item.id.startsWith("optimistic-")) setActionMessage(item);
+              if (waiting) askAboutWaitingRow(item.id, messagePreview(item));
+              else if (!item.id.startsWith("optimistic-")) setActionMessage(item);
             }}
             onPress={
               isMatch
                 ? () => setSelectedMatchId(item.id)
-                : undefined
+                : waiting && !waiting.sent
+                  ? () => askAboutWaitingRow(item.id, messagePreview(item))
+                  : undefined
             }
             style={{
               backgroundColor: mine ? bubbleColor : colors.surface,
@@ -978,11 +1095,14 @@ export default function ChatConversationScreen() {
             tone="muted"
             style={{ marginTop: 3, alignSelf: mine ? "flex-end" : "flex-start", paddingHorizontal: 4 }}
           >
-            {sentAt}
+            {waiting && !waiting.sent
+              ? t(waiting.failed ? "offline.failed" : "offline.waiting")
+              : sentAt}
             {mine ? (item.read ? ` · ${t("chat.read")}` : "") : ""}
           </AppText>
         </View>
       </View>
+      </>
     );
   };
 
@@ -1121,18 +1241,24 @@ export default function ChatConversationScreen() {
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="interactive"
           showsVerticalScrollIndicator={false}
-          extraData={`${highlightedId ?? ""}:${search}:${currentMatch?.id ?? ""}:${matches.length}:${currentUserId ?? ""}`}
+          extraData={`${highlightedId ?? ""}:${search}:${currentMatch?.id ?? ""}:${matches.length}:${currentUserId ?? ""}:${waitingMessages.map(({ item }) => `${item.sent}${item.failed}`).join()}`}
           onScroll={({ nativeEvent }) => {
             if (jumpInProgressRef.current) return;
             const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
-            stickToBottomRef.current =
+            const atBottom =
               contentSize.height - contentOffset.y - layoutMeasurement.height < 80;
+            // Rows filling in while a saved chat opens also end up here. Only
+            // the reader's own scrolling lets go of the newest message.
+            if (atBottom) stickToBottomRef.current = true;
+            else if (draggedRef.current) stickToBottomRef.current = false;
+          }}
+          onScrollBeginDrag={() => {
+            draggedRef.current = true;
           }}
           scrollEventThrottle={32}
-          onContentSizeChange={() => {
-            if (jumpInProgressRef.current || pendingJumpId || !stickToBottomRef.current) return;
-            listRef.current?.scrollToEnd({ animated: false });
-          }}
+          onContentSizeChange={followNewest}
+          // A saved chat has its messages before the list knows its own height.
+          onLayout={() => requestAnimationFrame(followNewest)}
           onScrollToIndexFailed={(info) => {
             listRef.current?.scrollToOffset({
               offset: info.averageItemLength * info.index,
@@ -1159,8 +1285,9 @@ export default function ChatConversationScreen() {
               </Pressable>
             ) : null
           }
+          ListFooterComponent={<>{renderDepartures(placedDepartures.last)}</>}
           ListEmptyComponent={
-            isLoading ? null : (
+            isLoading || departures.length > 0 ? null : (
               <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
                 <AppText variant="callout" tone="secondary">
                   {t("chat.sayHello")}
@@ -1170,7 +1297,7 @@ export default function ChatConversationScreen() {
           }
         />
 
-        {typingLabel ? (
+        {typingLabel && !isAlone ? (
           <View style={{ paddingHorizontal: spacing.lg, paddingTop: 4 }}>
             <AppText variant="caption" tone="secondary">
               {t("chat.typing", { name: typingLabel })}
@@ -1333,6 +1460,21 @@ export default function ChatConversationScreen() {
           </View>
         ) : null}
 
+        {isAlone ? (
+          <View
+            style={{
+              paddingHorizontal: spacing.xl,
+              paddingTop: spacing.lg,
+              paddingBottom: Math.max(insets.bottom, spacing.lg),
+              borderTopWidth: 1,
+              borderTopColor: colors.line,
+            }}
+          >
+            <AppText variant="footnote" tone="secondary" align="center">
+              {t("chat.aloneNotice")}
+            </AppText>
+          </View>
+        ) : (
         <View
           style={{
             flexDirection: "row",
@@ -1494,6 +1636,7 @@ export default function ChatConversationScreen() {
             </>
           )}
         </View>
+        )}
       </KeyboardAvoidingView>
 
       <Sheet
@@ -1602,11 +1745,11 @@ export default function ChatConversationScreen() {
           <View style={{ gap: spacing.sm }}>
             <Button
               label={t("chat.leaveChat")}
-              variant={amAdmin ? "secondary" : "danger"}
+              variant={amAdmin && !isAlone ? "secondary" : "danger"}
               loading={leaveConversation.isPending}
               onPress={handleLeave}
             />
-            {amAdmin ? (
+            {amAdmin && !isAlone ? (
               <Button
                 label={t("chat.deleteForEveryone")}
                 variant="danger"
@@ -1617,6 +1760,32 @@ export default function ChatConversationScreen() {
           </View>
         }
       >
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t("chat.media")}
+          onPress={openMedia}
+          style={({ pressed }) => ({
+            flexDirection: "row",
+            alignItems: "center",
+            gap: spacing.md,
+            padding: spacing.md,
+            marginBottom: spacing.xl,
+            borderRadius: radius.md,
+            borderWidth: 1,
+            borderColor: colors.line,
+            backgroundColor: colors.surface,
+            opacity: pressed ? 0.6 : 1,
+          })}
+        >
+          <Ionicons name="images-outline" size={22} color={colors.primary} />
+          <View style={{ flex: 1 }}>
+            <AppText variant="callout">{t("chat.media")}</AppText>
+            <AppText variant="caption" tone="secondary">
+              {t("chat.mediaHint")}
+            </AppText>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={colors.inkTertiary} />
+        </Pressable>
         <Field
           label={t("chat.name")}
           value={titleDraft}
@@ -1784,10 +1953,12 @@ export default function ChatConversationScreen() {
           ))}
         </View>
 
-        <AppText variant="label" tone="secondary" style={{ marginBottom: 6 }}>
-          {t("chat.addSomeone")}
-        </AppText>
-        {availableFriends.length === 0 ? (
+        {isAlone ? null : (
+          <AppText variant="label" tone="secondary" style={{ marginBottom: 6 }}>
+            {t("chat.addSomeone")}
+          </AppText>
+        )}
+        {isAlone ? null : availableFriends.length === 0 ? (
           <AppText variant="footnote" tone="secondary">
             {t("chat.everyoneAdded")}
           </AppText>

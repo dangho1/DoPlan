@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import React from "react";
-import { Pressable, View, type LayoutChangeEvent } from "react-native";
+import { Pressable, View } from "react-native";
 import { AppText } from "@/components/ui";
 import { useTheme } from "@/hooks/useTheme";
 import { useLanguage } from "@/lib/i18n";
@@ -13,11 +13,15 @@ export type AgendaEvent = {
   title: string;
   startLabel: string;
   endLabel: string;
+  /** From when to when, for an event over several days. */
+  daysLabel?: string;
   location?: string | null;
   isRecurring: boolean;
   isPending: boolean;
   /** A co-parent declined it; it stays visible, marked (DOP-189). */
   isDeclined?: boolean;
+  /** Added without internet; nobody else sees it yet. */
+  isWaiting?: boolean;
   /** What the edit form needs, in the shape it already understands. */
   source: {
     id: string;
@@ -27,6 +31,8 @@ export type AgendaEvent = {
     end_time: string;
     location?: string;
     notes?: string;
+    /** In the phone's own calendar, which is where it is changed. */
+    phone_event_id?: string;
     isRecurring?: boolean;
     recurringActivityId?: string;
     recurrenceDate?: string;
@@ -48,10 +54,10 @@ interface DayAgendaProps {
   /** Holiday and birthdays. */
   notes: string[];
   onOpenDay: () => void;
-  onChangeCustody: () => void;
   onOpenEvent: (event: AgendaEvent) => void;
   onAdd: () => void;
-  onLayout?: (event: LayoutChangeEvent) => void;
+  /** What has to be done by this day. */
+  todos?: React.ReactNode;
 }
 
 /** One day as it reads: who has the children, then what happens, in order. */
@@ -65,10 +71,9 @@ export function DayAgenda({
   handovers,
   notes,
   onOpenDay,
-  onChangeCustody,
   onOpenEvent,
   onAdd,
-  onLayout,
+  todos,
 }: DayAgendaProps) {
   const { colors, radius, spacing } = useTheme();
   const { t } = useLanguage();
@@ -88,9 +93,12 @@ export function DayAgenda({
 
   function renderEvent(event: AgendaEvent) {
     const details = [
+      event.isWaiting && t("offline.waiting"),
       event.isDeclined && t("calendar.declined"),
       event.isPending && t("calendar.notApproved"),
+      event.daysLabel,
       event.isRecurring && t("calendar.repeats"),
+      event.source.phone_event_id && t("phoneCalendar.title"),
       event.location?.trim(),
     ].filter(Boolean);
 
@@ -108,7 +116,7 @@ export function DayAgenda({
           paddingVertical: spacing.sm,
           borderRadius: radius.md,
           borderWidth: 1,
-          borderStyle: event.isPending || event.isDeclined ? "dashed" : "solid",
+          borderStyle: event.isPending || event.isDeclined || event.isWaiting ? "dashed" : "solid",
           borderColor: event.isDeclined
             ? colors.danger
             : event.isPending
@@ -196,55 +204,40 @@ export function DayAgenda({
   }
 
   return (
-    <View
-      onLayout={onLayout}
-      style={{ flexDirection: "row", gap: spacing.md, paddingVertical: spacing.md }}
-    >
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`${date.toLocaleDateString(locale, { dateStyle: "full" })}. ${t("calendar.openDay")}`}
-        onPress={onOpenDay}
-        hitSlop={6}
-        style={({ pressed }) => ({
-          width: 44,
-          height: 52,
-          alignItems: "center",
-          justifyContent: "center",
-          borderRadius: radius.sm,
-          backgroundColor: isToday ? colors.primary : pressed ? colors.surfaceSunken : "transparent",
-        })}
-      >
-        <AppText
-          variant="caption"
-          tone="secondary"
-          style={isToday ? { color: colors.onPrimary } : undefined}
+    <View style={{ gap: spacing.sm, paddingVertical: spacing.md }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${date.toLocaleDateString(locale, { dateStyle: "full" })}. ${t("calendar.openDay")}`}
+          onPress={onOpenDay}
+          hitSlop={6}
+          style={({ pressed }) => ({
+            width: 44,
+            height: 52,
+            alignItems: "center",
+            justifyContent: "center",
+            borderRadius: radius.sm,
+            backgroundColor: isToday ? colors.primary : pressed ? colors.surfaceSunken : "transparent",
+          })}
         >
-          {date.toLocaleDateString(locale, { weekday: "short" })}
-        </AppText>
-        <AppText
-          variant="subhead"
-          style={isToday ? { color: colors.onPrimary } : undefined}
-        >
-          {date.getDate()}
-        </AppText>
-      </Pressable>
-
-      <View style={{ flex: 1, gap: 6 }}>
-        {custody.length > 0 ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`${custody.map((line) => line.text).join(". ")}. ${t("calendar.changeCustody")}`}
-            onPress={onChangeCustody}
-            hitSlop={{ top: 6, bottom: 6 }}
-            style={({ pressed }) => ({
-              flexDirection: "row",
-              alignItems: "center",
-              gap: spacing.sm,
-              minHeight: 28,
-              opacity: pressed ? 0.6 : 1,
-            })}
+          <AppText
+            variant="caption"
+            tone="secondary"
+            style={isToday ? { color: colors.onPrimary } : undefined}
           >
-            <View style={{ flex: 1 }}>
+            {date.toLocaleDateString(locale, { weekday: "short" })}
+          </AppText>
+          <AppText
+            variant="subhead"
+            style={isToday ? { color: colors.onPrimary } : undefined}
+          >
+            {date.getDate()}
+          </AppText>
+        </Pressable>
+
+        <View style={{ flex: 1, gap: 2 }}>
+          {custody.length > 0 ? (
+            <View>
               {custody.map((line) => (
                 <AppText
                   key={line.key}
@@ -256,35 +249,36 @@ export function DayAgenda({
                 </AppText>
               ))}
             </View>
-            <Ionicons name="create-outline" size={16} color={colors.inkTertiary} />
-          </Pressable>
-        ) : null}
+          ) : null}
 
-        {notes.map((note) => (
-          <AppText key={note} variant="footnote" tone="danger">
-            {note}
-          </AppText>
-        ))}
-
-        {rows.map((row) => row.node)}
-
-        {events.length === 0 ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`${t("home.nothingPlanned")}. ${t("calendar.add")}`}
-            onPress={onAdd}
-            style={({ pressed }) => ({
-              minHeight: 32,
-              justifyContent: "center",
-              opacity: pressed ? 0.6 : 1,
-            })}
-          >
-            <AppText variant="footnote" tone="muted">
-              {t("home.nothingPlanned")}
+          {notes.map((note) => (
+            <AppText key={note} variant="footnote" tone="danger">
+              {note}
             </AppText>
-          </Pressable>
-        ) : null}
+          ))}
+
+          {events.length === 0 && !todos ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${t("home.nothingPlanned")}. ${t("calendar.addOrChange")}`}
+              onPress={onAdd}
+              style={({ pressed }) => ({
+                minHeight: 32,
+                justifyContent: "center",
+                opacity: pressed ? 0.6 : 1,
+              })}
+            >
+              <AppText variant="footnote" tone="muted">
+                {t("home.nothingPlanned")}
+              </AppText>
+            </Pressable>
+          ) : null}
+        </View>
       </View>
+
+      {/* Below the date and not beside it, so they get the whole width. */}
+      {todos}
+      {rows.map((row) => row.node)}
     </View>
   );
 }
