@@ -8,7 +8,7 @@ import {
 import { calculateChildBalances } from "@/hooks/useChildBalances";
 import { DEFAULT_CURRENCY, isCurrencyCode } from "@/lib/currency";
 import { getFamilyDebts } from "@/lib/familyExpenses";
-import { getShares } from "@/lib/settleUp";
+import { getShares, withSharers } from "@/lib/settleUp";
 import type { Child } from "@/lib/types";
 import { useQueries, type UseQueryResult } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef } from "react";
@@ -73,7 +73,10 @@ export function useFamilyExpenses(
         .flatMap((child, index) => {
           const memberIds = allParents[index].map((parent) => parent.user_id);
           return allExpenses[index].map((expense) => {
-            const mine = getShares(expense, memberIds).find(({ id }) => id === userId);
+            const mine = getShares(
+              withSharers(expense, allParents[index]),
+              memberIds,
+            ).find(({ id }) => id === userId);
             return {
               expense,
               child,

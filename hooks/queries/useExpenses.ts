@@ -45,13 +45,19 @@ export const childParentsQuery = (childId: string | undefined) =>
 
       const { data, error } = await supabase
         .from('user_profiles')
-        .select('user_id, email, display_name, first_name, last_name, phone_number')
+        .select('user_id, email, display_name, first_name, last_name, phone_number, birth_date')
         .in('user_id', userIds)
 
       if (error) throw error
       return (data ?? []) as Pick<
         UserProfile,
-        'user_id' | 'email' | 'display_name' | 'first_name' | 'last_name' | 'phone_number'
+        | 'user_id'
+        | 'email'
+        | 'display_name'
+        | 'first_name'
+        | 'last_name'
+        | 'phone_number'
+        | 'birth_date'
       >[]
     },
     enabled: !!childId,

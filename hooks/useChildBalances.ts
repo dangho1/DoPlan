@@ -3,7 +3,7 @@ import {
   useExpenseSettlements,
   useExpenses,
 } from "@/hooks/queries/useExpenses";
-import { getBalances, getDebts, getOpenExpenses } from "@/lib/settleUp";
+import { getBalances, getDebts, getOpenExpenses, withSharers } from "@/lib/settleUp";
 import type { Expense } from "@/lib/types";
 import { useMemo } from "react";
 
@@ -35,7 +35,10 @@ export function calculateChildBalances(
   payments: readonly Payment[],
   childId: string | undefined,
 ) {
-  const paidBy = expenses.map((expense) => ({ ...expense, payerId: findPayerId(expense, parents) }));
+  const paidBy = expenses.map((expense) => ({
+    ...withSharers(expense, parents),
+    payerId: findPayerId(expense, parents),
+  }));
   const balances = getBalances(
     parents.map((parent) => ({ userId: parent.user_id, name: getParentName(parent) })),
     paidBy,

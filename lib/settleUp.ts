@@ -119,6 +119,40 @@ type SharedExpense = {
   share_weights?: unknown;
 };
 
+type Member = { user_id: string; birth_date?: string | null };
+
+/** The youngest who can be chosen to pay or share a cost. */
+const PAYS_FROM_AGE = 13;
+const ADULT_AGE = 18;
+
+/** Dates as "2026-12-24". Someone whose birthday is unknown counts as an adult. */
+function isAged(member: Member, age: number, date: string): boolean {
+  const born = /^(\d{4})(-\d{2}-\d{2})$/.exec(member.birth_date ?? "");
+  if (!born || Number(born[1]) === 0) return true;
+  return `${Number(born[1]) + age}${born[2]}` <= date;
+}
+
+export const canPay = (member: Member, date: string) => isAged(member, PAYS_FROM_AGE, date);
+
+/**
+ * Who splits a cost when nobody is chosen: the adults. Goes by their age on the
+ * day of the cost, so an 18th birthday does not change what is already split.
+ */
+export function getDefaultSharers(members: readonly Member[], date: string): string[] {
+  const adults = members.filter((member) => isAged(member, ADULT_AGE, date));
+  return (adults.length > 0 ? adults : members).map((member) => member.user_id);
+}
+
+/** The expense with those who split it, when a child with an account is not one of them. */
+export function withSharers<T extends { date: string; shared_with?: string[] | null; share_weights?: unknown }>(
+  expense: T,
+  members: readonly Member[],
+): T {
+  if (expense.shared_with?.length || expense.share_weights) return expense;
+  const sharers = getDefaultSharers(members, expense.date);
+  return sharers.length === members.length ? expense : { ...expense, shared_with: sharers };
+}
+
 /** Who splits an expense equally: those chosen, else everyone who shares the child. */
 export function getSharers(
   sharedWith: readonly string[] | null | undefined,
@@ -353,20 +387,22 @@ export function getSplitChoice(
 }
 
 /**
- * What to save, or null when the amounts do not add up. Everyone is the same as
- * nobody chosen, also for whoever joins later. Only what is set or has been, so
+ * What to save, or null when the amounts do not add up. Those who split it when
+ * nobody is chosen are saved as just that, also for whoever joins later. Only what is set or has been, so
  * it works before the database knows about it.
  */
 export function getSplitFields(
   choice: SplitChoice,
   amount: number,
   userId: string | undefined,
-  memberIds: readonly string[],
+  defaultSharers: readonly string[],
   before?: SavedSplit | null,
 ): { shared_with?: string[] | null; share_weights?: Record<string, number> | null } | null {
   const { uneven, weights } = getSplit(choice, amount, userId);
   if (uneven) return weights && { shared_with: Object.keys(weights), share_weights: weights };
-  const byAll = memberIds.every((id) => choice.sharers.includes(id));
+  const byAll =
+    choice.sharers.length === defaultSharers.length &&
+    defaultSharers.every((id) => choice.sharers.includes(id));
   return {
     ...(before?.share_weights ? { share_weights: null } : null),
     ...(!byAll ? { shared_with: [...choice.sharers] } : before?.shared_with ? { shared_with: null } : null),

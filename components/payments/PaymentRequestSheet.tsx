@@ -9,7 +9,8 @@ import { formatLocalDateKey } from "@/lib/calendar/utils";
 import { commonCurrency, currencyForRegion, formatMoney } from "@/lib/currency";
 import { getLocale, useLanguage } from "@/lib/i18n";
 import { isOffline } from "@/lib/network";
-import { getRegion } from "@/lib/region";
+import { getCountry } from "@/lib/country";
+import { usesSwish } from "@/lib/paymentMethod";
 import {
   getOpenPayments,
   getRest,
@@ -106,14 +107,14 @@ export function PaymentRequestSheet({
       : undefined;
   const settling = aboutDebt && !!debt;
 
-  const region = getRegion();
+  const country = getCountry();
   const common = commonCurrency(about.length > 0 ? about : children);
-  const currency = common ?? currencyForRegion(region);
+  const currency = common ?? currencyForRegion(country);
   const differ = about.length > 0 && !common;
   const money = (value: number) => formatMoney(value, currency, getLocale());
-  const inSweden = region === "SE";
+  const swish = usesSwish(country);
   // From My details. Without it, whoever pays fills it in when they open Swish.
-  const number = currency === "SEK" ? swishNumber(profile?.phone_number, inSweden) : null;
+  const number = swish && currency === "SEK" ? swishNumber(profile?.phone_number, true) : null;
 
   const total = settling && amount === null ? debt.amount : parseAmount(amount ?? "");
   // Without a child it is not an expense to split: they pay what is asked for.
@@ -398,7 +399,7 @@ export function PaymentRequestSheet({
         </View>
       ) : null}
 
-      {differ || (inSweden && currency !== "SEK") ? (
+      {differ || (swish && currency !== "SEK") ? (
         <AppText
           variant="caption"
           tone="primary"

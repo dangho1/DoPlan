@@ -10,6 +10,10 @@ export function swishNumber(phone: string | null | undefined, inSweden: boolean)
   return inSweden && /^07[02369]\d{7}$/.test(digits) ? digits : null;
 }
 
+/** A number from another country: whoever has it cannot get money with Swish. */
+export const isForeignNumber = (phone: string | null | undefined) =>
+  /^(?:\+|00)(?!46)/.test((phone ?? "").replace(/[^\d+]/g, ""));
+
 /**
  * Opens Swish with everything filled in and locked, as in Swish's own guide:
  * https://developer.swish.nu/documentation/guides/generate-qr-codes

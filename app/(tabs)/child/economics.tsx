@@ -30,13 +30,17 @@ import {
   isCurrencyCode,
   type CurrencyCode,
 } from "@/lib/currency";
-import { getRegion } from "@/lib/region";
+import { getCountry } from "@/lib/country";
+import { usesSwish } from "@/lib/paymentMethod";
 import {
   getOthersShare,
   getShares,
   getSplitChoice,
   getSplitFields,
+  canPay,
+  withSharers,
   type SplitChoice,
+  getDefaultSharers,
   getExpenseOwner,
   getOpenPayments,
   getRest,
@@ -121,6 +125,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
     openExpenses,
   } = useChildBalances(resolvedChildId);
   const memberIds = parents.map((parent) => parent.user_id);
+  const defaultSharers = getDefaultSharers(parents, formatDateInput(new Date()));
   const { data: child } = useChild(resolvedChildId);
   const saveExpense = useSaveExpense(resolvedChildId);
   const { data: recurringExpenses = [] } = useRecurringExpenses(resolvedChildId);
@@ -160,7 +165,8 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
   const [recError, setRecError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
-  const people = parents.map((parent) => ({ id: parent.user_id, name: getParentName(parent) }));
+  // A child with an account of their own can pay too, when they are old enough.
+  const people = parents.filter((parent) => canPay(parent, formatDateInput(new Date()))).map((parent) => ({ id: parent.user_id, name: getParentName(parent) }));
 
   const getPayerId = (expense: Expense) => findPayerId(expense, parents);
   /** A tick nobody can vouch for does not count. */
@@ -177,7 +183,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
   const isDone = (expense: Expense) =>
     isPaid(expense) ||
     (!openExpenses.has(expense.id) &&
-      getOthersShare({ ...expense, payerId: getPayerId(expense) }, memberIds) > 0 &&
+      getOthersShare({ ...withSharers(expense, parents), payerId: getPayerId(expense) }, memberIds) > 0 &&
       memberIds.includes(getPayerId(expense) ?? ""));
 
   const filteredByPeriod = useMemo(() => {
@@ -206,12 +212,12 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
   /** What this user stands for of what is not settled yet. */
   const myPart = expenses.reduce((total, expense) => {
     const payerId = getPayerId(expense);
-    const mine = getShares(expense, memberIds).find(({ id }) => id === userId);
+    const mine = getShares(withSharers(expense, parents), memberIds).find(({ id }) => id === userId);
     if (!payerId || !mine || isDone(expense)) return total;
     return total + expense.amount * mine.part;
   }, 0);
 
-  const inSweden = getRegion() === "SE";
+  const swish = usesSwish(getCountry());
 
   const openAdd = () => {
     if (!ensurePro()) return;
@@ -223,7 +229,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
     const me = parents.find((parent) => parent.user_id === userId) ?? parents[0];
     setPayer(me ? getParentName(me) : "");
     setPayerUserId(me?.user_id ?? null);
-    setSplit({ sharers: memberIds, parts: null });
+    setSplit({ sharers: defaultSharers, parts: null });
     setReceiptUrl(null);
     setFormError(null);
     setSheetOpen(true);
@@ -249,7 +255,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
     setDate(expense.date);
     setPayer(expense.payer);
     setReceiptUrl(expense.receipt_url);
-    setSplit(getSplitChoice(expense, memberIds));
+    setSplit(getSplitChoice(withSharers(expense, parents), memberIds));
     setPayerUserId(getPayerId(expense));
     setFormError(null);
     setSheetOpen(true);
@@ -275,7 +281,13 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
       return;
     }
     if (!userId) return;
-    const shares = getSplitFields(split, numericAmount, userId, memberIds, editing);
+    const shares = getSplitFields(
+      split,
+      numericAmount,
+      userId,
+      getDefaultSharers(parents, date),
+      editing,
+    );
     if (!shares) {
       setFormError(t("expenses.needShares"));
       return;
@@ -341,7 +353,10 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
       );
     // Someone outside the app paid: nobody owes anybody anything.
     if (getPayerId(expense) !== userId) return save();
-    const share = getOthersShare({ ...expense, payerId: userId }, memberIds);
+    const share = getOthersShare(
+      { ...withSharers(expense, parents), payerId: userId },
+      memberIds,
+    );
     if (share === 0) return save();
 
     const owed = Math.max(
@@ -414,14 +429,17 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
   const shareText = (
     expense: Pick<Expense, "amount"> & Partial<Pick<Expense, "shared_with" | "share_weights">>,
   ) => {
-    const people = getShares(expense, memberIds);
+    const everyone = !expense.shared_with && !expense.share_weights;
+    const people = everyone
+      ? defaultSharers.map((id) => ({ id, part: 1 / defaultSharers.length }))
+      : getShares(expense, memberIds);
     if (people.length === 1) return t("expenses.shareWhole", { name: settlementName(people[0].id) });
     if (expense.share_weights) {
       return people
         .map(({ id, part }) => `${settlementName(id)} ${formatCurrency(expense.amount * part)}`)
         .join(", ");
     }
-    return people.length === memberIds.length
+    return everyone || people.length === memberIds.length
       ? null
       : t("expenses.shareOf", { names: people.map(({ id }) => settlementName(id)).join(", ") });
   };
@@ -454,7 +472,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
     setRecInterval({ unit: "month", count: 1 });
     setRecCount(null);
     setRecPayerId(people.find(({ id }) => id === userId)?.id ?? people[0]?.id ?? null);
-    setRecSplit({ sharers: memberIds, parts: null });
+    setRecSplit({ sharers: defaultSharers, parts: null });
     setRecError(null);
   };
 
@@ -474,7 +492,12 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
       COMMON_INTERVALS.some((usual) => sameInterval(usual, interval)) ? null : String(interval.count),
     );
     setRecPayerId(template.payer_user_id);
-    setRecSplit(getSplitChoice(template, memberIds));
+    setRecSplit(
+      getSplitChoice(
+        withSharers({ ...template, date: formatDateInput(new Date()) }, parents),
+        memberIds,
+      ),
+    );
     setRecError(null);
   };
 
@@ -488,7 +511,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
     }
     const recPayer = people.find(({ id }) => id === recPayerId);
     if (!recPayer) return setRecError(t("expenses.needPayer"));
-    const shares = getSplitFields(recSplit, amount, userId, memberIds, recEditing);
+    const shares = getSplitFields(recSplit, amount, userId, defaultSharers, recEditing);
     if (!shares) return setRecError(t("expenses.needShares"));
     if (!userId) return;
 
@@ -695,7 +718,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
                       );
                     })
                   )}
-                  {inSweden && currency !== "SEK" && debts.length > 0 ? (
+                  {swish && currency !== "SEK" && debts.length > 0 ? (
                     <AppText
                       variant="caption"
                       tone="primary"

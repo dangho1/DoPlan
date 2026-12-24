@@ -16,6 +16,9 @@ import {
   getRest,
   scaleParts,
   splitRequest,
+  canPay,
+  getDefaultSharers,
+  withSharers,
   getShares,
   getSplit,
   getSplitChoice,
@@ -25,7 +28,7 @@ import {
   isPaymentToAnswer,
   parseAmount,
 } from "../lib/settleUp";
-import { swishNumber, swishUrl } from "../lib/swish";
+import { isForeignNumber, swishNumber, swishUrl } from "../lib/swish";
 
 describe("region and currency", () => {
   test("a phone in Australia starts with Australian dollars", () => {
@@ -377,4 +380,46 @@ test("nobody can be asked for nothing or for more than the whole", () => {
   assert.equal(splitRequest(0.01, "whole", ["a", "b"]), null);
   assert.equal(splitRequest(100, "other", ["a", "b"], { a: "50" }), null);
   assert.equal(splitRequest(100, "other", ["a", "b"], { a: "50", b: "51" }), null);
+});
+
+test("a child with an account only shares a cost when chosen", () => {
+  const members = [
+    { user_id: "mum", birth_date: "1985-01-01" },
+    { user_id: "dad", birth_date: null },
+    { user_id: "teen", birth_date: "2010-06-15" },
+  ];
+  const cost = { date: "2026-12-24", amount: 100, shared_with: null as string[] | null };
+  assert.deepEqual(getDefaultSharers(members, cost.date), ["mum", "dad"]);
+  assert.deepEqual(withSharers(cost, members).shared_with, ["mum", "dad"]);
+  assert.deepEqual(withSharers({ ...cost, shared_with: ["teen"] }, members).shared_with, ["teen"]);
+  // From the birthday on, but not for what was split before it.
+  assert.deepEqual(withSharers({ ...cost, date: "2028-06-14" }, members).shared_with, ["mum", "dad"]);
+  assert.equal(withSharers({ ...cost, date: "2028-06-15" }, members).shared_with, null);
+  // Adults only: nothing to fill in. Only children: they are all there is.
+  assert.equal(withSharers(cost, members.slice(0, 2)).shared_with, null);
+  assert.deepEqual(getDefaultSharers(members.slice(2), cost.date), ["teen"]);
+});
+
+test("choosing the child is saved, and choosing the adults is not", () => {
+  const adults = ["mum", "dad"];
+  assert.deepEqual(getSplitFields({ sharers: ["dad", "mum"], parts: null }, 100, "mum", adults), {});
+  assert.deepEqual(
+    getSplitFields({ sharers: ["mum", "dad", "teen"], parts: null }, 100, "mum", adults),
+    { shared_with: ["mum", "dad", "teen"] },
+  );
+});
+
+test("a child can pay from the age of 13", () => {
+  const child = { user_id: "child", birth_date: "2013-12-24" };
+  assert.equal(canPay(child, "2026-12-23"), false);
+  assert.equal(canPay(child, "2026-12-24"), true);
+  assert.equal(canPay({ user_id: "x", birth_date: "0000-00-00" }, "2026-12-24"), true);
+});
+
+test("knows a number that cannot have Swish", () => {
+  assert.equal(isForeignNumber("+45 12 34 56 78"), true);
+  assert.equal(isForeignNumber("0045 12345678"), true);
+  assert.equal(isForeignNumber("+46 70 123 45 67"), false);
+  assert.equal(isForeignNumber("070-123 45 67"), false);
+  assert.equal(isForeignNumber(null), false);
 });

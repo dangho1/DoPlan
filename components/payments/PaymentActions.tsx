@@ -5,7 +5,8 @@ import {
   type PaymentAnswer,
 } from "@/hooks/queries/useExpenses";
 import { SwishNumberSheet } from "@/components/payments/SwishNumberSheet";
-import { getRegion } from "@/lib/region";
+import { getCountry } from "@/lib/country";
+import { usesSwish } from "@/lib/paymentMethod";
 import { useTheme } from "@/hooks/useTheme";
 import { formatMoney } from "@/lib/currency";
 import { getLocale, useLanguage } from "@/lib/i18n";
@@ -73,9 +74,8 @@ export function PaymentActions({
   if (payment.from_user_id !== userId || (status !== "requested" && status !== "declined")) {
     return null;
   }
-  // Already checked by whoever asked, so the country of this phone does not matter.
-  const number = currency === "SEK" ? swishNumber(payment.swish_number, true) : null;
-  const canSwish = number !== null || (currency === "SEK" && getRegion() === "SE");
+  const canSwish = usesSwish(getCountry()) && currency === "SEK";
+  const number = swishNumber(payment.swish_number, true);
   const sum = formatMoney(payment.amount, currency, getLocale());
   const openSwish = (to: string) =>
     void payWithSwish(

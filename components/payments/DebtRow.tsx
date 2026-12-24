@@ -13,9 +13,10 @@ import { formatMoney } from "@/lib/currency";
 import type { SplitDebt } from "@/lib/familyExpenses";
 import { getLocale, useLanguage } from "@/lib/i18n";
 import { payWithSwish } from "@/lib/payWithSwish";
-import { getRegion } from "@/lib/region";
+import { getCountry } from "@/lib/country";
+import { usesSwish } from "@/lib/paymentMethod";
 import { getPaymentChildren, getPaymentStatus, type Debt } from "@/lib/settleUp";
-import { swishNumber } from "@/lib/swish";
+import { isForeignNumber, swishNumber } from "@/lib/swish";
 import React, { useState } from "react";
 import { Alert, View } from "react-native";
 
@@ -68,13 +69,10 @@ export function DebtRow({
   const mine = iOwe || rest.to.userId === userId;
   const restName = (iOwe ? rest.to : rest.from).name.trim();
 
-  // Swish is Swedish: it only shows for kronor, to someone who can have it.
-  const inSweden = getRegion() === "SE";
-  const savedNumber = swishNumber(
-    parents.find((parent) => parent.user_id === rest.to.userId)?.phone_number,
-    inSweden,
-  );
-  const canSwish = currency === "SEK" && (inSweden || savedNumber !== null);
+  // Only for those who have Swish: both have to live where it exists.
+  const phone = parents.find((parent) => parent.user_id === rest.to.userId)?.phone_number;
+  const savedNumber = swishNumber(phone, true);
+  const canSwish = usesSwish(getCountry()) && currency === "SEK" && !isForeignNumber(phone);
 
   const record = () => {
     if (!userId) return;
