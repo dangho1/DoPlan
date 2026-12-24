@@ -1,4 +1,5 @@
-import type { CustodyDrafts } from "./calendar/custodyPlan";
+import { getDraftsHandover, type CustodyDrafts } from "./calendar/custodyPlan";
+import { sameHandover } from "./calendar/handover";
 import type { WeekPattern } from "./calendar/types";
 import { parseDayTimeRanges } from "./calendar/utils";
 import type { ContactInsert, RecurringActivity, RecurringActivityInsert, Contact } from "./types";
@@ -39,9 +40,12 @@ export function scheduleDrafts(
         id,
         {
           days,
-          dayTimeRanges: Object.fromEntries(
-            days.map((day) => [day, saved[day] ?? { start: "00:00", end: "23:59" }]),
-          ),
+          dayTimeRanges: {
+            ...Object.fromEntries(
+              days.map((day) => [day, saved[day] ?? { start: "00:00", end: "23:59" }]),
+            ),
+            ...(saved.handover && days.length > 0 ? { handover: saved.handover } : {}),
+          },
           weekPattern: days.length > 0 ? pattern(row?.week_pattern ?? null) : "all",
         },
       ];
@@ -52,6 +56,7 @@ export function scheduleDrafts(
 export const sameDrafts = (one: CustodyDrafts, other: CustodyDrafts) => {
   const ids = Object.keys(one);
   return (
+    sameHandover(getDraftsHandover(one), getDraftsHandover(other)) &&
     ids.length === Object.keys(other).length &&
     ids.every((id) => {
       const a = one[id];

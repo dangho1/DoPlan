@@ -160,7 +160,7 @@ function DaySummary({
               <IconLine
                 key={line.key}
                 icon="home-outline"
-                text={line.changed ? t("calendar.handoverDay", { text: line.text }) : line.text}
+                text={line.text}
               />
             ))}
             <DayInOrder
@@ -285,7 +285,7 @@ function ComingDays({
             <IconLine
               key={line.key}
               icon="swap-horizontal"
-              text={t("calendar.handoverDay", { text: line.text })}
+              text={line.text}
             />
           ))}
           <DayInOrder

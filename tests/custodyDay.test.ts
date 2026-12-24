@@ -4,6 +4,7 @@ import {
   describeCustodyDay,
   getCurrentHolders,
   getCustodySlots,
+  getHandoverRule,
   NO_ONE_ID,
   OTHER_PREFIX,
 } from "../lib/calendar/custodyDay";
@@ -135,6 +136,53 @@ describe("describeCustodyDay", () => {
 
   test("nobody scheduled", () => {
     assert.equal(describeCustodyDay([], [{ start: 0, end: 1440, owners: ["me"] }]), null);
+  });
+});
+
+describe("an agreed handover", () => {
+  const agreed = (kind: "custom" | "schoolEnd", time = "17:00") =>
+    alternating.map((schedule) => ({
+      ...schedule,
+      day_time_ranges: { handover: { kind, time, note: "" } },
+    }));
+
+  test("splits the day the child changes hands, and no other day", () => {
+    assert.deepEqual(getCustodySlots("c", MONDAY, agreed("custom"), []), [
+      { start: 0, end: 1020, owners: ["me"] },
+      { start: 1020, end: 1440, owners: ["erik"] },
+    ]);
+    assert.deepEqual(getCustodySlots("c", SUNDAY, agreed("custom"), []), [
+      { start: 0, end: 1440, owners: ["me"] },
+    ]);
+  });
+
+  test("without a clock time the day stays whole", () => {
+    assert.deepEqual(getCustodySlots("c", MONDAY, agreed("schoolEnd"), []), [
+      { start: 0, end: 1440, owners: ["erik"] },
+    ]);
+    assert.equal(getHandoverRule("c", MONDAY, agreed("schoolEnd"), [])?.kind, "schoolEnd");
+    assert.equal(getHandoverRule("c", SUNDAY, agreed("schoolEnd"), []), null);
+    assert.equal(getHandoverRule("c", MONDAY, alternating, []), null);
+  });
+
+  test("does not decide for a day that was changed", () => {
+    const sunday = override({ date: "2026-12-20", assigned_user_id: "anna" });
+    assert.equal(getHandoverRule("c", MONDAY, agreed("custom"), [sunday]), null);
+    const monday = override({ date: "2026-12-21", assigned_user_id: "me" });
+    assert.deepEqual(getCustodySlots("c", MONDAY, agreed("custom"), [monday]), [
+      { start: 0, end: 1440, owners: ["me"] },
+    ]);
+  });
+
+  test("someone who joins takes over at that time", () => {
+    const both = [
+      { child_id: "c", user_id: "me", days_of_week: ALL, day_time_ranges: agreed("custom")[0].day_time_ranges },
+      { child_id: "c", user_id: "erik", days_of_week: [0] },
+    ];
+    assert.deepEqual(getCustodySlots("c", MONDAY, both, []), [
+      { start: 0, end: 1020, owners: ["me"] },
+      { start: 1020, end: 1440, owners: ["erik", "me"] },
+    ]);
   });
 });
 

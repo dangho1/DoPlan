@@ -1,8 +1,8 @@
 import { supabase } from '@/lib/supabase'
-import type { CustodyOverride, DayTimeRange, WeekPattern } from '@/lib/calendar/types'
+import type { CustodyOverride, DayTimeRanges, WeekPattern } from '@/lib/calendar/types'
 import type { OccurrenceExceptionRow } from '@/lib/calendar/exceptions'
 import { fetchOccurrenceExceptions } from '@/lib/calendar/exceptionsApi'
-import { formatLocalDateKey, getDaysInMonth, getShiftedDate } from '@/lib/calendar/utils'
+import { formatLocalDateKey, getDaysInMonth, getShiftedDate, parseDayTimeRanges } from '@/lib/calendar/utils'
 import { PERSONAL_ID } from '@/lib/calendar/personal'
 import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query'
 
@@ -58,7 +58,7 @@ export type FamilyCustodySchedule = {
   days_of_week: number[]
   color: string
   user_id: string
-  day_time_ranges: Record<number, DayTimeRange>
+  day_time_ranges: DayTimeRanges
   week_pattern: WeekPattern
 }
 
@@ -207,12 +207,7 @@ export const familyCalendarQuery = (
         ? []
         : (custodyData ?? []).map((schedule) => ({
             ...schedule,
-            day_time_ranges:
-              schedule.day_time_ranges &&
-              typeof schedule.day_time_ranges === 'object' &&
-              !Array.isArray(schedule.day_time_ranges)
-                ? (schedule.day_time_ranges as unknown as Record<number, DayTimeRange>)
-                : {},
+            day_time_ranges: parseDayTimeRanges(schedule.day_time_ranges),
             week_pattern: (schedule.week_pattern === 'odd' ||
             schedule.week_pattern === 'even'
               ? schedule.week_pattern

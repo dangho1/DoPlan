@@ -86,6 +86,7 @@ import { CustodyPlanEditor } from "@/components/calendar/CustodyPlanEditor";
 import { DayTimeline } from "@/components/calendar/DayTimeline";
 import {
   getHandoverLabel,
+  getHandoverSummary,
   getHandoverText,
   HandoverEditor,
 } from "@/components/calendar/HandoverEditor";
@@ -111,7 +112,14 @@ import {
   moveEventToRange,
 } from "@/lib/calendar/eventDays";
 import { getCurrentHolders, NO_ONE_ID, OTHER_PREFIX } from "@/lib/calendar/custodyDay";
-import { addHandoverToNote, DEFAULT_HANDOVER, type HandoverRule } from "@/lib/calendar/handover";
+import { getDraftsHandover, hasOnlyWholeDays, withHandover } from "@/lib/calendar/custodyPlan";
+import {
+  addHandoverToNote,
+  DEFAULT_HANDOVER,
+  readHandover,
+  sameHandover,
+  type HandoverRule,
+} from "@/lib/calendar/handover";
 import { PERSONAL_ID } from "@/lib/calendar/personal";
 import { sharedGuardianIds, toggleChild } from "@/lib/calendar/severalChildren";
 import {
@@ -129,6 +137,7 @@ import type {
   CustodyOverrideRequest,
   CustodySchedule,
   CustodyScheduleChangeRequest,
+  DayTimeRanges,
   RecurringActivity,
   WeekPattern,
 } from "@/lib/calendar/types";
@@ -279,9 +288,9 @@ export function ChildCalendarSheets({
   // Preview only: custody_schedules has no way to store a rolling schedule yet,
   // so nothing may be sent or saved while this is set.
   const [rollingPlan, setRollingPlan] = useState<RollingPlan | null>(null);
-  // Same here: there is nowhere to store the handover rule or the school hours.
+  /** Voluntary. Saved with the schedule, and approved with it. */
   const [handoverRule, setHandoverRule] = useState<HandoverRule>(DEFAULT_HANDOVER);
-  const custodyPreviewOnly = rollingPlan !== null || handoverRule.kind !== "none";
+  const custodyPreviewOnly = rollingPlan !== null;
   const [selectedDate, setSelectedDate] = useState<Date | null>(initialDate);
   const [selectedEvent, setSelectedEvent] = useState<any>(null);
   const [occurrenceDraft, setOccurrenceDraft] = useState<{
@@ -1317,7 +1326,11 @@ export function ChildCalendarSheets({
       {} as Record<string, CustodyDraft>,
     );
 
+  const savedHandover =
+    custodySchedules.flatMap((schedule) => schedule.day_time_ranges?.handover ?? [])[0] ?? null;
+
   const hasUnsavedCustodyChanges = () =>
+    (hasOnlyWholeDays(custodyDrafts) && !sameHandover(handoverRule, savedHandover)) ||
     JSON.stringify(normalizeCustodyDraftsForComparison(custodyDrafts)) !==
     JSON.stringify(
       normalizeCustodyDraftsForComparison(buildInitialCustodyDrafts()),
@@ -1347,7 +1360,7 @@ export function ChildCalendarSheets({
   const initializeCustodyDrafts = () => {
     setCustodyDrafts(buildInitialCustodyDrafts());
     setRollingPlan(null);
-    setHandoverRule(DEFAULT_HANDOVER);
+    setHandoverRule(savedHandover ?? DEFAULT_HANDOVER);
   };
 
   useEffect(() => {
@@ -1523,8 +1536,10 @@ export function ChildCalendarSheets({
           };
           return acc;
         },
-        {} as Record<number, { start: string; end: string }>,
+        {} as DayTimeRanges,
       );
+      const handover = readHandover(draft.dayTimeRanges.handover);
+      if (handover) dayTimeRangesPayload.handover = handover;
 
       if (normalizedDays.length === 0) {
         if (existingSchedule) {
@@ -1545,7 +1560,7 @@ export function ChildCalendarSheets({
             // colour so other views reading the schedule row agree with us.
             color: parent.color,
             days_of_week: normalizedDays,
-            day_time_ranges: dayTimeRangesPayload,
+            day_time_ranges: dayTimeRangesPayload as any,
             week_pattern: normalizedWeekPattern,
           })
           .eq("id", existingSchedule.id);
@@ -1556,7 +1571,7 @@ export function ChildCalendarSheets({
           child_id: resolvedChildId,
           color: parent.color,
           days_of_week: normalizedDays,
-          day_time_ranges: dayTimeRangesPayload,
+          day_time_ranges: dayTimeRangesPayload as any,
           week_pattern: normalizedWeekPattern,
         });
         if (error) throw error;
@@ -1610,7 +1625,7 @@ export function ChildCalendarSheets({
           .insert({
             child_id: resolvedChildId,
             requested_by: currentUserId,
-            proposed_schedules: custodyDrafts as any,
+            proposed_schedules: withHandover(custodyDrafts, handoverRule) as any,
             status: "pending",
           })
           .select("id")
@@ -1639,7 +1654,7 @@ export function ChildCalendarSheets({
         return;
       }
 
-      await applyCustodyDrafts(custodyDrafts);
+      await applyCustodyDrafts(withHandover(custodyDrafts, handoverRule));
       await fetchCustodySchedules();
       refreshFamilyViews();
       setCustodyModalVisible(false);
@@ -1654,6 +1669,15 @@ export function ChildCalendarSheets({
       }
       Alert.alert(translate("common.error"), translate("custody.scheduleSaveFailed"));
     }
+  };
+
+  /** What a proposal says about handovers, when that is not what applies now. */
+  const handoverChangeIn = (request: CustodyScheduleChangeRequest) => {
+    const proposed = getDraftsHandover(request.proposed_schedules);
+    if (sameHandover(proposed, savedHandover)) return null;
+    return `${translate("calendar.handover")}: ${
+      proposed ? getHandoverSummary(proposed) : translate("custody.handoverNone")
+    }`;
   };
 
   const approveCustodyChangeRequest = async (
@@ -4303,7 +4327,13 @@ export function ChildCalendarSheets({
                   {translate("custody.pendingProposalsBody")}
                 </Text>
                 {custodyChangeRequests.map((request) => (
-                  <View key={request.id} style={styles.changeRequestActions}>
+                  <React.Fragment key={request.id}>
+                  {handoverChangeIn(request) ? (
+                    <Text style={[styles.changeRequestText, { color: theme.text }]}>
+                      {handoverChangeIn(request)}
+                    </Text>
+                  ) : null}
+                  <View style={styles.changeRequestActions}>
                     <Text style={[styles.changeRequestDate, { color: theme.text }]}>
                       {request.created_at
                         ? new Date(request.created_at).toLocaleDateString(getLocale(), {
@@ -4329,6 +4359,7 @@ export function ChildCalendarSheets({
                       <Text style={styles.requestActionButtonText}>{translate("custody.reject")}</Text>
                     </TouchableOpacity>
                   </View>
+                  </React.Fragment>
                 ))}
               </View>
             )}

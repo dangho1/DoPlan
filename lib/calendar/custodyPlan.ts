@@ -1,4 +1,5 @@
 import type { CustodyDraft, WeekPattern } from "./types";
+import { readHandover, type HandoverRule } from "./handover";
 import { getWeekPatternForDate } from "./utils";
 
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
@@ -25,6 +26,22 @@ export const hasOnlyWholeDays = (drafts: CustodyDrafts) =>
       return range.start === WHOLE_DAY.start && range.end === WHOLE_DAY.end;
     }),
   );
+
+/** The rule in a proposal or saved schedule; everyone in it has the same. */
+export const getDraftsHandover = (drafts: CustodyDrafts): HandoverRule | null =>
+  activeDrafts(drafts).flatMap(([, draft]) => readHandover(draft.dayTimeRanges.handover) ?? [])[0] ??
+  null;
+
+/** Own times say when each handover is, so a rule only goes with whole days. */
+export const withHandover = (drafts: CustodyDrafts, rule: HandoverRule): CustodyDrafts => {
+  const saved = hasOnlyWholeDays(drafts) ? readHandover({ ...rule, note: rule.note.trim() }) : null;
+  return Object.fromEntries(
+    Object.entries(drafts).map(([id, draft]) => {
+      const { handover: _old, ...days } = draft.dayTimeRanges;
+      return [id, { ...draft, dayTimeRanges: saved && draft.days.length > 0 ? { ...days, handover: saved } : days }];
+    }),
+  );
+};
 
 /** The simple plan these drafts amount to, or null when they say more than one can. */
 export function readSimplePlan(drafts: CustodyDrafts): SimpleCustodyPlan | null {

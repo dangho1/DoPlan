@@ -1,3 +1,5 @@
+import type { HandoverRule } from "./handover";
+
 export interface CalendarEvent {
   id: string;
   start_time: string;
@@ -22,13 +24,20 @@ export interface DayTimeRange {
 
 export type WeekPattern = "all" | "odd" | "even";
 
+/** Saved as one JSON value, so what the days share is in there too. */
+export interface DayTimeRanges {
+  [day: number]: DayTimeRange;
+  /** Voluntary, and the same for everyone in the schedule. */
+  handover?: HandoverRule;
+}
+
 export interface CustodySchedule {
   id: string;
   days_of_week: number[];
   parent_name: string;
   color: string;
   user_id: string;
-  day_time_ranges?: Record<number, DayTimeRange>;
+  day_time_ranges?: DayTimeRanges;
   week_pattern?: WeekPattern;
 }
 
@@ -90,7 +99,7 @@ export interface CustodyOverrideDraft {
 
 export interface CustodyDraft {
   days: number[];
-  dayTimeRanges: Record<number, DayTimeRange>;
+  dayTimeRanges: DayTimeRanges;
   weekPattern: WeekPattern;
 }
 

@@ -1,17 +1,18 @@
+import { readHandover } from "./handover";
 import type {
     CalendarDayCell,
     CalendarEvent,
-    DayTimeRange,
+    DayTimeRanges,
     LaidOutDayEvent,
     WeekPattern,
 } from "./types";
 
-export const parseDayTimeRanges = (value: unknown): Record<number, DayTimeRange> => {
+export const parseDayTimeRanges = (value: unknown): DayTimeRanges => {
     if (!value || typeof value !== "object" || Array.isArray(value)) {
         return {};
     }
 
-    const result: Record<number, DayTimeRange> = {};
+    const result: DayTimeRanges = {};
     for (const [key, range] of Object.entries(value as Record<string, unknown>)) {
         const dayOfWeek = Number(key);
         if (
@@ -25,6 +26,8 @@ export const parseDayTimeRanges = (value: unknown): Record<number, DayTimeRange>
         }
         result[dayOfWeek] = { start: (range as any).start, end: (range as any).end };
     }
+    const handover = readHandover((value as { handover?: unknown }).handover);
+    if (handover) result.handover = handover;
     return result;
 };
 

@@ -75,9 +75,7 @@ export function DaySheet({
         {children.map((child) => {
           const { custody, handovers } = getCustodyText(date, [child]);
           const lines = [
-            ...custody.map((line) =>
-              line.changed ? t("calendar.handoverDay", { text: line.text }) : line.text,
-            ),
+            ...custody.map((line) => line.text),
             ...handovers.map((handover) => `${handover.timeLabel} ${handover.text}`),
           ];
           return (

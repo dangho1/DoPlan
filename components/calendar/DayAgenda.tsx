@@ -46,7 +46,13 @@ export type AgendaEvent = {
   };
 };
 
-export type CustodyLine = { key: string; text: string; mine: boolean; changed: boolean };
+export type CustodyLine = {
+  key: string;
+  text: string;
+  mine: boolean;
+  /** A handover without a time, which `text` says. */
+  changed: boolean;
+};
 export type HandoverLine = { key: string; timeLabel: string; text: string };
 
 interface DayAgendaProps {
@@ -266,7 +272,7 @@ export function DayAgenda({
                   >
                     <Ionicons name="swap-horizontal" size={16} color={colors.primary} />
                     <AppText variant="footnote" weight="600" tone="primary" style={{ flex: 1 }}>
-                      {t("calendar.handoverDay", { text: line.text })}
+                      {line.text}
                     </AppText>
                   </View>
                 ) : (

@@ -6,6 +6,7 @@ import {
   isMoreHandover,
   MAIN_HANDOVERS,
   MORE_HANDOVERS,
+  type HandoverKind,
   type HandoverOption,
   type HandoverRule,
 } from "@/lib/calendar/handover";
@@ -41,6 +42,15 @@ export const getHandoverLabel = (rule: HandoverRule, allDay: boolean, startTime:
     ? ""
     : translate(LABELS[rule.kind], { time: allDay ? rule.time : startTime });
 
+/** The saved rule in words, with the guardians' own note. */
+export const getHandoverSummary = (rule: HandoverRule) =>
+  [
+    getHandoverLabel(rule, true, ""),
+    rule.note.trim() ? `“${rule.note.trim()}”` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
 /** The same, with what the form says about handing back after whole days. */
 export const getHandoverText = (rule: HandoverRule, allDay: boolean, startTime: string) =>
   [
@@ -65,7 +75,8 @@ export function HandoverEditor({
   // A choice from the longer list stays in sight.
   const showMore = moreOpen || isMoreHandover(rule.kind);
 
-  const texts: Record<HandoverOption, { label: string; hint: string; after: string }> = {
+  const texts: Record<HandoverKind, { label: string; hint: string; after: string }> = {
+    none: { label: t("custody.handoverNone"), hint: t("custody.handoverNoneHint"), after: "" },
     schoolStart: {
       label: t("custody.handoverSchoolStart"),
       hint: t("custody.handoverSchoolStartHint"),
@@ -105,7 +116,7 @@ export function HandoverEditor({
     },
   };
 
-  const renderOption = (kind: HandoverOption) => {
+  const renderOption = (kind: HandoverKind) => {
     const selected = kind === rule.kind;
     return (
       <Pressable
@@ -162,11 +173,7 @@ export function HandoverEditor({
       <AppText variant="subhead" accessibilityRole="header">
         {t("custody.handoverQuestion")}
       </AppText>
-      {rule.kind === "none" ? (
-        <AppText variant="footnote" tone="secondary">
-          {t("custody.handoverUnset")}
-        </AppText>
-      ) : null}
+      {renderOption("none")}
       {MAIN_HANDOVERS.map(renderOption)}
       {showMore ? MORE_HANDOVERS.map(renderOption) : null}
       {isMoreHandover(rule.kind) ? null : (
