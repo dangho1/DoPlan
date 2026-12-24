@@ -32,53 +32,56 @@ export function useSaveActivity(childId: string | undefined) {
     mutationFn: async ({
       activity,
       userId,
-      editingId,
+      editingIds = [],
     }: {
       activity: Omit<RecurringActivityInsert, 'child_id' | 'user_id'>
       userId: string
-      editingId?: string
+      /** The activity being changed, and the same one for other children. */
+      editingIds?: string[]
     }) => {
       const payload = { ...activity, child_id: childId!, user_id: userId }
 
-      if (editingId) {
+      if (editingIds.length > 0) {
         const { error } = await supabase
           .from('recurring_activities')
           .update(activity as RecurringActivityUpdate)
-          .eq('id', editingId)
+          .in('id', editingIds)
 
         if (error) throw error
-        return editingId
+        return editingIds
       } else {
         const row = { ...payload, id: newId() }
         await saveOrQueue(userId, 'recurring_activities', [row], activity.activity_name)
-        return row.id
+        return [row.id]
       }
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['activities', childId] })
+      queryClient.invalidateQueries({ queryKey: ['activities'] })
+      queryClient.invalidateQueries({ queryKey: ['familyCalendar'] })
     },
   })
 }
 
-export function useDeleteActivity(childId: string | undefined) {
+export function useDeleteActivity() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: async (activityId: string) => {
+    mutationFn: async (activityIds: string[]) => {
       const { error } = await supabase
         .from('recurring_activities')
         .delete()
-        .eq('id', activityId)
+        .in('id', activityIds)
 
       if (error) throw error
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['activities', childId] })
+      queryClient.invalidateQueries({ queryKey: ['activities'] })
+      queryClient.invalidateQueries({ queryKey: ['familyCalendar'] })
     },
   })
 }
 
-export function useToggleActivity(childId: string | undefined) {
+export function useToggleActivity() {
   const queryClient = useQueryClient()
 
   return useMutation({
@@ -91,7 +94,8 @@ export function useToggleActivity(childId: string | undefined) {
       if (error) throw error
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['activities', childId] })
+      queryClient.invalidateQueries({ queryKey: ['activities'] })
+      queryClient.invalidateQueries({ queryKey: ['familyCalendar'] })
     },
   })
 }
@@ -179,21 +183,22 @@ export function useActivityExceptions(activityId: string | undefined) {
   })
 }
 
-export function useClearActivityExceptions(childId: string | undefined) {
+export function useClearActivityExceptions() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: async (activityId: string) => {
+    mutationFn: async (activityIds: string[]) => {
       const { error } = await supabase
         .from('recurring_activity_exceptions')
         .delete()
-        .eq('activity_id', activityId)
+        .in('activity_id', activityIds)
 
       if (error) throw error
     },
-    onSuccess: (_data, activityId) => {
-      queryClient.invalidateQueries({ queryKey: ['activityExceptions', activityId] })
-      queryClient.invalidateQueries({ queryKey: ['activities', childId] })
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['activityExceptions'] })
+      queryClient.invalidateQueries({ queryKey: ['activities'] })
+      queryClient.invalidateQueries({ queryKey: ['familyCalendar'] })
     },
   })
 }

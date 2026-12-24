@@ -372,7 +372,7 @@ export default function CombinedCalendar({ onBack, childId, date, openOnLoad }: 
     const holiday = getHolidayForDate(day);
     const dotChildIds = [
       ...new Set([
-        ...getEventsForDate(day).map((event) => event.childId),
+        ...getEventsForDate(day).flatMap((event) => event.people.map(({ childId }) => childId)),
         ...getTodosDueOn(dateKey)
           .filter((todo) => todo.status !== "done")
           .map((todo) => todo.child_id ?? PERSONAL_ID),

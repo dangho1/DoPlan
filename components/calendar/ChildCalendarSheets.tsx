@@ -75,6 +75,8 @@ import {
   ToastHost,
 } from "@/components/ui";
 import { spacing } from "@/constants/theme";
+import { WhoToChange } from "@/components/calendar/EventPeople";
+import { useFamilyDays } from "@/hooks/useFamilyDays";
 import { ActivityDecision } from "@/components/calendar/ActivityDecision";
 import type { ClashCandidate } from "@/lib/calendar/clashes";
 import { confirmClashes, fetchClashes } from "@/lib/calendar/clashesApi";
@@ -302,6 +304,8 @@ export function ChildCalendarSheets({
   const [showMore, setShowMore] = useState(false);
   const [suggestionUsed, setSuggestionUsed] = useState(false);
   const [editMore, setEditMore] = useState(false);
+  /** Rows of an event for several people that this change is not for. */
+  const [leftOut, setLeftOut] = useState<string[]>([]);
   /** The add form is filled in from another event. */
   const [copying, setCopying] = useState(false);
   /** The days of a copied series, which need not follow each other. */
@@ -2172,15 +2176,35 @@ export function ChildCalendarSheets({
   };
 
   // The day view shows only that day's part of a longer event.
+  const familyDays = useFamilyDays(
+    authUser?.id,
+    transitionDate ?? selectedDate ?? initialDate,
+  );
+  // An event added for several is changed and deleted for all of them, except
+  // those left out in the form.
+  const getPeople = (rowId: string) =>
+    familyDays
+      .getEventsForDate(transitionDate ?? selectedDate ?? initialDate)
+      .find((event) => event.people.some((person) => person.rowId === rowId))?.people ?? [
+      { rowId, childId: resolvedChildId, name: resolvedChildName, color: childColor },
+    ];
+  const getChosenPeople = (rowId: string) =>
+    getPeople(rowId).filter((person) => !leftOut.includes(person.rowId));
+
   const storedEvent = (event: CalendarEvent) =>
     events.find((item) => item.id === event.id) ?? event;
 
   const handleDayEventPress = (pressed: CalendarEvent) => {
     const event = storedEvent(pressed);
+    setLeftOut([]);
     const activityOrEvent =
       (event as { recurringActivityId?: string }).recurringActivityId ?? event.id;
     if (getOutbox().some((item) => item.rows.some((row) => row.id === activityOrEvent))) {
-      askAboutWaitingRow(activityOrEvent, event.activity_name, () => void showSavedCalendar());
+      askAboutWaitingRow(
+        getPeople(activityOrEvent).map(({ rowId }) => rowId),
+        event.activity_name,
+        () => void showSavedCalendar(),
+      );
       return;
     }
 
@@ -2260,8 +2284,8 @@ export function ChildCalendarSheets({
     const { error } = await supabase
       .from("recurring_activity_exceptions")
       .upsert(
-        {
-          activity_id: occurrenceDraft.activityId,
+        getChosenPeople(occurrenceDraft.activityId).map(({ rowId }) => ({
+          activity_id: rowId,
           occurrence_date: occurrenceDraft.date,
           user_id: userId,
           is_cancelled: skip,
@@ -2270,7 +2294,7 @@ export function ChildCalendarSheets({
           end_time: skip ? null : `${occurrenceDraft.end}:00`,
           location: null,
           notes: null,
-        },
+        })),
         { onConflict: "activity_id,occurrence_date" },
       );
 
@@ -2295,7 +2319,10 @@ export function ChildCalendarSheets({
     const { error } = await supabase
       .from("recurring_activity_exceptions")
       .delete()
-      .eq("activity_id", occurrenceDraft.activityId)
+      .in(
+        "activity_id",
+        getChosenPeople(occurrenceDraft.activityId).map(({ rowId }) => rowId),
+      )
       .eq("occurrence_date", occurrenceDraft.date);
 
     if (error) {
@@ -2769,15 +2796,14 @@ export function ChildCalendarSheets({
 
   const handleDeleteEvent = async () => {
     if (!selectedEvent) return;
+    const ids = getChosenPeople(selectedEvent.id).map(({ rowId }) => rowId);
 
     try {
-      const { error } = await supabase
-        .from("calendar_events")
-        .delete()
-        .eq("id", selectedEvent.id);
+      const { error } = await supabase.from("calendar_events").delete().in("id", ids);
       if (error) throw error;
 
-      await cancelEventAlert(selectedEvent.id);
+      // One at a time: they are all kept in one list on the phone.
+      for (const id of ids) await cancelEventAlert(id);
       closeEditEvent();
       refreshFamilyViews();
       fetchEvents();
@@ -2793,6 +2819,7 @@ export function ChildCalendarSheets({
       Alert.alert(translate("calendar.nameNeeded"), translate("calendar.nameNeededBody"));
       return;
     }
+    const chosen = getChosenPeople(selectedEvent.id);
 
     try {
       // Moving an event to a new time can double-book the child (DOP-194).
@@ -2805,12 +2832,23 @@ export function ChildCalendarSheets({
         Alert.alert(translate("activities.endAfterStart"));
         return;
       }
-      if (moved && resolvedChildId) {
-        const clashes = await fetchClashes(
-          resolvedChildId,
-          { kind: "event", start: new Date(selectedEvent.start_time), end: new Date(selectedEvent.end_time) },
-          { eventId: selectedEvent.id },
-        );
+      if (moved) {
+        const candidate: ClashCandidate = {
+          kind: "event",
+          start: new Date(selectedEvent.start_time),
+          end: new Date(selectedEvent.end_time),
+        };
+        const clashes = (
+          await Promise.all(
+            chosen
+              .filter(({ childId }) => childId && childId !== PERSONAL_ID)
+              .map(async ({ childId, rowId, name }) =>
+                (await fetchClashes(childId, candidate, { eventId: rowId })).map((clash) =>
+                  chosen.length > 1 ? { ...clash, name: `${name}: ${clash.name}` } : clash,
+                ),
+              ),
+          )
+        ).flat();
         if (!(await confirmClashes(clashes, translate("activities.saveAnyway")))) return;
       }
 
@@ -2823,15 +2861,17 @@ export function ChildCalendarSheets({
           start_time: selectedEvent.start_time,
           end_time: selectedEvent.end_time,
         })
-        .eq("id", selectedEvent.id);
+        .in("id", chosen.map(({ rowId }) => rowId));
       if (error) throw error;
 
-      await rescheduleEventAlertFromPreference({
-        eventId: selectedEvent.id,
-        title: selectedEvent.activity_name,
-        startTimeISO: selectedEvent.start_time,
-        childName: resolvedChildName,
-      });
+      for (const { rowId, name } of chosen) {
+        await rescheduleEventAlertFromPreference({
+          eventId: rowId,
+          title: selectedEvent.activity_name,
+          startTimeISO: selectedEvent.start_time,
+          childName: name,
+        });
+      }
 
       closeEditEvent();
       refreshFamilyViews();
@@ -2867,7 +2907,11 @@ export function ChildCalendarSheets({
 
   const getEditForm = (): AddForm => ({
     onClose: closeEditEvent,
-    title: `${translate("calendar.editEvent")} · ${personal ? translate("personal.me") : resolvedChildName}`,
+    // For several, the names are the first thing in the form.
+    title:
+      selectedEvent && getPeople(selectedEvent.id).length > 1
+        ? translate("calendar.editEvent")
+        : `${translate("calendar.editEvent")} · ${personal ? translate("personal.me") : resolvedChildName}`,
     subtitle: translate(personal ? "personal.hint" : "calendar.editEventSubtitle"),
     footer: (
         <View style={{ flexDirection: "row", gap: spacing.md }}>
@@ -2886,6 +2930,13 @@ export function ChildCalendarSheets({
     ),
     children: (
       <>
+      {selectedEvent?.id ? (
+        <WhoToChange
+          people={getPeople(selectedEvent.id)}
+          leftOut={leftOut}
+          onChange={setLeftOut}
+        />
+      ) : null}
       {selectedEvent?.id ? (
         <View style={{ marginBottom: spacing.md }}>
           <ActivityDecision
@@ -3141,7 +3192,11 @@ export function ChildCalendarSheets({
       <Sheet
         visible
         onClose={() => setOccurrenceDraft(null)}
-        title={translate("calendar.occurrenceTitle", { name: resolvedChildName })}
+        title={
+          getPeople(occurrenceDraft.activityId).length > 1
+            ? translate("calendar.thisDate")
+            : translate("calendar.occurrenceTitle", { name: resolvedChildName })
+        }
         subtitle={translate("calendar.occurrenceSubtitle", {
           date: new Date(
             `${occurrenceDraft.date}T12:00:00`,
@@ -3156,7 +3211,7 @@ export function ChildCalendarSheets({
             <Button
               label={translate("calendar.skipDay")}
               variant="secondary"
-              style={{ flex: 1 }}
+              style={{ flex: 3 }}
               onPress={() => saveOccurrence(true)}
             />
             <Button
@@ -3167,6 +3222,11 @@ export function ChildCalendarSheets({
           </View>
         }
       >
+        <WhoToChange
+          people={getPeople(occurrenceDraft.activityId)}
+          leftOut={leftOut}
+          onChange={setLeftOut}
+        />
         <Field
           label={translate("common.name")}
           value={occurrenceDraft.name}

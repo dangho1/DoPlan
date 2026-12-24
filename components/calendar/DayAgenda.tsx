@@ -3,14 +3,20 @@ import React from "react";
 import { Pressable, View } from "react-native";
 import { AppText } from "@/components/ui";
 import { useTheme } from "@/hooks/useTheme";
+import type { EventPerson } from "@/lib/calendar/eventsTogether";
 import { isAllDay } from "@/lib/calendar/eventDays";
 import { useLanguage } from "@/lib/i18n";
+import { EventPeople } from "./EventPeople";
 
 export type AgendaEvent = {
   id: string;
   childId: string;
+  /** Everyone's name, when it is for several. */
   childName: string;
   childColor: string;
+  /** Everyone it is for: usually one, more when it was added for several. */
+  people: EventPerson[];
+  sentAt?: string | null;
   title: string;
   startLabel: string;
   endLabel: string;
@@ -159,19 +165,25 @@ export function DayAgenda({
               {details.join(" · ")}
             </AppText>
           ) : null}
+          {event.people.length > 1 ? <EventPeople people={event.people} /> : null}
         </View>
-        <View
-          style={{ flexDirection: "row", alignItems: "center", gap: 5, maxWidth: "35%" }}
-        >
-          <View
-            style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: event.childColor }}
-          />
-          {showChildNames ? (
-            <AppText variant="caption" tone="secondary" numberOfLines={1} style={{ flexShrink: 1 }}>
-              {event.childName}
-            </AppText>
-          ) : null}
-        </View>
+        {event.people.length > 1 ? null : (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 5, maxWidth: "35%" }}>
+            <View
+              style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: event.childColor }}
+            />
+            {showChildNames ? (
+              <AppText
+                variant="caption"
+                tone="secondary"
+                numberOfLines={1}
+                style={{ flexShrink: 1 }}
+              >
+                {event.childName}
+              </AppText>
+            ) : null}
+          </View>
+        )}
       </Pressable>
     );
   }

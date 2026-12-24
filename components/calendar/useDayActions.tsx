@@ -18,7 +18,10 @@ export function useOpenOutsideEvent() {
   const openPhoneEvent = useOpenPhoneEvent();
   return (event: AgendaEvent): boolean => {
     if (event.isWaiting) {
-      askAboutWaitingRow(event.source.recurringActivityId ?? event.id, event.title);
+      askAboutWaitingRow(
+        event.people.map(({ rowId }) => rowId),
+        event.title,
+      );
       return true;
     }
     // It is not ours to change, so the phone's calendar shows it.

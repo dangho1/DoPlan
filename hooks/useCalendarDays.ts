@@ -9,6 +9,7 @@ import {
   NO_ONE_ID,
   OTHER_PREFIX,
 } from "@/lib/calendar/custodyDay";
+import { eventsTogether } from "@/lib/calendar/eventsTogether";
 import { getEventOnDay, getEventRange } from "@/lib/calendar/eventDays";
 import { indexOccurrenceExceptions, resolveOccurrence } from "@/lib/calendar/exceptions";
 import { PERSONAL_ID } from "@/lib/calendar/personal";
@@ -80,11 +81,17 @@ export function useCalendarDays(
     const dateKey = formatLocalDateKey(day);
     const isVisible = (id: string) => 
       id === PERSONAL_ID ? showsPersonal : visibleChildren.some((child) => child.id === id);
-    const childMeta = (id: string) => ({
-      childId: id,
-      childName: childColorMap[id]?.name || t("child.unknown"),
-      childColor: childColorMap[id]?.color || colors.primary,
-    });
+    const childMeta = (id: string, row: { id: string; created_at?: string | null }) => {
+      const name = childColorMap[id]?.name || t("child.unknown");
+      const color = childColorMap[id]?.color || colors.primary;
+      return {
+        childId: id,
+        childName: name,
+        childColor: color,
+        sentAt: row.created_at,
+        people: [{ rowId: row.id, childId: id, name, color }],
+      };
+    };
 
     const oneOff = events
       .filter((event) => isVisible(event.child_id))
@@ -93,7 +100,7 @@ export function useCalendarDays(
         return part ? [{ event, part, range: getEventRange(event) }] : [];
       })
       .map(({ event, part, range }): AgendaEvent => ({
-        ...childMeta(event.child_id),
+        ...childMeta(event.child_id, event),
         id: event.id,
         title: event.activity_name,
         startLabel: part.start,
@@ -130,7 +137,7 @@ export function useCalendarDays(
         const id = `recurring-${activity.id}-${dateKey}`;
         return [
           {
-            ...childMeta(activity.child_id),
+            ...childMeta(activity.child_id, activity),
             id,
             title: occurrence.name,
             startLabel: occurrence.start,
@@ -154,7 +161,7 @@ export function useCalendarDays(
         ];
       });
 
-    return [...oneOff, ...recurring].sort((a, b) => a.startLabel.localeCompare(b.startLabel));
+    return eventsTogether([...oneOff, ...recurring]).sort((a, b) => a.startLabel.localeCompare(b.startLabel));
   };
 
   // --- Custody --------------------------------------------------------------

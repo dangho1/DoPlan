@@ -87,6 +87,7 @@ export function useWithWaiting(data: FamilyCalendarData, childId?: string): Fami
           ({ row, item }) =>
             ({
               ...row,
+              created_at: item.id,
               child_id: row.child_id ?? PERSONAL_ID,
               approval_status: "approved",
               waiting: !item.sent,

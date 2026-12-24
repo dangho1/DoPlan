@@ -1,3 +1,4 @@
+import { EventPeople } from "@/components/calendar/EventPeople";
 import type { AgendaEvent, HandoverLine } from "@/components/calendar/DayAgenda";
 import { useDayActions } from "@/components/calendar/useDayActions";
 import { TodoCard } from "@/components/todos/TodoCard";
@@ -108,7 +109,9 @@ function DaySummary({
   ]
     .map((person) => ({
       ...person,
-      events: events.filter((event) => event.childId === person.id),
+      events: events.filter((event) =>
+        event.people.some(({ childId }) => childId === person.id),
+      ),
     }))
     .filter(
       (person) =>
@@ -396,6 +399,7 @@ function EventLine({
   showName?: boolean;
 }) {
   const { t } = useLanguage();
+  const showAll = showName && event.people.length > 1;
   const status = event.isWaiting
     ? t("offline.waitingShort")
     : event.isDeclined
@@ -411,7 +415,7 @@ function EventLine({
       hitSlop={{ top: 2, bottom: 2 }}
       style={({ pressed }) => ({
         flexDirection: "row",
-        alignItems: "center",
+        alignItems: showAll ? "flex-start" : "center",
         gap: 6,
         opacity: pressed ? 0.5 : 1,
       })}
@@ -419,19 +423,22 @@ function EventLine({
       <AppText variant="footnote" tone="secondary">
         {isAllDay(event) ? t("calendar.allDay") : `${event.startLabel}–${event.endLabel}`}
       </AppText>
-      <AppText
-        variant="footnote"
-        numberOfLines={1}
-        style={[{ flex: 1 }, event.isDeclined && { textDecorationLine: "line-through" }]}
-      >
-        {event.title}
-      </AppText>
+      <View style={{ flex: 1 }}>
+        <AppText
+          variant="footnote"
+          numberOfLines={1}
+          style={event.isDeclined ? { textDecorationLine: "line-through" } : undefined}
+        >
+          {event.title}
+        </AppText>
+        {showAll ? <EventPeople people={event.people} /> : null}
+      </View>
       {status ? (
         <AppText variant="caption" tone={event.isDeclined ? "danger" : "muted"}>
           {status}
         </AppText>
       ) : null}
-      {showName ? (
+      {showName && !showAll ? (
         <>
           <Dot color={event.childColor} />
           <AppText variant="caption" tone="secondary" numberOfLines={1} style={{ maxWidth: 90 }}>

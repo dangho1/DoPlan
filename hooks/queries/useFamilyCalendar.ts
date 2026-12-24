@@ -26,6 +26,8 @@ export type FamilyCalendarEvent = {
   notes?: string | null
   /** Set when it comes from the phone's own calendar and is on no server. */
   phone_event_id?: string
+  /** The same for all rows added in one go. */
+  created_at?: string | null
   /** Added without internet and not sent yet. */
   waiting?: boolean
 }
@@ -43,6 +45,9 @@ export type FamilyRecurringActivity = {
   end_time: string
   color?: string | null
   location?: string | null
+  notes?: string | null
+  /** The same for all rows added in one go. */
+  created_at?: string | null
   /** Added without internet and not sent yet. */
   waiting?: boolean
 }
