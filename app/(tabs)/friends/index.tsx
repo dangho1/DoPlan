@@ -14,7 +14,7 @@ import {
   useSentRequests,
   FriendshipExistsError,
 } from "@/hooks/queries/useFriendships";
-import { useConversations, useCreateConversation } from "@/hooks/queries/useConversations";
+import { useConversations, useCreateConversation, useOpenMainChat } from "@/hooks/queries/useConversations";
 import { useMarkAllMessagesRead } from "@/hooks/queries/useMessages";
 import type {
   ConversationWithDetails,
@@ -22,6 +22,7 @@ import type {
   FriendWithMessages,
   UserSearchResult,
 } from "@/lib/types";
+import { splitChats } from "@/lib/chat/mainChat";
 import { supabase } from "@/lib/supabase";
 import { searchProfiles } from "@/lib/profileSearch";
 import { Ionicons } from "@expo/vector-icons";
@@ -62,7 +63,7 @@ const formatWhen = (iso?: string | null) => {
 };
 
 export default function FriendshipsScreen() {
-  const { colors, spacing, radius, isDark } = useTheme();
+  const { colors, spacing, radius } = useTheme();
   const { t } = useLanguage();
   const insets = useSafeAreaInsets();
   const tabBarHeight = useBottomTabBarHeight();
@@ -89,6 +90,7 @@ export default function FriendshipsScreen() {
   const { data: sentRequests = [], refetch: refetchSent } = useSentRequests(userId);
 
   const createConversation = useCreateConversation(userId);
+  const openMainChat = useOpenMainChat(userId);
   const markAllRead = useMarkAllMessagesRead(userId);
   const hasUnread = conversations.some(
     (conversation) => (conversation.unread_count ?? 0) > 0,
@@ -143,8 +145,8 @@ export default function FriendshipsScreen() {
     await Promise.all([refetchConversations(), refetchFriends(), refetchRequests(), refetchSent()]);
   };
 
-  const openNewChat = (friend?: FriendWithMessages) => {
-    setSelectedFriendIds(friend ? [friend.user_id] : []);
+  const openNewChat = () => {
+    setSelectedFriendIds([]);
     setChatTitle("");
     setNewChatOpen(true);
   };
@@ -157,12 +159,37 @@ export default function FriendshipsScreen() {
     );
   };
 
+  // One tap to the chat that is always there between two people.
+  const openMain = (friend: FriendWithMessages) => {
+    const existing = mainChats.find((chat) => chat.other_participant_id === friend.user_id);
+    if (existing) {
+      setNewChatOpen(false);
+      openConversation(existing);
+      return;
+    }
+    if (!userId || openMainChat.isPending) return;
+    openMainChat.mutate(friend.user_id, {
+      onSuccess: (conversationId) => {
+        setNewChatOpen(false);
+        router.push({
+          pathname: "/(tabs)/friends/[conversationId]",
+          params: { conversationId, friendId: friend.user_id, friendName: friend.display_name },
+        });
+      },
+      onError: () => Alert.alert(t("messages.startFailed"), t("common.tryAgain")),
+    });
+  };
+
   const handleCreateConversation = () => {
     if (!userId || selectedFriendIds.length === 0) return;
     const isDirect = selectedFriendIds.length === 1;
     const otherFriend = isDirect
       ? friends.find((friend) => friend.user_id === selectedFriendIds[0])
       : undefined;
+    if (otherFriend && !chatTitle.trim()) {
+      openMain(otherFriend);
+      return;
+    }
     createConversation.mutate(
       {
         participantIds: [userId, ...selectedFriendIds],
@@ -258,6 +285,17 @@ export default function FriendshipsScreen() {
           ),
     [conversations, filterNeedle],
   );
+  const { main: mainChats, others: otherChats } = useMemo(
+    () =>
+      splitChats(
+        conversations.map((chat) => ({ ...chat, id: chat.conversation_id })),
+        userId ?? "",
+      ),
+    [conversations, userId],
+  );
+  const visibleIds = new Set(visibleConversations.map((chat) => chat.conversation_id));
+  const visibleMain = mainChats.filter((chat) => visibleIds.has(chat.conversation_id));
+  const visibleOthers = otherChats.filter((chat) => visibleIds.has(chat.conversation_id));
   const visibleFriends = useMemo(
     () =>
       !filterNeedle
@@ -268,6 +306,10 @@ export default function FriendshipsScreen() {
               .some((value) => value!.toLowerCase().includes(filterNeedle)),
           ),
     [friends, filterNeedle],
+  );
+  // Friends always have a main chat to tap, also before the first message.
+  const friendsWithoutMain = visibleFriends.filter(
+    (friend) => !mainChats.some((chat) => chat.other_participant_id === friend.user_id),
   );
   const matchesFilter = (name?: string | null, username?: string | null) =>
     !filterNeedle ||
@@ -366,106 +408,61 @@ export default function FriendshipsScreen() {
             }}
           />
         ) : mode === "chats" ? (
-          conversations.length === 0 ? (
+          conversations.length === 0 && friends.length === 0 ? (
             <EmptyState
               icon="chatbubble-ellipses-outline"
               title={t("messages.emptyTitle")}
               message={t("messages.emptyMessage")}
-              actionLabel={friends.length ? t("messages.newChat") : t("messages.findSomeone")}
-              onAction={() => (friends.length ? openNewChat() : setSearchOpen(true))}
+              actionLabel={t("messages.findSomeone")}
+              onAction={() => setSearchOpen(true)}
             />
-          ) : visibleConversations.length === 0 ? (
+          ) : visibleConversations.length === 0 && friendsWithoutMain.length === 0 ? (
             <AppText variant="footnote" tone="secondary" style={{ paddingVertical: spacing.md }}>
               {t("messages.noChatMatch", { query: listFilter.trim() })}
             </AppText>
           ) : (
-            visibleConversations.map((conversation) => {
-              const name = conversation.title || conversation.other_participant_name || t("chat.title");
-              const unread = conversation.unread_count ?? 0;
-              return (
-                <Pressable
-                  key={conversation.conversation_id}
-                  accessibilityRole="button"
-                  accessibilityLabel={t("messages.chatWith", { name })}
-                  onPress={() => openConversation(conversation)}
-                  style={({ pressed }) => ({
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: spacing.md,
-                    padding: spacing.lg,
-                    marginBottom: spacing.sm,
-                    borderRadius: radius.lg,
-                    backgroundColor: colors.surface,
-                    borderWidth: 1,
-                    borderColor: colors.line,
-                    opacity: pressed ? 0.9 : 1,
-                  })}
+            <>
+              {visibleMain.length + friendsWithoutMain.length > 0 ? (
+                <AppText variant="label" tone="secondary" style={{ marginBottom: spacing.sm }}>
+                  {t("messages.mainChats")}
+                </AppText>
+              ) : null}
+              {visibleMain.map((chat) => (
+                <ChatRow key={chat.id} chat={chat} onPress={() => openConversation(chat)} />
+              ))}
+              {friendsWithoutMain.map((friend) => (
+                <ChatRow
+                  key={friend.user_id}
+                  friend={friend}
+                  busy={openMainChat.isPending}
+                  onPress={() => openMain(friend)}
+                />
+              ))}
+              {visibleOthers.length > 0 ? (
+                <AppText
+                  variant="label"
+                  tone="secondary"
+                  style={{ marginTop: spacing.md, marginBottom: spacing.sm }}
                 >
-                  <ChatAvatar
-                    path={conversation.avatar_path}
-                    fallbackUri={conversation.other_participant_avatar}
-                    name={name}
-                    size={48}
-                    color={resolveChatTheme(conversation.theme, isDark)?.bubble}
-                  />
-                  <View style={{ flex: 1 }}>
-                    <View
-                      style={{
-                        flexDirection: "row",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        gap: 8,
-                      }}
-                    >
-                      <AppText
-                        variant="callout"
-                        weight={unread > 0 ? "700" : "600"}
-                        numberOfLines={1}
-                        style={{ flex: 1 }}
-                      >
-                        {name}
-                      </AppText>
-                      <AppText variant="caption" tone="muted">
-                        {formatWhen(conversation.last_message_time)}
-                      </AppText>
-                    </View>
-                    <AppText
-                      variant="footnote"
-                      tone={unread > 0 ? "default" : "secondary"}
-                      numberOfLines={1}
-                      style={{ marginTop: 2 }}
-                    >
-                      {conversation.last_departure
-                        ? t(
-                            conversation.last_departure.kind === "removed"
-                              ? "chat.wasRemoved"
-                              : "chat.hasLeft",
-                            { name: conversation.last_departure.name ?? t("chat.unknown") },
-                          )
-                        : conversation.last_message?.trim() ||
-                          t(conversation.last_message_id ? "chat.attachment" : "chat.noMessages")}
-                    </AppText>
-                  </View>
-                  {unread > 0 ? (
-                    <View
-                      style={{
-                        minWidth: 20,
-                        height: 20,
-                        borderRadius: 10,
-                        paddingHorizontal: 6,
-                        backgroundColor: colors.primary,
-                        alignItems: "center",
-                        justifyContent: "center",
-                      }}
-                    >
-                      <AppText variant="caption" style={{ color: colors.onPrimary }}>
-                        {unread}
-                      </AppText>
-                    </View>
-                  ) : null}
-                </Pressable>
-              );
-            })
+                  {t("messages.otherChats")}
+                </AppText>
+              ) : null}
+              {visibleOthers.map((chat) => (
+                <ChatRow
+                  key={chat.id}
+                  chat={chat}
+                  // Named after its topic, so it also says who it is with.
+                  detail={
+                    chat.participant_ids.length !== 2
+                      ? undefined
+                      : chat.title
+                        ? chat.other_participant_name
+                        : t("messages.extraChat")
+                  }
+                  onPress={() => openConversation(chat)}
+                />
+              ))}
+            </>
           )
         ) : mode === "requests" ? (
           <>
@@ -598,7 +595,8 @@ export default function FriendshipsScreen() {
             <Pressable
               key={friend.user_id}
               accessibilityRole="button"
-              onPress={() => openNewChat(friend)}
+              disabled={openMainChat.isPending}
+              onPress={() => openMain(friend)}
               onLongPress={() => confirmRemoveFriend(friend)}
               delayLongPress={500}
               style={({ pressed }) => ({
@@ -636,8 +634,14 @@ export default function FriendshipsScreen() {
         subtitle={t("messages.newChatSubtitle")}
         footer={
           <Button
-            label={selectedFriendIds.length > 1 ? t("messages.startGroup") : t("messages.startChat")}
-            loading={createConversation.isPending}
+            label={t(
+              selectedFriendIds.length > 1
+                ? "messages.startGroup"
+                : selectedFriendIds.length === 1 && !chatTitle.trim()
+                  ? "messages.openMain"
+                  : "messages.startChat",
+            )}
+            loading={createConversation.isPending || openMainChat.isPending}
             disabled={selectedFriendIds.length === 0}
             onPress={handleCreateConversation}
           />
@@ -648,6 +652,7 @@ export default function FriendshipsScreen() {
           value={chatTitle}
           onChangeText={setChatTitle}
           placeholder={t("messages.chatNamePlaceholder")}
+          hint={selectedFriendIds.length > 1 ? undefined : t("messages.nameHint")}
         />
         <AppText variant="label" tone="secondary" style={{ marginBottom: 6 }}>
           {t("messages.with")}
@@ -746,5 +751,116 @@ export default function FriendshipsScreen() {
         ) : null}
       </Sheet>
     </View>
+  );
+}
+
+/** A chat in the list, or a friend whose main chat has not been started yet. */
+function ChatRow({
+  chat,
+  friend,
+  detail,
+  busy = false,
+  onPress,
+}: {
+  chat?: ConversationWithDetails;
+  friend?: FriendWithMessages;
+  detail?: string;
+  busy?: boolean;
+  onPress: () => void;
+}) {
+  const { colors, spacing, radius, isDark } = useTheme();
+  const { t } = useLanguage();
+  const name =
+    chat?.title || chat?.other_participant_name || friend?.display_name || t("chat.title");
+  const unread = chat?.unread_count ?? 0;
+  const departure = chat?.last_departure;
+  const preview = !chat
+    ? t("messages.writeFirst")
+    : departure
+      ? t(departure.kind === "removed" ? "chat.wasRemoved" : "chat.hasLeft", {
+          name: departure.name ?? t("chat.unknown"),
+        })
+      : chat.last_message?.trim() ||
+        t(chat.last_message_id ? "chat.attachment" : "chat.noMessages");
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={[t("messages.chatWith", { name }), detail].filter(Boolean).join(", ")}
+      disabled={busy}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        flexDirection: "row",
+        alignItems: "center",
+        gap: spacing.md,
+        padding: spacing.md,
+        marginBottom: spacing.sm,
+        borderRadius: radius.lg,
+        backgroundColor: colors.surface,
+        borderWidth: 1,
+        borderColor: colors.line,
+        opacity: pressed ? 0.9 : 1,
+      })}
+    >
+      <ChatAvatar
+        path={chat?.avatar_path ?? null}
+        fallbackUri={chat ? chat.other_participant_avatar : friend?.avatar_url}
+        name={name}
+        size={44}
+        color={resolveChatTheme(chat?.theme, isDark)?.bubble}
+      />
+      <View style={{ flex: 1 }}>
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 8,
+          }}
+        >
+          <AppText
+            variant="callout"
+            weight={unread > 0 ? "700" : "600"}
+            numberOfLines={1}
+            style={{ flex: 1 }}
+          >
+            {name}
+            {detail ? (
+              <AppText variant="footnote" tone="secondary">
+                {` · ${detail}`}
+              </AppText>
+            ) : null}
+          </AppText>
+          <AppText variant="caption" tone="muted">
+            {formatWhen(chat?.last_message_time)}
+          </AppText>
+        </View>
+        <AppText
+          variant="footnote"
+          tone={unread > 0 ? "default" : "secondary"}
+          numberOfLines={1}
+          style={{ marginTop: 2 }}
+        >
+          {preview}
+        </AppText>
+      </View>
+      {unread > 0 ? (
+        <View
+          style={{
+            minWidth: 20,
+            height: 20,
+            borderRadius: 10,
+            paddingHorizontal: 6,
+            backgroundColor: colors.primary,
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <AppText variant="caption" style={{ color: colors.onPrimary }}>
+            {unread}
+          </AppText>
+        </View>
+      ) : null}
+    </Pressable>
   );
 }

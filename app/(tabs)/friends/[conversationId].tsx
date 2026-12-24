@@ -3,6 +3,7 @@ import { useTheme } from "@/hooks/useTheme";
 import {
   useAddConversationParticipants,
   useConversation,
+  useConversations,
   useLeaveConversation,
   useRemoveConversationParticipant,
   useDeleteConversation,
@@ -24,6 +25,7 @@ import {
   useSetMessageReaction,
 } from "@/hooks/queries/useMessages";
 import { placeDepartures, readDepartures, type Departure } from "@/lib/chat/departures";
+import { splitChats } from "@/lib/chat/mainChat";
 import { splitMatches } from "@/lib/chat/searchHighlight";
 import { useTypingIndicator } from "@/hooks/useTypingIndicator";
 import { PaymentCard } from "@/components/payments/PaymentCard";
@@ -113,7 +115,10 @@ export default function ChatConversationScreen() {
 
   const effectiveFriendId =
     conversation?.participant_ids.find((id) => id !== currentUserId) ?? friendId ?? "";
-  const displayTitle = conversation?.title || title || friendName || t("chat.title");
+  const otherName =
+    conversation?.members.find((member) => member.user_id !== currentUserId)?.display_name ??
+    friendName;
+  const displayTitle = conversation?.title || title || otherName || t("chat.title");
   // The chat's theme (DOP-137); `null` keeps the app's own colours.
   const chatTheme = resolveChatTheme(conversation?.theme, isDark);
   const chatCanvas = chatTheme?.background ?? colors.canvas;
@@ -132,8 +137,25 @@ export default function ChatConversationScreen() {
   // Whoever started the chat is its admin and can hand that on (DOP-183).
   const adminIds = conversation?.admin_ids ?? [];
   const amAdmin = !!currentUserId && adminIds.includes(currentUserId);
-  const participantLabel =
-    participantCount > 0
+  const { data: chats = [] } = useConversations(currentUserId);
+  // The one chat that is always there between two people. It keeps its place:
+  // no name and nobody added, or it would turn into something else.
+  const isMain =
+    !!conversation &&
+    splitChats(
+      [
+        ...chats
+          .filter((chat) => chat.conversation_id !== conversation.id)
+          .map((chat) => ({ ...chat, id: chat.conversation_id })),
+        conversation,
+      ],
+      currentUserId ?? "",
+    ).main.some((chat) => chat.id === conversation.id);
+  const participantLabel = isMain
+    ? t("chat.main")
+    : participantCount === 2 && conversation?.title && otherName
+      ? t("chat.withPerson", { name: otherName })
+      : participantCount > 0
       ? participantCount === 1
         ? t("chat.oneMember")
         : t("chat.members", { count: `${participantCount}` })
@@ -1867,29 +1889,37 @@ export default function ChatConversationScreen() {
           </View>
           <Ionicons name="chevron-forward" size={18} color={colors.inkTertiary} />
         </Pressable>
-        <Field
-          label={t("chat.name")}
-          value={titleDraft}
-          onChangeText={setTitleDraft}
-          placeholder={t("chat.namePlaceholder")}
-        />
-        <Button
-          label={t("chat.saveName")}
-          variant="secondary"
-          loading={renameConversation.isPending}
-          disabled={!conversationId || titleDraft === (conversation?.title ?? "")}
-          onPress={() => {
-            if (!conversationId) return;
-            renameConversation.mutate(
-              { conversationId, title: titleDraft },
-              {
-                onError: () =>
-                  Alert.alert(t("chat.renameFailed"), t("common.tryAgain")),
-              },
-            );
-          }}
-          style={{ marginBottom: spacing.xl }}
-        />
+        {isMain ? (
+          <AppText variant="footnote" tone="secondary" style={{ marginBottom: spacing.xl }}>
+            {t("chat.mainHint")}
+          </AppText>
+        ) : (
+          <>
+            <Field
+              label={t("chat.name")}
+              value={titleDraft}
+              onChangeText={setTitleDraft}
+              placeholder={t("chat.namePlaceholder")}
+            />
+            <Button
+              label={t("chat.saveName")}
+              variant="secondary"
+              loading={renameConversation.isPending}
+              disabled={!conversationId || titleDraft === (conversation?.title ?? "")}
+              onPress={() => {
+                if (!conversationId) return;
+                renameConversation.mutate(
+                  { conversationId, title: titleDraft },
+                  {
+                    onError: () =>
+                      Alert.alert(t("chat.renameFailed"), t("common.tryAgain")),
+                  },
+                );
+              }}
+              style={{ marginBottom: spacing.xl }}
+            />
+          </>
+        )}
         <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.md, marginBottom: spacing.xl }}>
           <ChatAvatar
             path={conversation?.avatar_path}
@@ -2034,12 +2064,12 @@ export default function ChatConversationScreen() {
           ))}
         </View>
 
-        {isAlone ? null : (
+        {isAlone || isMain ? null : (
           <AppText variant="label" tone="secondary" style={{ marginBottom: 6 }}>
             {t("chat.addSomeone")}
           </AppText>
         )}
-        {isAlone ? null : availableFriends.length === 0 ? (
+        {isAlone || isMain ? null : availableFriends.length === 0 ? (
           <AppText variant="footnote" tone="secondary">
             {t("chat.everyoneAdded")}
           </AppText>

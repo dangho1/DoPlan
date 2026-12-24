@@ -1,4 +1,5 @@
 import { readDepartures } from '@/lib/chat/departures'
+import { findMainChat } from '@/lib/chat/mainChat'
 import { supabase } from '@/lib/supabase'
 import type { ConversationDetails, ConversationWithDetails } from '@/lib/types'
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -172,6 +173,37 @@ export function useCreateConversation(userId: string | undefined) {
       })
 
       if (error) throw error
+      return data as string
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['conversations', userId] })
+    },
+  })
+}
+
+/**
+ * The id of the main chat with a friend, started if there is none. Asks the
+ * database first, so that both people end up in the same chat.
+ */
+export function useOpenMainChat(userId: string | undefined) {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: async (friendId: string) => {
+      const { data: chats, error } = await supabase
+        .from('conversations')
+        .select('id, title, participant_ids, created_at')
+        .contains('participant_ids', [userId!, friendId])
+      if (error) throw error
+
+      const existing = findMainChat(chats ?? [], userId!, friendId)
+      if (existing) return existing.id
+
+      const { data, error: createError } = await supabase.rpc('create_conversation', {
+        p_created_by: userId!,
+        p_participant_ids: [userId!, friendId],
+      })
+      if (createError) throw createError
       return data as string
     },
     onSuccess: () => {
