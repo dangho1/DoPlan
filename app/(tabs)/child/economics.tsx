@@ -7,6 +7,7 @@ import {
   useChildParents,
   useDeleteExpense,
   useDeleteRecurringExpense,
+  useDeleteSettlement,
   useExpenseSettlements,
   useExpenses,
   useMaterialiseRecurringExpenses,
@@ -17,6 +18,16 @@ import {
   useToggleExpensePaid,
   useUpdateChildCurrency,
 } from "@/hooks/queries/useExpenses";
+import {
+  CURRENCIES,
+  CURRENCY_CODES,
+  DEFAULT_CURRENCY,
+  isCurrencyCode,
+  type CurrencyCode,
+} from "@/lib/currency";
+import { getRegion } from "@/lib/region";
+import { applyPayments, getDebts, type Balance, type Debt } from "@/lib/settleUp";
+import { swishNumber, swishUrl } from "@/lib/swish";
 import type { Expense } from "@/lib/types";
 import { supabase } from "@/lib/supabase";
 import { useSubscription } from "@/lib/subscription";
@@ -25,7 +36,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Linking, Pressable, ScrollView, View } from "react-native";
+import { Alert, AppState, Linking, Pressable, ScrollView, View } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import { ensurePhotoPermission } from "@/lib/photoPermission";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -33,6 +44,7 @@ import {
   AppText,
   Button,
   Card,
+  Chip,
   DateField,
   EmptyState,
   ErrorState,
@@ -75,54 +87,6 @@ const SPENT_KEYS = {
   total: "expenses.spentTotal",
 } as const;
 
-const CURRENCY_OPTIONS = ["SEK", "USD", "EUR", "GBP", "NOK", "DKK"] as const;
-type CurrencyCode = (typeof CURRENCY_OPTIONS)[number];
-const DEFAULT_CURRENCY: CurrencyCode = "SEK";
-
-const CURRENCY_FORMAT: Record<CurrencyCode, { symbol: string; position: "prefix" | "suffix" }> = {
-  USD: { symbol: "$", position: "prefix" },
-  EUR: { symbol: "€", position: "prefix" },
-  GBP: { symbol: "£", position: "prefix" },
-  SEK: { symbol: "kr", position: "suffix" },
-  NOK: { symbol: "kr", position: "suffix" },
-  DKK: { symbol: "kr", position: "suffix" },
-};
-
-const isCurrencyCode = (value: string | null | undefined): value is CurrencyCode =>
-  !!value && (CURRENCY_OPTIONS as readonly string[]).includes(value);
-
-type ParentBalance = { userId: string; name: string; amount: number };
-type Settlement = { from: string; to: string; amount: number };
-
-const computeSettlements = (balances: ParentBalance[]): Settlement[] => {
-  const EPSILON = 0.01;
-  const creditors = balances
-    .filter((balance) => balance.amount > EPSILON)
-    .map((balance) => ({ ...balance }))
-    .sort((a, b) => b.amount - a.amount);
-  const debtors = balances
-    .filter((balance) => balance.amount < -EPSILON)
-    .map((balance) => ({ name: balance.name, amount: -balance.amount }))
-    .sort((a, b) => b.amount - a.amount);
-
-  const settlements: Settlement[] = [];
-  let debtorIndex = 0;
-  let creditorIndex = 0;
-
-  while (debtorIndex < debtors.length && creditorIndex < creditors.length) {
-    const debtor = debtors[debtorIndex];
-    const creditor = creditors[creditorIndex];
-    const amount = Math.min(debtor.amount, creditor.amount);
-    if (amount > EPSILON) settlements.push({ from: debtor.name, to: creditor.name, amount });
-    debtor.amount -= amount;
-    creditor.amount -= amount;
-    if (debtor.amount <= EPSILON) debtorIndex += 1;
-    if (creditor.amount <= EPSILON) creditorIndex += 1;
-  }
-
-  return settlements;
-};
-
 export default function Economics({ childName, childId, onBack }: EconomicsProps) {
   const { t } = useLanguage();
   const router = useRouter();
@@ -159,6 +123,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
   const materialiseRecurring = useMaterialiseRecurringExpenses(resolvedChildId);
   const { data: settlementsHistory = [] } = useExpenseSettlements(resolvedChildId);
   const recordSettlement = useRecordSettlement(resolvedChildId);
+  const deleteSettlement = useDeleteSettlement(resolvedChildId);
   const deleteExpense = useDeleteExpense(resolvedChildId);
   const toggleExpensePaid = useToggleExpensePaid(resolvedChildId);
   const updateChildCurrency = useUpdateChildCurrency(resolvedChildId);
@@ -167,6 +132,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
 
   const [timeFilter, setTimeFilter] = useState<"week" | "month" | "year" | "total">("month");
   const [paidFilter, setPaidFilter] = useState<"all" | "unpaid" | "paid">("all");
+  const [currencyOpen, setCurrencyOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editing, setEditing] = useState<Expense | null>(null);
   const [description, setDescription] = useState("");
@@ -228,7 +194,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
   }, [expenses, paidFilter]);
 
   const formatCurrency = (value: number) => {
-    const { symbol, position } = CURRENCY_FORMAT[currency];
+    const { symbol, position } = CURRENCIES[currency];
     const formatted = value.toLocaleString(getLocale(), {
       minimumFractionDigits: 2,
       maximumFractionDigits: 2,
@@ -242,7 +208,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
     .reduce((total, expense) => total + expense.amount, 0);
 
   const balances = useMemo(() => {
-    if (parents.length < 2) return { balances: [] as ParentBalance[], fairShare: 0 };
+    if (parents.length < 2) return { balances: [] as Balance[], fairShare: 0 };
 
     // Balances are keyed by user id (DOP-101). Rows saved before payers had an
     // id fall back to an exact display-name match inside this child's guardians.
@@ -271,16 +237,36 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
     const fairShare = totalMatched / parents.length;
     return {
       fairShare,
-      balances: parents.map((parent) => ({
-        userId: parent.user_id,
-        name: getParentDisplayName(parent),
-        amount: (paidByUser.get(parent.user_id) ?? 0) - fairShare,
-      })),
+      balances: applyPayments(
+        parents.map((parent) => ({
+          userId: parent.user_id,
+          name: getParentDisplayName(parent),
+          amount: (paidByUser.get(parent.user_id) ?? 0) - fairShare,
+        })),
+        settlementsHistory,
+      ),
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [expenses, parents]);
+  }, [expenses, parents, settlementsHistory]);
 
-  const settlements = computeSettlements(balances.balances);
+  const debts = getDebts(balances.balances);
+
+  // Swish is Swedish: it only shows for kronor, to someone who can have it.
+  const inSweden = getRegion() === "SE";
+  const getSwishNumber = (debt: Debt) =>
+    currency === "SEK" && debt.from.userId === userId
+      ? swishNumber(
+          parents.find((parent) => parent.user_id === debt.to.userId)?.phone_number,
+          inSweden,
+        )
+      : null;
+  // Only worth mentioning where people use Swish.
+  const withoutSwish =
+    inSweden && currency === "SEK"
+      ? debts
+          .filter((debt) => debt.from.userId === userId && !getSwishNumber(debt))
+          .map((debt) => debt.to.name.trim())
+      : [];
 
   const openAdd = () => {
     if (!ensurePro()) return;
@@ -429,40 +415,72 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
     }
   };
 
-  const confirmSettlement = (settlement: Settlement) => {
-    if (!ensurePro()) return;
-    const from = balances.balances.find((balance) => balance.name === settlement.from);
-    const to = balances.balances.find((balance) => balance.name === settlement.to);
-    if (!from || !to || !userId) return;
+  const recordDebt = ({ from, to, amount: sum }: Debt) => {
+    if (!userId) return;
+    recordSettlement.mutate(
+      { fromUserId: from.userId, toUserId: to.userId, amount: sum, userId },
+      { onError: () => Alert.alert(t("expenses.recordFailed"), t("common.tryAgain")) },
+    );
+  };
 
+  const confirmSettlement = (debt: Debt) => {
+    if (!ensurePro()) return;
     Alert.alert(
       t("expenses.recordTitle"),
       t("expenses.recordBody", {
-        from: settlement.from,
-        to: settlement.to,
-        amount: formatCurrency(settlement.amount),
+        from: debt.from.name,
+        to: debt.to.name,
+        amount: formatCurrency(debt.amount),
       }),
       [
         { text: t("common.cancel"), style: "cancel" },
-        {
-          text: t("expenses.record"),
-          onPress: () =>
-            recordSettlement.mutate(
-              {
-                fromUserId: from.userId,
-                toUserId: to.userId,
-                amount: settlement.amount,
-                userId,
-              },
-              {
-                onError: () =>
-                  Alert.alert(t("expenses.recordFailed"), t("common.tryAgain")),
-              },
-            ),
-        },
+        { text: t("expenses.record"), onPress: () => recordDebt(debt) },
       ],
     );
   };
+
+  // Swish does not tell the app how it went, so it asks on the way back.
+  const askAfterSwish = (debt: Debt) =>
+    Alert.alert(
+      t("expenses.swishDoneTitle"),
+      t("expenses.swishDoneBody", { amount: formatCurrency(debt.amount), name: debt.to.name }),
+      [
+        { text: t("expenses.swishNotPaid"), style: "cancel" },
+        { text: t("expenses.swishPaid"), onPress: () => recordDebt(debt) },
+      ],
+    );
+
+  const payWithSwish = async (debt: Debt, number: string) => {
+    if (!ensurePro()) return;
+    let left = false;
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "background") left = true;
+      if (state !== "active" || !left) return;
+      subscription.remove();
+      askAfterSwish(debt);
+    });
+    try {
+      await Linking.openURL(
+        swishUrl({ number, amount: debt.amount, message: `DoPlan ${resolvedChildName.trim()}` }),
+      );
+    } catch {
+      subscription.remove();
+      Alert.alert(t("expenses.swishFailed"), t("common.tryAgain"));
+    }
+  };
+
+  const confirmDeleteSettlement = (id: string) =>
+    Alert.alert(t("expenses.undoPaymentTitle"), t("expenses.undoPaymentBody"), [
+      { text: t("common.cancel"), style: "cancel" },
+      {
+        text: t("common.delete"),
+        style: "destructive",
+        onPress: () =>
+          deleteSettlement.mutate(id, {
+            onError: () => Alert.alert(t("common.deleteFailed"), t("common.tryAgain")),
+          }),
+      },
+    ]);
 
   const saveRecurring = () => {
     if (!recDescription.trim()) {
@@ -516,6 +534,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
   };
 
   const handleCurrency = (code: CurrencyCode) => {
+    setCurrencyOpen(false);
     if (code === currency) return;
     updateChildCurrency.mutate(code, {
       onError: () => Alert.alert(t("expenses.currencyFailed"), t("common.tryAgain")),
@@ -588,11 +607,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={t("expenses.changeCurrency")}
-                onPress={() => {
-                  const index = CURRENCY_OPTIONS.indexOf(currency);
-                  const next = CURRENCY_OPTIONS[(index + 1) % CURRENCY_OPTIONS.length];
-                  handleCurrency(next);
-                }}
+                onPress={() => setCurrencyOpen(true)}
                 style={{
                   flexDirection: "row",
                   alignItems: "center",
@@ -604,7 +619,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
                 }}
               >
                 <AppText variant="caption">{currency}</AppText>
-                <Ionicons name="swap-horizontal" size={14} color={colors.inkSecondary} />
+                <Ionicons name="chevron-down" size={14} color={colors.inkSecondary} />
               </Pressable>
             </View>
 
@@ -643,7 +658,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
                 </AppText>
 
                 <View style={{ gap: spacing.sm, marginTop: spacing.md }}>
-                  {settlements.length === 0 ? (
+                  {debts.length === 0 ? (
                     <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                       <Ionicons name="checkmark-circle" size={18} color={colors.success} />
                       <AppText variant="callout" tone="primary">
@@ -651,37 +666,53 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
                       </AppText>
                     </View>
                   ) : (
-                    settlements.map((settlement) => (
-                      <View
-                        key={`${settlement.from}-${settlement.to}`}
-                        style={{
-                          flexDirection: "row",
-                          alignItems: "center",
-                          justifyContent: "space-between",
-                          gap: spacing.sm,
-                          paddingVertical: 8,
-                          borderBottomWidth: 1,
-                          borderBottomColor: colors.line,
-                        }}
-                      >
-                        <AppText variant="callout" style={{ flex: 1 }}>
-                          <AppText variant="callout" weight="600">
-                            {settlement.from}
-                          </AppText>{" "}
-                          {t("expenses.owes", { name: settlement.to })}
-                        </AppText>
-                        <AppText variant="callout" weight="600" tone="danger">
-                          {formatCurrency(settlement.amount)}
-                        </AppText>
-                        <Button
-                          label={t("expenses.settle")}
-                          size="sm"
-                          variant="secondary"
-                          onPress={() => confirmSettlement(settlement)}
-                        />
-                      </View>
-                    ))
+                    debts.map((debt) => {
+                      const number = getSwishNumber(debt);
+                      return (
+                        <View
+                          key={`${debt.from.userId}-${debt.to.userId}`}
+                          style={{
+                            gap: spacing.sm,
+                            paddingVertical: 8,
+                            borderBottomWidth: 1,
+                            borderBottomColor: colors.line,
+                          }}
+                        >
+                          <View
+                            style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}
+                          >
+                            <AppText variant="callout" style={{ flex: 1 }}>
+                              <AppText variant="callout" weight="600">
+                                {debt.from.name}
+                              </AppText>{" "}
+                              {t("expenses.owes", { name: debt.to.name })}
+                            </AppText>
+                            <AppText variant="callout" weight="600" tone="danger">
+                              {formatCurrency(debt.amount)}
+                            </AppText>
+                            <Button
+                              label={t("expenses.settle")}
+                              size="sm"
+                              variant="secondary"
+                              onPress={() => confirmSettlement(debt)}
+                            />
+                          </View>
+                          {number ? (
+                            <Button
+                              label={t("expenses.swish")}
+                              size="sm"
+                              onPress={() => void payWithSwish(debt, number)}
+                            />
+                          ) : null}
+                        </View>
+                      );
+                    })
                   )}
+                  {withoutSwish.length > 0 ? (
+                    <AppText variant="caption" tone="secondary">
+                      {t("expenses.swishNoNumber", { name: withoutSwish.join(", ") })}
+                    </AppText>
+                  ) : null}
                 </View>
               </>
             )}
@@ -721,6 +752,16 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
                   <AppText variant="callout" weight="600">
                     {formatCurrency(settlement.amount)}
                   </AppText>
+                  {settlement.created_by === userId ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={t("expenses.undoPaymentTitle")}
+                      hitSlop={12}
+                      onPress={() => confirmDeleteSettlement(settlement.id)}
+                    >
+                      <Ionicons name="trash-outline" size={17} color={colors.inkTertiary} />
+                    </Pressable>
+                  ) : null}
                 </View>
               ))}
             </Card>
@@ -841,6 +882,24 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
           )}
         </ScrollView>
       )}
+
+      <Sheet
+        visible={currencyOpen}
+        onClose={() => setCurrencyOpen(false)}
+        title={t("expenses.changeCurrency")}
+        subtitle={t("expenses.currencyHint")}
+      >
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
+          {CURRENCY_CODES.map((code) => (
+            <Chip
+              key={code}
+              label={`${code} · ${CURRENCIES[code].symbol}`}
+              selected={code === currency}
+              onPress={() => handleCurrency(code)}
+            />
+          ))}
+        </View>
+      </Sheet>
 
       <Sheet
         visible={sheetOpen}

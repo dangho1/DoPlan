@@ -1,5 +1,7 @@
 import { supabase } from '@/lib/supabase'
 import { isValidBirthDate } from '@/lib/dateUtils'
+import { currencyForRegion } from '@/lib/currency'
+import { getRegion } from '@/lib/region'
 import { track } from '@/lib/analytics'
 import { CHILD_COLOR_SWATCHES } from '@/constants/ChildColors'
 import type { Child } from '@/lib/types'
@@ -97,7 +99,13 @@ export function useAddChild(userId: string | undefined) {
 
       const { data: childData, error: childError } = await supabase
         .from('children')
-        .insert({ name: normalizedName, date_of_birth: dateOfBirth || null, avatar_url: null, color })
+        .insert({
+          name: normalizedName,
+          date_of_birth: dateOfBirth || null,
+          avatar_url: null,
+          color,
+          currency: currencyForRegion(getRegion()),
+        })
         .select()
         .single()
 

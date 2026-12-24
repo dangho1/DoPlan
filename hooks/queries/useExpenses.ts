@@ -43,13 +43,13 @@ export function useChildParents(childId: string | undefined) {
 
       const { data, error } = await supabase
         .from('user_profiles')
-        .select('user_id, email, display_name, first_name, last_name')
+        .select('user_id, email, display_name, first_name, last_name, phone_number')
         .in('user_id', userIds)
 
       if (error) throw error
       return (data ?? []) as Pick<
         UserProfile,
-        'user_id' | 'email' | 'display_name' | 'first_name' | 'last_name'
+        'user_id' | 'email' | 'display_name' | 'first_name' | 'last_name' | 'phone_number'
       >[]
     },
     enabled: !!childId,
@@ -256,8 +256,8 @@ export function useExpenseSettlements(childId: string | undefined) {
         .from('expense_settlements')
         .select('*')
         .eq('child_id', childId!)
+        // All of them: they count towards who owes whom.
         .order('date', { ascending: false })
-        .limit(20)
 
       if (error) throw error
       return (data ?? []) as ExpenseSettlement[]
@@ -286,6 +286,21 @@ export function useRecordSettlement(childId: string | undefined) {
         date: new Date().toISOString().split('T')[0],
       })
 
+      if (error) throw error
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['expenseSettlements', childId] })
+    },
+  })
+}
+
+/** Takes back a payment recorded by mistake. Only whoever recorded it can. */
+export function useDeleteSettlement(childId: string | undefined) {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: async (settlementId: string) => {
+      const { error } = await supabase.from('expense_settlements').delete().eq('id', settlementId)
       if (error) throw error
     },
     onSuccess: () => {

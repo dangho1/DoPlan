@@ -1,0 +1,51 @@
+/** What someone has laid out more (or less) than their share. */
+export type Balance = { userId: string; name: string; amount: number };
+export type Debt = { from: Balance; to: Balance; amount: number };
+
+const EPSILON = 0.01;
+
+/** Money paid between the parents evens out what they have laid out. */
+export function applyPayments(
+  balances: readonly Balance[],
+  payments: readonly { from_user_id: string; to_user_id: string; amount: number }[],
+): Balance[] {
+  const known = new Set(balances.map(({ userId }) => userId));
+  const between = payments.filter((p) => known.has(p.from_user_id) && known.has(p.to_user_id));
+  return balances.map((balance) => ({
+    ...balance,
+    amount: between.reduce(
+      (sum, payment) =>
+        sum +
+        (payment.from_user_id === balance.userId ? payment.amount : 0) -
+        (payment.to_user_id === balance.userId ? payment.amount : 0),
+      balance.amount,
+    ),
+  }));
+}
+
+/** Who pays whom to be even, in whole cents. */
+export function getDebts(balances: readonly Balance[]): Debt[] {
+  const creditors = balances
+    .filter(({ amount }) => amount > EPSILON)
+    .map((person) => ({ person, left: person.amount }))
+    .sort((a, b) => b.left - a.left);
+  const debtors = balances
+    .filter(({ amount }) => amount < -EPSILON)
+    .map((person) => ({ person, left: -person.amount }))
+    .sort((a, b) => b.left - a.left);
+
+  const debts: Debt[] = [];
+  while (debtors.length > 0 && creditors.length > 0) {
+    const [debtor] = debtors;
+    const [creditor] = creditors;
+    const amount = Math.min(debtor.left, creditor.left);
+    if (amount > EPSILON) {
+      debts.push({ from: debtor.person, to: creditor.person, amount: Math.round(amount * 100) / 100 });
+    }
+    debtor.left -= amount;
+    creditor.left -= amount;
+    if (debtor.left <= EPSILON) debtors.shift();
+    if (creditor.left <= EPSILON) creditors.shift();
+  }
+  return debts;
+}
