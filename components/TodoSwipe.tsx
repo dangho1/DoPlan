@@ -22,6 +22,8 @@ const GAP = 32;
 const SWIPE_DISTANCE = 40;
 /** A finger that rests first is choosing text or moving something. */
 const REST_MS = 400;
+/** Both hear of the same touch at nearly the same time. */
+const SAME_TOUCH_MS = 300;
 const SLIDE_MS = 220;
 /** The pages of the tab bar, where the hint about the swipe is shown. */
 const HINT_PAGES = ["/", "/combined-calendar", "/friends", "/profile"];
@@ -113,20 +115,18 @@ export function TodoSwipe({ children }: { children: React.ReactNode }) {
   }, [shown, close]);
 
   // A touch on an open sheet also reaches the page that opened it, but not
-  // this gesture, which only knows what is drawn on the page itself.
-  const touchOnPage = useRef(false);
+  // this gesture, which only knows what is drawn on the page itself. It only
+  // tells when a finger landed: a page that scrolls cancels it at any moment,
+  // sometimes before the swipe has even heard of the touch.
+  const landedAt = useRef(0);
   const startedAt = useRef(0);
   const wasShown = useRef(false);
   const began = useRef(false);
-  const setTouch = (on: boolean) => () => {
-    touchOnPage.current = on;
-  };
   const touch = Gesture.Manual()
     .runOnJS(true)
-    .onTouchesDown(setTouch(true))
-    .onTouchesUp(setTouch(false))
-    .onTouchesCancelled(setTouch(false))
-    .onFinalize(setTouch(false));
+    .onTouchesDown(() => {
+      landedAt.current = Date.now();
+    });
 
   // Taking over also stops the press on whatever was under the finger, so a
   // swipe never ticks anything off. Up and down stays with the page.
@@ -139,7 +139,7 @@ export function TodoSwipe({ children }: { children: React.ReactNode }) {
         return false;
       },
       onMoveShouldSetPanResponderCapture: (_, { dx, dy, numberActiveTouches }) =>
-        touchOnPage.current &&
+        Math.abs(landedAt.current - startedAt.current) < SAME_TOUCH_MS &&
         !taken &&
         numberActiveTouches === 1 &&
         (now.current.shown ? dx < 0 : dx > 0 && !now.current.blocked) &&
