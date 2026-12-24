@@ -1,8 +1,6 @@
-/** Ticks a child on or off. The last one stays: a change is always for somebody. */
-export const toggleChild = (selected: string[], id: string): string[] => {
-  if (!selected.includes(id)) return [...selected, id];
-  return selected.length > 1 ? selected.filter((item) => item !== id) : selected;
-};
+/** Ticks a child on or off. */
+export const toggleChild = (selected: string[], id: string): string[] =>
+  selected.includes(id) ? selected.filter((item) => item !== id) : [...selected, id];
 
 /** The guardians every one of these children has, in the first child's order. */
 export const sharedGuardianIds = (guardiansPerChild: string[][]): string[] => {

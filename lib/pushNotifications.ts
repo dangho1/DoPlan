@@ -121,11 +121,10 @@ export async function unregisterPushNotifications(
 }
 
 export type PushTarget =
-  | { target: "home" }
   | { target: "todos" }
   | { target: "chat"; conversationId?: string }
-  | { target: "calendar"; childId: string; date?: string }
-  | { target: "child"; childId?: string }
+  | { target: "calendar"; childId: string; date?: string; info: boolean }
+  | { target: "inbox" }
   | { target: "expenses"; childId?: string };
 
 export function readPushTarget(
@@ -134,8 +133,9 @@ export function readPushTarget(
   if (!data) return null;
 
   switch (data.target) {
+    // An invitation to share a child.
     case "home":
-      return { target: "home" };
+      return { target: "inbox" };
     case "todos":
       return { target: "todos" };
     case "chat":
@@ -152,13 +152,11 @@ export function readPushTarget(
         ? new Date(data.start) : null;
       const date = typeof data.date === "string" && parseLocalDateInput(data.date)
         ? data.date : start && !isNaN(start.getTime()) ? formatLocalDateKey(start) : undefined;
-      return { target: "calendar", childId: data.childId, date };
+      return { target: "calendar", childId: data.childId, date, info: data.info === true };
     }
     case "child":
-      return {
-        target: "child",
-        childId: typeof data.childId === "string" ? data.childId : undefined,
-      };
+      // Sent for requests and the answers to them, and nothing else.
+      return { target: "inbox" };
     case "expenses":
       return {
         target: "expenses",

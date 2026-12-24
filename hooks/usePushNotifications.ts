@@ -10,6 +10,9 @@ import {
 } from "@/lib/pushNotifications";
 import { useLanguage } from "@/lib/i18n";
 
+/** Requests and answers live there, whichever child they are about. */
+const openInbox = () => router.navigate("/inbox");
+
 function openTarget(target: PushTarget) {
   switch (target.target) {
     case "chat":
@@ -26,19 +29,19 @@ function openTarget(target: PushTarget) {
         router.push("/(tabs)/friends");
       }
       break;
+    case "inbox":
+      openInbox();
+      break;
     case "calendar":
+      // Something to answer, an answer or a reminder, unless it only informs.
+      if (!target.info) {
+        openInbox();
+        break;
+      }
       router.push({
         pathname: "/child/calendar",
         params: { childId: target.childId, date: target.date },
       });
-      break;
-    case "child":
-      if (target.childId) {
-        router.push({
-          pathname: "/child/menu",
-          params: { childId: target.childId },
-        });
-      }
       break;
     case "expenses":
       if (target.childId) {
@@ -51,7 +54,6 @@ function openTarget(target: PushTarget) {
     case "todos":
       router.push("/todos");
       break;
-    case "home":
     default:
       router.push("/(tabs)");
       break;

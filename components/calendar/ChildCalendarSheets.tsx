@@ -529,11 +529,13 @@ export function ChildCalendarSheets({
         )
       : null;
   const sharedKey = sharedIds?.join() ?? null;
-  const [onlyMe, setOnlyMe] = useState(personal);
-  const toggleOnlyMe = () => {
-    setOnlyMe((previous) => !previous);
+  // An event can be for yourself as well, or for nobody else.
+  const [forMe, setForMe] = useState(personal);
+  const onlyMe = forMe && !target;
+  const toggleMe = () => {
+    setForMe((previous) => !previous);
     // Repeating activities are stored per child.
-    setNewEventRepeat("none");
+    if (!target) setNewEventRepeat("none");
   };
   const todoForm = useTodoForm({
     childOptions,
@@ -549,24 +551,35 @@ export function ChildCalendarSheets({
   });
 
   const toggleChosenChild = (option: ChildRef) => {
-    if (onlyMe && addEventModalVisible) {
-      setOnlyMe(false);
-      setExtraChildIds([]);
-      chooseOverrideChild(option);
+    const [first, ...others] = toggleChild(chosenChildIds, option.id);
+    if (!first) {
+      clearChildren();
       return;
     }
-    const [first, ...others] = toggleChild(chosenChildIds, option.id);
     setExtraChildIds(others);
     const next = childOptions.find((item) => item.id === first);
     if (next) chooseOverrideChild(next);
   };
-  const allChildrenChosen =
-    !(onlyMe && addEventModalVisible) && childOptions.every(({ id }) => chosenChildIds.includes(id));
-  /** Every child at once; again takes it back to one, since it is always for somebody. */
-  const toggleAllChildren = () => {
-    setOnlyMe(false);
-    if (allChildrenChosen) {
-      setExtraChildIds([]);
+  /** Back to before any child was chosen. */
+  const clearChildren = () => {
+    setExtraChildIds([]);
+    setParents([]);
+    setCustodySchedules([]);
+    setCustodyOverrides([]);
+    setOverrideRequests([]);
+    setLoadedChildId(null);
+    setTarget(null);
+    if (forMe) setNewEventRepeat("none");
+  };
+  // Only an event can be for you: responsibility is about the children.
+  const offersMe = addEventModalVisible && offerPersonal;
+  const everyoneChosen =
+    childOptions.every(({ id }) => chosenChildIds.includes(id)) && (!offersMe || forMe);
+  /** Everyone at once, or nobody. */
+  const toggleEveryone = () => {
+    if (offersMe) setForMe(!everyoneChosen);
+    if (everyoneChosen) {
+      clearChildren();
       return;
     }
     const first = target ?? childOptions[0];
@@ -2294,7 +2307,7 @@ export function ChildCalendarSheets({
   };
 
   const resetAddEventForm = () => {
-    setOnlyMe(false);
+    setForMe(false);
     setExtraChildIds([]);
     setNewEventName("");
     setSuggestionUsed(false);
@@ -2537,7 +2550,7 @@ export function ChildCalendarSheets({
       : getRepeatDays(overrideRange, newEventRepeat);
 
   const handleAddEvent = async () => {
-    if (!target && !onlyMe) {
+    if (!target && !forMe) {
       Alert.alert(translate(offerPersonal ? "personal.chooseWho" : "calendar.chooseChild"));
       return;
     }
@@ -2554,7 +2567,7 @@ export function ChildCalendarSheets({
     }
 
     // The same event for each chosen child, each with its own row.
-    const chosen = (onlyMe ? [] : chosenChildIds).map((id) => {
+    const chosen = chosenChildIds.map((id) => {
       const option = childOptions.find((item) => item.id === id);
       return {
         id,
@@ -2619,6 +2632,43 @@ export function ChildCalendarSheets({
 
       let queued = false;
 
+      /** One row each, null for yourself, from the first day to `until`. */
+      const saveEvents = async (childIds: (string | null)[], until: Date) => {
+        const at = (day: Date, hour: number, minute: number) =>
+          new Date(day.getFullYear(), day.getMonth(), day.getDate(), hour, minute).toISOString();
+        const rows = childIds.map((childId) => ({
+          id: newId(),
+          child_id: childId,
+          user_id: userData.user.id,
+          start_time: at(firstDay, startHour, startMinute),
+          end_time: at(until, endHour, endMinute),
+          event_type: "scheduled",
+          activity_name: newEventName,
+          location: newEventLocation.trim(),
+          notes: newEventNotes.trim(),
+        }));
+        const result = await saveOrQueue(
+          userData.user.id,
+          "calendar_events",
+          rows,
+          newEventName.trim(),
+        );
+        if (result === "queued") queued = true;
+
+        for (const row of rows) {
+          await scheduleEventAlert({
+            eventId: row.id,
+            title: row.activity_name,
+            startTimeISO: row.start_time,
+            childName:
+              row.child_id === null
+                ? translate("custody.you")
+                : chosen.find((item) => item.id === row.child_id)?.name ?? "",
+            minutesBefore: newEventAlertMinutes,
+          });
+        }
+      };
+
       if (newEventRepeat !== "none") {
         const recurringStartTime = `${String(startHour).padStart(2, "0")}:${String(startMinute).padStart(2, "0")}:00`;
         const recurringEndTime = `${String(endHour).padStart(2, "0")}:${String(endMinute).padStart(2, "0")}:00`;
@@ -2648,6 +2698,8 @@ export function ChildCalendarSheets({
             rows,
             newEventName.trim(),
           )) === "queued";
+        // Your own events do not repeat: you get the first one.
+        if (forMe) await saveEvents([null], firstDay);
 
         {
           const occurrence = nextOccurrence(
@@ -2666,47 +2718,7 @@ export function ChildCalendarSheets({
           }
         }
       } else {
-        const startTimeISO = new Date(
-          firstDay.getFullYear(),
-          firstDay.getMonth(),
-          firstDay.getDate(),
-          startHour,
-          startMinute,
-        ).toISOString();
-        const endTimeISO = new Date(
-          lastDay.getFullYear(),
-          lastDay.getMonth(),
-          lastDay.getDate(),
-          endHour,
-          endMinute,
-        ).toISOString();
-
-        const rows = (onlyMe ? [null] : chosen.map((item) => item.id)).map((childId) => ({
-            id: newId(),
-            child_id: childId,
-            user_id: userData.user.id,
-            start_time: startTimeISO,
-            end_time: endTimeISO,
-            event_type: "scheduled",
-            activity_name: newEventName,
-            location: newEventLocation.trim(),
-            notes: newEventNotes.trim(),
-        }));
-        queued =
-          (await saveOrQueue(userData.user.id, "calendar_events", rows, newEventName.trim())) ===
-          "queued";
-
-        for (const row of rows) {
-          await scheduleEventAlert({
-            eventId: row.id,
-            title: row.activity_name || newEventName,
-            startTimeISO: row.start_time || startTimeISO,
-            childName: onlyMe
-              ? translate("custody.you")
-              : chosen.find((item) => item.id === row.child_id)?.name ?? "",
-            minutesBefore: newEventAlertMinutes,
-          });
-        }
+        await saveEvents([...chosen.map((item) => item.id), ...(forMe ? [null] : [])], lastDay);
       }
 
       setAddEventModalVisible(false);
@@ -3260,28 +3272,28 @@ export function ChildCalendarSheets({
           pointerEvents={target && !overrideReady ? "none" : "auto"}
           style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}
         >
-          {childOptions.length > 1 ? (
+          {childOptions.length + (withMe ? 1 : 0) > 1 ? (
             <Chip
               label={translate("calendar.allChildren")}
-              selected={allChildrenChosen}
-              onPress={toggleAllChildren}
+              selected={everyoneChosen}
+              onPress={toggleEveryone}
             />
           ) : null}
           {childOptions.map((option) => (
             <Chip
               key={option.id}
               label={option.name}
-              selected={!(withMe && onlyMe) && chosenChildIds.includes(option.id)}
+              selected={chosenChildIds.includes(option.id)}
               onPress={() => toggleChosenChild(option)}
             />
           ))}
           {withMe ? (
-            <Chip label={translate("personal.onlyMe")} selected={onlyMe} onPress={toggleOnlyMe} />
+            <Chip label={translate("personal.me")} selected={forMe} onPress={toggleMe} />
           ) : null}
         </View>
-        {withMe && onlyMe ? (
+        {withMe && forMe ? (
           <AppText variant="footnote" tone="secondary" style={{ marginTop: spacing.sm }}>
-            {translate("personal.hint")}
+            {translate(onlyMe ? "personal.hint" : "todo.mineHint")}
           </AppText>
         ) : null}
       </View>
@@ -3727,9 +3739,9 @@ export function ChildCalendarSheets({
       }
     }
     if (item.location) setNewEventLocation(item.location);
-    if (target || onlyMe) return;
+    if (target || forMe) return;
     if (item.childId === null) {
-      toggleOnlyMe();
+      toggleMe();
       return;
     }
     const option = childOptions.find(({ id }) => id === item.childId);
@@ -3934,6 +3946,11 @@ export function ChildCalendarSheets({
         </View>
         </>
         )}
+        {newEventRepeat !== "none" && forMe ? (
+          <AppText variant="caption" tone="secondary" style={{ marginBottom: 12 }}>
+            {translate("personal.repeatHint")}
+          </AppText>
+        ) : null}
         {newEventRepeat !== "none" && (!repeatDays || repeatDays.length > 1 || newEventRepeat === "weekly") ? (
           <AppText
             variant="caption"
