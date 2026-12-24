@@ -40,7 +40,7 @@ import { DEFAULT_CURRENCY, formatMoney } from "@/lib/currency";
 import { getLocale, useLanguage } from "@/lib/i18n";
 import { activityKey, groupSentTogether, isNewAnswer } from "@/lib/sentTogether";
 import { getReminderStatus } from "@/lib/reminders";
-import { getPaymentStatus, isPaymentToAnswer } from "@/lib/settleUp";
+import { getPaymentChildren, getPaymentStatus, isPaymentToAnswer } from "@/lib/settleUp";
 import { Ionicons } from "@expo/vector-icons";
 import { useQueryClient } from "@tanstack/react-query";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
@@ -274,13 +274,13 @@ export default function InboxScreen() {
 
   const paymentCurrency = (payment: ExpenseSettlement) =>
     payment.currency ??
-    children.find((child) => child.id === payment.child_id)?.currency ??
+    children.find((child) => child.id === getPaymentChildren(payment)[0])?.currency ??
     DEFAULT_CURRENCY;
   const paymentTitle = (payment: ExpenseSettlement) =>
     [
       formatMoney(payment.amount, paymentCurrency(payment), getLocale()),
       payment.note,
-      childName(payment.child_id),
+      getPaymentChildren(payment).map(childName).join(", "),
     ]
       .filter(Boolean)
       .join(" · ");

@@ -16,6 +16,16 @@ const PAYMENT_STATUSES = [
 ] as const;
 export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
 
+type AboutChildren = { child_id?: string | null; child_ids?: string[] | null };
+
+/** The children a payment is about: none, one or several. */
+export const getPaymentChildren = (payment: AboutChildren): string[] =>
+  payment.child_ids?.length ? payment.child_ids : payment.child_id ? [payment.child_id] : [];
+
+/** The part of a payment that belongs to each child. */
+export const getChildPart = (payment: AboutChildren & { amount: number }): number =>
+  payment.amount / Math.max(1, getPaymentChildren(payment).length);
+
 /** Only the word of whoever was to get the money makes a payment certain. */
 export function getPaymentStatus(payment: {
   status?: string | null;
@@ -44,7 +54,7 @@ export const getExpenseOwner = (
 /** Money paid between the parents evens out what they have laid out. */
 export function applyPayments(
   balances: readonly Balance[],
-  payments: readonly { from_user_id: string; to_user_id: string; amount: number }[],
+  payments: readonly ({ from_user_id: string; to_user_id: string; amount: number } & AboutChildren)[],
 ): Balance[] {
   const known = new Set(balances.map(({ userId }) => userId));
   const between = payments.filter((p) => known.has(p.from_user_id) && known.has(p.to_user_id));
@@ -53,8 +63,8 @@ export function applyPayments(
     amount: between.reduce(
       (sum, payment) =>
         sum +
-        (payment.from_user_id === balance.userId ? payment.amount : 0) -
-        (payment.to_user_id === balance.userId ? payment.amount : 0),
+        (payment.from_user_id === balance.userId ? getChildPart(payment) : 0) -
+        (payment.to_user_id === balance.userId ? getChildPart(payment) : 0),
       balance.amount,
     ),
   }));
@@ -167,7 +177,7 @@ export function getOpenPayments<
 }
 
 /** What is left of a debt when the open payments have been taken off. */
-export function getRest(debt: Debt, open: readonly { amount: number }[]): Debt {
-  const left = open.reduce((sum, payment) => sum - payment.amount, debt.amount);
+export function getRest(debt: Debt, open: readonly (AboutChildren & { amount: number })[]): Debt {
+  const left = open.reduce((sum, payment) => sum - getChildPart(payment), debt.amount);
   return { ...debt, amount: Math.max(0, Math.round(left * 100) / 100) };
 }

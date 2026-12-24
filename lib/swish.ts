@@ -25,7 +25,9 @@ export function swishUrl({
   message: string;
 }): string {
   const text = message
-    .replace(/[^0-9A-Za-zÅÄÖåäö .,:-]/g, "")
+    // Swish takes å, ä and ö, but no other letters with accents.
+    .replace(/[^\x00-\x7FÅÄÖåäö]/g, (letter) => letter.normalize("NFD")[0])
+    .replace(/[^0-9A-Za-zÅÄÖåäö .,:;?!()-]/g, " ")
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 50);

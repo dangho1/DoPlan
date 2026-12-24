@@ -717,12 +717,13 @@ export type Database = {
           amount: number
           answered_at: string | null
           child_id: string | null
+          child_ids: string[] | null
           conversation_id: string | null
           created_at: string
           created_by: string
           currency: string | null
           date: string
-          expense_id: string | null
+          expense_ids: string[] | null
           from_user_id: string
           id: string
           note: string | null
@@ -735,12 +736,13 @@ export type Database = {
           amount: number
           answered_at?: string | null
           child_id?: string | null
+          child_ids?: string[] | null
           conversation_id?: string | null
           created_at?: string
           created_by: string
           currency?: string | null
           date?: string
-          expense_id?: string | null
+          expense_ids?: string[] | null
           from_user_id: string
           id?: string
           note?: string | null
@@ -752,12 +754,13 @@ export type Database = {
           amount?: number
           answered_at?: string | null
           child_id?: string | null
+          child_ids?: string[] | null
           conversation_id?: string | null
           created_at?: string
           created_by?: string
           currency?: string | null
           date?: string
-          expense_id?: string | null
+          expense_ids?: string[] | null
           from_user_id?: string
           id?: string
           note?: string | null
@@ -1899,7 +1902,7 @@ export type Database = {
       request_payment: {
         Args: {
           p_amount: number
-          p_child?: string
+          p_children?: string[]
           p_conversation?: string
           p_currency: string
           p_date?: string

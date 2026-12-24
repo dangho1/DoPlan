@@ -30,7 +30,11 @@ alter table public.expense_settlements
     add column if not exists currency text,
     add column if not exists swish_number text,
     add column if not exists conversation_id uuid references public.conversations(id) on delete set null,
-    add column if not exists expense_id uuid references public.expenses(id) on delete set null;
+    -- Filled in instead of child_id when it is about several children, who share
+    -- the amount equally.
+    add column if not exists child_ids uuid[],
+    -- The expenses that were added to ask for the money.
+    add column if not exists expense_ids uuid[];
 
 -- Friends without a child in common can ask each other too.
 alter table public.expense_settlements alter column child_id drop not null;
@@ -101,7 +105,8 @@ using (
     auth.uid() in (from_user_id, to_user_id)
     or exists (
         select 1 from public.user_children link
-         where link.child_id = expense_settlements.child_id
+         where (link.child_id = expense_settlements.child_id
+                or link.child_id = any(expense_settlements.child_ids))
            and link.user_id = auth.uid()
     )
 );
@@ -115,11 +120,23 @@ with check (
     created_by = auth.uid()
     and auth.uid() in (from_user_id, to_user_id)
     and from_user_id <> to_user_id
-    and (child_id is not null or conversation_id is not null)
+    and (child_id is not null or child_ids is not null or conversation_id is not null)
     and (child_id is null or 2 = (
         select count(distinct link.user_id) from public.user_children link
          where link.child_id = expense_settlements.child_id
            and link.user_id in (from_user_id, to_user_id)
+    ))
+    and (child_ids is null or (
+        child_id is null
+        and cardinality(child_ids) > 1
+        and not exists (
+            select 1 from unnest(child_ids) as several(id)
+             where 2 is distinct from (
+                select count(distinct link.user_id) from public.user_children link
+                 where link.child_id = several.id
+                   and link.user_id in (from_user_id, to_user_id)
+             )
+        )
     ))
     and (conversation_id is null or exists (
         select 1 from public.conversations chat
@@ -161,10 +178,10 @@ begin
            answered_at = case when next_status = 'pending' then null else now() end
      where id = p_id;
 
-    -- An expense that was only added to ask for the money goes with the question.
+    -- Expenses that were only added to ask for the money go with the question.
     if next_status = 'cancelled' then
         delete from public.expenses
-         where id = payment.expense_id and payer_user_id = me and not coalesce(paid, false);
+         where id = any(payment.expense_ids) and payer_user_id = me and not coalesce(paid, false);
     end if;
 
     -- Open chats listen to their messages, and load the payment again.
@@ -294,7 +311,10 @@ begin
      where up.user_id = case when from_payer then new.from_user_id else new.to_user_id end;
     select concat_ws(' · ', other_name,
                      public.money_text(new.amount, coalesce(new.currency, c.currency)),
-                     nullif(trim(new.note), ''), trim(c.name))
+                     nullif(trim(new.note), ''),
+                     (select string_agg(trim(child.name), ', ' order by child.name)
+                        from public.children child
+                       where child.id = new.child_id or child.id = any(new.child_ids)))
       into details
       from (select 1) one
       left join public.children c on c.id = new.child_id;
@@ -417,15 +437,16 @@ $$;
 -- Asking for money
 -- ---------------------------------------------------------------------------
 
--- Runs with the rights of whoever asks, so every rule above still applies. The
--- expense, the request and the chat message are saved together or not at all.
+-- Runs with the rights of whoever asks, so every rule above still applies. With
+-- several children there is one expense for each, but one request to answer. The
+-- expenses, the request and the chat message are saved together or not at all.
 create or replace function public.request_payment(
     p_from uuid,
     p_amount numeric,
     p_currency text,
     p_message text,
     p_note text default null,
-    p_child uuid default null,
+    p_children uuid[] default null,
     p_conversation uuid default null,
     p_swish_number text default null,
     -- Only when the expense is new.
@@ -443,7 +464,12 @@ declare
     me uuid := auth.uid();
     chat uuid := p_conversation;
     people uuid[];
+    -- In the order given, each of them once.
+    children uuid[] := array(select several.id from unnest(p_children) with ordinality as several(id, place)
+                              group by several.id order by min(several.place));
+    total integer := round(p_expense_amount * 100);
     new_expense uuid;
+    new_expenses uuid[];
     new_payment uuid := gen_random_uuid();
 begin
     -- From Expenses: the chat the two already have, if they have one.
@@ -456,22 +482,30 @@ begin
          limit 1;
     end if;
 
-    if p_expense_amount is not null and p_child is not null then
-        new_expense := gen_random_uuid();
+    if p_expense_amount is not null and cardinality(children) > 0 then
         perform set_config('doplan.payment_request', 'on', true);
-        insert into public.expenses
-            (id, child_id, user_id, description, amount, date, payer, payer_user_id, shared_with)
-        values
-            (new_expense, p_child, me, p_note, p_expense_amount, p_date, p_payer_name, me, p_shared_with);
+        for place in 1 .. cardinality(children) loop
+            new_expense := gen_random_uuid();
+            new_expenses := new_expenses || new_expense;
+            insert into public.expenses
+                (id, child_id, user_id, description, amount, date, payer, payer_user_id, shared_with)
+            values
+                (new_expense, children[place], me, p_note,
+                 -- Cents that cannot be split go to the first ones.
+                 (total / cardinality(children)
+                  + case when place <= total % cardinality(children) then 1 else 0 end) / 100.0,
+                 p_date, p_payer_name, me, p_shared_with);
+        end loop;
         perform set_config('doplan.payment_request', 'off', true);
     end if;
 
     insert into public.expense_settlements
-        (id, child_id, created_by, from_user_id, to_user_id, amount, date, note, status,
-         currency, swish_number, conversation_id, expense_id)
+        (id, child_id, child_ids, created_by, from_user_id, to_user_id, amount, date, note, status,
+         currency, swish_number, conversation_id, expense_ids)
     values
-        (new_payment, p_child, me, p_from, me, p_amount, p_date, p_note, 'requested',
-         p_currency, p_swish_number, chat, new_expense);
+        (new_payment, case when cardinality(children) = 1 then children[1] end,
+         case when cardinality(children) > 1 then children end, me, p_from, me, p_amount, p_date, p_note, 'requested',
+         p_currency, p_swish_number, chat, new_expenses);
 
     if chat is not null then
         select c.participant_ids into people from public.conversations c where c.id = chat;
@@ -485,9 +519,9 @@ end;
 $$;
 
 revoke all on function public.request_payment(
-    uuid, numeric, text, text, text, uuid, uuid, text, numeric, uuid[], text, date) from public, anon;
+    uuid, numeric, text, text, text, uuid[], uuid, text, numeric, uuid[], text, date) from public, anon;
 grant execute on function public.request_payment(
-    uuid, numeric, text, text, text, uuid, uuid, text, numeric, uuid[], text, date) to authenticated;
+    uuid, numeric, text, text, text, uuid[], uuid, text, numeric, uuid[], text, date) to authenticated;
 
 commit;
 

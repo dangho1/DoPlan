@@ -11,7 +11,7 @@ import {
   groupOverrideRequests,
   type OverrideRequestGroup,
 } from "@/lib/calendar/custodyRequests";
-import { getPaymentStatus, isPaymentToAnswer } from "@/lib/settleUp";
+import { getPaymentChildren, getPaymentStatus, isPaymentToAnswer } from "@/lib/settleUp";
 import { activityKey, groupSentTogether, isNewAnswer } from "@/lib/sentTogether";
 import { supabase } from "@/lib/supabase";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -111,7 +111,7 @@ function useAnswers(
           {
             kind: "payment",
             id: payment.id,
-            childIds: payment.child_id ? [payment.child_id] : [],
+            childIds: getPaymentChildren(payment),
             subject: payment.note ?? "",
             payment,
             approved: payment.status === "confirmed",

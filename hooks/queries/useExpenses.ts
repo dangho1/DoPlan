@@ -133,22 +133,24 @@ export function useToggleExpensePaid(childId: string | undefined) {
   })
 }
 
-export function useUpdateChildCurrency(childId: string | undefined) {
+export function useUpdateCurrency() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: async (currency: string) => {
+    mutationFn: async ({ childIds, currency }: { childIds: string[]; currency: string }) => {
       const { error } = await supabase
         .from('children')
         .update({ currency })
-        .eq('id', childId!)
+        .in('id', childIds)
 
       if (error) throw error
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['child', childId] })
-      queryClient.invalidateQueries({ queryKey: ['children'] })
-    },
+    // Done when the new currency is on screen.
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['child'] }),
+        queryClient.invalidateQueries({ queryKey: ['children'] }),
+      ]),
   })
 }
 
@@ -264,12 +266,16 @@ export function useExpenseSettlements(childId: string | undefined) {
   return useQuery({
     queryKey: ['expenseSettlements', childId],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from('expense_settlements')
-        .select('*')
-        .eq('child_id', childId!)
-        // All of them: they count towards who owes whom.
+      const load = () => supabase.from('expense_settlements').select('*')
+      // All of them: they count towards who owes whom.
+      let { data, error } = await load()
+        .or(`child_id.eq.${childId},child_ids.cs.{${childId}}`)
         .order('date', { ascending: false })
+      if (isNotInstalled(error)) {
+        ;({ data, error } = await load()
+          .eq('child_id', childId!)
+          .order('date', { ascending: false }))
+      }
 
       if (error) throw error
       return (data ?? []) as ExpenseSettlement[]

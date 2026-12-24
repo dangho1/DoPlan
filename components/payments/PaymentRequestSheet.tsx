@@ -1,21 +1,23 @@
+import { CurrencyChips } from "@/components/payments/CurrencyChips";
 import { AppText, Button, Chip, Field, Segmented, Sheet, showToast } from "@/components/ui";
 import { useChildGuardians } from "@/hooks/queries/useChildInvites";
 import { useChildren } from "@/hooks/queries/useChildren";
-import { isNotInstalled, useRequestPayment } from "@/hooks/queries/useExpenses";
+import { isNotInstalled, useRequestPayment, useUpdateCurrency } from "@/hooks/queries/useExpenses";
 import { useUpdateUserProfile, useUserProfile } from "@/hooks/queries/useUserProfile";
 import { useChildBalances } from "@/hooks/useChildBalances";
 import { useTheme } from "@/hooks/useTheme";
 import { formatLocalDateKey } from "@/lib/calendar/utils";
-import { currencyForRegion, formatMoney } from "@/lib/currency";
+import { commonCurrency, currencyForRegion, formatMoney, type CurrencyCode } from "@/lib/currency";
 import { getLocale, useLanguage } from "@/lib/i18n";
 import { isOffline } from "@/lib/network";
 import { getRegion } from "@/lib/region";
 import { getOpenPayments, getRest, parseAmount } from "@/lib/settleUp";
 import { useSubscription } from "@/lib/subscription";
 import { swishNumber } from "@/lib/swish";
+import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import React, { useState } from "react";
-import { Alert, View } from "react-native";
+import { Alert, Pressable, View } from "react-native";
 
 type Person = { userId: string; name: string };
 
@@ -42,7 +44,7 @@ export function PaymentRequestSheet({
   debtFor?: string;
 }) {
   const { t } = useLanguage();
-  const { spacing } = useTheme();
+  const { colors, radius, spacing } = useTheme();
   const router = useRouter();
   const { isPro, isLoading: checkingPro } = useSubscription();
   const { data: children = [] } = useChildren(userId);
@@ -52,7 +54,11 @@ export function PaymentRequestSheet({
   const request = useRequestPayment();
 
   const [personId, setPersonId] = useState<string | null>(people.length === 1 ? people[0].userId : null);
-  const [chosenChild, setChosenChild] = useState<string | null | undefined>(debtFor);
+  const [chosen, setChosen] = useState<string[] | null>(debtFor ? [debtFor] : null);
+  const [currencyOpen, setCurrencyOpen] = useState(false);
+  /** Without a child there is nothing to remember it on. */
+  const [ownCurrency, setOwnCurrency] = useState<CurrencyCode | null>(null);
+  const updateCurrency = useUpdateCurrency();
   const [aboutDebt, setAboutDebt] = useState(!!debtFor);
   const [what, setWhat] = useState("");
   const [amount, setAmount] = useState<string | null>(null);
@@ -65,12 +71,14 @@ export function PaymentRequestSheet({
     guardians[child.id]?.some((guardian) => guardian.userId === personId),
   );
   // Most of what they pay each other is about a child, so one is chosen from the start.
-  const childId =
-    chosenChild === undefined || (chosenChild && !shared.some((child) => child.id === chosenChild))
-      ? (shared[0]?.id ?? null)
-      : chosenChild;
-  const child = children.find((item) => item.id === childId);
-  const { debts, parents, payments } = useChildBalances(childId ?? undefined);
+  const about = chosen
+    ? shared.filter((child) => chosen.includes(child.id))
+    : shared.slice(0, 1);
+  const childIds = about.map((child) => child.id);
+  const childNames = about.map((child) => child.name.trim()).join(", ");
+  // What they owe is counted for each child.
+  const childId = childIds.length === 1 ? childIds[0] : undefined;
+  const { debts, payments } = useChildBalances(childId);
   const owed = debts.find(
     (item) => item.from.userId === personId && item.to.userId === userId,
   );
@@ -79,25 +87,52 @@ export function PaymentRequestSheet({
   const settling = aboutDebt && !!debt;
 
   const region = getRegion();
-  const currency = child?.currency ?? currencyForRegion(region);
+  const common = about.length > 0 ? commonCurrency(about) : null;
+  const currency = common ?? ownCurrency ?? currencyForRegion(region);
+  const differ = about.length > 0 && !common;
   const money = (value: number) => formatMoney(value, currency, getLocale());
   const inSweden = region === "SE";
   const savedNumber = swishNumber(profile?.phone_number, inSweden);
-  const askNumber = inSweden && currency === "SEK" && !!profile && !savedNumber;
+  const askNumber = inSweden && !differ && currency === "SEK" && !!profile && !savedNumber;
 
   const total = settling && amount === null ? debt.amount : parseAmount(amount ?? "");
   const share =
-    total === null || settling || !childId || split === "whole"
+    total === null || settling || about.length === 0 || split === "whole"
       ? total
       : Math.round(total * 50) / 100;
+
+  const choose = (ids: string[]) => {
+    setChosen(ids);
+    setError(null);
+  };
+
+  const changeCurrency = (code: CurrencyCode) => {
+    setError(null);
+    if (about.length === 0) {
+      setOwnCurrency(code);
+      setCurrencyOpen(false);
+      return;
+    }
+    updateCurrency.mutate(
+      { childIds, currency: code },
+      {
+        onSuccess: () => setCurrencyOpen(false),
+        onError: () => Alert.alert(t("expenses.currencyFailed"), t("common.tryAgain")),
+      },
+    );
+  };
 
   const send = () => {
     if (!person) return setError(t("payments.needPerson"));
     if (!settling && !what.trim()) return setError(t("expenses.needDescription"));
     if (!share || !total) return setError(t("expenses.needAmount"));
+    if (differ) {
+      setCurrencyOpen(true);
+      return setError(t("payments.currenciesDiffer"));
+    }
     const number = askNumber ? swishNumber(phone, inSweden) : savedNumber;
     if (askNumber && phone.trim() && !number) return setError(t("payments.badNumber"));
-    if (childId && !isPro) {
+    if (about.length > 0 && !isPro) {
       onClose();
       if (!checkingPro) router.push("/paywall");
       return;
@@ -107,7 +142,6 @@ export function PaymentRequestSheet({
       return;
     }
     setError(null);
-    const me = parents.find((parent) => parent.user_id === userId);
     const note = settling ? null : what.trim();
     request.mutate(
       {
@@ -117,19 +151,19 @@ export function PaymentRequestSheet({
         p_message: [
           t("payments.message", { name: person.name, amount: money(share) }),
           note,
-          child?.name.trim(),
+          childNames,
         ]
           .filter(Boolean)
           .join(" · "),
         p_note: note ?? undefined,
-        p_child: childId ?? undefined,
+        p_children: about.length > 0 ? childIds : undefined,
         p_conversation: conversationId,
         p_swish_number: (currency === "SEK" && number) || undefined,
-        ...(childId && !settling
+        ...(about.length > 0 && !settling
           ? {
               p_expense_amount: total,
               p_shared_with: split === "whole" ? [person.userId] : [userId, person.userId],
-              p_payer_name: me?.display_name || profile?.display_name || t("child.guardian"),
+              p_payer_name: profile?.display_name || t("child.guardian"),
               p_date: formatLocalDateKey(new Date()),
             }
           : {}),
@@ -163,7 +197,7 @@ export function PaymentRequestSheet({
       visible={visible}
       onClose={onClose}
       title={t("payments.request")}
-      subtitle={debtFor ? [person?.name, child?.name.trim()].filter(Boolean).join(" · ") : undefined}
+      subtitle={debtFor ? [person?.name, childNames].filter(Boolean).join(" · ") : undefined}
       footer={
         <Button
           label={
@@ -199,18 +233,31 @@ export function PaymentRequestSheet({
         <View style={{ marginBottom: spacing.lg }}>
           {label(t("payments.child"))}
           <View style={chips}>
-            {shared.map((item) => (
+            {shared.length > 1 ? (
               <Chip
-                key={item.id}
-                label={item.name.trim()}
-                selected={item.id === childId}
-                onPress={() => setChosenChild(item.id)}
+                label={t("calendar.allChildren")}
+                selected={about.length === shared.length}
+                onPress={() =>
+                  choose(about.length === shared.length ? [] : shared.map(({ id }) => id))
+                }
+              />
+            ) : null}
+            {shared.map(({ id, name }) => (
+              <Chip
+                key={id}
+                label={name.trim()}
+                selected={childIds.includes(id)}
+                onPress={() =>
+                  choose(
+                    childIds.includes(id) ? childIds.filter((other) => other !== id) : [...childIds, id],
+                  )
+                }
               />
             ))}
             <Chip
               label={t("payments.noChild")}
-              selected={!childId}
-              onPress={() => setChosenChild(null)}
+              selected={about.length === 0}
+              onPress={() => choose([])}
             />
           </View>
         </View>
@@ -247,18 +294,63 @@ export function PaymentRequestSheet({
           maxLength={50}
         />
       )}
-      <Field
-        label={t("expenses.amountIn", { currency })}
-        value={amount ?? (settling ? String(debt.amount) : "")}
-        onChangeText={(value) => {
-          setAmount(value);
-          setError(null);
-        }}
-        placeholder="0"
-        keyboardType="decimal-pad"
-      />
+      <View style={{ flexDirection: "row", alignItems: "flex-end", gap: spacing.sm }}>
+        <Field
+          label={t("payments.amount")}
+          containerStyle={{ flex: 1 }}
+          value={amount ?? (settling ? String(debt.amount) : "")}
+          onChangeText={(value) => {
+            setAmount(value);
+            setError(null);
+          }}
+          placeholder="0"
+          keyboardType="decimal-pad"
+        />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${t("expenses.changeCurrency")}, ${differ ? t("settings.currencyDiffers") : currency}`}
+          accessibilityState={{ expanded: currencyOpen }}
+          onPress={() => setCurrencyOpen((open) => !open)}
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 6,
+            height: 50,
+            paddingHorizontal: spacing.lg,
+            marginBottom: spacing.lg,
+            borderRadius: radius.md,
+            backgroundColor: colors.primarySoft,
+          }}
+        >
+          <AppText variant="callout" weight="600" tone="primary">
+            {differ ? t("settings.currencyDiffers") : currency}
+          </AppText>
+          <Ionicons
+            name={currencyOpen ? "chevron-up" : "chevron-down"}
+            size={16}
+            color={colors.primary}
+          />
+        </Pressable>
+      </View>
+      {currencyOpen ? (
+        <View
+          pointerEvents={updateCurrency.isPending ? "none" : "auto"}
+          style={{
+            gap: spacing.sm,
+            marginBottom: spacing.lg,
+            opacity: updateCurrency.isPending ? 0.5 : 1,
+          }}
+        >
+          <CurrencyChips value={differ ? null : currency} onChange={changeCurrency} />
+          {about.length > 0 ? (
+            <AppText variant="caption" tone="secondary">
+              {t("payments.currencyFor", { children: childNames })}
+            </AppText>
+          ) : null}
+        </View>
+      ) : null}
 
-      {childId && !settling && person ? (
+      {about.length > 0 && !settling && person ? (
         <View style={{ marginBottom: spacing.lg }}>
           {label(t("payments.pays", { name: person.name }))}
           <Segmented
@@ -286,14 +378,20 @@ export function PaymentRequestSheet({
           keyboardType="phone-pad"
         />
       ) : null}
-      {inSweden && child && currency !== "SEK" ? (
-        <AppText variant="caption" tone="secondary" style={{ marginBottom: spacing.xs }}>
-          {t("payments.noSwish", { child: child.name.trim(), currency })}
+      {!currencyOpen && (differ || (inSweden && currency !== "SEK")) ? (
+        <AppText
+          variant="caption"
+          tone="primary"
+          accessibilityRole="button"
+          onPress={() => setCurrencyOpen(true)}
+          style={{ marginBottom: spacing.xs }}
+        >
+          {t(differ ? "payments.currenciesDiffer" : "expenses.swishOnlySek")}
         </AppText>
       ) : null}
-      {childId && !settling ? (
+      {about.length > 0 && !settling ? (
         <AppText variant="caption" tone="secondary">
-          {t("payments.alsoInExpenses")}
+          {t(about.length > 1 ? "payments.splitInExpenses" : "payments.alsoInExpenses")}
         </AppText>
       ) : null}
       {error ? (

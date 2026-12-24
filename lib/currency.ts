@@ -52,3 +52,13 @@ export function formatMoney(value: number, currency: string | null | undefined, 
   });
   return position === "prefix" ? `${symbol}${formatted}` : `${formatted} ${symbol}`;
 }
+
+/** The currency these children have in common, or null when they differ. */
+export function commonCurrency(
+  children: readonly { currency?: string | null }[],
+): CurrencyCode | null {
+  const codes = new Set(
+    children.map(({ currency }) => (isCurrencyCode(currency) ? currency : DEFAULT_CURRENCY)),
+  );
+  return codes.size === 1 ? [...codes][0] : null;
+}

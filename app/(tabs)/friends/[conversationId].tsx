@@ -31,6 +31,7 @@ import { PaymentRequestSheet } from "@/components/payments/PaymentRequestSheet";
 import { useChildren } from "@/hooks/queries/useChildren";
 import { useMyPayments } from "@/hooks/queries/useExpenses";
 import { DEFAULT_CURRENCY } from "@/lib/currency";
+import { getPaymentChildren } from "@/lib/settleUp";
 import { AttachmentPanel, type AttachmentChoice } from "@/components/chat/AttachmentPanel";
 import { AttachmentMessage } from "@/components/chat/AttachmentMessage";
 import { ChatAvatar } from "@/components/chat/ChatAvatar";
@@ -967,6 +968,9 @@ export default function ChatConversationScreen() {
     const payment = item.payment_id
       ? myPayments.find((row) => row.id === item.payment_id)
       : undefined;
+    const paymentChildren = payment
+      ? myChildren.filter((child) => getPaymentChildren(payment).includes(child.id))
+      : [];
     const waiting = waitingItem(item.id);
     const highlighted =
       highlightedId === item.id || (searchOpen && currentMatch?.id === item.id);
@@ -1057,14 +1061,8 @@ export default function ChatConversationScreen() {
               <PaymentCard
                 payment={payment}
                 userId={currentUserId}
-                currency={
-                  payment.currency ??
-                  myChildren.find((child) => child.id === payment.child_id)?.currency ??
-                  DEFAULT_CURRENCY
-                }
-                childName={
-                  myChildren.find((child) => child.id === payment.child_id)?.name.trim() ?? ""
-                }
+                currency={payment.currency ?? paymentChildren[0]?.currency ?? DEFAULT_CURRENCY}
+                childName={paymentChildren.map(({ name }) => name.trim()).join(", ")}
                 otherName={(
                   memberNames.get(
                     payment.to_user_id === currentUserId

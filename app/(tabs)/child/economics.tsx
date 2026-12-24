@@ -2,7 +2,7 @@ import { WaitingRows } from "@/components/WaitingRows";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { getLocale, translate, useLanguage } from "@/lib/i18n";
 import { useTheme } from "@/hooks/useTheme";
-import { useChild } from "@/hooks/queries/useChildren";
+import { useChild, useChildren } from "@/hooks/queries/useChildren";
 import {
   isNotInstalled,
   useDeleteExpense,
@@ -15,11 +15,9 @@ import {
   useSaveExpense,
   useSaveRecurringExpense,
   useToggleExpensePaid,
-  useUpdateChildCurrency,
+  useUpdateCurrency,
 } from "@/hooks/queries/useExpenses";
 import {
-  CURRENCIES,
-  CURRENCY_CODES,
   DEFAULT_CURRENCY,
   formatMoney,
   isCurrencyCode,
@@ -31,6 +29,7 @@ import {
   getSharers,
   getExpenseOwner,
   getOpenPayments,
+  getPaymentChildren,
   getPaymentStatus,
   getRest,
   isExpenseSettled,
@@ -39,6 +38,7 @@ import {
 } from "@/lib/settleUp";
 import { payWithSwish } from "@/lib/payWithSwish";
 import { swishNumber } from "@/lib/swish";
+import { CurrencySheet } from "@/components/payments/CurrencyChips";
 import { PaymentActions } from "@/components/payments/PaymentActions";
 import { PaymentRequestSheet } from "@/components/payments/PaymentRequestSheet";
 import { SwishNumberSheet } from "@/components/payments/SwishNumberSheet";
@@ -147,7 +147,8 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
   const deleteSettlement = useDeleteSettlement(resolvedChildId);
   const deleteExpense = useDeleteExpense(resolvedChildId);
   const toggleExpensePaid = useToggleExpensePaid(resolvedChildId);
-  const updateChildCurrency = useUpdateChildCurrency(resolvedChildId);
+  const { data: allChildren = [] } = useChildren(userId);
+  const updateChildCurrency = useUpdateCurrency();
 
   const currency: CurrencyCode = isCurrencyCode(child?.currency) ? child.currency : DEFAULT_CURRENCY;
 
@@ -569,6 +570,16 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
     return parent ? getParentName(parent) : t("child.guardian");
   };
 
+  /** The names, when a payment is about more children than this one. */
+  const severalChildren = (payment: (typeof settlementsHistory)[number]) => {
+    const ids = getPaymentChildren(payment);
+    if (ids.length < 2) return "";
+    return allChildren
+      .filter(({ id }) => ids.includes(id))
+      .map(({ name }) => name.trim())
+      .join(", ");
+  };
+
   const paidHistory = settlementsHistory.filter((payment) =>
     ["pending", "confirmed", "declined"].includes(getPaymentStatus(payment)),
   );
@@ -576,7 +587,8 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
   const handleCurrency = (code: CurrencyCode) => {
     setCurrencyOpen(false);
     if (code === currency) return;
-    updateChildCurrency.mutate(code, {
+    if (!resolvedChildId) return;
+    updateChildCurrency.mutate({ childIds: [resolvedChildId], currency: code }, {
       onError: () => Alert.alert(t("expenses.currencyFailed"), t("common.tryAgain")),
     });
   };
@@ -751,6 +763,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
                                         ? `${t("payments.gotTitle")} ${amount}`
                                         : t("payments.waitingFor", { name: debt.to.name, amount }),
                                     payment.note,
+                                    severalChildren(payment),
                                   ]
                                     .filter(Boolean)
                                     .join(" · ")}
@@ -846,6 +859,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
                         day: "numeric",
                       })}
                       {status === "confirmed" ? "" : ` · ${t(`payments.${status}`)}`}
+                      {severalChildren(settlement) ? ` · ${severalChildren(settlement)}` : ""}
                     </AppText>
                   </View>
                   <AppText variant="callout" weight="600">
@@ -1000,23 +1014,12 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
         />
       ) : null}
 
-      <Sheet
+      <CurrencySheet
         visible={currencyOpen}
         onClose={() => setCurrencyOpen(false)}
-        title={t("expenses.changeCurrency")}
-        subtitle={t("expenses.currencyHint")}
-      >
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
-          {CURRENCY_CODES.map((code) => (
-            <Chip
-              key={code}
-              label={`${code} · ${CURRENCIES[code].symbol}`}
-              selected={code === currency}
-              onPress={() => handleCurrency(code)}
-            />
-          ))}
-        </View>
-      </Sheet>
+        value={currency}
+        onChange={handleCurrency}
+      />
 
       <Sheet
         visible={sheetOpen}

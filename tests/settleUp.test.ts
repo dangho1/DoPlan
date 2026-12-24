@@ -8,7 +8,9 @@ import {
   getDebts,
   getOthersShare,
   getExpenseOwner,
+  getChildPart,
   getOpenPayments,
+  getPaymentChildren,
   getRest,
   getPaymentStatus,
   isExpenseSettled,
@@ -199,4 +201,30 @@ test("what is asked for already is not asked for again", () => {
   assert.equal(open.length, 1);
   assert.equal(getRest(debt, open).amount, 200);
   assert.equal(getRest(debt, [{ amount: 500 }]).amount, 0);
+});
+
+test("a payment for several children counts a part for each", () => {
+  const payment = { from_user_id: "b", to_user_id: "a", created_by: "a", status: "confirmed" };
+  const people = [
+    { userId: "a", name: "Ada" },
+    { userId: "b", name: "Bo" },
+  ];
+  const several = { ...payment, amount: 100, child_id: null, child_ids: ["x", "y", "z"] };
+  assert.deepEqual(getPaymentChildren(several), ["x", "y", "z"]);
+  assert.deepEqual(getPaymentChildren({ child_id: "x" }), ["x"]);
+  assert.deepEqual(getPaymentChildren({ child_id: null }), []);
+  assert.equal(getChildPart({ amount: 90, child_id: "x" }), 90);
+  // 100 is split as 33.34, 33.33 and 33.33: every child ends up even.
+  for (const amount of [33.34, 33.33]) {
+    const expense = { amount, paid: false, payerId: "a", shared_with: ["b"] };
+    assert.deepEqual(getDebts(getBalances(people, [expense], [several])), []);
+  }
+});
+
+test("Swish gets the same words", () => {
+  const message = (text: string) =>
+    decodeURIComponent(swishUrl({ number: "0701234567", amount: 250, message: text }).split("msg=")[1]);
+  assert.equal(message("Skor till skolan!"), "Skor till skolan!");
+  assert.equal(message("Keps & vantar (blå)"), "Keps vantar (blå)");
+  assert.equal(message("Kafé 🎄 50%"), "Kafe 50");
 });
