@@ -273,6 +273,37 @@ export function scaleParts(parts: readonly ChildPart[], total: number): ChildPar
   return scaled.map((part) => ({ ...part, amount: part.amount / 100 }));
 }
 
+/** With whoever asks, without them, or as typed. */
+export type RequestSplit = "half" | "whole" | "other";
+
+/**
+ * What everyone who is asked for money pays, and what is left for whoever asks.
+ * It always adds up to the cent. Null when it does not, or someone pays nothing.
+ */
+export function splitRequest(
+  total: number | null,
+  split: RequestSplit,
+  people: readonly string[],
+  typed: Record<string, string> = {},
+): { amounts: Record<string, number>; mine: number } | null {
+  if (!total || people.length === 0) return null;
+  const cents = Math.round(total * 100);
+  const each = Math.floor(cents / (people.length + (split === "half" ? 1 : 0)));
+  // Cents that cannot be split are paid by whoever asks, or go to the first ones.
+  const extra = split === "whole" ? cents - each * people.length : 0;
+  const amounts = people.map((id, index) =>
+    split === "other"
+      ? Math.round((parseAmount(typed[id] ?? "") ?? 0) * 100)
+      : each + (index < extra ? 1 : 0),
+  );
+  const mine = cents - amounts.reduce((sum, amount) => sum + amount, 0);
+  if (mine < 0 || amounts.some((amount) => amount <= 0)) return null;
+  return {
+    amounts: Object.fromEntries(people.map((id, index) => [id, amounts[index] / 100])),
+    mine: mine / 100,
+  };
+}
+
 /** How a cost is split, as it is filled in. */
 export type SplitChoice = {
   sharers: readonly string[];

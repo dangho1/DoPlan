@@ -2,12 +2,21 @@ import { AppText } from "@/components/ui";
 import { PaymentActions } from "@/components/payments/PaymentActions";
 import type { ExpenseSettlement } from "@/hooks/queries/useExpenses";
 import { useTheme } from "@/hooks/useTheme";
+import type { ThemeColors } from "@/constants/theme";
 import { formatMoney } from "@/lib/currency";
 import { getLocale, useLanguage } from "@/lib/i18n";
-import { getPaymentStatus } from "@/lib/settleUp";
+import { getPaymentStatus, type PaymentStatus } from "@/lib/settleUp";
 import { Ionicons } from "@expo/vector-icons";
 import React from "react";
 import { View } from "react-native";
+
+/** The icon and colour that go with where a payment stands. */
+export const paymentStatusLook = (status: PaymentStatus, colors: ThemeColors) =>
+  status === "confirmed"
+    ? ({ icon: "checkmark-circle", color: colors.success } as const)
+    : status === "requested" || status === "pending"
+      ? ({ icon: "time-outline", color: colors.inkSecondary } as const)
+      : ({ icon: "close-circle", color: colors.danger } as const);
 
 /** A payment request inside a chat. It changes as the two answer it. */
 export function PaymentCard({
@@ -27,12 +36,7 @@ export function PaymentCard({
   const { colors, spacing } = useTheme();
   const status = getPaymentStatus(payment);
   const mine = payment.to_user_id === userId;
-  const [icon, color] =
-    status === "confirmed"
-      ? (["checkmark-circle", colors.success] as const)
-      : status === "requested" || status === "pending"
-        ? (["time-outline", colors.inkSecondary] as const)
-        : (["close-circle", colors.danger] as const);
+  const { icon, color } = paymentStatusLook(status, colors);
 
   return (
     <View style={{ gap: spacing.sm, minWidth: 220 }}>

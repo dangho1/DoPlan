@@ -746,6 +746,7 @@ export type Database = {
           from_user_id: string
           id: string
           note: string | null
+          request_id: string | null
           status: string
           swish_number: string | null
           to_user_id: string
@@ -766,6 +767,7 @@ export type Database = {
           from_user_id: string
           id?: string
           note?: string | null
+          request_id?: string | null
           status?: string
           swish_number?: string | null
           to_user_id: string
@@ -785,6 +787,7 @@ export type Database = {
           from_user_id?: string
           id?: string
           note?: string | null
+          request_id?: string | null
           status?: string
           swish_number?: string | null
           to_user_id?: string
@@ -1964,6 +1967,7 @@ export type Database = {
           p_message: string
           p_note?: string
           p_payer_name?: string
+          p_people?: Json
           p_share_weights?: Json
           p_shared_with?: string[]
           p_swish_number?: string

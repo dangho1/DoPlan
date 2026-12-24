@@ -21,11 +21,14 @@ export function PaymentActions({
   userId,
   currency,
   otherName,
+  show,
 }: {
   payment: ExpenseSettlement;
   userId: string | undefined;
   currency: string;
   otherName: string;
+  /** For a request to several people, which is taken back for all of them at once. */
+  show?: "received" | "cancel";
 }) {
   const { t } = useLanguage();
   const { spacing } = useTheme();
@@ -61,8 +64,8 @@ export function PaymentActions({
     }
     return status === "requested" ? (
       <View style={row}>
-        {button(t("payments.cancel"), "cancelled")}
-        {button(t("payments.received"), "received")}
+        {show === "received" ? null : button(t("payments.cancel"), "cancelled")}
+        {show === "cancel" ? null : button(t("payments.received"), "received")}
       </View>
     ) : null;
   }

@@ -38,7 +38,10 @@ alter table public.expense_settlements
     add column if not exists child_ids uuid[],
     add column if not exists child_parts jsonb,
     -- The expenses that were added to ask for the money.
-    add column if not exists expense_ids uuid[];
+    add column if not exists expense_ids uuid[],
+    -- The same for everyone who was asked at once: the id of the first payment,
+    -- which is the one the chat message points at.
+    add column if not exists request_id uuid;
 
 -- Friends without a child in common can ask each other too.
 alter table public.expense_settlements alter column child_id drop not null;
@@ -204,14 +207,25 @@ begin
            answered_at = case when next_status = 'pending' then null else now() end
      where id = p_id;
 
-    -- Expenses that were only added to ask for the money go with the question.
     if next_status = 'cancelled' then
+        -- Asked of several at once, taken back for all who have not answered.
+        update public.expense_settlements
+           set status = next_status, answered_at = now()
+         where request_id = payment.request_id and to_user_id = me and status = 'requested';
+        -- Expenses that were only added to ask for the money go with the
+        -- question, unless someone has already paid their part.
         delete from public.expenses
-         where id = any(payment.expense_ids) and payer_user_id = me and not coalesce(paid, false);
+         where id = any(payment.expense_ids) and payer_user_id = me and not coalesce(paid, false)
+           and not exists (
+               select 1 from public.expense_settlements other
+                where other.request_id = payment.request_id
+                  and other.status in ('pending', 'confirmed', 'declined')
+           );
     end if;
 
     -- Open chats listen to their messages, and load the payment again.
-    update public.messages set updated_at = now() where payment_id = p_id;
+    update public.messages set updated_at = now()
+     where payment_id = coalesce(payment.request_id, p_id);
     return 'answered';
 end;
 $$;
@@ -476,6 +490,8 @@ $$;
 -- expenses, the request and the chat message are saved together or not at all.
 drop function if exists public.request_payment(
     uuid, numeric, text, text, text, uuid[], uuid, text, numeric, uuid[], text, date, jsonb);
+drop function if exists public.request_payment(
+    uuid, numeric, text, text, text, uuid[], uuid, text, numeric, uuid[], text, date, jsonb, jsonb);
 create or replace function public.request_payment(
     p_from uuid,
     p_amount numeric,
@@ -492,7 +508,10 @@ create or replace function public.request_payment(
     p_date date default current_date,
     p_share_weights jsonb default null,
     -- What is owed for each child, when they owe for several.
-    p_child_parts jsonb default null
+    p_child_parts jsonb default null,
+    -- Several at once: {"user id": what they pay}. It is one message in the
+    -- chat, and everyone answers for their own part.
+    p_people jsonb default null
 )
 returns uuid
 language plpgsql
@@ -510,14 +529,16 @@ declare
     new_expense uuid;
     new_expenses uuid[];
     new_payment uuid := gen_random_uuid();
+    asked record;
 begin
     -- From Expenses: the chat the two already have, if they have one.
-    if chat is null and not public.has_block_with_any(array[p_from]) then
+    if chat is null and p_people is null and not public.has_block_with_any(array[p_from]) then
         select c.id into chat
           from public.conversations c
          where c.participant_ids @> array[me, p_from]
            and cardinality(c.participant_ids) = 2
-         order by c.updated_at desc nulls last
+         -- Their main chat: no name, and the oldest one.
+         order by (nullif(trim(c.title), '') is null) desc, c.created_at, c.id
          limit 1;
     end if;
 
@@ -539,14 +560,24 @@ begin
         perform set_config('doplan.payment_request', 'off', true);
     end if;
 
-    insert into public.expense_settlements
-        (id, child_id, child_ids, created_by, from_user_id, to_user_id, amount, date, note, status,
-         currency, swish_number, conversation_id, expense_ids, child_parts)
-    values
-        (new_payment, case when cardinality(children) = 1 then children[1] end,
-         case when cardinality(children) > 1 then children end, me, p_from, me, p_amount, p_date, p_note, 'requested',
-         p_currency, p_swish_number, chat, new_expenses,
-         case when cardinality(children) > 1 then p_child_parts end);
+    for asked in
+        select person.key::uuid as id, person.value::numeric as amount,
+               row_number() over (order by person.key) as place
+          from jsonb_each_text(coalesce(p_people, jsonb_build_object(p_from, p_amount))) person
+         order by place
+    loop
+        insert into public.expense_settlements
+            (id, child_id, child_ids, created_by, from_user_id, to_user_id, amount, date, note, status,
+             currency, swish_number, conversation_id, expense_ids, child_parts, request_id)
+        values
+            (case when asked.place = 1 then new_payment else gen_random_uuid() end,
+             case when cardinality(children) = 1 then children[1] end,
+             case when cardinality(children) > 1 then children end,
+             me, asked.id, me, asked.amount, p_date, p_note, 'requested',
+             p_currency, p_swish_number, chat, new_expenses,
+             case when cardinality(children) > 1 and p_people is null then p_child_parts end,
+             case when p_people is not null then new_payment end);
+    end loop;
 
     if chat is not null then
         select c.participant_ids into people from public.conversations c where c.id = chat;
@@ -560,9 +591,9 @@ end;
 $$;
 
 revoke all on function public.request_payment(
-    uuid, numeric, text, text, text, uuid[], uuid, text, numeric, uuid[], text, date, jsonb, jsonb) from public, anon;
+    uuid, numeric, text, text, text, uuid[], uuid, text, numeric, uuid[], text, date, jsonb, jsonb, jsonb) from public, anon;
 grant execute on function public.request_payment(
-    uuid, numeric, text, text, text, uuid[], uuid, text, numeric, uuid[], text, date, jsonb, jsonb) to authenticated;
+    uuid, numeric, text, text, text, uuid[], uuid, text, numeric, uuid[], text, date, jsonb, jsonb, jsonb) to authenticated;
 
 commit;
 

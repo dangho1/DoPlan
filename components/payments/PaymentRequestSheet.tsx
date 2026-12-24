@@ -12,11 +12,12 @@ import { isOffline } from "@/lib/network";
 import { getRegion } from "@/lib/region";
 import {
   getOpenPayments,
-  getRemainder,
   getRest,
   parseAmount,
   scaleParts,
+  splitRequest,
   type ChildPart,
+  type RequestSplit,
 } from "@/lib/settleUp";
 import { useSubscription } from "@/lib/subscription";
 import { swishNumber } from "@/lib/swish";
@@ -27,7 +28,7 @@ import { Alert, View } from "react-native";
 type Person = { userId: string; name: string };
 
 /**
- * Asks someone for money. In a chat it is about something new, which is also
+ * Asks one or several for money. In a chat it is about something new, which is also
  * added to Expenses, or about what they already owe. From Expenses it is only
  * about what they owe.
  */
@@ -57,21 +58,34 @@ export function PaymentRequestSheet({
   const { data: profile } = useUserProfile(userId);
   const request = useRequestPayment();
 
-  const [personId, setPersonId] = useState<string | null>(people.length === 1 ? people[0].userId : null);
+  const [personIds, setPersonIds] = useState(people.length === 1 ? [people[0].userId] : []);
   const [chosen, setChosen] = useState<string[] | null>(
     debtParts?.map((part) => part.childId) ?? null,
   );
   const [aboutDebt, setAboutDebt] = useState(!!debtParts);
   const [what, setWhat] = useState("");
   const [amount, setAmount] = useState<string | null>(null);
-  const [split, setSplit] = useState<"half" | "whole" | "other">("half");
-  const [part, setPart] = useState("");
+  const [split, setSplit] = useState<RequestSplit>("half");
+  const [parts, setParts] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
 
-  const person = people.find((item) => item.userId === personId);
-  const shared = children.filter((child) =>
-    guardians[child.id]?.some((guardian) => guardian.userId === personId),
-  );
+  const asked = people.filter((item) => personIds.includes(item.userId));
+  const several = asked.length > 1;
+  // What only makes sense between two: a debt, and "half".
+  const person = several ? undefined : asked[0];
+  const askedName = several
+    ? t("payments.people", { count: `${asked.length}` })
+    : (person?.name ?? "");
+  const sharesWith = (childId: string, id: string) =>
+    !!guardians[childId]?.some((guardian) => guardian.userId === id);
+  // Everyone who is asked has to share the child, or the cost is not theirs.
+  const shared = asked.length
+    ? children.filter((child) => asked.every((item) => sharesWith(child.id, item.userId)))
+    : [];
+  const noCommonChild =
+    several &&
+    shared.length === 0 &&
+    children.some((child) => asked.some((item) => sharesWith(child.id, item.userId)));
   // Most of what they pay each other is about a child, so one is chosen from the start.
   const about = chosen
     ? shared.filter((child) => chosen.includes(child.id))
@@ -82,7 +96,7 @@ export function PaymentRequestSheet({
   const childId = childIds.length === 1 ? childIds[0] : undefined;
   const { debts, payments } = useChildBalances(childId);
   const owed = debts.find(
-    (item) => item.from.userId === personId && item.to.userId === userId,
+    (item) => !!person && item.from.userId === person.userId && item.to.userId === userId,
   );
   const rest = owed && getRest(owed, getOpenPayments(payments, owed, childId), childId);
   const debt = debtParts
@@ -104,25 +118,34 @@ export function PaymentRequestSheet({
   const total = settling && amount === null ? debt.amount : parseAmount(amount ?? "");
   // Without a child it is not an expense to split: they pay what is asked for.
   const splitting = about.length > 0 && !settling;
-  const share =
-    !splitting || split === "whole"
-      ? total
-      : split === "other"
-        ? parseAmount(part)
-        : total && Math.round(total * 50) / 100;
-  const myPart = total && share ? getRemainder(total, [share]) : null;
+  const dividing = splitting || several;
+  const ids = asked.map(({ userId: id }) => id);
+  const result = splitRequest(total, dividing ? split : "whole", ids, parts);
+  const share = result && total ? Math.round((total - result.mine) * 100) / 100 : null;
 
   const choose = (ids: string[]) => {
     setChosen(ids);
     setError(null);
   };
 
+  const choosePeople = (next: string[]) => {
+    setPersonIds(next);
+    setError(null);
+  };
+
   const send = () => {
-    if (!person) return setError(t("payments.needPerson"));
+    if (asked.length === 0) return setError(t("payments.needPerson"));
     if (!settling && !what.trim()) return setError(t("expenses.needDescription"));
     if (!total) return setError(t("expenses.needAmount"));
-    if (!share) return setError(t("payments.needPart", { name: person.name }));
-    if (splitting && myPart === null) return setError(t("payments.partTooBig"));
+    if (!result || !share) {
+      const missing =
+        dividing && split === "other"
+          ? asked.find((item) => !parseAmount(parts[item.userId] ?? ""))
+          : undefined;
+      return setError(
+        missing ? t("payments.needPart", { name: missing.name }) : t("payments.partTooBig"),
+      );
+    }
     if (differ) return setError(t("payments.currenciesDiffer"));
     if (about.length > 0 && !isPro) {
       onClose();
@@ -137,11 +160,15 @@ export function PaymentRequestSheet({
     const note = settling ? null : what.trim();
     request.mutate(
       {
-        p_from: person.userId,
+        p_from: ids[0],
+        ...(several ? { p_people: result.amounts } : {}),
         p_amount: share,
         p_currency: currency,
         p_message: [
-          t("payments.message", { name: person.name, amount: money(share) }),
+          t("payments.message", {
+            name: asked.map(({ name }) => name).join(", "),
+            amount: money(share),
+          }),
           note,
           childNames,
         ]
@@ -158,10 +185,10 @@ export function PaymentRequestSheet({
         ...(splitting
           ? {
               p_expense_amount: total,
-              p_shared_with: myPart ? [userId, person.userId] : [person.userId],
+              p_shared_with: result.mine ? [userId, ...ids] : ids,
               p_share_weights:
-                split === "other" && myPart
-                  ? { [userId]: myPart, [person.userId]: share }
+                split === "other" && (result.mine || several)
+                  ? { ...(result.mine ? { [userId]: result.mine } : {}), ...result.amounts }
                   : undefined,
               p_payer_name: profile?.display_name || t("child.guardian"),
               p_date: formatLocalDateKey(new Date()),
@@ -170,7 +197,7 @@ export function PaymentRequestSheet({
       },
       {
         onSuccess: () => {
-          showToast(t("payments.requestSent", { name: person.name }));
+          showToast(t("payments.requestSent", { name: askedName }));
           onClose();
         },
         onError: (cause) =>
@@ -197,8 +224,8 @@ export function PaymentRequestSheet({
       footer={
         <Button
           label={
-            person && share
-              ? t("payments.askFor", { name: person.name, amount: money(share) })
+            share
+              ? t("payments.askFor", { name: askedName, amount: money(share) })
               : t("payments.send")
           }
           loading={request.isPending}
@@ -210,15 +237,27 @@ export function PaymentRequestSheet({
         <View style={{ marginBottom: spacing.lg }}>
           {label(t("payments.who"))}
           <View style={chips}>
+            <Chip
+              label={t("payments.everyone")}
+              selected={asked.length === people.length}
+              onPress={() =>
+                choosePeople(
+                  asked.length === people.length ? [] : people.map((item) => item.userId),
+                )
+              }
+            />
             {people.map((item) => (
               <Chip
                 key={item.userId}
                 label={item.name}
-                selected={item.userId === personId}
-                onPress={() => {
-                  setPersonId(item.userId);
-                  setError(null);
-                }}
+                selected={personIds.includes(item.userId)}
+                onPress={() =>
+                  choosePeople(
+                    personIds.includes(item.userId)
+                      ? personIds.filter((id) => id !== item.userId)
+                      : [...personIds, item.userId],
+                  )
+                }
               />
             ))}
           </View>
@@ -301,14 +340,16 @@ export function PaymentRequestSheet({
         keyboardType="decimal-pad"
       />
 
-      {splitting && person ? (
+      {dividing ? (
         <View style={{ marginBottom: spacing.lg }}>
-          {label(t("payments.pays", { name: person.name }))}
+          {label(
+            person ? t("payments.pays", { name: person.name }) : t("payments.howSplit"),
+          )}
           <Segmented
             options={[
-              { value: "half", label: t("payments.half") },
-              { value: "whole", label: t("payments.whole") },
-              { value: "other", label: t("payments.other") },
+              { value: "half", label: t(several ? "payments.withMe" : "payments.half") },
+              { value: "whole", label: t(several ? "payments.withoutMe" : "payments.whole") },
+              { value: "other", label: t(several ? "payments.uneven" : "payments.other") },
             ]}
             value={split}
             onChange={(value) => {
@@ -317,22 +358,42 @@ export function PaymentRequestSheet({
             }}
             compact
           />
-          {split === "other" ? (
-            <Field
-              accessibilityLabel={t("payments.pays", { name: person.name })}
-              containerStyle={{ marginTop: spacing.sm, marginBottom: 0 }}
-              hint={
-                myPart === null ? undefined : t("payments.youPayRest", { amount: money(myPart) })
-              }
-              value={part}
-              onChangeText={(value) => {
-                setPart(value);
-                setError(null);
-              }}
-              placeholder={t("payments.partPlaceholder", { name: person.name })}
-              keyboardType="decimal-pad"
-              autoFocus
-            />
+          {split === "other"
+            ? asked.map((item, index) => (
+                <Field
+                  key={item.userId}
+                  // With several fields it has to say whose it is, also when filled in.
+                  label={several ? `${t("payments.pays", { name: item.name })} (${currency})` : undefined}
+                  accessibilityLabel={t("payments.pays", { name: item.name })}
+                  containerStyle={{ marginTop: spacing.sm, marginBottom: 0 }}
+                  value={parts[item.userId] ?? ""}
+                  onChangeText={(value) => {
+                    setParts((current) => ({ ...current, [item.userId]: value }));
+                    setError(null);
+                  }}
+                  placeholder={several ? "0" : t("payments.partPlaceholder", { name: item.name })}
+                  keyboardType="decimal-pad"
+                  autoFocus={index === 0}
+                />
+              ))
+            : null}
+          {result && (several || split === "other") ? (
+            <AppText variant="footnote" tone="secondary" style={{ marginTop: spacing.sm }}>
+              {[
+                ...(split === "other"
+                  ? []
+                  : asked.map(({ userId: id, name }) =>
+                      t("payments.personPays", { name, amount: money(result.amounts[id]) }),
+                    )),
+                split === "other"
+                  ? t("payments.youPayRest", { amount: money(result.mine) })
+                  : result.mine
+                    ? t("payments.youPay", { amount: money(result.mine) })
+                    : null,
+              ]
+                .filter(Boolean)
+                .join("\n")}
+            </AppText>
           ) : null}
         </View>
       ) : null}
@@ -354,6 +415,11 @@ export function PaymentRequestSheet({
       {splitting ? (
         <AppText variant="caption" tone="secondary">
           {t(about.length > 1 ? "payments.splitInExpenses" : "payments.alsoInExpenses")}
+        </AppText>
+      ) : null}
+      {noCommonChild ? (
+        <AppText variant="caption" tone="secondary">
+          {t("payments.noCommonChild")}
         </AppText>
       ) : null}
       {error ? (

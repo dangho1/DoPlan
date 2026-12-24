@@ -28,6 +28,7 @@ import { placeDepartures, readDepartures, type Departure } from "@/lib/chat/depa
 import { splitChats } from "@/lib/chat/mainChat";
 import { splitMatches } from "@/lib/chat/searchHighlight";
 import { useTypingIndicator } from "@/hooks/useTypingIndicator";
+import { GroupPaymentCard } from "@/components/payments/GroupPaymentCard";
 import { PaymentCard } from "@/components/payments/PaymentCard";
 import { PaymentRequestSheet } from "@/components/payments/PaymentRequestSheet";
 import { useChildren } from "@/hooks/queries/useChildren";
@@ -987,9 +988,10 @@ export default function ChatConversationScreen() {
     const reactionSummary = summarizeReactions(item.reactions);
     const isMatch = matchIds.has(item.id);
     // Others in a group only see the text.
-    const payment = item.payment_id
-      ? myPayments.find((row) => row.id === item.payment_id)
-      : undefined;
+    const payments = item.payment_id
+      ? myPayments.filter((row) => (row.request_id ?? row.id) === item.payment_id)
+      : [];
+    const payment = payments[0];
     const paymentChildren = payment
       ? myChildren.filter((child) => getPaymentChildren(payment).includes(child.id))
       : [];
@@ -1079,7 +1081,15 @@ export default function ChatConversationScreen() {
               />
             ) : null}
             <AttachmentMessage message={item} mine={mine} onBubbleColor={onBubbleColor} />
-            {payment ? (
+            {payments.length > 1 ? (
+              <GroupPaymentCard
+                payments={payments}
+                userId={currentUserId}
+                currency={payment.currency ?? paymentChildren[0]?.currency ?? DEFAULT_CURRENCY}
+                childName={paymentChildren.map(({ name }) => name.trim()).join(", ")}
+                nameOf={(id) => (memberNames.get(id) || t("chat.unknown")).trim()}
+              />
+            ) : payment ? (
               <PaymentCard
                 payment={payment}
                 userId={currentUserId}

@@ -15,6 +15,7 @@ import {
   getRemainder,
   getRest,
   scaleParts,
+  splitRequest,
   getShares,
   getSplit,
   getSplitChoice,
@@ -348,4 +349,32 @@ test("payments cover the oldest expenses first", () => {
   assert.deepEqual(open(0.001), ["new", "old"]);
   assert.deepEqual(open(50), ["new"]);
   assert.deepEqual(open(100), []);
+});
+
+test("a request to several people always adds up to the cent", () => {
+  assert.deepEqual(splitRequest(100, "half", ["a", "b"]), {
+    amounts: { a: 33.33, b: 33.33 },
+    mine: 33.34,
+  });
+  assert.deepEqual(splitRequest(100, "whole", ["a", "b", "c"]), {
+    amounts: { a: 33.34, b: 33.33, c: 33.33 },
+    mine: 0,
+  });
+  assert.deepEqual(splitRequest(100, "other", ["a", "b"], { a: "20,50", b: "60" }), {
+    amounts: { a: 20.5, b: 60 },
+    mine: 19.5,
+  });
+});
+
+test("one person pays half, or all of it", () => {
+  assert.deepEqual(splitRequest(500, "half", ["a"]), { amounts: { a: 250 }, mine: 250 });
+  assert.deepEqual(splitRequest(500, "whole", ["a"]), { amounts: { a: 500 }, mine: 0 });
+});
+
+test("nobody can be asked for nothing or for more than the whole", () => {
+  assert.equal(splitRequest(null, "half", ["a"]), null);
+  assert.equal(splitRequest(100, "half", []), null);
+  assert.equal(splitRequest(0.01, "whole", ["a", "b"]), null);
+  assert.equal(splitRequest(100, "other", ["a", "b"], { a: "50" }), null);
+  assert.equal(splitRequest(100, "other", ["a", "b"], { a: "50", b: "51" }), null);
 });
