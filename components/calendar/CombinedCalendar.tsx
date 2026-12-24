@@ -33,7 +33,6 @@ import { useShownDays, type ShownDays } from "@/hooks/useShownDays";
 import { toggleShownChild } from "@/lib/calendar/severalChildren";
 import {
   getRangeDates,
-  rangeBetween,
   type OverrideRange,
 } from "@/lib/calendar/overrideRange";
 import React, { useCallback, useImperativeHandle, useRef, useState } from "react";
@@ -134,11 +133,10 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
   const [selectedDate, setSelectedDate] = useState(
     () => parseLocalDateInput(date ?? "") ?? new Date(),
   );
-  // The days picked in the month: one by tapping it, several by dragging or by
-  // tapping the first and the last. `firstTapped` is the day the next tap makes a range with.
+  // The days picked in the month: one by tapping it, several by dragging. A tap
+  // on another day only moves there.
   const [pickedRange, setPickedRange] = useState<OverrideRange | null>(null);
   const [draggingDays, setDraggingDays] = useState(false);
-  const firstTapped = useRef<string | null>(null);
   /** The children picked at the top; none picked shows them all. */
   const [shownChildIds, setShownChildIds] = useState<string[]>([]);
   const [sheet, setSheet] = useState<CalendarSheet>("menu");
@@ -147,10 +145,7 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
   const [searchTerm, setSearchTerm] = useState("");
 
   const strip = useRef<MonthStripHandle>(null);
-  const clearPickedDays = () => {
-    setPickedRange(null);
-    firstTapped.current = null;
-  };
+  const clearPickedDays = () => setPickedRange(null);
   const pickDays = (range: OverrideRange) => {
     const from = parseLocalDateInput(range.from);
     if (from) {
@@ -165,10 +160,7 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
       clearPickedDays();
       return;
     }
-    const first = firstTapped.current;
-    const completes = !!first && first !== day;
-    firstTapped.current = completes ? null : day;
-    pickDays(completes ? rangeBetween(first, day) : { from: day, to: day });
+    pickDays({ from: day, to: day });
   };
 
   const offline = useIsOffline();
@@ -235,8 +227,6 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
       event?: AgendaEvent["source"];
     } = {},
   ) => {
-    // The next tap in the month starts over.
-    firstTapped.current = null;
     setAction((previous) => ({
       key: (previous?.key ?? 0) + 1,
       mode,
@@ -422,10 +412,7 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
             dragging={draggingDays}
             daysFromLeft={spacing.xl + spacing.md + WEEK_NUMBER_WIDTH}
             onTapDay={tapDay}
-            onDragStart={() => {
-              firstTapped.current = null;
-              setDraggingDays(true);
-            }}
+            onDragStart={() => setDraggingDays(true)}
             onDragDays={pickDays}
             onDragEnd={() => setDraggingDays(false)}
             onShowMonth={(month) => {
