@@ -6,7 +6,8 @@ import { PERSONAL_ID } from "@/lib/calendar/personal";
 import { useLanguage } from "@/lib/i18n";
 import React, { useState } from "react";
 import { Alert } from "react-native";
-import { ChildCalendarSheets } from "./ChildCalendarSheets";
+import { DaySheet } from "../DaySheet";
+import { ChildCalendarSheets, type AddFormKind } from "./ChildCalendarSheets";
 
 /**
  * Opens what the app's own forms cannot change: something not sent yet, or an
@@ -31,43 +32,82 @@ export function useOpenOutsideEvent() {
   };
 }
 
+type Action = {
+  key: number;
+  date: Date;
+  mode: "add" | "override" | "event";
+  form?: AddFormKind;
+  child: { id: string; name: string } | null;
+  event?: AgendaEvent;
+};
+
 /** Changing a day outside the calendar, with the calendar's own forms. */
 export function useDayActions(userId: string | undefined) {
   const { data: children = [] } = useChildren(userId);
   const openOutside = useOpenOutsideEvent();
-  const [action, setAction] = useState<{ key: number; date: Date; event?: AgendaEvent } | null>(
-    null,
-  );
-  const open = (date: Date, event?: AgendaEvent) =>
-    setAction((previous) => ({ key: (previous?.key ?? 0) + 1, date, event }));
+  const [day, setDay] = useState<{ date: Date; visible: boolean } | null>(null);
+  const [action, setAction] = useState<Action | null>(null);
+  const open = (next: Omit<Action, "key">) =>
+    setAction((previous) => ({ ...next, key: (previous?.key ?? 0) + 1 }));
 
-  const event = action?.event;
-  const personal = event?.childId === PERSONAL_ID;
+  const openEvent = (date: Date, event: AgendaEvent) => {
+    if (openOutside(event)) return;
+    const child =
+      event.childId === PERSONAL_ID ? null : { id: event.childId, name: event.childName };
+    open({ date, mode: "event", child, event });
+  };
+
+  const closeDay = () => {
+    setAction(null);
+    setDay((current) => current && { ...current, visible: false });
+  };
+
+  const forms = action ? (
+    <ChildCalendarSheets
+      key={action.key}
+      child={action.child}
+      childOptions={children}
+      initialDate={action.date}
+      personal={action.event?.childId === PERSONAL_ID}
+      offerPersonal
+      mode={action.mode}
+      initialForm={action.form}
+      event={action.event?.source}
+      onLeave={closeDay}
+    />
+  ) : null;
+
   return {
-    /** Add an event, change who is responsible, or add a to-do. */
-    changeDay: (date: Date) => open(date),
-    openEvent: (date: Date, picked: AgendaEvent) => {
-      if (!openOutside(picked)) open(date, picked);
+    /** Shows the day with everything on it, to change or add to. */
+    openDay: (date: Date) => {
+      setAction(null);
+      setDay({ date, visible: true });
     },
-    sheets: action ? (
-      <ChildCalendarSheets
-        key={action.key}
-        child={
-          event
-            ? personal
-              ? null
-              : { id: event.childId, name: event.childName }
-            : children.length === 1
-              ? children[0]
-              : null
-        }
-        childOptions={children}
-        initialDate={action.date}
-        personal={personal}
-        offerPersonal
-        mode={event ? "event" : "add"}
-        event={event?.source}
-      />
-    ) : null,
+    openEvent,
+    sheets: (
+      <>
+        {day ? (
+          <DaySheet
+            date={day.date}
+            userId={userId}
+            visible={day.visible}
+            onClose={closeDay}
+            onOpenEvent={(event) => openEvent(day.date, event)}
+            onChangeCustody={(child) => open({ date: day.date, mode: "override", child })}
+            onAdd={(form) =>
+              open({
+                date: day.date,
+                mode: "add",
+                form,
+                child: children.length === 1 ? children[0] : null,
+              })
+            }
+          >
+            {day.visible ? forms : null}
+          </DaySheet>
+        ) : null}
+        {day?.visible ? null : forms}
+      </>
+    ),
   };
 }

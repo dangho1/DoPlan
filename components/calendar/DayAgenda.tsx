@@ -3,6 +3,7 @@ import React from "react";
 import { Pressable, View } from "react-native";
 import { AppText } from "@/components/ui";
 import { useTheme } from "@/hooks/useTheme";
+import { isAllDay } from "@/lib/calendar/eventDays";
 import { useLanguage } from "@/lib/i18n";
 
 export type AgendaEvent = {
@@ -78,8 +79,6 @@ export function DayAgenda({
   const { colors, radius, spacing } = useTheme();
   const { t } = useLanguage();
 
-  const isAllDay = (event: AgendaEvent) =>
-    event.startLabel === "00:00" && event.endLabel === "23:59";
   const rows = [
     ...events.map((event) => ({
       sort: isAllDay(event) ? "" : event.startLabel,

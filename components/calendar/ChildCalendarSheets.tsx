@@ -204,6 +204,8 @@ interface ChildCalendarSheetsProps {
   initialForm?: AddFormKind;
   /** The event to open when `mode` is `event`. */
   event?: CalendarEvent;
+  /** Called before going to another page, for a sheet these are shown in. */
+  onLeave?: () => void;
 }
 
 /**
@@ -223,6 +225,7 @@ export function ChildCalendarSheets({
   mode,
   initialForm = "event",
   event: initialEvent,
+  onLeave,
 }: ChildCalendarSheetsProps) {
   const router = useRouter();
   const [target, setTarget] = useState(initialChild);
@@ -2132,6 +2135,7 @@ export function ChildCalendarSheets({
             onPress: () => {
               // The modal would otherwise stay on top of the activities.
               setDayVisible(false);
+              onLeave?.();
               router.push({
                 pathname: "/child/activities",
                 params: {
@@ -3162,6 +3166,7 @@ export function ChildCalendarSheets({
         }
         onSuggestTime={() => {
           setOverrideModalVisible(false);
+          onLeave?.();
           router.push({ pathname: "/inbox", params: { suggest: request.id } });
         }}
       />

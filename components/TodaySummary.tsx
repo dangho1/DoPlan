@@ -1,10 +1,8 @@
 import type { AgendaEvent, HandoverLine } from "@/components/calendar/DayAgenda";
 import { useDayActions } from "@/components/calendar/useDayActions";
-import { EMPTY_CALENDAR, useFamilyCalendar } from "@/hooks/queries/useFamilyCalendar";
-import { useWithPhoneEvents } from "@/hooks/queries/usePhoneCalendar";
-import { useWithWaiting } from "@/hooks/queries/useOutbox";
-import { useCalendarDays } from "@/hooks/useCalendarDays";
+import { useFamilyDays } from "@/hooks/useFamilyDays";
 import { useTheme } from "@/hooks/useTheme";
+import { isAllDay } from "@/lib/calendar/eventDays";
 import { PERSONAL_ID } from "@/lib/calendar/personal";
 import { formatLocalDateKey } from "@/lib/calendar/utils";
 import { getLocale, useLanguage } from "@/lib/i18n";
@@ -16,7 +14,7 @@ import { AppText, Card } from "./ui";
 /** Today, tomorrow and then up to a week from today. */
 const DAYS_AHEAD = 7;
 
-type DayActions = Pick<ReturnType<typeof useDayActions>, "changeDay" | "openEvent">;
+type DayActions = Pick<ReturnType<typeof useDayActions>, "openDay" | "openEvent">;
 
 /**
  * “Today across the family” (DOP-117), what to prepare for tomorrow (DOP-184)
@@ -55,12 +53,6 @@ export function TodaySummary({
   );
 }
 
-function useDays(userId: string | undefined, date: Date) {
-  const family = useFamilyCalendar(userId, undefined, date).data ?? EMPTY_CALENDAR;
-  const data = useWithPhoneEvents(useWithWaiting(family), userId, date);
-  return { children: data.children, ...useCalendarDays(data, userId, data.children, true) };
-}
-
 const longDate = (date: Date) =>
   date.toLocaleDateString(getLocale(), { weekday: "long", day: "numeric", month: "long" });
 
@@ -81,7 +73,7 @@ function DaySummary({
   const { spacing } = useTheme();
   const { t } = useLanguage();
   const { children, childColorMap, getEventsForDate, getCustodyText, getNotesForDate } =
-    useDays(userId, date);
+    useFamilyDays(userId, date);
   if (children.length === 0) return null;
 
   const events = getEventsForDate(date);
@@ -116,7 +108,7 @@ function DaySummary({
           <AppText variant="caption" tone="secondary">
             {longDate(date)}
           </AppText>
-          <ChangeDay date={date} onPress={actions.changeDay} />
+          <ChangeDay date={date} onPress={actions.openDay} />
         </View>
       </View>
 
@@ -168,8 +160,8 @@ function ComingDays({
   const { colors, spacing } = useTheme();
   const { t } = useLanguage();
   // The days can fall in two months, and each month is loaded on its own.
-  const first = useDays(userId, dates[0]);
-  const last = useDays(userId, dates[dates.length - 1]);
+  const first = useFamilyDays(userId, dates[0]);
+  const last = useFamilyDays(userId, dates[dates.length - 1]);
   const days = dates
     .map((date) => {
       const month = date.getMonth() === dates[0].getMonth() ? first : last;
@@ -212,7 +204,7 @@ function ComingDays({
                 {day.date.toLocaleDateString(getLocale(), { day: "numeric", month: "long" })}
               </AppText>
             </AppText>
-            <ChangeDay date={day.date} onPress={actions.changeDay} />
+            <ChangeDay date={day.date} onPress={actions.openDay} />
           </View>
           <Notes notes={day.notes} />
           {day.changes.map((line) => (
@@ -233,9 +225,6 @@ function ComingDays({
     </Card>
   );
 }
-
-const isAllDay = (event: AgendaEvent) =>
-  event.startLabel === "00:00" && event.endLabel === "23:59";
 
 /** Small on purpose: every day has one. The touch area is larger than the icon. */
 function ChangeDay({ date, onPress }: { date: Date; onPress: (date: Date) => void }) {

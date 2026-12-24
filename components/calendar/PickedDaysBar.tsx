@@ -5,7 +5,7 @@ import type { OverrideRange } from "@/lib/calendar/overrideRange";
 import { useLanguage } from "@/lib/i18n";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useEffect, useRef } from "react";
-import { Animated, Pressable } from "react-native";
+import { Animated, Pressable, View } from "react-native";
 
 const CHOICES = [
   { kind: "event", icon: "calendar-outline", label: "calendar.event" },
@@ -61,6 +61,24 @@ export function PickedDaysBar({
         ],
       }}
     >
+      <DayChoices range={range} onChoose={onChoose} />
+      <IconButton icon="close" label={t("calendar.clearDays")} onPress={onClose} />
+    </Animated.View>
+  );
+}
+
+/** What can be added to a day or several. */
+export function DayChoices({
+  range,
+  onChoose,
+}: {
+  range: OverrideRange;
+  onChoose: (kind: AddFormKind) => void;
+}) {
+  const { colors, radius } = useTheme();
+  const { t } = useLanguage();
+  return (
+    <View style={{ flexGrow: 1, flexShrink: 1, flexDirection: "row", gap: 6 }}>
       {CHOICES.map(({ kind, icon, label }) => (
         <Pressable
           key={kind}
@@ -93,7 +111,6 @@ export function PickedDaysBar({
           </AppText>
         </Pressable>
       ))}
-      <IconButton icon="close" label={t("calendar.clearDays")} onPress={onClose} />
-    </Animated.View>
+    </View>
   );
 }

@@ -66,3 +66,7 @@ export function getRepeatDays(range: OverrideRange, repeat: EventRepeat): number
   return getRangeDates(range).map(getDayOfWeekMondayIndex);
 }
 
+
+/** As the calendar labels it: from the first minute to the last. */
+export const isAllDay = (event: { startLabel: string; endLabel: string }) =>
+  event.startLabel === "00:00" && event.endLabel === "23:59";
