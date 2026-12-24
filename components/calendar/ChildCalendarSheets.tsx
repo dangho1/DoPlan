@@ -76,6 +76,7 @@ import {
   ToastHost,
 } from "@/components/ui";
 import { spacing } from "@/constants/theme";
+import { ScheduleComparison } from "@/components/calendar/ScheduleComparison";
 import { WhoToChange } from "@/components/calendar/EventPeople";
 import { useFamilyDays } from "@/hooks/useFamilyDays";
 import { ActivityDecision } from "@/components/calendar/ActivityDecision";
@@ -4262,14 +4263,17 @@ export function ChildCalendarSheets({
               : translate("calendar.assignDays")
         }
         footer={
-          <Button
-            label={
-              parents.length > 1
-                ? translate("calendar.sendProposal")
-                : translate("calendar.saveSchedule")
-            }
-            onPress={saveCustodySchedules}
-          />
+          // Somebody waits for an answer, and this button does not give it.
+          custodyChangeRequests.length > 0 && !hasUnsavedCustodyChanges() ? undefined : (
+            <Button
+              label={
+                parents.length > 1
+                  ? translate("calendar.sendProposal")
+                  : translate("calendar.saveSchedule")
+              }
+              onPress={saveCustodySchedules}
+            />
+          )
         }
       >
 
@@ -4341,64 +4345,52 @@ export function ChildCalendarSheets({
               </View>
             ) : null}
 
-            {custodyChangeRequests.length > 0 && (
+            {custodyChangeRequests.map((request) => (
               <View
-                style={[
-                  styles.changeRequestPanel,
-                  {
-                    backgroundColor: colors.primarySoft,
-                    borderColor: colors.primary,
-                  },
-                ]}
+                key={request.id}
+                style={{
+                  gap: spacing.md,
+                  padding: spacing.md,
+                  marginBottom: spacing.xl,
+                  borderRadius: 12,
+                  borderWidth: 1,
+                  borderColor: colors.primary,
+                  backgroundColor: colors.surface,
+                }}
               >
-                <Text style={[styles.changeRequestTitle, { color: theme.text }]}>
-                  {translate("custody.pendingProposals")}
-                </Text>
-                <Text
-                  style={[
-                    styles.changeRequestText,
-                    { color: isDarkMode ? theme.textSecondary : theme.textLight },
-                  ]}
-                >
-                  {translate("custody.pendingProposalsBody")}
-                </Text>
-                {custodyChangeRequests.map((request) => (
-                  <React.Fragment key={request.id}>
-                  {changesIn(request) ? (
-                    <Text style={[styles.changeRequestText, { color: theme.text }]}>
-                      {changesIn(request)}
-                    </Text>
-                  ) : null}
-                  <View style={styles.changeRequestActions}>
-                    <Text style={[styles.changeRequestDate, { color: theme.text }]}>
-                      {request.created_at
-                        ? new Date(request.created_at).toLocaleDateString(getLocale(), {
-                            year: "numeric",
-                            month: "short",
-                            day: "numeric",
-                          })
-                        : translate("custody.newProposal")}
-                    </Text>
-                    <TouchableOpacity
-                      style={[styles.requestActionButton, { backgroundColor: colors.primary }]}
-                      onPress={() => approveCustodyChangeRequest(request)}
-                    >
-                      <Text style={styles.requestActionButtonText}>{translate("custody.approve")}</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={[
-                        styles.requestActionButton,
-                        { backgroundColor: colors.danger },
-                      ]}
-                      onPress={() => rejectCustodyChangeRequest(request.id)}
-                    >
-                      <Text style={styles.requestActionButtonText}>{translate("custody.reject")}</Text>
-                    </TouchableOpacity>
-                  </View>
-                  </React.Fragment>
-                ))}
+                <AppText variant="subhead" accessibilityRole="header">
+                  {translate("custody.proposedBy", {
+                    name: getParentNameForUser(request.requested_by),
+                  })}
+                </AppText>
+                {loadedChildId === resolvedChildId ? (
+                  <ScheduleComparison
+                    current={custodySchedules}
+                    proposal={request.proposed_schedules}
+                    guardians={parents}
+                    currentUserId={authUser?.id ?? currentUserId ?? undefined}
+                  />
+                ) : null}
+                {changesIn(request) ? (
+                  <AppText variant="footnote">{changesIn(request)}</AppText>
+                ) : null}
+                <View style={{ flexDirection: "row", gap: spacing.sm }}>
+                  <Button
+                    label={translate("custody.reject")}
+                    variant="secondary"
+                    disabled={custodyRequestBusy}
+                    onPress={() => rejectCustodyChangeRequest(request.id)}
+                    style={{ flex: 1 }}
+                  />
+                  <Button
+                    label={translate("custody.approve")}
+                    disabled={custodyRequestBusy}
+                    onPress={() => approveCustodyChangeRequest(request)}
+                    style={{ flex: 1 }}
+                  />
+                </View>
               </View>
-            )}
+            ))}
 
             {parents.length === 0 ? (
               <View style={styles.emptyState}>
@@ -4687,27 +4679,6 @@ const styles = StyleSheet.create({
   changeRequestText: {
     fontSize: 12,
     marginBottom: 10,
-  },
-  changeRequestActions: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    marginTop: 6,
-  },
-  changeRequestDate: {
-    flex: 1,
-    fontSize: 12,
-    fontWeight: "600",
-  },
-  requestActionButton: {
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-  },
-  requestActionButtonText: {
-    color: "#fff",
-    fontSize: 12,
-    fontWeight: "700",
   },
 
   emptyState: {

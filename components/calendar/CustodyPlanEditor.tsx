@@ -37,7 +37,8 @@ import {
   splitHandovers,
   type HandoverRule,
 } from "@/lib/calendar/handover";
-import { getLocale, useLanguage } from "@/lib/i18n";
+import { useLanguage } from "@/lib/i18n";
+import { CustodyWeek } from "./CustodyWeek";
 import { HandoverEditor } from "./HandoverEditor";
 
 type Guardian = { id: string; name: string; color: string };
@@ -258,62 +259,13 @@ export function CustodyPlanEditor({
     onPressDay?: (day: number) => void,
     weekOwners = ownersWithHandovers(week),
   ) => (
-    <View key={week.getTime()} style={{ flexDirection: "row", gap: 4 }}>
-      {weekOwners.map((ownerIds, day) => {
-        const date = new Date(week);
-        date.setDate(date.getDate() + day);
-        const owners = guardians.filter((guardian) => ownerIds.includes(guardian.id));
-        owners.sort((a, b) => ownerIds.indexOf(a.id) - ownerIds.indexOf(b.id));
-        const names = owners.map(nameOf);
-        return (
-          <Pressable
-            key={day}
-            disabled={!onPressDay}
-            accessibilityRole={onPressDay ? "button" : "text"}
-            accessibilityLabel={`${date.toLocaleDateString(getLocale(), { weekday: "long" })}: ${
-              names.join(", ") || t("custody.noOneScheduled")
-            }`}
-            onPress={() => onPressDay?.(day)}
-            style={({ pressed }) => ({
-              flex: 1,
-              minHeight: 52,
-              overflow: "hidden",
-              borderRadius: radius.sm,
-              backgroundColor: colors.surfaceSunken,
-              opacity: pressed ? 0.7 : 1,
-            })}
-          >
-            <AppText variant="caption" tone="secondary" align="center" style={{ paddingTop: 4 }}>
-              {date.toLocaleDateString(getLocale(), { weekday: "short" })}
-            </AppText>
-            {owners.map((owner, index) => (
-              <View
-                key={owner.id}
-                style={{
-                  flex: 1,
-                  minHeight: 26,
-                  justifyContent: "center",
-                  paddingHorizontal: 2,
-                  marginTop: index === 0 ? 2 : 1,
-                  backgroundColor: `${owner.color}40`,
-                }}
-              >
-                <AppText
-                  variant="caption"
-                  weight="600"
-                  align="center"
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  minimumFontScale={0.7}
-                >
-                  {names[index]}
-                </AppText>
-              </View>
-            ))}
-          </Pressable>
-        );
-      })}
-    </View>
+    <CustodyWeek
+      key={week.getTime()}
+      monday={week}
+      owners={weekOwners}
+      guardians={guardians.map((guardian) => ({ ...guardian, name: nameOf(guardian) }))}
+      onPressDay={onPressDay}
+    />
   );
 
   const heading = (text: string) => (
