@@ -5,6 +5,7 @@ import {
   canSee,
   daysBetween,
   groupTodos,
+  planTodoMove,
   planTodoReminders,
   suggestStart,
   visibleToOf,
@@ -137,4 +138,10 @@ describe("who sees it", () => {
     assert.equal(canSee(todo({ visible_to: ["me", "b"] }), "a"), false);
     assert.equal(canSee(todo({ visible_to: ["me", "b"] }), "b"), true);
   });
+});
+
+test("changing who a to-do is for keeps, copies or moves it", () => {
+  assert.deepEqual(planTodoMove("josef", ["josef"]), { keep: true, add: [] });
+  assert.deepEqual(planTodoMove("josef", ["josef", "me"]), { keep: true, add: ["me"] });
+  assert.deepEqual(planTodoMove("josef", ["morgan"]), { keep: false, add: ["morgan"] });
 });

@@ -137,6 +137,51 @@ export function useTodoActions(userId: string | undefined) {
     onSettled: refresh,
   });
 
+  /**
+   * Changes a to-do and who it is for. The database never moves one to another
+   * child, so it is added there and then taken away here, in that order: a
+   * failure on the way must not lose it.
+   */
+  const move = useMutation({
+    mutationFn: async ({
+      todo,
+      patch,
+      keep,
+      add: targets,
+    }: {
+      todo: Todo;
+      patch: TodoChange;
+      keep: boolean;
+      /** The ids stay the same when a failed save is tried again. */
+      add: { id: string; childId: string; visibleTo: string[] | null }[];
+    }) => {
+      const { error: addError } = await supabase.from("todos").upsert(
+        targets.map(({ id, childId, visibleTo }) => ({
+          title: patch.title,
+          notes: patch.notes,
+          start_date: patch.start_date,
+          due_date: patch.due_date,
+          id,
+          child_id: childId === PERSONAL_ID ? null : childId,
+          user_id: childId === PERSONAL_ID ? userId! : null,
+          visible_to: visibleTo,
+          created_by: userId!,
+          // Moved rather than copied: how far it has come goes with it.
+          status: keep ? "open" : todo.status,
+          status_by: keep ? null : todo.status_by,
+          status_at: keep ? null : todo.status_at,
+        })),
+        { onConflict: "id", ignoreDuplicates: true },
+      );
+      if (addError) throw addError;
+      const { error } = keep
+        ? await supabase.from("todos").update(patch).eq("id", todo.id)
+        : await supabase.from("todos").delete().eq("id", todo.id);
+      if (error) throw error;
+    },
+    onSettled: refresh,
+  });
+
   const remove = useMutation({
     mutationFn: async (id: string) => {
       const { error } = await supabase.from("todos").delete().eq("id", id);
@@ -145,5 +190,5 @@ export function useTodoActions(userId: string | undefined) {
     onSettled: refresh,
   });
 
-  return { add, change, remove };
+  return { add, change, move, remove };
 }

@@ -39,6 +39,12 @@ export const visibleToOf = (
   return shown.length === others.length ? null : [me, ...shown];
 };
 
+/** What saving a change means when a to-do should be for exactly these. */
+export const planTodoMove = (current: string, chosen: readonly string[]) => ({
+  keep: chosen.includes(current),
+  add: chosen.filter((id) => id !== current),
+});
+
 /** How many days before the due day to begin, unless another day is picked. */
 const START_DAYS_BEFORE = 5;
 

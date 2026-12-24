@@ -6,16 +6,18 @@ import { useTheme } from "@/hooks/useTheme";
 import { PERSONAL_ID } from "@/lib/calendar/personal";
 import { formatLocalDateKey, parseLocalDateInput } from "@/lib/calendar/utils";
 import { getLocale, useLanguage } from "@/lib/i18n";
+import { newId } from "@/lib/outbox";
 import {
   addDays,
+  planTodoMove,
   planTodoReminders,
   REMINDER_HOUR,
   suggestStart,
   visibleToOf,
   type Todo,
 } from "@/lib/todos";
-import React, { useState } from "react";
-import { Alert, View } from "react-native";
+import React, { useRef, useState } from "react";
+import { Alert, useWindowDimensions, View } from "react-native";
 
 type ChildOption = { id: string; name: string };
 
@@ -44,14 +46,18 @@ export function useTodoForm({
 }): { body: React.ReactNode; footer: React.ReactNode } {
   const { t } = useLanguage();
   const { spacing } = useTheme();
+  const { height: windowHeight } = useWindowDimensions();
   const { data: user } = useCurrentUser();
   const { unavailable } = useTodos(user?.id);
-  const { add, change, remove } = useTodoActions(user?.id);
+  const { add, change, move, remove } = useTodoActions(user?.id);
 
   const today = formatLocalDateKey(new Date());
   const [title, setTitle] = useState(todo?.title ?? "");
   const [notes, setNotes] = useState(todo?.notes ?? "");
-  const [pickedIds, setPickedIds] = useState<string[]>([...initialChildIds]);
+  const [pickedIds, setPickedIds] = useState<string[]>(
+    todo ? [todo.child_id ?? PERSONAL_ID] : [...initialChildIds],
+  );
+  const newIds = useRef<Record<string, string>>({});
   const usesPickedDays = !!initialStart && !!initialDue && initialDue >= today;
   const [due, setDue] = useState(
     todo?.due_date ??
@@ -69,17 +75,18 @@ export function useTodoForm({
     ...childOptions,
     ...(offerPersonal ? [{ id: PERSONAL_ID, name: t("personal.me") }] : []),
   ];
-  const childIds = options.length === 1 ? [options[0].id] : pickedIds;
+  const childIds = !todo && options.length === 1 ? [options[0].id] : pickedIds;
   // What only concerns yourself does not depend on who has the child.
-  const onlyMine = todo
-    ? todo.child_id === null
-    : childIds.length === 1 && childIds[0] === PERSONAL_ID;
+  const onlyMine = childIds.length === 1 && childIds[0] === PERSONAL_ID;
   const { data: guardians } = useChildGuardians(childOptions.map((child) => child.id));
-  const concerned = todo ? [todo.child_id ?? PERSONAL_ID] : childIds;
+  const movedFrom =
+    todo && childIds.length > 0 && !childIds.includes(todo.child_id ?? PERSONAL_ID)
+      ? options.find(({ id }) => id === (todo.child_id ?? PERSONAL_ID))
+      : undefined;
   /** Everyone else who shares one of the children it is for. */
   const others = [
     ...new Map(
-      concerned
+      childIds
         .flatMap((id) => guardians?.[id] ?? [])
         .filter(({ userId }) => userId !== user?.id)
         .map((guardian) => [guardian.userId, guardian]),
@@ -88,8 +95,10 @@ export function useTodoForm({
   const [pickedHidden, setPickedHidden] = useState<string[] | null>(null);
   const hidden =
     pickedHidden ??
-    (todo?.visible_to
-      ? others.map(({ userId }) => userId).filter((id) => !todo.visible_to!.includes(id))
+    (todo?.child_id && todo.visible_to
+      ? (guardians?.[todo.child_id] ?? [])
+          .map(({ userId }) => userId)
+          .filter((id) => !todo.visible_to!.includes(id))
       : []);
   const someHidden = others.some(({ userId }) => hidden.includes(userId));
   const mayChooseWho = !todo || todo.created_by === user?.id;
@@ -99,7 +108,7 @@ export function useTodoForm({
       : null;
   const planned = ownStart ?? suggestStart(due, today);
   const start = planned > due ? due : planned;
-  const busy = add.isPending || change.isPending || remove.isPending;
+  const busy = add.isPending || change.isPending || move.isPending || remove.isPending;
 
   const failed = (error: unknown) =>
     isTodosMissing(error)
@@ -111,7 +120,7 @@ export function useTodoForm({
       Alert.alert(t("todo.titleMissing"));
       return;
     }
-    if (!todo && childIds.length === 0) {
+    if (childIds.length === 0) {
       Alert.alert(t("todo.childMissing"));
       return;
     }
@@ -130,6 +139,23 @@ export function useTodoForm({
         pickedHidden && mayChooseWho && todo.child_id
           ? { ...input, visible_to: visibleToFor(todo.child_id) }
           : input;
+      const { keep, add: added } = planTodoMove(todo.child_id ?? PERSONAL_ID, childIds);
+      if (added.length > 0) {
+        move.mutate(
+          {
+            todo,
+            patch,
+            keep,
+            add: added.map((childId) => ({
+              id: (newIds.current[childId] ??= newId()),
+              childId,
+              visibleTo: visibleToFor(childId),
+            })),
+          },
+          { onSuccess: onDone, onError: failed },
+        );
+        return;
+      }
       change.mutate({ id: todo.id, patch }, { onSuccess: onDone, onError: failed });
       return;
     }
@@ -175,8 +201,9 @@ export function useTodoForm({
   return {
     footer: <Button label={t(todo ? "common.save" : "todo.add")} loading={busy} onPress={save} />,
     body: (
-      <>
-        {!todo && options.length > 1 ? (
+      // Tall enough that the sheet stays put when a choice adds or removes rows.
+      <View style={{ minHeight: Math.min(windowHeight * 0.72, 640) }}>
+        {options.length > 1 ? (
           <View style={{ marginBottom: spacing.lg }}>
             <AppText variant="label" tone="secondary" style={{ marginBottom: 6 }}>
               {t("todo.forWhom")}
@@ -202,6 +229,50 @@ export function useTodoForm({
                 {t("todo.mineHint")}
               </AppText>
             ) : null}
+            {movedFrom ? (
+              <AppText variant="footnote" tone="secondary" style={{ marginTop: spacing.sm }}>
+                {t("todo.movedFrom", { name: movedFrom.name.trim() })}
+              </AppText>
+            ) : null}
+          </View>
+        ) : null}
+
+        {others.length > 0 ? (
+          <View style={{ marginBottom: spacing.lg }}>
+            <AppText variant="label" tone="secondary" style={{ marginBottom: 6 }}>
+              {t("todo.whoSees")}
+            </AppText>
+            <View
+              pointerEvents={mayChooseWho ? "auto" : "none"}
+              style={{
+                flexDirection: "row",
+                flexWrap: "wrap",
+                gap: spacing.sm,
+                opacity: mayChooseWho ? 1 : 0.5,
+              }}
+            >
+              {others.map(({ userId, name }) => (
+                <Chip
+                  key={userId}
+                  label={name || t("child.guardian")}
+                  selected={!hidden.includes(userId)}
+                  onPress={() =>
+                    setPickedHidden(
+                      hidden.includes(userId)
+                        ? hidden.filter((id) => id !== userId)
+                        : [...hidden, userId],
+                    )
+                  }
+                />
+              ))}
+            </View>
+            <AppText variant="footnote" tone="secondary" style={{ marginTop: spacing.sm }}>
+              {!mayChooseWho
+                ? t("todo.whoSeesLocked")
+                : others.every(({ userId }) => hidden.includes(userId))
+                  ? t("todo.seenByMe")
+                  : t(someHidden ? "todo.whoSeesSome" : "todo.whoSeesAll")}
+            </AppText>
           </View>
         ) : null}
 
@@ -245,45 +316,6 @@ export function useTodoForm({
           containerStyle={{ marginBottom: 0 }}
         />
 
-        {others.length > 0 ? (
-          <View style={{ marginTop: spacing.lg }}>
-            <AppText variant="label" tone="secondary" style={{ marginBottom: 6 }}>
-              {t("todo.whoSees")}
-            </AppText>
-            <View
-              pointerEvents={mayChooseWho ? "auto" : "none"}
-              style={{
-                flexDirection: "row",
-                flexWrap: "wrap",
-                gap: spacing.sm,
-                opacity: mayChooseWho ? 1 : 0.5,
-              }}
-            >
-              {others.map(({ userId, name }) => (
-                <Chip
-                  key={userId}
-                  label={name || t("child.guardian")}
-                  selected={!hidden.includes(userId)}
-                  onPress={() =>
-                    setPickedHidden(
-                      hidden.includes(userId)
-                        ? hidden.filter((id) => id !== userId)
-                        : [...hidden, userId],
-                    )
-                  }
-                />
-              ))}
-            </View>
-            <AppText variant="footnote" tone="secondary" style={{ marginTop: spacing.sm }}>
-              {!mayChooseWho
-                ? t("todo.whoSeesLocked")
-                : others.every(({ userId }) => hidden.includes(userId))
-                  ? t("todo.seenByMe")
-                  : t(someHidden ? "todo.whoSeesSome" : "todo.whoSeesAll")}
-            </AppText>
-          </View>
-        ) : null}
-
         {todo ? (
           <Button
             label={t("common.delete")}
@@ -294,7 +326,7 @@ export function useTodoForm({
             style={{ marginTop: spacing.md }}
           />
         ) : null}
-      </>
+      </View>
     ),
   };
 }

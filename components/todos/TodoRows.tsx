@@ -1,4 +1,4 @@
-import { AppText, Button } from "@/components/ui";
+import { AppText, Button, showToast } from "@/components/ui";
 import { getChildCalendarColor } from "@/constants/ChildColors";
 import { useChildGuardians } from "@/hooks/queries/useChildInvites";
 import { useChildren } from "@/hooks/queries/useChildren";
@@ -158,20 +158,32 @@ export function TodoRows({
                       {whenText(todo)}
                     </AppText>
                   )}
-                  {todo.status === "started" ? ` · ${todo.child_id === null ? t("todo.started") : t("todo.startedBy", { name: byName(todo) })}` : ""}
+                  {todo.status === "started" && todo.child_id !== null
+                    ? ` · ${t("todo.startedBy", { name: byName(todo) })}`
+                    : ""}
                   {seenBy(todo)}
                   {todo.waiting ? ` · ${t("offline.waiting")}` : ""}
                 </AppText>
               </View>
             </Pressable>
-            {todo.status === "open" && !todo.waiting ? (
+            {!done && !todo.waiting ? (
               <Button
-                label={t("todo.begin")}
+                label={t(todo.status === "started" ? "todo.started" : "todo.begin")}
+                icon={todo.status === "started" ? "checkmark" : undefined}
+                accessibilityLabel={
+                  todo.status === "started"
+                    ? `${t("todo.beginRegret")}: ${todo.title}`
+                    : `${t("todo.begin")}: ${todo.title}`
+                }
                 size="sm"
-                variant="secondary"
+                variant={todo.status === "started" ? "ghost" : "secondary"}
                 fullWidth={false}
                 style={{ alignSelf: "center" }}
-                onPress={() => setStatus(todo, "started")}
+                onPress={() => {
+                  const begin = todo.status === "open";
+                  setStatus(todo, begin ? "started" : "open");
+                  if (begin) showToast(t("todo.beginUndo"));
+                }}
               />
             ) : null}
           </View>

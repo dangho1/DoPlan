@@ -17,13 +17,6 @@ export function TodoSheet({ visible, onClose, ...form }: TodoSheetProps) {
       visible={visible}
       onClose={onClose}
       title={t(form.todo ? "todo.edit" : "todo.new")}
-      subtitle={
-        form.todo
-          ? form.todo.child_id === null
-            ? t("personal.me")
-            : form.childOptions.find(({ id }) => id === form.todo?.child_id)?.name
-          : undefined
-      }
       footer={footer}
     >
       {body}
