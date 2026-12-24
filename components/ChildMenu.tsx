@@ -24,7 +24,7 @@ interface ChildMenuProps {
   onCopy?: () => void;
 }
 
-/** Everything about one child, as a list short enough not to scroll. */
+/** Everything about one child, in boxes small enough not to scroll. */
 export default function ChildMenu({
   child,
   onBack,
@@ -42,20 +42,15 @@ export default function ChildMenu({
   const tabBarHeight = useBottomTabBarHeight();
   const next = useNextEventText(child.id);
 
-  const rows: {
+  const boxes: {
     title: string;
-    caption?: string | null;
     icon: keyof typeof Ionicons.glyphMap;
     onPress: () => void;
   }[] = [
-    { title: t("child.calendar"), caption: next, icon: "calendar-outline", onPress: onCalendar },
     { title: t("child.custody"), icon: "swap-horizontal", onPress: onCustody },
     { title: t("child.activities"), icon: "repeat-outline", onPress: onActivities },
     { title: t("child.expenses"), icon: "wallet-outline", onPress: onEconomics },
     { title: t("child.contacts"), icon: "people-outline", onPress: onContacts },
-    ...(onCopy
-      ? [{ title: t("copy.menu"), icon: "copy-outline" as const, onPress: onCopy }]
-      : []),
   ];
 
   const card = {
@@ -108,41 +103,95 @@ export default function ChildMenu({
           <Ionicons name="chevron-forward" size={18} color={colors.inkTertiary} />
         </Pressable>
 
-        <View style={{ ...card, overflow: "hidden" }}>
-          {rows.map((row, index) => (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={[t("child.calendar"), next].filter(Boolean).join(". ")}
+          onPress={onCalendar}
+          style={({ pressed }) => ({
+            ...card,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: spacing.md,
+            padding: spacing.md,
+            opacity: pressed ? 0.9 : 1,
+          })}
+        >
+          <BoxIcon name="calendar-outline" />
+          <View style={{ flex: 1 }}>
+            <AppText variant="callout" weight="600">
+              {t("child.calendar")}
+            </AppText>
+            {next ? (
+              <AppText variant="caption" tone="secondary" numberOfLines={1}>
+                {next}
+              </AppText>
+            ) : null}
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={colors.inkTertiary} />
+        </Pressable>
+
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.md }}>
+          {boxes.map((box) => (
             <Pressable
-              key={row.title}
+              key={box.title}
               accessibilityRole="button"
-              accessibilityLabel={[row.title, row.caption].filter(Boolean).join(". ")}
-              onPress={row.onPress}
+              onPress={box.onPress}
               style={({ pressed }) => ({
-                flexDirection: "row",
-                alignItems: "center",
-                gap: spacing.md,
-                minHeight: 60,
-                paddingHorizontal: spacing.lg,
-                paddingVertical: spacing.sm,
-                borderTopWidth: index === 0 ? 0 : 1,
-                borderTopColor: colors.line,
-                opacity: pressed ? 0.6 : 1,
+                ...card,
+                // Two on each row, with room for the gap.
+                flexBasis: "40%",
+                flexGrow: 1,
+                gap: spacing.sm,
+                padding: spacing.md,
+                opacity: pressed ? 0.9 : 1,
               })}
             >
-              <Ionicons name={row.icon} size={22} color={colors.primary} />
-              <View style={{ flex: 1 }}>
-                <AppText variant="callout" weight="600">
-                  {row.title}
-                </AppText>
-                {row.caption ? (
-                  <AppText variant="caption" tone="secondary" numberOfLines={1}>
-                    {row.caption}
-                  </AppText>
-                ) : null}
-              </View>
-              <Ionicons name="chevron-forward" size={18} color={colors.inkTertiary} />
+              <BoxIcon name={box.icon} />
+              <AppText variant="callout" weight="600">
+                {box.title}
+              </AppText>
             </Pressable>
           ))}
         </View>
+
+        {onCopy ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={onCopy}
+            style={({ pressed }) => ({
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: spacing.sm,
+              minHeight: 44,
+              opacity: pressed ? 0.6 : 1,
+            })}
+          >
+            <Ionicons name="copy-outline" size={16} color={colors.primary} />
+            <AppText variant="footnote" weight="600" tone="primary">
+              {t("copy.menu")}
+            </AppText>
+          </Pressable>
+        ) : null}
       </ScrollView>
+    </View>
+  );
+}
+
+function BoxIcon({ name }: { name: keyof typeof Ionicons.glyphMap }) {
+  const { colors } = useTheme();
+  return (
+    <View
+      style={{
+        width: 36,
+        height: 36,
+        borderRadius: 11,
+        backgroundColor: colors.primarySoft,
+        alignItems: "center",
+        justifyContent: "center",
+      }}
+    >
+      <Ionicons name={name} size={19} color={colors.primary} />
     </View>
   );
 }
