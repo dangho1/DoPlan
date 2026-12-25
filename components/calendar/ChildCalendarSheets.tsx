@@ -784,6 +784,7 @@ export function ChildCalendarSheets({
         };
       }),
       userId,
+      colors.primary,
     ));
   };
 
@@ -896,7 +897,7 @@ export function ChildCalendarSheets({
       );
 
       console.log("Parent list created:", parentList);
-      setParents(withDistinctColors(parentList, user?.id));
+      setParents(withDistinctColors(parentList, user?.id, colors.primary));
     } catch (error) {
       console.error("Error fetching parents:", error);
     }

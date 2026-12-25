@@ -16,7 +16,6 @@ import { eventsTogether } from "@/lib/calendar/eventsTogether";
 import { getEventOnDay, getEventRange } from "@/lib/calendar/eventDays";
 import { indexOccurrenceExceptions, resolveOccurrence } from "@/lib/calendar/exceptions";
 import { PERSONAL_ID } from "@/lib/calendar/personal";
-import { withDistinctColors } from "@/lib/calendar/guardianColors";
 import type { HandoverRule } from "@/lib/calendar/handover";
 import {
   activityOccursOnDate,
@@ -72,21 +71,19 @@ export function useCalendarDays(
         map[schedule.user_id] = { color: schedule.color, name: "" };
       }
     });
-    const people = guardians.map((guardian, index) => ({
-      id: guardian.id,
-      // The colour picked in the Profile tab wins over the one saved with the
-      // schedule, which is only a copy from when it was made (DOP-179).
-      color:
-        guardian.color ||
-        map[guardian.id]?.color ||
-        PARENT_FALLBACK_COLORS[index % PARENT_FALLBACK_COLORS.length],
-      name: guardian.name.trim() || t("child.guardian"),
-    }));
-    withDistinctColors(people, userId).forEach(({ id, color, name }) => {
-      map[id] = { color, name };
+    guardians.forEach((guardian, index) => {
+      map[guardian.id] = {
+        // The colour picked in the Profile tab wins over the one saved with the
+        // schedule, which is only a copy from when it was made (DOP-179).
+        color:
+          guardian.color ||
+          map[guardian.id]?.color ||
+          PARENT_FALLBACK_COLORS[index % PARENT_FALLBACK_COLORS.length],
+        name: guardian.name.trim() || t("child.guardian"),
+      };
     });
     return map;
-  }, [custodySchedules, guardians, t, userId]);
+  }, [custodySchedules, guardians, t]);
 
   const getEventsForDate = (day: Date): AgendaEvent[] => {
     const dateKey = formatLocalDateKey(day);

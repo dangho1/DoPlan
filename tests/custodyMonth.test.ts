@@ -3,7 +3,7 @@ import { describe, test } from "node:test";
 import { draftRows, getCustodyShares, getDayParts } from "../lib/calendar/custodyMonth";
 import { rollingToDrafts, withHandover, type CustodyDrafts } from "../lib/calendar/custodyPlan";
 import { everyOtherWeek, type RollingPlan } from "../lib/calendar/custodyRolling";
-import { readableOn, withDistinctColors } from "../lib/calendar/guardianColors";
+import { withDistinctColors } from "../lib/calendar/guardianColors";
 
 const TODAY = new Date(2026, 11, 28); // a Monday
 const days = (list: number[], weekPattern: "all" | "odd" | "even" = "all") => ({
@@ -101,28 +101,30 @@ describe("who has the child a day", () => {
 });
 
 describe("colours", () => {
-  test("two people never look the same, and the viewer keeps theirs", () => {
+  const GREEN = "#2E6B55";
+
+  test("whoever looks is green, and nobody else looks the same", () => {
     const people = [
       { id: "mum", color: "#56B4E9" },
       { id: "me", color: "#56B4E9" },
-      { id: "dad", color: "#009E73" },
+      { id: "dad", color: "#1B7837" },
     ];
-    const [mum, me] = withDistinctColors(people, "me");
-    assert.equal(me.color, "#56B4E9");
-    assert.notEqual(mum.color, "#56B4E9");
-    assert.equal(new Set(withDistinctColors(people, "me").map(({ color }) => color)).size, 3);
+    const [mum, me, dad] = withDistinctColors(people, "me", GREEN);
+    assert.equal(me.color, GREEN);
+    assert.equal(mum.color, "#56B4E9");
+    // Too close to the green.
+    assert.notEqual(dad.color, "#1B7837");
+    assert.notEqual(dad.color, mum.color);
   });
 
-  test("colours that differ stay", () => {
+  test("the order of the list does not matter", () => {
     const people = [
       { id: "a", color: "#0072B2" },
-      { id: "b", color: "#E69F00" },
+      { id: "b", color: "#0072B2" },
     ];
-    assert.deepEqual(withDistinctColors(people, "a"), people);
-  });
-
-  test("the number is readable on light and dark", () => {
-    assert.equal(readableOn("#0072B2"), "#FFFFFF");
-    assert.equal(readableOn("#E69F00"), "#141A17");
+    assert.deepEqual(
+      withDistinctColors(people, "me", GREEN),
+      withDistinctColors([...people].reverse(), "me", GREEN).reverse(),
+    );
   });
 });

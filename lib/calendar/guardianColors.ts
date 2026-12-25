@@ -21,36 +21,26 @@ const isNear = (one: string, other: string) => {
 };
 
 /**
- * The same people, but never two in the same colour. Whoever looks keeps
- * theirs, and only somebody whose colour is taken gets another one. The order
- * of the list does not matter, so everybody looks the same on every page.
+ * The same people, but never two in the same colour. Whoever looks has the green
+ * that means "with you" in the calendar, and only somebody whose colour is taken
+ * gets another one. The order of the list does not matter.
  */
 export function withDistinctColors<T extends { id: string; color: string }>(
   people: readonly T[],
   currentUserId: string | undefined,
+  ownColor: string,
 ): T[] {
   const colors = new Map<string, string>();
   const isFree = (color: string) => ![...colors.values()].some((used) => isNear(used, color));
-  for (const { id, color } of [...people].sort(
+  for (const { id, color: picked } of [...people].sort(
     (a, b) =>
       Number(b.id === currentUserId) - Number(a.id === currentUserId) || (a.id < b.id ? -1 : 1),
   )) {
+    const color = id === currentUserId ? ownColor : picked;
     const free = [color, ...REPLACEMENTS, ...PARENT_COLOR_PALETTE.map(({ value }) => value)].find(
       isFree,
     );
     colors.set(id, free ?? color);
   }
   return people.map((person) => ({ ...person, color: colors.get(person.id) ?? person.color }));
-}
-
-/** Black or white, whichever is easier to read on the colour. */
-export function readableOn(color: string): "#FFFFFF" | "#141A17" {
-  const rgb = toRgb(color);
-  if (!rgb) return "#FFFFFF";
-  const [r, g, b] = rgb.map((value) => {
-    const part = value / 255;
-    return part <= 0.03928 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4;
-  });
-  const light = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  return 1.05 / (light + 0.05) >= (light + 0.05) / 0.06 ? "#FFFFFF" : "#141A17";
 }
