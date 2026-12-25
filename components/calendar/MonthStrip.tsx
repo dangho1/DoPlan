@@ -4,7 +4,7 @@ import { familyCalendarQuery } from "@/hooks/queries/useFamilyCalendar";
 import { useDayDrag } from "@/hooks/useDayDrag";
 import { useShownDays, type ShownDays } from "@/hooks/useShownDays";
 import { useTheme } from "@/hooks/useTheme";
-import type { CustodySlot } from "@/lib/calendar/custodyDay";
+import { MINUTES_PER_DAY, type CustodySlot } from "@/lib/calendar/custodyDay";
 import { isInRange, type OverrideRange } from "@/lib/calendar/overrideRange";
 import { PERSONAL_ID } from "@/lib/calendar/personal";
 import { formatLocalDateKey, getIsoWeekNumber } from "@/lib/calendar/utils";
@@ -311,6 +311,11 @@ const Week = memo(function Week({
     const custodyText = days.getCustodyText(day);
     const isHandover = days.hasHandover(custodyText);
     const lanes = getMyCustodyLanes(days, userId, day);
+    // For part of a day the line and the arrows are enough: a green strip says little.
+    const hasWholeDay = lanes.some(
+      ({ spans }) =>
+        spans.reduce((sum, slot) => sum + slot.end - slot.start, 0) >= MINUTES_PER_DAY,
+    );
     const dotChildIds = [
       ...new Set([
         ...days.getEventsForDate(day).flatMap((event) => event.people.map((person) => person.childId)),
@@ -352,37 +357,14 @@ const Week = memo(function Week({
               ? colors.primary
               : inRange
                 ? `${colors.primary}40`
-                : "transparent",
+                : hasWholeDay
+                  ? colors.primarySoft
+                  : "transparent",
             borderWidth: isToday && !isSelected ? 1.5 : 0,
             borderColor: colors.primary,
             overflow: "hidden",
           }}
         >
-          {/* Around the number, so it cannot be read as the end of the week above. */}
-          {isSelected || inRange
-            ? null
-            : lanes
-                .flatMap(({ spans }) => spans)
-                .filter(
-                  (slot, index, all) =>
-                    all.findIndex(
-                      (other) => other.start <= slot.start && other.end >= slot.end,
-                    ) === index,
-                )
-                .map((slot) => (
-                  <View
-                    key={`${slot.start}-${slot.end}`}
-                    pointerEvents="none"
-                    style={{
-                      position: "absolute",
-                      top: 0,
-                      bottom: 0,
-                      left: `${slot.start / 14.4}%`,
-                      width: `${(slot.end - slot.start) / 14.4}%`,
-                      backgroundColor: colors.primarySoft,
-                    }}
-                  />
-                ))}
           <View pointerEvents="none" style={{ position: "absolute", top: 0, left: 0, right: 0, gap: 1 }}>
             {lanes.map(({ childId: laneChildId, spans }) => (
               <View key={laneChildId} style={{ height: 3 }}>

@@ -15,7 +15,7 @@ import {
   parseMinutes,
 } from "./utils";
 
-const MINUTES_PER_DAY = 24 * 60;
+export const MINUTES_PER_DAY = 24 * 60;
 
 /** Stand-in owner for an override that leaves nobody responsible. */
 export const NO_ONE_ID = "override:no-one";
