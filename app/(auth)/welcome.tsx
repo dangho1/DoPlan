@@ -207,7 +207,7 @@ export default function WelcomeScreen({ onEmailSignUp, onLogin }: WelcomeScreenP
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    paddingHorizontal: 24,
+    paddingHorizontal: 16,
   },
   hero: {
     flex: 1,

@@ -176,7 +176,7 @@ export default function PaywallScreen() {
           flexDirection: "row",
           alignItems: "center",
           justifyContent: "space-between",
-          paddingHorizontal: spacing.xl,
+          paddingHorizontal: spacing.lg,
           paddingTop: spacing.sm,
         }}
       >
@@ -186,7 +186,7 @@ export default function PaywallScreen() {
 
       <ScrollView
         contentContainerStyle={{
-          paddingHorizontal: spacing.xl,
+          paddingHorizontal: spacing.lg,
           paddingTop: spacing.lg,
           paddingBottom: insets.bottom + spacing.xxxl,
           maxWidth: 640,

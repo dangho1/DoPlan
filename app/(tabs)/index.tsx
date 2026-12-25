@@ -77,7 +77,7 @@ export default function HomeScreen() {
     <Screen>
       <View
         style={{
-          paddingHorizontal: spacing.xl,
+          paddingHorizontal: spacing.lg,
           paddingTop: spacing.sm,
           paddingBottom: spacing.lg,
           flexDirection: "row",
@@ -114,7 +114,7 @@ export default function HomeScreen() {
       <ScrollView
         style={{ flex: 1 }}
         contentContainerStyle={{
-          paddingHorizontal: spacing.xl,
+          paddingHorizontal: spacing.page,
           paddingBottom: tabBarHeight + 24,
           maxWidth: 760,
           width: "100%",

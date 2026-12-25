@@ -114,7 +114,7 @@ export function Sheet({
                 style={{
                   flexDirection: "row",
                   alignItems: "flex-start",
-                  paddingHorizontal: spacing.xl,
+                  paddingHorizontal: spacing.lg,
                   paddingTop: spacing.sm,
                   paddingBottom: spacing.md,
                   gap: spacing.md,
@@ -159,7 +159,7 @@ export function Sheet({
                 bottomOffset={24}
                 contentContainerStyle={[
                   {
-                    paddingHorizontal: spacing.xl,
+                    paddingHorizontal: spacing.lg,
                     // Leave room for the sticky footer when the keyboard is up;
                     // the last field used to sit underneath it.
                     paddingBottom: spacing.xxxl,
@@ -170,13 +170,13 @@ export function Sheet({
                 {children}
               </KeyboardAwareScrollView>
             ) : (
-              <View style={[{ paddingHorizontal: spacing.xl }, contentStyle]}>{children}</View>
+              <View style={[{ paddingHorizontal: spacing.lg }, contentStyle]}>{children}</View>
             )}
 
             {footer ? (
               <View
                 style={{
-                  paddingHorizontal: spacing.xl,
+                  paddingHorizontal: spacing.lg,
                   paddingTop: spacing.md,
                   borderTopWidth: 1,
                   borderTopColor: colors.line,

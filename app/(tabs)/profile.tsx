@@ -277,7 +277,7 @@ export default function ProfileScreen() {
         showsVerticalScrollIndicator={false}
         bottomOffset={24}
         contentContainerStyle={{
-          paddingHorizontal: spacing.xl,
+          paddingHorizontal: spacing.page,
           paddingBottom: tabBarHeight + insets.bottom + 24,
         }}
       >
@@ -286,6 +286,7 @@ export default function ProfileScreen() {
             flexDirection: "row",
             alignItems: "center",
             gap: spacing.lg,
+            paddingHorizontal: spacing.sm,
             marginBottom: spacing.xl,
           }}
         >

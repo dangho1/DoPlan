@@ -215,7 +215,7 @@ export default function FamilyExpensesScreen() {
           <RefreshControl {...pull} />
         }
         contentContainerStyle={{
-          paddingHorizontal: spacing.xl,
+          paddingHorizontal: spacing.page,
           paddingBottom: tabBarHeight + 24,
           maxWidth: 760,
           width: "100%",

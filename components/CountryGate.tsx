@@ -84,7 +84,7 @@ function CountryScreen({ user }: { user: User }) {
         backgroundColor: colors.canvas,
         paddingTop: insets.top + spacing.xxl,
         paddingBottom: insets.bottom + spacing.lg,
-        paddingHorizontal: spacing.xxl,
+        paddingHorizontal: spacing.lg,
       }}
     >
       <LogoMark size={44} />

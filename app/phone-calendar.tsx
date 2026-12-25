@@ -38,7 +38,7 @@ export default function PhoneCalendarScreen() {
       <ScreenHeader title={t("phoneCalendar.title")} showBack backFallback="/(tabs)" />
       <ScrollView
         contentContainerStyle={{
-          paddingHorizontal: spacing.xl,
+          paddingHorizontal: spacing.page,
           paddingBottom: insets.bottom + spacing.xxl,
           maxWidth: 760,
           width: "100%",
@@ -67,7 +67,7 @@ export default function PhoneCalendarScreen() {
         </Card>
 
         {enabled && calendars === null ? (
-          <AppText variant="footnote" tone="danger">
+          <AppText variant="footnote" tone="danger" style={{ paddingHorizontal: spacing.sm }}>
             {t("phoneCalendar.deniedBody")}
           </AppText>
         ) : null}

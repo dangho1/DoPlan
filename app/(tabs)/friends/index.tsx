@@ -381,7 +381,7 @@ export default function FriendshipsScreen() {
         }
       />
 
-      <View style={{ paddingHorizontal: spacing.xl, marginBottom: spacing.lg }}>
+      <View style={{ paddingHorizontal: spacing.page, marginBottom: spacing.lg }}>
         <Segmented
           value={mode}
           onChange={setMode}
@@ -393,7 +393,7 @@ export default function FriendshipsScreen() {
         />
       </View>
 
-      <View style={{ paddingHorizontal: spacing.xl, marginBottom: spacing.md }}>
+      <View style={{ paddingHorizontal: spacing.page, marginBottom: spacing.md }}>
         <Field
           label=""
           value={listFilter}
@@ -408,7 +408,7 @@ export default function FriendshipsScreen() {
       <ScrollView
         style={{ flex: 1 }}
         contentContainerStyle={{
-          paddingHorizontal: spacing.xl,
+          paddingHorizontal: spacing.page,
           paddingBottom: tabBarHeight + 24,
         }}
         showsVerticalScrollIndicator={false}
@@ -421,7 +421,7 @@ export default function FriendshipsScreen() {
             accessibilityRole="button"
             accessibilityLabel={t("messages.markAllRead")}
             onPress={() => markAllRead.mutate()}
-            style={{ alignSelf: "flex-end", paddingVertical: spacing.sm }}
+            style={{ alignSelf: "flex-end", padding: spacing.sm }}
           >
             <AppText variant="caption" tone="primary">
               {t("messages.markAllReadShort")}
@@ -453,21 +453,21 @@ export default function FriendshipsScreen() {
               onAction={() => setSearchOpen(true)}
             />
           ) : visibleConversations.length === 0 && friendsWithoutMain.length === 0 ? (
-            <AppText variant="footnote" tone="secondary" style={{ paddingVertical: spacing.md }}>
+            <AppText variant="footnote" tone="secondary" style={{ padding: spacing.sm }}>
               {t("messages.noChatMatch", { query: listFilter.trim() })}
             </AppText>
           ) : (
             <>
               {visiblePinned.length > 0 ? (
                 <View style={{ marginBottom: spacing.md }}>
-                  <AppText variant="label" tone="secondary" style={{ marginBottom: spacing.sm }}>
+                  <AppText variant="label" tone="secondary" style={{ paddingHorizontal: spacing.sm, marginBottom: spacing.sm }}>
                     {t("messages.pinnedChats")}
                   </AppText>
                   {visiblePinned.map((chat) => chatRow(chat, true))}
                 </View>
               ) : null}
               {visibleMain.length + friendsWithoutMain.length > 0 ? (
-                <AppText variant="label" tone="secondary" style={{ marginBottom: spacing.sm }}>
+                <AppText variant="label" tone="secondary" style={{ paddingHorizontal: spacing.sm, marginBottom: spacing.sm }}>
                   {t("messages.mainChats")}
                 </AppText>
               ) : null}
@@ -484,7 +484,7 @@ export default function FriendshipsScreen() {
                 <AppText
                   variant="label"
                   tone="secondary"
-                  style={{ marginTop: spacing.md, marginBottom: spacing.sm }}
+                  style={{ paddingHorizontal: spacing.sm, marginTop: spacing.md, marginBottom: spacing.sm }}
                 >
                   {t("messages.otherChats")}
                 </AppText>
@@ -508,14 +508,14 @@ export default function FriendshipsScreen() {
             visibleRequests.length === 0 &&
             visibleSentRequests.length === 0 &&
             requestsCount > 0 ? (
-              <AppText variant="footnote" tone="secondary" style={{ paddingVertical: spacing.md }}>
+              <AppText variant="footnote" tone="secondary" style={{ padding: spacing.sm }}>
                 {t("messages.noRequestMatch", { query: listFilter.trim() })}
               </AppText>
             ) : null}
 
             {requests.length > 0 ? (
               <>
-                <AppText variant="subhead" style={{ marginBottom: spacing.md }}>
+                <AppText variant="subhead" style={{ paddingHorizontal: spacing.sm, marginBottom: spacing.md }}>
                   {t("messages.received")}
                 </AppText>
                 {visibleRequests.map((request: FriendRequest) => (
@@ -569,7 +569,11 @@ export default function FriendshipsScreen() {
               <>
                 <AppText
                   variant="subhead"
-                  style={{ marginTop: spacing.lg, marginBottom: spacing.md }}
+                  style={{
+                    paddingHorizontal: spacing.sm,
+                    marginTop: spacing.lg,
+                    marginBottom: spacing.md,
+                  }}
                 >
                   {t("messages.sentTitle")}
                 </AppText>
@@ -615,7 +619,7 @@ export default function FriendshipsScreen() {
             onAction={() => setSearchOpen(true)}
           />
         ) : visibleFriends.length === 0 ? (
-          <AppText variant="footnote" tone="secondary" style={{ paddingVertical: spacing.md }}>
+          <AppText variant="footnote" tone="secondary" style={{ padding: spacing.sm }}>
             {t("messages.noPeopleMatch", { query: listFilter.trim() })}
           </AppText>
         ) : (

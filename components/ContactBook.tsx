@@ -486,7 +486,7 @@ export function ContactBook({
         <ScrollView
           style={{ flex: 1 }}
           contentContainerStyle={{
-            paddingHorizontal: spacing.xl,
+            paddingHorizontal: spacing.page,
             paddingBottom: bottomInset + 24,
             maxWidth: 760,
             width: "100%",

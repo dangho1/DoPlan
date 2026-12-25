@@ -42,7 +42,7 @@ export function TodoPage({ onBack }: { onBack?: () => void }) {
       <OfflineBar />
       <ScrollView
         contentContainerStyle={{
-          paddingHorizontal: spacing.xl,
+          paddingHorizontal: spacing.page,
           paddingBottom: insets.bottom + spacing.xxl,
           gap: spacing.md,
           maxWidth: 760,

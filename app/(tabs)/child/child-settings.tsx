@@ -321,7 +321,7 @@ export default function ChildSettings({
         showsVerticalScrollIndicator={false}
         bottomOffset={24}
         contentContainerStyle={{
-          paddingHorizontal: spacing.xl,
+          paddingHorizontal: spacing.page,
           paddingBottom: tabBarHeight + 32,
         }}
       >

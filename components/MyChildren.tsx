@@ -336,7 +336,10 @@ export function MyChildren({
           />
         ) : onlyWhenEmpty ? null : (
           <>
-            <AppText variant="subhead" style={{ marginBottom: spacing.md }}>
+            <AppText
+              variant="subhead"
+              style={{ paddingHorizontal: spacing.sm, marginBottom: spacing.md }}
+            >
               {isKid ? t("kid.family") : children.length === 1 ? t("home.child") : t("home.children")}
             </AppText>
 

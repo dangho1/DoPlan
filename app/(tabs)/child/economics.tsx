@@ -598,7 +598,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
         <ScrollView
           style={{ flex: 1 }}
           contentContainerStyle={{
-            paddingHorizontal: spacing.xl,
+            paddingHorizontal: spacing.page,
             paddingBottom: tabBarHeight + 24,
             maxWidth: 760,
             width: "100%",

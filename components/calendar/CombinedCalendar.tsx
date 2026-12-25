@@ -40,8 +40,7 @@ import React, { useCallback, useImperativeHandle, useRef, useState } from "react
 import { ActivityIndicator, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-// Narrow margins, so that the days get the width of the screen.
-const PAGE_EDGE = 8;
+// Narrow, so that the days get the width of the screen.
 const MONTH_EDGE = 4;
 
 interface CombinedCalendarProps {
@@ -382,7 +381,7 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
       <ScrollView
         scrollEnabled={!draggingDays}
         style={{ flex: 1 }}
-        contentContainerStyle={{ paddingHorizontal: PAGE_EDGE, paddingBottom: 96 }}
+        contentContainerStyle={{ paddingHorizontal: spacing.page, paddingBottom: 96 }}
         showsVerticalScrollIndicator={false}
       >
         <View
@@ -416,7 +415,7 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
             pickedRange={pickedRange}
             locale={locale}
             dragging={draggingDays}
-            daysFromLeft={PAGE_EDGE + MONTH_EDGE + WEEK_NUMBER_WIDTH}
+            daysFromLeft={spacing.page + MONTH_EDGE + WEEK_NUMBER_WIDTH}
             onTapDay={tapDay}
             onDragStart={() => setDraggingDays(true)}
             onDragDays={pickDays}
@@ -547,7 +546,7 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
           horizontal
           showsHorizontalScrollIndicator={false}
           style={{ flexGrow: 0, marginBottom: spacing.md }}
-          contentContainerStyle={{ paddingHorizontal: PAGE_EDGE, gap: spacing.sm }}
+          contentContainerStyle={{ paddingHorizontal: spacing.page, gap: spacing.sm }}
         >
           <Chip
             label={t("calendar.allChildren")}

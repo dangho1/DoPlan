@@ -72,7 +72,7 @@ export default function ChildMenu({
       <ScrollView
         style={{ flex: 1 }}
         contentContainerStyle={{
-          paddingHorizontal: spacing.xl,
+          paddingHorizontal: spacing.page,
           paddingBottom: tabBarHeight + 24,
           gap: spacing.md,
         }}

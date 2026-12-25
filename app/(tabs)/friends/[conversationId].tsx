@@ -1526,7 +1526,7 @@ export default function ChatConversationScreen() {
           renderItem={renderMessage}
           keyExtractor={(item) => item.id}
           contentContainerStyle={{
-            paddingHorizontal: spacing.xl,
+            paddingHorizontal: spacing.page,
             paddingTop: spacing.sm,
             paddingBottom: spacing.md,
             flexGrow: 1,

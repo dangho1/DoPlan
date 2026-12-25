@@ -657,7 +657,7 @@ export default function InboxScreen() {
         }
       />
       <OfflineBar />
-      <View style={{ paddingHorizontal: spacing.xl, marginBottom: spacing.md }}>
+      <View style={{ paddingHorizontal: spacing.page, marginBottom: spacing.md }}>
         <Segmented
           value={tab}
           onChange={setChosenTab}
@@ -675,7 +675,7 @@ export default function InboxScreen() {
       </View>
       <ScrollView
         contentContainerStyle={{
-          paddingHorizontal: spacing.xl,
+          paddingHorizontal: spacing.page,
           paddingBottom: insets.bottom + spacing.xxl,
           gap: spacing.md,
           maxWidth: 760,
@@ -693,7 +693,7 @@ export default function InboxScreen() {
           />
         }
       >
-        <AppText variant="footnote" tone="secondary">
+        <AppText variant="footnote" tone="secondary" style={{ paddingHorizontal: spacing.sm }}>
           {t(`inbox.${tab}Hint`)}
         </AppText>
         {tab === "changes" ? (

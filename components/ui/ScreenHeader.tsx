@@ -74,7 +74,7 @@ export function ScreenHeader({
       <View
         style={[
           {
-            paddingHorizontal: spacing.xl,
+            paddingHorizontal: spacing.lg,
             paddingTop: spacing.sm,
             paddingBottom: spacing.md,
             flexDirection: "row",

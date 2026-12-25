@@ -60,7 +60,7 @@ export default function NewPassword({ onSuccess, onBack }: NewPasswordProps) {
       <View
         style={{
           paddingTop: insets.top + spacing.sm,
-          paddingHorizontal: spacing.xxl,
+          paddingHorizontal: spacing.lg,
         }}
       >
         <Pressable
@@ -80,7 +80,7 @@ export default function NewPassword({ onSuccess, onBack }: NewPasswordProps) {
         contentContainerStyle={{
           flexGrow: 1,
           paddingBottom: insets.bottom + spacing.xxl,
-          paddingHorizontal: spacing.xxl,
+          paddingHorizontal: spacing.lg,
         }}
       >
         <LogoMark size={44} style={{ marginTop: spacing.sm }} />

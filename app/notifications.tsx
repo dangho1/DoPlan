@@ -151,7 +151,7 @@ export default function NotificationSettingsScreen() {
 
       <ScrollView
         contentContainerStyle={{
-          paddingHorizontal: spacing.xl,
+          paddingHorizontal: spacing.page,
           paddingBottom: insets.bottom + spacing.xxl,
           maxWidth: 760,
           width: "100%",
@@ -217,7 +217,7 @@ export default function NotificationSettingsScreen() {
                 </View>
               ))}
             </Card>
-            <AppText variant="footnote" tone="secondary" style={{ marginTop: spacing.sm }}>
+            <AppText variant="footnote" tone="secondary" style={{ padding: spacing.sm }}>
               {t("changes.settingsFootnote")}
             </AppText>
           </Section>
