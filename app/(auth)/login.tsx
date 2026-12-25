@@ -195,6 +195,13 @@ export default function AuthForm({
       return;
     }
 
+    // For an address that already has an account, Supabase sends no email and
+    // returns no error, only a user without identities.
+    if (!session && user?.identities?.length === 0) {
+      setErrors({ email: t("auth.emailRegistered") });
+      return;
+    }
+
     track("account_created");
     setSentReason("signup");
     setResent(false);
