@@ -18,7 +18,7 @@ import { getOutbox, saveOrQueue } from "@/lib/outboxStore";
 import { useColorScheme } from "@/hooks/useColorScheme";
 import { useTodoForm } from "@/components/todos/useTodoForm";
 import { useRouter } from "expo-router";
-import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useLayoutEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -85,7 +85,10 @@ import { ActivityDecision } from "@/components/calendar/ActivityDecision";
 import type { ClashCandidate } from "@/lib/calendar/clashes";
 import { confirmClashes, fetchClashes } from "@/lib/calendar/clashesApi";
 import { CustodyDayTimes } from "@/components/calendar/CustodyDayTimes";
+import { CustodyMonth } from "@/components/calendar/CustodyMonth";
 import { CustodyPlanEditor } from "@/components/calendar/CustodyPlanEditor";
+import { draftRows } from "@/lib/calendar/custodyMonth";
+import { withDistinctColors } from "@/lib/calendar/guardianColors";
 import { DayTimeline } from "@/components/calendar/DayTimeline";
 import {
   getHandoverLabel,
@@ -770,7 +773,7 @@ export function ChildCalendarSheets({
       .getQueriesData<Record<string, ChildGuardian[]>>({ queryKey: ["childGuardians"] })
       .map(([, byChild]) => byChild?.[resolvedChildId])
       .find((list) => list?.length);
-    setParents(
+    setParents(withDistinctColors(
       (guardians ?? []).map((guardian, index) => {
         const name =
           guardian.name || translate("custody.guardianNumber", { number: `${index + 1}` });
@@ -780,7 +783,8 @@ export function ChildCalendarSheets({
           color: guardian.color || PARENT_COLOR_FALLBACKS[index % PARENT_COLOR_FALLBACKS.length],
         };
       }),
-    );
+      userId,
+    ));
   };
 
   const isMissingWeekPatternColumnError = (error: unknown) => {
@@ -892,7 +896,7 @@ export function ChildCalendarSheets({
       );
 
       console.log("Parent list created:", parentList);
-      setParents(parentList);
+      setParents(withDistinctColors(parentList, user?.id));
     } catch (error) {
       console.error("Error fetching parents:", error);
     }
@@ -1389,11 +1393,14 @@ export function ChildCalendarSheets({
   }, [custodyModalVisible]);
 
   // iOS cannot present the form until the schedule has left the screen.
-  const [temporaryChangeDue, setTemporaryChangeDue] = useState(false);
-  const openTemporaryChange = () => {
+  const [temporaryChangeDue, setTemporaryChangeDue] = useState<{
+    date: Date;
+    change: CustodyOverride | null;
+  } | null>(null);
+  const openTemporaryChange = (date: Date, change: CustodyOverride | null) => {
     const open = () => {
       setCustodyModalVisible(false);
-      setTimeout(() => setTemporaryChangeDue(true), 450);
+      setTimeout(() => setTemporaryChangeDue({ date, change }), 450);
     };
     if (!hasUnsavedCustodyChanges()) {
       open();
@@ -1406,8 +1413,8 @@ export function ChildCalendarSheets({
   };
   useEffect(() => {
     if (!temporaryChangeDue) return;
-    setTemporaryChangeDue(false);
-    openOverrideFor(new Date());
+    setTemporaryChangeDue(null);
+    openOverrideFor(temporaryChangeDue.date, temporaryChangeDue.change);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [temporaryChangeDue]);
 
@@ -1609,8 +1616,9 @@ export function ChildCalendarSheets({
     void queryClient.invalidateQueries({ queryKey: ["pendingActivities"] });
   };
 
-  const saveCustodySchedules = async () => {
-    const chosen = withHandover(
+  /** The schedule as it is filled in, the way it is saved. */
+  const getChosenDrafts = () =>
+    withHandover(
       rollingPlan
         ? rollingToDrafts(
             rollingPlan,
@@ -1622,6 +1630,15 @@ export function ChildCalendarSheets({
         : custodyDrafts,
       handoverRule,
     );
+  const custodyRows = useMemo(
+    () => (custodyModalVisible ? draftRows(getChosenDrafts(), resolvedChildId) : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [custodyModalVisible, custodyDrafts, rollingPlan, handoverRule, custodySchedules, parents],
+  );
+  const viewerId = authUser?.id ?? currentUserId ?? undefined;
+
+  const saveCustodySchedules = async () => {
+    const chosen = getChosenDrafts();
     try {
       if (!validateCustodyDrafts(chosen)) return;
 
@@ -1887,7 +1904,7 @@ export function ChildCalendarSheets({
     openOverrideFor(transitionDate ?? selectedDate);
   };
 
-  const openOverrideFor = (openDate: Date | null) => {
+  const openOverrideFor = (openDate: Date | null, change?: CustodyOverride | null) => {
     // Choosing another child in the open form keeps the dates already picked.
     const date = overrideModalVisible ? parseLocalDateInput(overrideRange.from) : openDate;
     if (!date) return;
@@ -1906,7 +1923,8 @@ export function ChildCalendarSheets({
       return;
     }
 
-    const existing = getCustodyOverrideForDate(date);
+    // Only one month is loaded here, and the day may be in another.
+    const existing = change ?? getCustodyOverrideForDate(date);
 
     if (!existing) {
       setOverrideDraft({
@@ -4515,10 +4533,24 @@ export function ChildCalendarSheets({
               <View>
                 {parents.length > 1 ? (
                   <>
+                    <CustodyMonth
+                      userId={viewerId}
+                      childId={resolvedChildId}
+                      guardians={parents.map((person) => ({
+                        ...person,
+                        name:
+                          person.id === viewerId
+                            ? translate("custody.youLabel")
+                            : person.name.trim(),
+                      }))}
+                      schedules={custodyRows}
+                      startsOn={rollingPlan?.start}
+                      onPressDay={(date, change) => openTemporaryChange(date, change ?? null)}
+                    />
                     <CustodyPlanEditor
                       childName={resolvedChildName.trim()}
                       guardians={parents}
-                      currentUserId={authUser?.id ?? currentUserId ?? undefined}
+                      currentUserId={viewerId}
                       drafts={custodyDrafts}
                       onChange={setCustodyDrafts}
                       rolling={rollingPlan}
@@ -4535,33 +4567,6 @@ export function ChildCalendarSheets({
                         style={{ marginBottom: spacing.sm }}
                       />
                     ) : null}
-                    <View
-                      style={{
-                        gap: spacing.sm,
-                        padding: spacing.lg,
-                        marginBottom: spacing.lg,
-                        borderRadius: 12,
-                        borderWidth: 1,
-                        borderColor: colors.line,
-                        backgroundColor: colors.surface,
-                      }}
-                    >
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
-                        <Ionicons name="flash-outline" size={18} color={colors.warning} />
-                        <AppText variant="subhead" accessibilityRole="header">
-                          {translate("custody.temporaryTitle")}
-                        </AppText>
-                      </View>
-                      <AppText variant="footnote" tone="secondary">
-                        {translate("custody.temporaryHint")}
-                      </AppText>
-                      <Button
-                        label={translate("custody.temporaryOpen")}
-                        icon="calendar-outline"
-                        variant="secondary"
-                        onPress={openTemporaryChange}
-                      />
-                    </View>
                     {rollingPlan ? null : (
                       <Button
                         label={translate("custody.moreOptions")}
