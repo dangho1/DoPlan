@@ -9,6 +9,7 @@ export { ErrorState } from "./ErrorState";
 export { Field } from "./Field";
 export { IconButton, ScreenHeader } from "./ScreenHeader";
 export { Logo, LogoMark } from "./Logo";
+export { RowGroup } from "./RowGroup";
 export { Screen, ScreenScroll } from "./Screen";
 export { Section } from "./Section";
 export { Chip, Segmented } from "./Segmented";

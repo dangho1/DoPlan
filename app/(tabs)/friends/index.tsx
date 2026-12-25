@@ -44,6 +44,7 @@ import {
   ScreenHeader,
   Segmented,
   Sheet,
+  RowGroup,
   SkeletonRow,
   showToast,
 } from "../../../components/ui";
@@ -459,11 +460,11 @@ export default function FriendshipsScreen() {
           ) : (
             <>
               {visiblePinned.length > 0 ? (
-                <View style={{ marginBottom: spacing.md }}>
+                <View style={{ marginBottom: spacing.lg }}>
                   <AppText variant="label" tone="secondary" style={{ paddingHorizontal: spacing.sm, marginBottom: spacing.sm }}>
                     {t("messages.pinnedChats")}
                   </AppText>
-                  {visiblePinned.map((chat) => chatRow(chat, true))}
+                  <RowGroup>{visiblePinned.map((chat) => chatRow(chat, true))}</RowGroup>
                 </View>
               ) : null}
               {visibleMain.length + friendsWithoutMain.length > 0 ? (
@@ -471,25 +472,27 @@ export default function FriendshipsScreen() {
                   {t("messages.mainChats")}
                 </AppText>
               ) : null}
-              {visibleMain.map((chat) => chatRow(chat))}
-              {friendsWithoutMain.map((friend) => (
-                <ChatRow
-                  key={friend.user_id}
-                  friend={friend}
-                  busy={openMainChat.isPending}
-                  onPress={() => openMain(friend)}
-                />
-              ))}
+              <RowGroup>
+                {visibleMain.map((chat) => chatRow(chat))}
+                {friendsWithoutMain.map((friend) => (
+                  <ChatRow
+                    key={friend.user_id}
+                    friend={friend}
+                    busy={openMainChat.isPending}
+                    onPress={() => openMain(friend)}
+                  />
+                ))}
+              </RowGroup>
               {visibleOthers.length > 0 ? (
                 <AppText
                   variant="label"
                   tone="secondary"
-                  style={{ paddingHorizontal: spacing.sm, marginTop: spacing.md, marginBottom: spacing.sm }}
+                  style={{ paddingHorizontal: spacing.sm, marginTop: spacing.lg, marginBottom: spacing.sm }}
                 >
                   {t("messages.otherChats")}
                 </AppText>
               ) : null}
-              {visibleOthers.map((chat) => chatRow(chat))}
+              <RowGroup>{visibleOthers.map((chat) => chatRow(chat))}</RowGroup>
             </>
           )
         ) : mode === "requests" ? (
@@ -518,50 +521,47 @@ export default function FriendshipsScreen() {
                 <AppText variant="subhead" style={{ paddingHorizontal: spacing.sm, marginBottom: spacing.md }}>
                   {t("messages.received")}
                 </AppText>
-                {visibleRequests.map((request: FriendRequest) => (
-                  <View
-                    key={request.friendship_id}
-                    style={{
-                      padding: spacing.lg,
-                      marginBottom: spacing.sm,
-                      borderRadius: radius.lg,
-                      backgroundColor: colors.surface,
-                      borderWidth: 1,
-                      borderColor: colors.line,
-                    }}
-                  >
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
-                      <Avatar name={request.display_name} size={44} />
-                      <View style={{ flex: 1 }}>
-                        <AppText variant="callout" weight="600">
-                          {request.display_name}
-                        </AppText>
-                        <AppText variant="caption" tone="secondary" numberOfLines={1}>
-                          {request.username ? `@${request.username}` : t("messages.member")}
-                        </AppText>
+                <RowGroup>
+                  {visibleRequests.map((request: FriendRequest) => (
+                    <View
+                      key={request.friendship_id}
+                      style={{
+                        padding: spacing.lg,
+                      }}
+                    >
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
+                        <Avatar name={request.display_name} size={44} />
+                        <View style={{ flex: 1 }}>
+                          <AppText variant="callout" weight="600">
+                            {request.display_name}
+                          </AppText>
+                          <AppText variant="caption" tone="secondary" numberOfLines={1}>
+                            {request.username ? `@${request.username}` : t("messages.member")}
+                          </AppText>
+                        </View>
+                      </View>
+                      <View style={{ flexDirection: "row", gap: spacing.sm, marginTop: spacing.md }}>
+                        <Button
+                          label={t("messages.accept")}
+                          size="sm"
+                          onPress={() =>
+                            acceptRequest.mutate(request.friendship_id, {
+                              onError: () => Alert.alert(t("messages.acceptFailed"), t("common.tryAgain")),
+                            })
+                          }
+                          style={{ flex: 1 }}
+                        />
+                        <Button
+                          label={t("messages.decline")}
+                          size="sm"
+                          variant="ghost"
+                          onPress={() => denyRequest.mutate(request.friendship_id)}
+                          style={{ flex: 1 }}
+                        />
                       </View>
                     </View>
-                    <View style={{ flexDirection: "row", gap: spacing.sm, marginTop: spacing.md }}>
-                      <Button
-                        label={t("messages.accept")}
-                        size="sm"
-                        onPress={() =>
-                          acceptRequest.mutate(request.friendship_id, {
-                            onError: () => Alert.alert(t("messages.acceptFailed"), t("common.tryAgain")),
-                          })
-                        }
-                        style={{ flex: 1 }}
-                      />
-                      <Button
-                        label={t("messages.decline")}
-                        size="sm"
-                        variant="ghost"
-                        onPress={() => denyRequest.mutate(request.friendship_id)}
-                        style={{ flex: 1 }}
-                      />
-                    </View>
-                  </View>
-                ))}
+                  ))}
+                </RowGroup>
               </>
             ) : null}
 
@@ -577,36 +577,33 @@ export default function FriendshipsScreen() {
                 >
                   {t("messages.sentTitle")}
                 </AppText>
-                {visibleSentRequests.map((request: FriendRequest) => (
-                  <View
-                    key={request.friendship_id}
-                    style={{
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: spacing.md,
-                      padding: spacing.lg,
-                      marginBottom: spacing.sm,
-                      borderRadius: radius.lg,
-                      backgroundColor: colors.surface,
-                      borderWidth: 1,
-                      borderColor: colors.line,
-                    }}
-                  >
-                    <Avatar name={request.display_name} size={40} />
-                    <View style={{ flex: 1 }}>
-                      <AppText variant="callout">{request.display_name}</AppText>
-                      <AppText variant="caption" tone="secondary">
-                        {t("messages.waiting")}
-                      </AppText>
+                <RowGroup>
+                  {visibleSentRequests.map((request: FriendRequest) => (
+                    <View
+                      key={request.friendship_id}
+                      style={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: spacing.md,
+                        padding: spacing.lg,
+                      }}
+                    >
+                      <Avatar name={request.display_name} size={40} />
+                      <View style={{ flex: 1 }}>
+                        <AppText variant="callout">{request.display_name}</AppText>
+                        <AppText variant="caption" tone="secondary">
+                          {t("messages.waiting")}
+                        </AppText>
+                      </View>
+                      <Button
+                        label={t("common.cancel")}
+                        size="sm"
+                        variant="ghost"
+                        onPress={() => cancelRequest.mutate(request.friendship_id)}
+                      />
                     </View>
-                    <Button
-                      label={t("common.cancel")}
-                      size="sm"
-                      variant="ghost"
-                      onPress={() => cancelRequest.mutate(request.friendship_id)}
-                    />
-                  </View>
-                ))}
+                  ))}
+                </RowGroup>
               </>
             ) : null}
           </>
@@ -623,39 +620,36 @@ export default function FriendshipsScreen() {
             {t("messages.noPeopleMatch", { query: listFilter.trim() })}
           </AppText>
         ) : (
-          visibleFriends.map((friend) => (
-            <Pressable
-              key={friend.user_id}
-              accessibilityRole="button"
-              disabled={openMainChat.isPending}
-              onPress={() => openMain(friend)}
-              onLongPress={() => confirmRemoveFriend(friend)}
-              delayLongPress={500}
-              style={({ pressed }) => ({
-                flexDirection: "row",
-                alignItems: "center",
-                gap: spacing.md,
-                padding: spacing.lg,
-                marginBottom: spacing.sm,
-                borderRadius: radius.lg,
-                backgroundColor: colors.surface,
-                borderWidth: 1,
-                borderColor: colors.line,
-                opacity: pressed ? 0.9 : 1,
-              })}
-            >
-              <Avatar uri={friend.avatar_url} name={friend.display_name} size={44} />
-              <View style={{ flex: 1 }}>
-                <AppText variant="callout" weight="600">
-                  {friend.display_name}
-                </AppText>
-                <AppText variant="caption" tone="secondary" numberOfLines={1}>
-                  {friend.username ? `@${friend.username}` : t("messages.member")}
-                </AppText>
-              </View>
-              <Ionicons name="chatbubble-outline" size={20} color={colors.primary} />
-            </Pressable>
-          ))
+          <RowGroup>
+            {visibleFriends.map((friend) => (
+              <Pressable
+                key={friend.user_id}
+                accessibilityRole="button"
+                disabled={openMainChat.isPending}
+                onPress={() => openMain(friend)}
+                onLongPress={() => confirmRemoveFriend(friend)}
+                delayLongPress={500}
+                style={({ pressed }) => ({
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: spacing.md,
+                  padding: spacing.lg,
+                  opacity: pressed ? 0.9 : 1,
+                })}
+              >
+                <Avatar uri={friend.avatar_url} name={friend.display_name} size={44} />
+                <View style={{ flex: 1 }}>
+                  <AppText variant="callout" weight="600">
+                    {friend.display_name}
+                  </AppText>
+                  <AppText variant="caption" tone="secondary" numberOfLines={1}>
+                    {friend.username ? `@${friend.username}` : t("messages.member")}
+                  </AppText>
+                </View>
+                <Ionicons name="chatbubble-outline" size={20} color={colors.primary} />
+              </Pressable>
+            ))}
+          </RowGroup>
         )}
       </ScrollView>
 
@@ -805,7 +799,7 @@ function ChatRow({
   /** Holding the row pins the chat, or takes it down again. */
   onTogglePin?: () => void;
 }) {
-  const { colors, spacing, radius, isDark } = useTheme();
+  const { colors, spacing, isDark } = useTheme();
   const { t } = useLanguage();
   const name =
     chat?.title || chat?.other_participant_name || friend?.display_name || t("chat.title");
@@ -843,11 +837,6 @@ function ChatRow({
         alignItems: "center",
         gap: spacing.md,
         padding: spacing.md,
-        marginBottom: spacing.sm,
-        borderRadius: radius.lg,
-        backgroundColor: colors.surface,
-        borderWidth: 1,
-        borderColor: colors.line,
         opacity: pressed ? 0.9 : 1,
       })}
     >

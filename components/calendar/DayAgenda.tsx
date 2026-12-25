@@ -1,7 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import React from "react";
 import { Pressable, View } from "react-native";
-import { AppText } from "@/components/ui";
+import { AppText, RowGroup } from "@/components/ui";
 import { useTheme } from "@/hooks/useTheme";
 import type { EventPerson } from "@/lib/calendar/eventsTogether";
 import { isAllDay } from "@/lib/calendar/eventDays";
@@ -134,18 +134,10 @@ export function DayAgenda({
           minHeight: 48,
           paddingHorizontal: spacing.md,
           paddingVertical: spacing.sm,
-          borderRadius: radius.md,
-          borderWidth: 1,
-          borderStyle: event.isPending || event.isDeclined || event.isWaiting ? "dashed" : "solid",
-          borderColor: event.isDeclined
-            ? colors.danger
-            : event.isPending
-              ? colors.lineStrong
-              : colors.line,
           backgroundColor: event.isDeclined
             ? colors.dangerSoft
-            : event.isPending
-              ? "transparent"
+            : event.isPending || event.isWaiting
+              ? colors.canvas
               : colors.surface,
           opacity: pressed ? 0.7 : 1,
         })}
@@ -215,7 +207,12 @@ export function DayAgenda({
     return (
       <View
         key={key}
-        style={{ borderRadius: radius.md, backgroundColor: colors.primarySoft, overflow: "hidden" }}
+        style={{
+          // With a time it is a row among the events, else a box of its own.
+          borderRadius: timeLabel ? 0 : radius.md,
+          backgroundColor: colors.primarySoft,
+          overflow: "hidden",
+        }}
       >
         <Pressable
           accessible
@@ -361,7 +358,7 @@ export function DayAgenda({
 
       {/* Below the date and not beside it, so they get the whole width. */}
       {todos}
-      {rows.map((row) => row.node)}
+      <RowGroup>{rows.map((row) => row.node)}</RowGroup>
     </View>
   );
 }

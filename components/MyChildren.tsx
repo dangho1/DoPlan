@@ -28,6 +28,7 @@ import {
   EmptyState,
   ErrorState,
   Field,
+  RowGroup,
   Sheet,
   SkeletonRow,
 } from "./ui";
@@ -40,7 +41,7 @@ interface ChildCardProps {
 }
 
 function ChildCard({ child, coParents, onPress }: ChildCardProps) {
-  const { colors, radius, spacing } = useTheme();
+  const { colors, spacing } = useTheme();
   const { t } = useLanguage();
   const { data: upcoming } = useUpcomingEvents(child.id);
   const next = upcoming?.[0];
@@ -72,18 +73,12 @@ function ChildCard({ child, coParents, onPress }: ChildCardProps) {
         .join(". ")}
       onPress={onPress}
       style={({ pressed }) => ({
-        backgroundColor: colors.surface,
-        borderRadius: radius.lg,
-        borderWidth: 1,
-        borderColor: colors.line,
-        marginBottom: spacing.md,
-        overflow: "hidden",
         flexDirection: "row",
         opacity: pressed ? 0.9 : 1,
       })}
     >
       <View style={{ width: 5, backgroundColor: color }} />
-      <View style={{ flex: 1, padding: spacing.lg }}>
+      <View style={{ flex: 1, padding: spacing.md }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
           <Avatar uri={child.avatar_url} name={child.name} size={52} color={color} />
           <View style={{ flex: 1 }}>
@@ -123,10 +118,9 @@ function ChildCard({ child, coParents, onPress }: ChildCardProps) {
               flexDirection: "row",
               alignItems: "center",
               gap: 8,
-              marginTop: spacing.md,
-              paddingTop: spacing.md,
-              borderTopWidth: 1,
-              borderTopColor: colors.line,
+              marginTop: spacing.xs,
+              // In line with the name: the lines are between the children.
+              marginLeft: 52 + spacing.md,
             }}
           >
             <Ionicons name="time-outline" size={15} color={color} />
@@ -143,10 +137,9 @@ function ChildCard({ child, coParents, onPress }: ChildCardProps) {
               flexDirection: "row",
               alignItems: "center",
               gap: 8,
-              marginTop: spacing.md,
-              paddingTop: spacing.md,
-              borderTopWidth: 1,
-              borderTopColor: colors.line,
+              marginTop: spacing.xs,
+              // In line with the name: the lines are between the children.
+              marginLeft: 52 + spacing.md,
             }}
           >
             <Ionicons name="calendar-outline" size={15} color={colors.inkTertiary} />
@@ -343,26 +336,28 @@ export function MyChildren({
               {isKid ? t("kid.family") : children.length === 1 ? t("home.child") : t("home.children")}
             </AppText>
 
-            {children.map((child) => (
-              <ChildCard
-                key={child.id}
-                child={child}
-                coParents={(guardians[child.id] ?? []).filter(
-                  (parent) => parent.userId !== userId,
-                )}
-                onPress={() =>
-                  router.push({
-                    pathname: "/child/menu",
-                    params: {
-                      childId: child.id,
-                      childName: child.name,
-                      childDob: child.date_of_birth ?? "",
-                      childAvatarUrl: child.avatar_url ?? "",
-                    },
-                  })
-                }
-              />
-            ))}
+            <RowGroup style={{ marginBottom: spacing.md }}>
+              {children.map((child) => (
+                <ChildCard
+                  key={child.id}
+                  child={child}
+                  coParents={(guardians[child.id] ?? []).filter(
+                    (parent) => parent.userId !== userId,
+                  )}
+                  onPress={() =>
+                    router.push({
+                      pathname: "/child/menu",
+                      params: {
+                        childId: child.id,
+                        childName: child.name,
+                        childDob: child.date_of_birth ?? "",
+                        childAvatarUrl: child.avatar_url ?? "",
+                      },
+                    })
+                  }
+                />
+              ))}
+            </RowGroup>
 
             <View style={{ flexDirection: "row", gap: spacing.md, marginBottom: spacing.md }}>
               {children.length > 1 ? (
