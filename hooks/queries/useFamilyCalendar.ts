@@ -1,8 +1,8 @@
 import { supabase } from '@/lib/supabase'
-import type { CustodyOverride, DayTimeRange, WeekPattern } from '@/lib/calendar/types'
+import type { CustodyOverride, DayTimeRanges, WeekPattern } from '@/lib/calendar/types'
 import type { OccurrenceExceptionRow } from '@/lib/calendar/exceptions'
 import { fetchOccurrenceExceptions } from '@/lib/calendar/exceptionsApi'
-import { formatLocalDateKey, getDaysInMonth, getShiftedDate } from '@/lib/calendar/utils'
+import { formatLocalDateKey, getDaysInMonth, getShiftedDate, parseDayTimeRanges } from '@/lib/calendar/utils'
 import { PERSONAL_ID } from '@/lib/calendar/personal'
 import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query'
 
@@ -26,6 +26,8 @@ export type FamilyCalendarEvent = {
   notes?: string | null
   /** Set when it comes from the phone's own calendar and is on no server. */
   phone_event_id?: string
+  /** The same for all rows added in one go. */
+  created_at?: string | null
   /** Added without internet and not sent yet. */
   waiting?: boolean
 }
@@ -43,6 +45,9 @@ export type FamilyRecurringActivity = {
   end_time: string
   color?: string | null
   location?: string | null
+  notes?: string | null
+  /** The same for all rows added in one go. */
+  created_at?: string | null
   /** Added without internet and not sent yet. */
   waiting?: boolean
 }
@@ -53,7 +58,7 @@ export type FamilyCustodySchedule = {
   days_of_week: number[]
   color: string
   user_id: string
-  day_time_ranges: Record<number, DayTimeRange>
+  day_time_ranges: DayTimeRanges
   week_pattern: WeekPattern
 }
 
@@ -202,12 +207,7 @@ export const familyCalendarQuery = (
         ? []
         : (custodyData ?? []).map((schedule) => ({
             ...schedule,
-            day_time_ranges:
-              schedule.day_time_ranges &&
-              typeof schedule.day_time_ranges === 'object' &&
-              !Array.isArray(schedule.day_time_ranges)
-                ? (schedule.day_time_ranges as unknown as Record<number, DayTimeRange>)
-                : {},
+            day_time_ranges: parseDayTimeRanges(schedule.day_time_ranges),
             week_pattern: (schedule.week_pattern === 'odd' ||
             schedule.week_pattern === 'even'
               ? schedule.week_pattern
@@ -273,10 +273,13 @@ export function useFamilyCalendar(
   userId: string | undefined,
   childId: string | undefined,
   month: Date,
+  /** Off to only show what has been loaded elsewhere. */
+  load = true,
 ) {
   const queryClient = useQueryClient()
   return useQuery({
     ...familyCalendarQuery(userId, childId, month),
+    enabled: !!userId && load,
     // The whole family's month has it all, and is what is saved for offline.
     placeholderData: () => {
       if (!childId) return undefined

@@ -10,6 +10,8 @@ import { Alert, Platform, StyleSheet, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import Auth from "../components/Auth";
+import { CountryGate } from "../components/CountryGate";
+import { TodoSwipe } from "../components/TodoSwipe";
 import { AppText, LogoMark, ToastHost } from "../components/ui";
 import { Colors } from "../constants/Colors";
 import { useColorScheme } from "../hooks/useColorScheme";
@@ -301,28 +303,40 @@ export default function RootLayout() {
         <GestureHandlerRootView style={styles.gestureRoot}>
           <SafeAreaProvider>
             <View style={styles.keyboardContainer}>
-              <SubscriptionProvider userId={session.user.id}>
-                <Stack
-                  screenOptions={{
-                    headerShown: false,
-                  }}
-                >
-                  <Stack.Screen
-                    name="(tabs)"
-                    options={{
-                      headerShown: false,
-                    }}
-                  />
-                  <Stack.Screen
-                    name="paywall"
-                    options={{
-                      headerShown: false,
-                      presentation: "modal",
-                      animation: "slide_from_bottom",
-                    }}
-                  />
-                </Stack>
-              </SubscriptionProvider>
+              <CountryGate user={session.user}>
+                <SubscriptionProvider userId={session.user.id}>
+                  <TodoSwipe>
+                    <Stack
+                      screenOptions={{
+                        headerShown: false,
+                      }}
+                    >
+                      <Stack.Screen
+                        name="(tabs)"
+                        options={{
+                          headerShown: false,
+                        }}
+                      />
+                      {/* Opened by a notification. The list always comes from the left. */}
+                      <Stack.Screen
+                        name="todos"
+                        options={{
+                          headerShown: false,
+                          animation: "slide_from_left",
+                        }}
+                      />
+                      <Stack.Screen
+                        name="paywall"
+                        options={{
+                          headerShown: false,
+                          presentation: "modal",
+                          animation: "slide_from_bottom",
+                        }}
+                      />
+                    </Stack>
+                  </TodoSwipe>
+                </SubscriptionProvider>
+              </CountryGate>
               <ToastHost />
             </View>
           </SafeAreaProvider>

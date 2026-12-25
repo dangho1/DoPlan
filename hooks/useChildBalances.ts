@@ -1,0 +1,77 @@
+import {
+  useChildParents,
+  useExpenseSettlements,
+  useExpenses,
+} from "@/hooks/queries/useExpenses";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { getBalances, getDebts, getOpenExpenses, onlyMyPart, withSharers } from "@/lib/settleUp";
+import type { Expense } from "@/lib/types";
+import { useMemo } from "react";
+
+export type Parent = NonNullable<ReturnType<typeof useChildParents>["data"]>[number];
+
+const NO_PARENTS: Parent[] = [];
+const NO_EXPENSES: Expense[] = [];
+const NO_PAYMENTS: NonNullable<ReturnType<typeof useExpenseSettlements>["data"]> = [];
+
+export const getParentName = (parent: Parent) =>
+  (
+    parent.display_name ||
+    `${parent.first_name} ${parent.last_name}`.trim() ||
+    parent.email
+  ).trim();
+
+/** Rows saved before payers had an id fall back to an exact name match (DOP-101). */
+export function findPayerId(expense: Expense, parents: readonly Parent[]): string | null {
+  if (expense.payer_user_id) return expense.payer_user_id;
+  const name = expense.payer?.trim().toLowerCase();
+  return parents.find((parent) => getParentName(parent).toLowerCase() === name)?.user_id ?? null;
+}
+
+type Payment = (typeof NO_PAYMENTS)[number];
+
+export function calculateChildBalances(
+  parents: readonly Parent[],
+  expenses: readonly Expense[],
+  payments: readonly Payment[],
+  childId: string | undefined,
+  userId?: string,
+) {
+  const kid = parents.find((parent) => parent.user_id === userId && parent.isKid);
+  const memberIds = parents.map((parent) => parent.user_id);
+  const paidBy = expenses.map((expense) => {
+    const shared = {
+      ...withSharers(expense, parents),
+      payerId: findPayerId(expense, parents),
+    };
+    return kid ? onlyMyPart(shared, kid.user_id, memberIds) : shared;
+  });
+  const balances = getBalances(
+    parents.map((parent) => ({ userId: parent.user_id, name: getParentName(parent) })),
+    paidBy,
+    payments,
+    childId,
+  );
+  const debts = getDebts(balances).filter(
+    ({ from, to }) => !kid || from.userId === kid.user_id || to.userId === kid.user_id,
+  );
+  return { balances, debts, openExpenses: getOpenExpenses(paidBy, balances) };
+}
+
+/** Who owes whom for one child. */
+export function useChildBalances(childId: string | undefined) {
+  const { data: user } = useCurrentUser();
+  const { data: parents = NO_PARENTS } = useChildParents(childId);
+  const { data: expenses = NO_EXPENSES } = useExpenses(childId);
+  const { data: payments = NO_PAYMENTS } = useExpenseSettlements(childId);
+
+  return useMemo(
+    () => ({
+      parents,
+      expenses,
+      payments,
+      ...calculateChildBalances(parents, expenses, payments, childId, user?.id),
+    }),
+    [childId, expenses, parents, payments, user?.id],
+  );
+}

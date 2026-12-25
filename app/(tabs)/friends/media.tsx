@@ -223,6 +223,7 @@ export default function ChatMediaScreen() {
       <ImageViewer
         url={open?.url ?? null}
         name={open ? describe(open) : undefined}
+        type={open?.attachment_type}
         onClose={() => setOpen(null)}
       />
     </View>

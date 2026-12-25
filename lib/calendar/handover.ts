@@ -21,6 +21,26 @@ export type HandoverRule = {
   note: string;
 };
 
+const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+/** A saved rule, or null when there is none or it makes no sense. */
+export function readHandover(value: unknown): HandoverRule | null {
+  if (!value || typeof value !== "object") return null;
+  const { kind, time, note } = value as Partial<Record<keyof HandoverRule, unknown>>;
+  const known = [...MAIN_HANDOVERS, ...MORE_HANDOVERS].find((option) => option === kind);
+  if (!known || typeof time !== "string" || !TIME.test(time)) return null;
+  return { kind: known, time, note: typeof note === "string" ? note : "" };
+}
+
+/** What two rules have in common is what matters: the time only counts for "custom". */
+export const sameHandover = (one: HandoverRule | null, other: HandoverRule | null) => {
+  const key = (rule: HandoverRule | null) =>
+    !rule || rule.kind === "none"
+      ? ""
+      : JSON.stringify([rule.kind, rule.kind === "custom" ? rule.time : "", rule.note.trim()]);
+  return key(one) === key(other);
+};
+
 export const DEFAULT_HANDOVER: HandoverRule = { kind: "none", time: "17:00", note: "" };
 
 export const MAIN_HANDOVERS = ["schoolStart", "schoolEnd", "custom"] as const;
@@ -30,6 +50,20 @@ export type HandoverOption = (typeof MAIN_HANDOVERS)[number] | (typeof MORE_HAND
 
 export const isMoreHandover = (kind: HandoverKind) =>
   (MORE_HANDOVERS as readonly HandoverKind[]).includes(kind);
+
+/**
+ * Requests have no column for the handover, so it goes first in the note, where
+ * whoever approves can read it. `prefix` starts the line, and an earlier line
+ * with the same start is replaced.
+ */
+export const addHandoverToNote = (note: string, prefix: string, handover: string | null) =>
+  (handover === null
+    ? note
+    : [
+        `${prefix} ${handover}`,
+        ...note.split("\n").filter((line) => !line.startsWith(prefix)),
+      ].join("\n")
+  ).trim();
 
 /** Adds whoever had the child the day before to each day it changes hands. */
 export const splitHandovers = (week: string[][], before: string[]): string[][] =>

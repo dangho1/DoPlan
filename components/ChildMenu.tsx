@@ -1,7 +1,9 @@
 import { getChildCalendarColor } from "@/constants/ChildColors";
-import { ageLabel } from "@/lib/dateUtils";
+import { useUpcomingEvents } from "@/hooks/queries/useUpcomingEvents";
+import { useIsKid } from "@/hooks/queries/useKids";
 import { useTheme } from "@/hooks/useTheme";
-import { useLanguage } from "@/lib/i18n";
+import { ageLabel, toDate } from "@/lib/dateUtils";
+import { getLocale, useLanguage } from "@/lib/i18n";
 import type { Child } from "@/lib/types";
 import { Ionicons } from "@expo/vector-icons";
 import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
@@ -9,22 +11,12 @@ import React from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText, Avatar, ScreenHeader } from "./ui";
-import NextEventCard from "./NextEventCard";
-
-interface MenuOption {
-  id: string;
-  title: string;
-  caption: string;
-  icon: keyof typeof Ionicons.glyphMap;
-  onPress: () => void;
-}
 
 interface ChildMenuProps {
   child: Child;
   onBack: () => void;
   onCalendar: () => void;
   onEconomics: () => void;
-  onSettings: () => void;
   onActivities: () => void;
   onContacts: () => void;
   onCustody: () => void;
@@ -33,12 +25,12 @@ interface ChildMenuProps {
   onCopy?: () => void;
 }
 
+/** Everything about one child, in boxes small enough not to scroll. */
 export default function ChildMenu({
   child,
   onBack,
   onCalendar,
   onEconomics,
-  onSettings,
   onActivities,
   onContacts,
   onCustody,
@@ -49,234 +41,193 @@ export default function ChildMenu({
   const { t } = useLanguage();
   const insets = useSafeAreaInsets();
   const tabBarHeight = useBottomTabBarHeight();
-  const color = getChildCalendarColor(child.id, child.color);
+  const next = useNextEventText(child.id);
+  // With an account of their own, a child sees the family but does not run it.
+  const isKid = useIsKid(child.id);
 
-  const menuOptions: MenuOption[] = [
-    {
-      id: "calendar",
-      title: t("child.calendar"),
-      caption: t("child.calendarCaption"),
-      icon: "calendar-outline",
-      onPress: onCalendar,
-    },
-    {
-      id: "economics",
-      title: t("child.expenses"),
-      caption: t("child.expensesCaption"),
-      icon: "wallet-outline",
-      onPress: onEconomics,
-    },
-    {
-      id: "contacts",
-      title: t("child.contacts"),
-      caption: t("child.contactsCaption"),
-      icon: "people-outline",
-      onPress: onContacts,
-    },
-    {
-      id: "activities",
-      title: t("child.activities"),
-      caption: t("child.activitiesCaption"),
-      icon: "repeat-outline",
-      onPress: onActivities,
-    },
+  const boxes: {
+    title: string;
+    icon: keyof typeof Ionicons.glyphMap;
+    onPress: () => void;
+  }[] = [
+    ...(isKid
+      ? []
+      : [{ title: t("child.custody"), icon: "swap-horizontal" as const, onPress: onCustody }]),
+    { title: t("child.activities"), icon: "repeat-outline", onPress: onActivities },
+    { title: t("child.expenses"), icon: "wallet-outline", onPress: onEconomics },
+    { title: t("child.contacts"), icon: "people-outline", onPress: onContacts },
   ];
+
+  const card = {
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.surface,
+  };
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.canvas, paddingTop: insets.top }}>
-      <ScreenHeader title={child.name} showBack onBack={onBack} large right={
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={t("activities.edit", { name: child.name })}
-          onPress={onEdit}
-          hitSlop={10}
-          style={{
-            width: 40,
-            height: 40,
-            borderRadius: 20,
-            backgroundColor: colors.surface,
-            borderWidth: 1,
-            borderColor: colors.line,
-            alignItems: "center",
-            justifyContent: "center",
-          }}
-        >
-          <Ionicons name="pencil" size={18} color={colors.ink} />
-        </Pressable>
-      } />
+      <ScreenHeader title={child.name} showBack onBack={onBack} large />
 
       <ScrollView
         style={{ flex: 1 }}
         contentContainerStyle={{
           paddingHorizontal: spacing.xl,
           paddingBottom: tabBarHeight + 24,
+          gap: spacing.md,
         }}
         showsVerticalScrollIndicator={false}
       >
-        <View
-          style={{
+        <Pressable
+          accessibilityRole="button"
+          disabled={isKid}
+          accessibilityLabel={
+            isKid ? child.name : `${t("child.settings")}. ${t("child.settingsCaption")}`
+          }
+          onPress={onEdit}
+          style={({ pressed }) => ({
+            ...card,
             flexDirection: "row",
             alignItems: "center",
-            gap: spacing.lg,
-            padding: spacing.lg,
-            backgroundColor: colors.surface,
-            borderRadius: radius.lg,
-            borderWidth: 1,
-            borderColor: colors.line,
-            marginBottom: spacing.lg,
-          }}
+            gap: spacing.md,
+            padding: spacing.md,
+            opacity: pressed ? 0.9 : 1,
+          })}
         >
-          <Avatar uri={child.avatar_url} name={child.name} size={64} color={color} />
-          <View style={{ flex: 1 }}>
-            <AppText variant="subhead">{child.name}</AppText>
-            <AppText variant="footnote" tone="secondary" style={{ marginTop: 2 }}>
-              {ageLabel(child.date_of_birth)}
-            </AppText>
-          </View>
-          <View
-            style={{
-              width: 10,
-              height: 10,
-              borderRadius: 5,
-              backgroundColor: color,
-            }}
+          <Avatar
+            uri={child.avatar_url}
+            name={child.name}
+            size={52}
+            color={getChildCalendarColor(child.id, child.color)}
           />
-        </View>
+          <View style={{ flex: 1 }}>
+            <AppText variant="callout" weight="600">
+              {[ageLabel(child.date_of_birth), !isKid && t("child.settings")]
+                .filter(Boolean)
+                .join(" · ")}
+            </AppText>
+            {isKid ? null : (
+              <AppText variant="caption" tone="secondary">
+                {t("child.settingsCaption")}
+              </AppText>
+            )}
+          </View>
+          {isKid ? null : (
+            <Ionicons name="chevron-forward" size={18} color={colors.inkTertiary} />
+          )}
+        </Pressable>
 
-        <NextEventCard childId={child.id} onPress={onCalendar} />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={[t("child.calendar"), next].filter(Boolean).join(". ")}
+          onPress={onCalendar}
+          style={({ pressed }) => ({
+            ...card,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: spacing.md,
+            padding: spacing.md,
+            opacity: pressed ? 0.9 : 1,
+          })}
+        >
+          <BoxIcon name="calendar-outline" />
+          <View style={{ flex: 1 }}>
+            <AppText variant="callout" weight="600">
+              {t("child.calendar")}
+            </AppText>
+            {next ? (
+              <AppText variant="caption" tone="secondary" numberOfLines={1}>
+                {next}
+              </AppText>
+            ) : null}
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={colors.inkTertiary} />
+        </Pressable>
 
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.md }}>
-          {menuOptions.map((option) => (
+          {boxes.map((box) => (
             <Pressable
-              key={option.id}
+              key={box.title}
               accessibilityRole="button"
-              accessibilityLabel={`${option.title}. ${option.caption}`}
-              onPress={option.onPress}
+              onPress={box.onPress}
               style={({ pressed }) => ({
-                width: "47.8%",
+                ...card,
+                // Two on each row, with room for the gap.
+                flexBasis: "40%",
                 flexGrow: 1,
-                minHeight: 132,
-                padding: spacing.lg,
-                borderRadius: radius.lg,
-                backgroundColor: colors.surface,
-                borderWidth: 1,
-                borderColor: colors.line,
+                gap: spacing.sm,
+                padding: spacing.md,
                 opacity: pressed ? 0.9 : 1,
               })}
             >
-              <View
-                style={{
-                  width: 40,
-                  height: 40,
-                  borderRadius: 12,
-                  backgroundColor: colors.primarySoft,
-                  alignItems: "center",
-                  justifyContent: "center",
-                  marginBottom: spacing.md,
-                }}
-              >
-                <Ionicons name={option.icon} size={20} color={colors.primary} />
-              </View>
-              <AppText variant="subhead">{option.title}</AppText>
-              <AppText variant="caption" tone="secondary" style={{ marginTop: 3 }}>
-                {option.caption}
+              <BoxIcon name={box.icon} />
+              <AppText variant="callout" weight="600">
+                {box.title}
               </AppText>
             </Pressable>
           ))}
         </View>
 
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={t("child.custodyCaption", { name: child.name })}
-          onPress={onCustody}
-          style={({ pressed }) => ({
-            flexDirection: "row",
-            alignItems: "center",
-            gap: spacing.md,
-            marginTop: spacing.md,
-            padding: spacing.lg,
-            borderRadius: radius.lg,
-            backgroundColor: colors.surface,
-            borderWidth: 1,
-            borderColor: colors.line,
-            opacity: pressed ? 0.9 : 1,
-          })}
-        >
-          <View
-            style={{
-              width: 40,
-              height: 40,
-              borderRadius: 12,
-              backgroundColor: colors.primarySoft,
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <Ionicons name="people-outline" size={20} color={colors.primary} />
-          </View>
-          <View style={{ flex: 1 }}>
-            <AppText variant="subhead">{t("child.custody")}</AppText>
-            <AppText variant="caption" tone="secondary" style={{ marginTop: 2 }}>
-              {t("child.custodyCaption", { name: child.name })}
-            </AppText>
-          </View>
-          <Ionicons name="chevron-forward" size={18} color={colors.inkTertiary} />
-        </Pressable>
-
-        {onCopy ? (
+        {onCopy && !isKid ? (
           <Pressable
             accessibilityRole="button"
             onPress={onCopy}
             style={({ pressed }) => ({
               flexDirection: "row",
               alignItems: "center",
-              gap: spacing.md,
-              marginTop: spacing.md,
-              padding: spacing.lg,
-              borderRadius: radius.lg,
-              backgroundColor: colors.surface,
-              borderWidth: 1,
-              borderColor: colors.line,
-              opacity: pressed ? 0.9 : 1,
+              justifyContent: "center",
+              gap: spacing.sm,
+              minHeight: 44,
+              opacity: pressed ? 0.6 : 1,
             })}
           >
-            <Ionicons name="copy-outline" size={20} color={colors.inkSecondary} />
-            <View style={{ flex: 1 }}>
-              <AppText variant="subhead">{t("copy.menu")}</AppText>
-              <AppText variant="caption" tone="secondary" style={{ marginTop: 2 }}>
-                {t("copy.menuCaption")}
-              </AppText>
-            </View>
-            <Ionicons name="chevron-forward" size={18} color={colors.inkTertiary} />
+            <Ionicons name="copy-outline" size={16} color={colors.primary} />
+            <AppText variant="footnote" weight="600" tone="primary">
+              {t("copy.menu")}
+            </AppText>
           </Pressable>
         ) : null}
-
-        <Pressable
-          accessibilityRole="button"
-          onPress={onSettings}
-          style={({ pressed }) => ({
-            flexDirection: "row",
-            alignItems: "center",
-            gap: spacing.md,
-            marginTop: spacing.md,
-            padding: spacing.lg,
-            borderRadius: radius.lg,
-            backgroundColor: colors.surface,
-            borderWidth: 1,
-            borderColor: colors.line,
-            opacity: pressed ? 0.9 : 1,
-          })}
-        >
-          <Ionicons name="settings-outline" size={20} color={colors.inkSecondary} />
-          <View style={{ flex: 1 }}>
-            <AppText variant="subhead">{t("child.settings")}</AppText>
-            <AppText variant="caption" tone="secondary" style={{ marginTop: 2 }}>
-              {t("child.settingsCaption")}
-            </AppText>
-          </View>
-          <Ionicons name="chevron-forward" size={18} color={colors.inkTertiary} />
-        </Pressable>
       </ScrollView>
     </View>
   );
+}
+
+function BoxIcon({ name }: { name: keyof typeof Ionicons.glyphMap }) {
+  const { colors } = useTheme();
+  return (
+    <View
+      style={{
+        width: 36,
+        height: 36,
+        borderRadius: 11,
+        backgroundColor: colors.primarySoft,
+        alignItems: "center",
+        justifyContent: "center",
+      }}
+    >
+      <Ionicons name={name} size={19} color={colors.primary} />
+    </View>
+  );
+}
+
+/** "Next up: Football, tomorrow 15:00". Null when there is nothing, or nothing loaded. */
+function useNextEventText(childId: string): string | null {
+  const { t } = useLanguage();
+  const { data } = useUpcomingEvents(childId || undefined);
+  const next = data?.[0];
+  // The saved copy of the list has dates as text.
+  const start = toDate(next?.startTime);
+  if (!next || !start) return null;
+
+  const now = new Date();
+  const isDay = (offset: number) =>
+    start.toDateString() ===
+    new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset).toDateString();
+  const day = isDay(0)
+    ? t("date.today")
+    : isDay(1)
+      ? t("date.tomorrow")
+      : start.toLocaleDateString(getLocale(), { weekday: "short", day: "numeric", month: "short" });
+  const time = start.toLocaleTimeString(getLocale(), { hour: "numeric", minute: "2-digit" });
+  return `${t("calendar.nextUp")}: ${next.activityName} · ${day.toLocaleLowerCase(getLocale())} ${time}`;
 }

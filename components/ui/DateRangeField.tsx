@@ -5,6 +5,7 @@ import { useDayDrag } from "@/hooks/useDayDrag";
 import { useTheme } from "@/hooks/useTheme";
 import {
   countRangeDays,
+  dayAtPoint,
   isInRange,
   rangeBetween,
   type OverrideRange,
@@ -57,11 +58,12 @@ export function DateRangeField({ label, value, onChange }: DateRangeFieldProps) 
   );
 
   const drag = useDayDrag({
-    year,
-    monthIndex,
-    leading,
-    dayCount,
-    rowHeight: ROW_HEIGHT,
+    dayAt: (point, width) =>
+      new Date(
+        year,
+        monthIndex,
+        dayAtPoint(point, { width, rowHeight: ROW_HEIGHT, leading, dayCount }),
+      ),
     onStart: () => setFirstDay(null),
     onDrag: onChange,
   });

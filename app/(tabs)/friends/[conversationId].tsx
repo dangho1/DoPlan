@@ -3,6 +3,7 @@ import { useTheme } from "@/hooks/useTheme";
 import {
   useAddConversationParticipants,
   useConversation,
+  useConversations,
   useLeaveConversation,
   useRemoveConversationParticipant,
   useDeleteConversation,
@@ -20,12 +21,29 @@ import {
   useMarkMessagesRead,
   useMessageMatches,
   useMessages,
+  usePinnedMessages,
+  useSetMessagePinned,
   useSendMessage,
   useSetMessageReaction,
 } from "@/hooks/queries/useMessages";
 import { placeDepartures, readDepartures, type Departure } from "@/lib/chat/departures";
+import { splitChats } from "@/lib/chat/mainChat";
 import { splitMatches } from "@/lib/chat/searchHighlight";
 import { useTypingIndicator } from "@/hooks/useTypingIndicator";
+import { GroupPaymentCard } from "@/components/payments/GroupPaymentCard";
+import { PaymentCard } from "@/components/payments/PaymentCard";
+import { PaymentRequestSheet } from "@/components/payments/PaymentRequestSheet";
+import { useChildren } from "@/hooks/queries/useChildren";
+import { isNotInstalled, useMyPayments } from "@/hooks/queries/useExpenses";
+import { DEFAULT_CURRENCY } from "@/lib/currency";
+import { getPaymentChildren } from "@/lib/settleUp";
+import { AttachmentPanel, type AttachmentChoice } from "@/components/chat/AttachmentPanel";
+import { ComposerBar } from "@/components/chat/ComposerBar";
+import { PendingMediaStrip } from "@/components/chat/PendingMediaStrip";
+import { PhotoPanel } from "@/components/chat/PhotoPanel";
+import { PhotoEditor } from "@/components/chat/PhotoEditor";
+import { PinnedMessages } from "@/components/chat/PinnedMessages";
+import { EmojiPanel } from "@/components/chat/EmojiPanel";
 import { AttachmentMessage } from "@/components/chat/AttachmentMessage";
 import { ChatAvatar } from "@/components/chat/ChatAvatar";
 import { ReportSheet, type ReportTarget } from "@/components/chat/ReportSheet";
@@ -36,13 +54,24 @@ import {
   reactionForUser,
   summarizeReactions,
 } from "@/lib/chat/reactions";
+import { insertAt, THUMB, type TextSelection } from "@/lib/chat/composer";
+import { NO_EDITS } from "@/lib/chat/photoEdits";
+import {
+  isPhoto,
+  photoNumbers,
+  togglePhoto,
+  type PendingMedia,
+} from "@/lib/chat/pendingMedia";
 import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
+import * as MediaLibrary from "expo-media-library";
 import { ensurePhotoPermission } from "@/lib/photoPermission";
+import { preparePhoto } from "@/lib/preparePhoto";
 import { useVoiceRecorder } from "@/hooks/useVoiceRecorder";
 import { getLocale, useLanguage } from "@/lib/i18n";
 import { askAboutWaitingRow, useWaitingRows } from "@/hooks/queries/useOutbox";
 import { isOffline } from "@/lib/network";
+import { saveImage } from "@/lib/saveImage";
 import { supabase } from "@/lib/supabase";
 import type { Message } from "@/lib/types";
 import { Ionicons } from "@expo/vector-icons";
@@ -53,12 +82,11 @@ import {
   Alert,
   Clipboard,
   FlatList,
-  Image,
+  Keyboard,
   KeyboardAvoidingView,
   Linking,
   Platform,
   Pressable,
-  ScrollView,
   TextInput,
   View,
 } from "react-native";
@@ -71,6 +99,7 @@ import {
   IconButton,
   ScreenHeader,
   Sheet,
+  showToast,
 } from "../../../components/ui";
 
 const NO_MESSAGES: Message[] = [];
@@ -105,7 +134,10 @@ export default function ChatConversationScreen() {
 
   const effectiveFriendId =
     conversation?.participant_ids.find((id) => id !== currentUserId) ?? friendId ?? "";
-  const displayTitle = conversation?.title || title || friendName || t("chat.title");
+  const otherName =
+    conversation?.members.find((member) => member.user_id !== currentUserId)?.display_name ??
+    friendName;
+  const displayTitle = conversation?.title || title || otherName || t("chat.title");
   // The chat's theme (DOP-137); `null` keeps the app's own colours.
   const chatTheme = resolveChatTheme(conversation?.theme, isDark);
   const chatCanvas = chatTheme?.background ?? colors.canvas;
@@ -124,8 +156,25 @@ export default function ChatConversationScreen() {
   // Whoever started the chat is its admin and can hand that on (DOP-183).
   const adminIds = conversation?.admin_ids ?? [];
   const amAdmin = !!currentUserId && adminIds.includes(currentUserId);
-  const participantLabel =
-    participantCount > 0
+  const { data: chats = [] } = useConversations(currentUserId);
+  // The one chat that is always there between two people. It keeps its place:
+  // no name and nobody added, or it would turn into something else.
+  const isMain =
+    !!conversation &&
+    splitChats(
+      [
+        ...chats
+          .filter((chat) => chat.conversation_id !== conversation.id)
+          .map((chat) => ({ ...chat, id: chat.conversation_id })),
+        conversation,
+      ],
+      currentUserId ?? "",
+    ).main.some((chat) => chat.id === conversation.id);
+  const participantLabel = isMain
+    ? t("chat.main")
+    : participantCount === 2 && conversation?.title && otherName
+      ? t("chat.withPerson", { name: otherName })
+      : participantCount > 0
       ? participantCount === 1
         ? t("chat.oneMember")
         : t("chat.members", { count: `${participantCount}` })
@@ -245,6 +294,14 @@ export default function ChatConversationScreen() {
     effectiveFriendId,
     conversationId,
   );
+  const setPinned = useSetMessagePinned(currentUserId, effectiveFriendId, conversationId);
+  const { data: pinnedMessages = NO_MESSAGES } = usePinnedMessages(
+    currentUserId,
+    effectiveFriendId,
+    conversationId,
+    conversation?.cleared_at ?? null,
+    !!conversation,
+  );
   const { mutate: markMessagesRead } = useMarkMessagesRead(
     currentUserId,
     effectiveFriendId,
@@ -260,13 +317,22 @@ export default function ChatConversationScreen() {
     myName,
   );
 
+  // A payment request is a message that shows how the payment is going.
+  const { data: myPayments = [] } = useMyPayments(currentUserId);
+  const { data: myChildren = [] } = useChildren(currentUserId);
+  const [requestOpen, setRequestOpen] = useState(false);
+  // What has taken the place of the keyboard.
+  const [panel, setPanel] = useState<"more" | "emoji" | "photos" | null>(null);
+
   const [draft, setDraft] = useState("");
   const [uploadingAttachment, setUploadingAttachment] = useState(false);
   // Photos/files chosen but not yet sent (DOP-156): they wait in the composer
   // like Messenger, so picking an image never sends it by itself.
-  const [pendingMedia, setPendingMedia] = useState<
-    { uri: string; name: string; type: string }[]
-  >([]);
+  const [pendingMedia, setPendingMedia] = useState<PendingMedia[]>([]);
+  // The place in `pendingMedia` of the picture being written on.
+  const [editingPhoto, setEditingPhoto] = useState<number | null>(null);
+  // Copies being made of the phone's own pictures, from the moment they are picked.
+  const copiesRef = useRef(new Map<string, Promise<string | null>>());
   const [choosingPhoto, setChoosingPhoto] = useState(false);
   const voice = useVoiceRecorder();
   const [manageOpen, setManageOpen] = useState(false);
@@ -284,6 +350,7 @@ export default function ChatConversationScreen() {
   const stickToBottomRef = useRef(true);
   const draggedRef = useRef(false);
   const composerRef = useRef<TextInput>(null);
+  const selectionRef = useRef<TextSelection | null>(null);
   const listRef = useRef<FlatList<Message>>(null);
 
   const messagesById = useMemo(
@@ -302,6 +369,7 @@ export default function ChatConversationScreen() {
     });
 
   const messagePreview = (message: Message) => {
+    if (message.deleted_at) return t("chat.deletedPreview");
     const content = message.content.trim();
     if (content) return content;
 
@@ -380,21 +448,54 @@ export default function ChatConversationScreen() {
     ]);
   };
 
+  const togglePinned = (message: Message, pinned: boolean) => {
+    setActionMessage(null);
+    setPinned.mutate(
+      { messageId: message.id, pinned },
+      {
+        onError: (error) =>
+          Alert.alert(
+            t("chat.pinFailed"),
+            t(isNotInstalled(error) ? "changes.notReady" : "common.tryAgain"),
+          ),
+      },
+    );
+  };
+
+  const savePhoto = async ({ attachment_url, attachment_type }: Message) => {
+    setActionMessage(null);
+    if (!attachment_url) return;
+    const { data, error } = await supabase.storage
+      .from("chat-attachments")
+      .createSignedUrl(attachment_url, 60);
+    if (error || !data?.signedUrl) {
+      Alert.alert(t("chat.photoSaveFailed"), t("common.tryAgain"));
+      return;
+    }
+    if (await saveImage(data.signedUrl, attachment_type)) showToast(t("chat.photoSaved"));
+  };
+
   const handleDeleteMessage = (message: Message) => {
-    Alert.alert(t("chat.deleteMessage"), t("chat.deleteConfirm"), [
+    // Known only once the database keeps a trace (chat_pins_deleted.sql).
+    const leavesTrace = message.deleted_at !== undefined;
+    Alert.alert(
+      t("chat.deleteMessage"),
+      t(leavesTrace ? "chat.deleteTraceConfirm" : "chat.deleteConfirm"),
+      [
       { text: t("common.cancel"), style: "cancel" },
       {
         text: t("chat.deleteMessage"),
         style: "destructive",
         onPress: () => {
           setActionMessage(null);
-          deleteMessage.mutate(message.id, {
+          deleteMessage.mutate(message, {
             onError: () => Alert.alert(t("chat.deleteFailed")),
           });
           if (replyingTo?.id === message.id) setReplyingTo(null);
         },
       },
-    ]);
+      ],
+    );
   };
 
   // Find out how many messages arrived after the hit, grow the history window
@@ -516,6 +617,18 @@ export default function ChatConversationScreen() {
         predicate: (query) => Boolean(query.queryKey[queryKey.length + 1]),
       });
     };
+    const refreshLists = (changed: Message) => {
+      const wasPinned = queryClient
+        .getQueriesData<Message[]>({
+          queryKey,
+          predicate: (query) => query.queryKey[queryKey.length] === "pinned",
+        })
+        .some(([, pinned]) => pinned?.some((message) => message.id === changed.id));
+      if (changed.deleted_at || wasPinned !== !!changed.pinned_at) refreshSearch();
+    };
+    const refreshPayments = () => {
+      void queryClient.invalidateQueries({ queryKey: ["expenseSettlements"] });
+    };
     const instanceId = `${Date.now()}_${Math.random().toString(36).slice(2)}`;
 
     const channel = supabase
@@ -536,6 +649,7 @@ export default function ChatConversationScreen() {
             if (old.some((message) => message.id === newMsg.id)) return old;
             return [...old, newMsg];
           });
+          if (newMsg.payment_id) refreshPayments();
           refreshSearch();
           markMessagesRead();
         },
@@ -568,6 +682,10 @@ export default function ChatConversationScreen() {
         "postgres_changes",
         { event: "UPDATE", schema: "public", table: "messages" },
         (payload) => {
+          const changed = payload.new as Message;
+          if (changed.payment_id) refreshPayments();
+          // Pinned, unpinned or deleted; being read changes none of the lists.
+          refreshLists(changed);
           queryClient.setQueriesData<Message[]>(historyQueries, (old = []) =>
             old.map((message) =>
               message.id === payload.new.id ? (payload.new as Message) : message,
@@ -626,9 +744,73 @@ export default function ChatConversationScreen() {
     }
   };
 
-  const pickPhoto = async () => {
-    if (!(await ensurePhotoPermission())) return;
+  // Stage for review: nothing leaves the device until Send (DOP-156).
+  const stagePhotos = (assets: ImagePicker.ImagePickerAsset[]) =>
+    setPendingMedia((current) => [
+      ...current,
+      ...assets
+        .filter(({ assetId }) => !assetId || !current.some((item) => item.assetId === assetId))
+        .map((asset) => ({
+          assetId: asset.assetId ?? undefined,
+          uri: asset.uri,
+          name: asset.fileName || `photo-${Date.now()}.jpg`,
+          type: asset.mimeType || "image/jpeg",
+        })),
+    ]);
 
+  /** The file to send. A picture from the grid is first copied and made smaller. */
+  const fileOf = async (item: PendingMedia): Promise<string | null> => {
+    const id = item.assetId;
+    if (!id || item.original !== item.uri) return item.uri;
+    const uri = await copyOf(id);
+    // Try again next time, perhaps with internet.
+    if (!uri) copiesRef.current.delete(id);
+    return uri;
+  };
+
+  const copyOf = (id: string) => {
+    const made = copiesRef.current.get(id) ?? preparePhoto(id);
+    copiesRef.current.set(id, made);
+    return made;
+  };
+
+  const photoUnreadable = () => Alert.alert(t("chat.photoUnreadable"), t("common.tryAgain"));
+
+  const openEditor = async (index: number) => {
+    const item = pendingMedia[index];
+    if (!item) return;
+    const photo = item.photo ?? (await fileOf(item));
+    if (!photo) {
+      setEditingPhoto(null);
+      photoUnreadable();
+      return;
+    }
+    Keyboard.dismiss();
+    setPendingMedia((current) =>
+      current.map((media) => (media === item ? { ...media, photo } : media)),
+    );
+    setEditingPhoto(index);
+  };
+
+  const openPhotos = async () => {
+    if (panel === "photos") {
+      setPanel(null);
+      return;
+    }
+    let access = await MediaLibrary.getPermissionsAsync(false, ["photo"]);
+    if (!access.granted && access.canAskAgain) {
+      access = await MediaLibrary.requestPermissionsAsync(false, ["photo"]);
+    }
+    if (access.granted) {
+      Keyboard.dismiss();
+      setPanel("photos");
+    } else {
+      // The phone's own picker only hands over what is picked in it.
+      await pickPhoto();
+    }
+  };
+
+  const pickPhoto = async () => {
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ["images"],
       quality: 0.7,
@@ -636,15 +818,24 @@ export default function ChatConversationScreen() {
     });
     if (result.canceled || result.assets.length === 0) return;
 
-    // Stage for review: nothing leaves the device until Send (DOP-156).
-    setPendingMedia((current) => [
-      ...current,
-      ...result.assets.map((asset) => ({
-        uri: asset.uri,
-        name: asset.fileName || `photo-${Date.now()}.jpg`,
-        type: asset.mimeType || "image/jpeg",
-      })),
-    ]);
+    stagePhotos(result.assets);
+  };
+
+  const takePhoto = async () => {
+    const { granted } = await ImagePicker.requestCameraPermissionsAsync();
+    if (!granted) {
+      Alert.alert(t("chat.cameraOffTitle"), t("chat.cameraOffBody"), [
+        { text: t("chat.notNow"), style: "cancel" },
+        { text: t("chat.openSettings"), onPress: () => Linking.openSettings() },
+      ]);
+      return;
+    }
+    try {
+      const result = await ImagePicker.launchCameraAsync({ mediaTypes: ["images"], quality: 0.7 });
+      if (!result.canceled) stagePhotos(result.assets);
+    } catch {
+      Alert.alert(t("chat.cameraFailed"), t("common.tryAgain"));
+    }
   };
 
   const chooseChatPhoto = async () => {
@@ -732,36 +923,71 @@ export default function ChatConversationScreen() {
     );
   };
 
-  const openAttachmentMenu = () => {
-    Alert.alert(t("chat.addAttachment"), undefined, [
-      { text: t("common.photo"), onPress: pickPhoto },
-      { text: t("common.file"), onPress: pickFile },
-      { text: t("common.cancel"), style: "cancel" },
-    ]);
+  const togglePanel = (next: "more" | "emoji") => {
+    // The smiley goes back to the keyboard it replaced.
+    if (panel === "emoji" && next === "emoji") {
+      composerRef.current?.focus();
+      return;
+    }
+    Keyboard.dismiss();
+    setPanel(panel === next ? null : next);
   };
 
-  const handleSend = () => {
-    const content = draft.trim();
+  const addEmoji = (emoji: string) => {
+    const { text, cursor } = insertAt(draft, emoji, selectionRef.current);
+    if (text.length > 1000) return;
+    selectionRef.current = { start: cursor, end: cursor };
+    setDraft(text);
+    notifyTyping();
+  };
+
+  const choose = (action: () => void) => () => {
+    setPanel(null);
+    action();
+  };
+
+  const attachmentChoices: AttachmentChoice[] = [
+    // In the row beside the text, until the text needs the room.
+    ...(draft.trim() || pendingMedia.length > 0
+      ? [
+          { label: t("chat.camera"), icon: "camera" as const, color: "#7A5FC7", onPress: choose(takePhoto) },
+          { label: t("common.photo"), icon: "image" as const, color: "#3F7FD9", onPress: () => void openPhotos() },
+        ]
+      : []),
+    { label: t("common.file"), icon: "document-text", color: "#D9812F", onPress: choose(pickFile) },
+    ...(conversationId && participantCount > 1
+      ? [
+          {
+            label: t("payments.request"),
+            icon: "cash" as const,
+            color: "#2F9468",
+            onPress: choose(() => setRequestOpen(true)),
+          },
+        ]
+      : []),
+  ];
+
+  const sendContent = (content: string, media: PendingMedia[] = pendingMedia) => {
     if (sendMessage.isPending || uploadingAttachment || !effectiveFriendId || isAlone) {
       return;
     }
-    if (!content && pendingMedia.length === 0) return;
-    if (pendingMedia.length > 0 && !conversationId) {
+    if (!content && media.length === 0) return;
+    if (media.length > 0 && !conversationId) {
       Alert.alert(t("chat.attachmentsNeedChat"), t("chat.attachmentsNeedChatBody"));
       return;
     }
 
-    if (isOffline() && (pendingMedia.length > 0 || (conversationId && !conversation))) {
+    if (isOffline() && (media.length > 0 || (conversationId && !conversation))) {
       Alert.alert(t("offline.needsInternet"), t("offline.needsInternetBody"));
       return;
     }
 
     const replyTarget = replyingTo;
-    const media = pendingMedia;
     stickToBottomRef.current = true;
     setDraft("");
     setReplyingTo(null);
     setPendingMedia([]);
+    if (media.length > 0) setPanel(null);
 
     if (media.length === 0) {
       sendMessage.mutate(
@@ -781,14 +1007,18 @@ export default function ChatConversationScreen() {
     void (async () => {
       for (let index = 0; index < media.length; index++) {
         const item = media[index];
-        const sent = await uploadAndSendAttachment(
-          item.uri,
-          item.name,
-          item.type,
-          index === 0 ? content : "",
-        );
+        setUploadingAttachment(true);
+        const uri = await fileOf(item);
+        if (!uri) {
+          setUploadingAttachment(false);
+          photoUnreadable();
+        }
+        const sent =
+          !!uri &&
+          (await uploadAndSendAttachment(uri, item.name, item.type, index === 0 ? content : ""));
         if (!sent) {
-          setDraft(content);
+          // The text went with the first one.
+          if (index === 0) setDraft(content);
           setPendingMedia(media.slice(index));
           return;
         }
@@ -928,7 +1158,34 @@ export default function ChatConversationScreen() {
       : undefined;
     const reactionSummary = summarizeReactions(item.reactions);
     const isMatch = matchIds.has(item.id);
+    // Others in a group only see the text.
+    const payments = item.payment_id
+      ? myPayments.filter((row) => (row.request_id ?? row.id) === item.payment_id)
+      : [];
+    const payment = payments[0];
+    const paymentChildren = payment
+      ? myChildren.filter((child) => getPaymentChildren(payment).includes(child.id))
+      : [];
     const waiting = waitingItem(item.id);
+    if (item.deleted_at) {
+      return (
+        <>
+          {renderDepartures(placedDepartures.before.get(item.id))}
+          <AppText
+            variant="caption"
+            tone="secondary"
+            align="center"
+            style={{ paddingVertical: spacing.sm, paddingHorizontal: spacing.lg }}
+          >
+            {`${mine ? t("chat.youDeleted") : t("chat.hasDeleted", { name: sender })} · ${sentAt}`}
+          </AppText>
+        </>
+      );
+    }
+    const openActions = () => {
+      if (waiting) askAboutWaitingRow(item.id, messagePreview(item));
+      else if (!item.id.startsWith("optimistic-")) setActionMessage(item);
+    };
     const highlighted =
       highlightedId === item.id || (searchOpen && currentMatch?.id === item.id);
 
@@ -982,10 +1239,7 @@ export default function ChatConversationScreen() {
               }
             }}
             delayLongPress={280}
-            onLongPress={() => {
-              if (waiting) askAboutWaitingRow(item.id, messagePreview(item));
-              else if (!item.id.startsWith("optimistic-")) setActionMessage(item);
-            }}
+            onLongPress={openActions}
             onPress={
               isMatch
                 ? () => setSelectedMatchId(item.id)
@@ -994,8 +1248,8 @@ export default function ChatConversationScreen() {
                   : undefined
             }
             style={{
-              backgroundColor: mine ? bubbleColor : colors.surface,
-              borderWidth: mine ? 0 : 1,
+              backgroundColor: mine && !payment ? bubbleColor : colors.surface,
+              borderWidth: mine && !payment ? 0 : 1,
               borderColor: colors.line,
               paddingHorizontal: spacing.md,
               paddingVertical: 10,
@@ -1013,8 +1267,35 @@ export default function ChatConversationScreen() {
                 missing={!quoted}
               />
             ) : null}
-            <AttachmentMessage message={item} mine={mine} onBubbleColor={onBubbleColor} />
-            {item.content ? (
+            <AttachmentMessage
+              message={item}
+              mine={mine}
+              onBubbleColor={onBubbleColor}
+              onLongPress={openActions}
+            />
+            {payments.length > 1 ? (
+              <GroupPaymentCard
+                payments={payments}
+                userId={currentUserId}
+                currency={payment.currency ?? paymentChildren[0]?.currency ?? DEFAULT_CURRENCY}
+                childName={paymentChildren.map(({ name }) => name.trim()).join(", ")}
+                nameOf={(id) => (memberNames.get(id) || t("chat.unknown")).trim()}
+              />
+            ) : payment ? (
+              <PaymentCard
+                payment={payment}
+                userId={currentUserId}
+                currency={payment.currency ?? paymentChildren[0]?.currency ?? DEFAULT_CURRENCY}
+                childName={paymentChildren.map(({ name }) => name.trim()).join(", ")}
+                otherName={(
+                  memberNames.get(
+                    payment.to_user_id === currentUserId
+                      ? payment.from_user_id
+                      : payment.to_user_id,
+                  ) || t("chat.unknown")
+                ).trim()}
+              />
+            ) : item.content ? (
               <AppText
                 variant="callout"
                 style={{ color: mine ? onBubbleColor : colors.ink }}
@@ -1098,6 +1379,7 @@ export default function ChatConversationScreen() {
             {waiting && !waiting.sent
               ? t(waiting.failed ? "offline.failed" : "offline.waiting")
               : sentAt}
+            {item.pinned_at ? ` · ${t("chat.pinned")}` : ""}
             {mine ? (item.read ? ` · ${t("chat.read")}` : "") : ""}
           </AppText>
         </View>
@@ -1223,6 +1505,16 @@ export default function ChatConversationScreen() {
             </View>
           </View>
         ) : null}
+        {searchOpen ? null : (
+          <PinnedMessages
+            messages={pinnedMessages}
+            color={bubbleColor}
+            preview={messagePreview}
+            sender={senderLabel}
+            onOpen={(message) => void jumpToMessage(message)}
+            onUnpin={(message) => togglePinned(message, false)}
+          />
+        )}
         <FlatList
           ref={listRef}
           data={messages}
@@ -1241,7 +1533,7 @@ export default function ChatConversationScreen() {
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="interactive"
           showsVerticalScrollIndicator={false}
-          extraData={`${highlightedId ?? ""}:${search}:${currentMatch?.id ?? ""}:${matches.length}:${currentUserId ?? ""}:${waitingMessages.map(({ item }) => `${item.sent}${item.failed}`).join()}`}
+          extraData={`${myPayments.map(({ id, status }) => id + status).join()}:${highlightedId ?? ""}:${search}:${currentMatch?.id ?? ""}:${matches.length}:${currentUserId ?? ""}:${waitingMessages.map(({ item }) => `${item.sent}${item.failed}`).join()}`}
           onScroll={({ nativeEvent }) => {
             if (jumpInProgressRef.current) return;
             const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
@@ -1254,6 +1546,7 @@ export default function ChatConversationScreen() {
           }}
           onScrollBeginDrag={() => {
             draggedRef.current = true;
+            setPanel(null);
           }}
           scrollEventThrottle={32}
           onContentSizeChange={followNewest}
@@ -1351,115 +1644,6 @@ export default function ChatConversationScreen() {
           </View>
         ) : null}
 
-        {pendingMedia.length > 0 ? (
-          <View
-            style={{
-              flexDirection: "row",
-              gap: spacing.sm,
-              paddingHorizontal: spacing.lg,
-              marginBottom: 6,
-              maxWidth: 760,
-              width: "100%",
-              alignSelf: "center",
-            }}
-          >
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              style={{ flex: 1 }}
-              contentContainerStyle={{ gap: spacing.sm, paddingTop: 6, paddingRight: 8 }}
-            >
-              {pendingMedia.map((media, index) => (
-                <View key={`${media.uri}-${index}`} style={{ position: "relative" }}>
-                  {media.type.startsWith("image/") ? (
-                    <Image
-                      source={{ uri: media.uri }}
-                      accessibilityLabel={t("chat.photoToSend", { name: media.name })}
-                      style={{
-                        width: 64,
-                        height: 64,
-                        borderRadius: radius.md,
-                        backgroundColor: colors.surfaceSunken,
-                      }}
-                      resizeMode="cover"
-                    />
-                  ) : (
-                    <View
-                      style={{
-                        width: 64,
-                        height: 64,
-                        borderRadius: radius.md,
-                        backgroundColor: colors.surface,
-                        borderWidth: 1,
-                        borderColor: colors.line,
-                        alignItems: "center",
-                        justifyContent: "center",
-                        paddingHorizontal: 4,
-                      }}
-                    >
-                      <Ionicons
-                        name="document-attach-outline"
-                        size={20}
-                        color={colors.primary}
-                      />
-                      <AppText variant="caption" tone="secondary" numberOfLines={1}>
-                        {media.name}
-                      </AppText>
-                    </View>
-                  )}
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={t("common.removeItem", { name: media.name })}
-                    onPress={() =>
-                      setPendingMedia((current) =>
-                        current.filter((_, position) => position !== index),
-                      )
-                    }
-                    hitSlop={6}
-                    style={{
-                      position: "absolute",
-                      top: -6,
-                      right: -6,
-                      width: 22,
-                      height: 22,
-                      borderRadius: 11,
-                      backgroundColor: colors.ink,
-                      alignItems: "center",
-                      justifyContent: "center",
-                    }}
-                  >
-                    <Ionicons name="close" size={14} color={colors.canvas} />
-                  </Pressable>
-                </View>
-              ))}
-            </ScrollView>
-            {!draft.trim() ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={t("chat.sendMessage")}
-                onPress={handleSend}
-                disabled={sendMessage.isPending || uploadingAttachment}
-                style={{
-                  width: 44,
-                  height: 44,
-                  borderRadius: 22,
-                  alignItems: "center",
-                  justifyContent: "center",
-                  backgroundColor: bubbleColor,
-                  opacity: sendMessage.isPending || uploadingAttachment ? 0.4 : 1,
-                  alignSelf: "flex-end",
-                }}
-              >
-                <Ionicons
-                  name={uploadingAttachment ? "hourglass-outline" : "arrow-up"}
-                  size={22}
-                  color={onBubbleColor}
-                />
-              </Pressable>
-            ) : null}
-          </View>
-        ) : null}
-
         {isAlone ? (
           <View
             style={{
@@ -1479,10 +1663,10 @@ export default function ChatConversationScreen() {
           style={{
             flexDirection: "row",
             alignItems: "flex-end",
-            gap: spacing.sm,
-            paddingHorizontal: spacing.lg,
+            paddingHorizontal: spacing.xs,
             paddingTop: spacing.sm,
-            paddingBottom: Math.max(insets.bottom, spacing.sm),
+            // The tab bar below already keeps clear of the edge of the screen.
+            paddingBottom: spacing.sm,
             backgroundColor: chatCanvas,
             borderTopWidth: 1,
             borderTopColor: colors.line,
@@ -1549,95 +1733,131 @@ export default function ChatConversationScreen() {
               </Pressable>
             </>
           ) : (
-            <>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t("chat.attach")}
-            onPress={openAttachmentMenu}
-            disabled={uploadingAttachment}
-            hitSlop={6}
-            style={{
-              width: 40,
-              height: 44,
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <Ionicons
-              name={uploadingAttachment ? "hourglass-outline" : "attach"}
-              size={22}
-              color={colors.inkSecondary}
-            />
-          </Pressable>
-
-          <TextInput
-            ref={composerRef}
-            value={draft}
-            onChangeText={(value) => {
-              setDraft(value);
-              if (value.trim()) notifyTyping();
-            }}
-            placeholder={t("chat.messagePlaceholder")}
-            placeholderTextColor={colors.inkTertiary}
-            multiline
-            maxLength={1000}
-            style={{
-              flex: 1,
-              minHeight: 44,
-              maxHeight: 120,
-              paddingHorizontal: spacing.lg,
-              paddingVertical: 10,
-              borderRadius: 22,
-              backgroundColor: colors.surface,
-              borderWidth: 1,
-              borderColor: colors.line,
-              color: colors.ink,
-              fontSize: 16,
-            }}
-          />
-          {draft.trim() ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t("chat.sendMessage")}
-            onPress={handleSend}
-            disabled={!draft.trim() || sendMessage.isPending || !effectiveFriendId}
-            style={{
-              width: 44,
-              height: 44,
-              borderRadius: 22,
-              alignItems: "center",
-              justifyContent: "center",
-              backgroundColor: bubbleColor,
-              opacity: !draft.trim() || sendMessage.isPending ? 0.4 : 1,
-            }}
-          >
-            <Ionicons name="arrow-up" size={22} color={onBubbleColor} />
-          </Pressable>
-          ) : null}
-          {draft.trim() ? null : (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={t("chat.recordVoice")}
-              onPress={startVoiceMessage}
-              disabled={uploadingAttachment}
-              style={{
-                width: 44,
-                height: 44,
-                borderRadius: 22,
-                alignItems: "center",
-                justifyContent: "center",
-                backgroundColor: bubbleColor,
-                opacity: uploadingAttachment ? 0.4 : 1,
+            <ComposerBar
+              inputRef={composerRef}
+              value={draft}
+              onChangeText={(value) => {
+                setDraft(value);
+                if (value.trim()) notifyTyping();
               }}
-            >
-              <Ionicons name="mic" size={22} color={onBubbleColor} />
-            </Pressable>
-          )}
-            </>
+              onSelectionChange={(selection) => {
+                selectionRef.current = selection;
+              }}
+              onFocus={() => setPanel(null)}
+              color={bubbleColor}
+              onColor={onBubbleColor}
+              panel={panel}
+              onMore={() => togglePanel("more")}
+              onEmoji={() => togglePanel("emoji")}
+              onCamera={choose(takePhoto)}
+              onPhoto={() => void openPhotos()}
+              onVoice={choose(startVoiceMessage)}
+              onThumb={() => sendContent(THUMB)}
+              onSend={() => sendContent(draft.trim())}
+              mediaCount={pendingMedia.length}
+              media={
+                <PendingMediaStrip
+                  media={pendingMedia}
+                  disabled={uploadingAttachment}
+                  onEdit={(index) => void openEditor(index)}
+                  onRemove={(index) =>
+                    setPendingMedia((current) => current.filter((_, position) => position !== index))
+                  }
+                />
+              }
+              uploading={uploadingAttachment}
+              sending={sendMessage.isPending || !effectiveFriendId}
+            />
           )}
         </View>
         )}
+        {panel && !isAlone && !voice.isRecording && !voice.busy ? (
+          panel === "emoji" ? (
+            <EmojiPanel onPick={addEmoji} />
+          ) : panel === "photos" ? (
+            <PhotoPanel
+              numbers={photoNumbers(pendingMedia)}
+              count={pendingMedia.length}
+              color={bubbleColor}
+              onColor={onBubbleColor}
+              busy={uploadingAttachment || sendMessage.isPending}
+              onToggle={(asset) => {
+                void copyOf(asset.id);
+                setPendingMedia((current) => togglePhoto(current, asset));
+              }}
+              onAlbums={() => void pickPhoto()}
+              onEdit={
+                pendingMedia.some(isPhoto)
+                  ? () => void openEditor(pendingMedia.findIndex(isPhoto))
+                  : undefined
+              }
+              onSend={() => sendContent(draft.trim())}
+            />
+          ) : (
+            <AttachmentPanel choices={attachmentChoices} />
+          )
+        ) : null}
       </KeyboardAvoidingView>
+
+      {editingPhoto !== null && pendingMedia[editingPhoto] ? (
+        <PhotoEditor
+          photos={pendingMedia.flatMap((media, index) =>
+            isPhoto(media)
+              ? [
+                  {
+                    index,
+                    uri: media.photo ?? media.uri,
+                    thumb: media.uri,
+                    edits: media.edits ?? NO_EDITS,
+                  },
+                ]
+              : [],
+          )}
+          index={editingPhoto}
+          count={pendingMedia.length}
+          caption={draft}
+          onCaption={(text) => {
+            setDraft(text);
+            notifyTyping();
+          }}
+          onCancel={() => setEditingPhoto(null)}
+          onDone={({ uri, photo, edits }, next) => {
+            const edited = pendingMedia.map((media, index) =>
+              index === editingPhoto
+                ? {
+                    ...media,
+                    uri,
+                    photo,
+                    edits,
+                    // What the editor makes is always a JPEG.
+                    ...(uri !== media.uri && uri !== media.photo
+                      ? { name: `photo-${Date.now()}.jpg`, type: "image/jpeg" }
+                      : {}),
+                  }
+                : media,
+            );
+            setPendingMedia(edited);
+            if (typeof next === "number") {
+              void openEditor(next);
+              return;
+            }
+            setEditingPhoto(null);
+            if (next === "send") sendContent(draft.trim(), edited);
+          }}
+        />
+      ) : null}
+
+      {currentUserId && requestOpen ? (
+        <PaymentRequestSheet
+          visible
+          onClose={() => setRequestOpen(false)}
+          userId={currentUserId}
+          people={(conversation?.members ?? [])
+            .filter((member) => member.user_id !== currentUserId)
+            .map((member) => ({ userId: member.user_id, name: member.display_name.trim() }))}
+          conversationId={conversationId}
+        />
+      ) : null}
 
       <Sheet
         visible={Boolean(actionMessage)}
@@ -1700,6 +1920,20 @@ export default function ChatConversationScreen() {
             setActionMessage(null);
           }}
         />
+        {actionMessage && conversationId ? (
+          <MessageActionRow
+            icon={actionMessage.pinned_at ? "pin" : "pin-outline"}
+            label={t(actionMessage.pinned_at ? "chat.unpin" : "chat.pin")}
+            onPress={() => togglePinned(actionMessage, !actionMessage.pinned_at)}
+          />
+        ) : null}
+        {actionMessage?.attachment_type?.startsWith("image/") ? (
+          <MessageActionRow
+            icon="download-outline"
+            label={t("chat.savePhoto")}
+            onPress={() => void savePhoto(actionMessage)}
+          />
+        ) : null}
         {actionMessage?.sender_id === currentUserId ? (
           <MessageActionRow
             icon="trash-outline"
@@ -1786,29 +2020,37 @@ export default function ChatConversationScreen() {
           </View>
           <Ionicons name="chevron-forward" size={18} color={colors.inkTertiary} />
         </Pressable>
-        <Field
-          label={t("chat.name")}
-          value={titleDraft}
-          onChangeText={setTitleDraft}
-          placeholder={t("chat.namePlaceholder")}
-        />
-        <Button
-          label={t("chat.saveName")}
-          variant="secondary"
-          loading={renameConversation.isPending}
-          disabled={!conversationId || titleDraft === (conversation?.title ?? "")}
-          onPress={() => {
-            if (!conversationId) return;
-            renameConversation.mutate(
-              { conversationId, title: titleDraft },
-              {
-                onError: () =>
-                  Alert.alert(t("chat.renameFailed"), t("common.tryAgain")),
-              },
-            );
-          }}
-          style={{ marginBottom: spacing.xl }}
-        />
+        {isMain ? (
+          <AppText variant="footnote" tone="secondary" style={{ marginBottom: spacing.xl }}>
+            {t("chat.mainHint")}
+          </AppText>
+        ) : (
+          <>
+            <Field
+              label={t("chat.name")}
+              value={titleDraft}
+              onChangeText={setTitleDraft}
+              placeholder={t("chat.namePlaceholder")}
+            />
+            <Button
+              label={t("chat.saveName")}
+              variant="secondary"
+              loading={renameConversation.isPending}
+              disabled={!conversationId || titleDraft === (conversation?.title ?? "")}
+              onPress={() => {
+                if (!conversationId) return;
+                renameConversation.mutate(
+                  { conversationId, title: titleDraft },
+                  {
+                    onError: () =>
+                      Alert.alert(t("chat.renameFailed"), t("common.tryAgain")),
+                  },
+                );
+              }}
+              style={{ marginBottom: spacing.xl }}
+            />
+          </>
+        )}
         <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.md, marginBottom: spacing.xl }}>
           <ChatAvatar
             path={conversation?.avatar_path}
@@ -1953,12 +2195,12 @@ export default function ChatConversationScreen() {
           ))}
         </View>
 
-        {isAlone ? null : (
+        {isAlone || isMain ? null : (
           <AppText variant="label" tone="secondary" style={{ marginBottom: 6 }}>
             {t("chat.addSomeone")}
           </AppText>
         )}
-        {isAlone ? null : availableFriends.length === 0 ? (
+        {isAlone || isMain ? null : availableFriends.length === 0 ? (
           <AppText variant="footnote" tone="secondary">
             {t("chat.everyoneAdded")}
           </AppText>

@@ -1,9 +1,9 @@
 import {
-  cancelOverrideRequest,
-  decideOverrideRequest,
+  cancelOverrideRequests,
+  decideOverrideRequests,
   fetchAnsweredOverrideRequests,
   fetchPendingOverrideRequests,
-  replaceOverrideRequest,
+  replaceOverrideRequests,
   type NewOverrideRequest,
 } from '@/lib/calendar/custodyRequestsApi'
 import type { CustodyOverrideRequest } from '@/lib/calendar/types'
@@ -52,22 +52,22 @@ export function useOverrideRequestActions() {
     ])
 
   const decide = useMutation({
-    mutationFn: (input: { id: string; decision: 'approved' | 'rejected' }) =>
-      decideOverrideRequest(input.id, input.decision),
+    mutationFn: (input: { ids: string[]; decision: 'approved' | 'rejected' }) =>
+      decideOverrideRequests(input.ids, input.decision),
     onSettled: refresh,
   })
 
   const cancel = useMutation({
-    mutationFn: (id: string) => cancelOverrideRequest(id),
+    mutationFn: (ids: string[]) => cancelOverrideRequests(ids),
     onSettled: refresh,
   })
 
   const replace = useMutation({
     mutationFn: (input: {
-      old: CustodyOverrideRequest
-      next: NewOverrideRequest
+      old: CustodyOverrideRequest[]
+      next: NewOverrideRequest[]
       userId: string
-    }) => replaceOverrideRequest(input.old, input.next, input.userId),
+    }) => replaceOverrideRequests(input.old, input.next, input.userId),
     onSettled: refresh,
   })
 

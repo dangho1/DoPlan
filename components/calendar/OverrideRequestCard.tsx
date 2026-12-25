@@ -2,13 +2,13 @@ import React from "react";
 import { View } from "react-native";
 import { AppText, Button, Card } from "@/components/ui";
 import { useTheme } from "@/hooks/useTheme";
-import { getOverrideAssignee } from "@/lib/calendar/custodyRequests";
-import type { CustodyOverrideRequest } from "@/lib/calendar/types";
-import { parseLocalDateInput } from "@/lib/calendar/utils";
+import { describeRequestDays } from "@/components/calendar/requestText";
+import { getOverrideAssignee, type OverrideRequestGroup } from "@/lib/calendar/custodyRequests";
 import { useLanguage } from "@/lib/i18n";
 
 interface OverrideRequestCardProps {
-  request: CustodyOverrideRequest;
+  /** The day, or the days asked for together. */
+  group: OverrideRequestGroup;
   childName: string;
   /** Who sent it (shown to the person who has to decide). */
   requesterName: string;
@@ -30,7 +30,7 @@ interface OverrideRequestCardProps {
  * calendar, the requester can withdraw it.
  */
 export function OverrideRequestCard({
-  request,
+  group,
   childName,
   requesterName,
   nameOf,
@@ -42,23 +42,16 @@ export function OverrideRequestCard({
   onSuggestTime,
 }: OverrideRequestCardProps) {
   const { colors, spacing } = useTheme();
-  const { language, t } = useLanguage();
-  const locale = language === "sv" ? "sv-SE" : "en-GB";
-
-  const day = parseLocalDateInput(request.date.slice(0, 10));
-  const dateLabel = day
-    ? day.toLocaleDateString(locale, { weekday: "short", day: "numeric", month: "short" })
-    : request.date;
+  const { t } = useLanguage();
+  const [request] = group.requests;
+  const { days: dateLabel, times } = describeRequestDays(group);
 
   const assignee = getOverrideAssignee(
     request,
     (userId) => nameOf(userId) ?? t("child.guardian"),
   );
   const who = assignee.kind === "none" ? t("custody.noOne") : assignee.name;
-  const windowLabel =
-    request.start_time && request.end_time
-      ? ` · ${request.start_time.slice(0, 5)}–${request.end_time.slice(0, 5)}`
-      : "";
+  const windowLabel = times ? ` · ${times}` : "";
 
   const title =
     mode === "incoming"

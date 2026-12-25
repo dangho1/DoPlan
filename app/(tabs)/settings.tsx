@@ -1,6 +1,11 @@
 import { Ionicons } from "@expo/vector-icons";
 import { deleteCurrentUserAccount } from "@/lib/accountService";
 import { phoneCalendarSupported } from "@/hooks/queries/usePhoneCalendar";
+import { useChildren } from "@/hooks/queries/useChildren";
+import { useUpdateCurrency } from "@/hooks/queries/useExpenses";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { CurrencySheet } from "@/components/payments/CurrencySheet";
+import { commonCurrency } from "@/lib/currency";
 import { useTheme } from "@/hooks/useTheme";
 import { version } from "@/app-version";
 import { router } from "expo-router";
@@ -35,6 +40,11 @@ export default function SettingsScreen() {
   const [loading, setLoading] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [blockedOpen, setBlockedOpen] = useState(false);
+  const [currencyOpen, setCurrencyOpen] = useState(false);
+  const { data: user } = useCurrentUser();
+  const { data: children = [] } = useChildren(user?.id);
+  const updateCurrency = useUpdateCurrency();
+  const currency = commonCurrency(children);
   const [confirmation, setConfirmation] = useState("");
   const [error, setError] = useState<string | null>(null);
 
@@ -225,6 +235,30 @@ export default function SettingsScreen() {
                 <Ionicons name="chevron-forward" size={18} color={colors.inkTertiary} />
               </Pressable>
             ) : null}
+            {children.length > 0 ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${t("settings.currency")}, ${currency ?? t("settings.currencyDiffers")}`}
+                onPress={() => setCurrencyOpen(true)}
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: spacing.md,
+                  padding: spacing.lg,
+                  borderTopWidth: 1,
+                  borderTopColor: colors.line,
+                }}
+              >
+                <Ionicons name="cash-outline" size={20} color={colors.ink} />
+                <AppText variant="callout" style={{ flex: 1 }}>
+                  {t("settings.currency")}
+                </AppText>
+                <AppText variant="footnote" tone="secondary">
+                  {currency ?? t("settings.currencyDiffers")}
+                </AppText>
+                <Ionicons name="chevron-forward" size={18} color={colors.inkTertiary} />
+              </Pressable>
+            ) : null}
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={t("settings.blocked")}
@@ -291,6 +325,23 @@ export default function SettingsScreen() {
           DoPlan {version}
         </AppText>
       </KeyboardAwareScrollView>
+
+      <CurrencySheet
+        visible={currencyOpen}
+        onClose={() => setCurrencyOpen(false)}
+        hint={t("settings.currencyHint")}
+        value={currency}
+        onChange={(code) => {
+          setCurrencyOpen(false);
+          if (code === currency) return;
+          updateCurrency.mutate(
+            { childIds: children.map(({ id }) => id), currency: code },
+            {
+              onError: () => Alert.alert(t("expenses.currencyFailed"), t("common.tryAgain")),
+            },
+          );
+        }}
+      />
 
       <BlockedUsersSheet visible={blockedOpen} onClose={() => setBlockedOpen(false)} />
 

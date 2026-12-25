@@ -1,27 +1,34 @@
-import { AppText, Button } from "@/components/ui";
+import { AppText, Button, showToast } from "@/components/ui";
 import { getChildCalendarColor } from "@/constants/ChildColors";
 import { useChildGuardians } from "@/hooks/queries/useChildInvites";
 import { useChildren } from "@/hooks/queries/useChildren";
 import { askAboutWaitingRow } from "@/hooks/queries/useOutbox";
 import { useTodoActions } from "@/hooks/queries/useTodos";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { useKidChildIds } from "@/hooks/queries/useKids";
 import { useTheme } from "@/hooks/useTheme";
 import { formatLocalDateKey, parseLocalDateInput } from "@/lib/calendar/utils";
 import { getLocale, useLanguage } from "@/lib/i18n";
-import { daysBetween, type Todo, type TodoStatus } from "@/lib/todos";
+import { daysBetween, todosTogether, type Todo, type TodoStatus } from "@/lib/todos";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useState } from "react";
 import { Alert, Pressable, View } from "react-native";
 import { TodoSheet } from "./TodoSheet";
 
-/** To-dos to tick off, start or open. Everyone who shares the child sees the same. */
+/**
+ * To-dos to tick off, start or open. Everyone who shares the child sees the
+ * same. One for several people is one line, and is ticked off for all of them.
+ */
 export function TodoRows({
   todos,
   framed = false,
+  underDay,
 }: {
   todos: readonly Todo[];
   /** Draws each in a box, like the events of a day. */
   framed?: boolean;
+  /** Listed under this day: no need to say when it is due, or to begin it. */
+  underDay?: string;
 }) {
   const { t } = useLanguage();
   const { colors, radius, spacing } = useTheme();
@@ -29,7 +36,7 @@ export function TodoRows({
   const { data: children = [] } = useChildren(user?.id);
   const { data: guardians = {} } = useChildGuardians(children.map((child) => child.id));
   const { change } = useTodoActions(user?.id);
-  const [editing, setEditing] = useState<{ todo: Todo; visible: boolean } | null>(null);
+  const [editing, setEditing] = useState<{ todo: Todo; together: Todo[]; visible: boolean } | null>(null);
   const today = formatLocalDateKey(new Date());
 
   const shortDay = (day: string) =>
@@ -54,6 +61,11 @@ export function TodoRows({
     .flat()
     .find(({ userId }) => userId === user?.id)?.color;
 
+  const kidOf = useKidChildIds();
+  /** A child ticks off what others have added, but does not change it. */
+  const mayEdit = (todo: Todo) =>
+    !todo.child_id || todo.created_by === user?.id || !kidOf.includes(todo.child_id);
+
   const byName = (todo: Todo) =>
     todo.status_by === user?.id
       ? t("todo.you")
@@ -61,31 +73,44 @@ export function TodoRows({
         t("child.guardian");
 
   /** Said only when somebody who shares the child does not see it. */
-  const seenBy = (todo: Todo) => {
-    if (todo.child_id === null || todo.visible_to === null) return "";
-    const names = (guardians[todo.child_id] ?? [])
-      .filter(({ userId }) => userId !== user?.id && todo.visible_to?.includes(userId))
-      .map(({ name }) => name || t("child.guardian"));
+  const seenBy = (together: Todo[]) => {
+    const shared = together.filter(({ child_id }) => child_id !== null);
+    if (shared.every(({ visible_to }) => visible_to === null)) return "";
+    const names = [
+      ...new Set(
+        shared.flatMap(({ child_id, visible_to }) =>
+          (guardians[child_id ?? ""] ?? [])
+            .filter(({ userId }) => userId !== user?.id && (visible_to?.includes(userId) ?? true))
+            .map(({ name }) => name || t("child.guardian")),
+        ),
+      ),
+    ];
     return ` · ${names.length === 0 ? t("todo.seenByMe") : t("todo.seenBy", { names: names.join(", ") })}`;
   };
 
-  const setStatus = (todo: Todo, status: TodoStatus) =>
+  const setStatus = (together: Todo[], status: TodoStatus) =>
     change.mutate(
-      { id: todo.id, patch: { status } },
+      together.map(({ id }) => ({ id, patch: { status } })),
       { onError: () => Alert.alert(t("common.error"), t("common.tryAgain")) },
     );
 
   return (
     <>
-      {todos.map((todo) => {
-        const child = children.find(({ id }) => id === todo.child_id);
-        const done = todo.status === "done";
+      {todosTogether(todos).map((together) => {
+        // They differ in who they are for, and so in who else has seen them.
+        const left = together.filter(({ status }) => status !== "done");
+        const done = left.length === 0;
+        const rows = done ? together : left;
+        const todo =
+          rows.find(({ status }) => status === "started") ??
+          rows.find(({ child_id }) => child_id !== null) ??
+          rows[0];
         const days = daysBetween(today, todo.due_date);
         return (
           <View
             key={todo.id}
             style={[
-              { flexDirection: "row", alignItems: "center", gap: spacing.sm, minHeight: 52 },
+              { flexDirection: "row", alignItems: "center", gap: spacing.sm, minHeight: underDay ? 44 : 52 },
               framed && {
                 paddingHorizontal: spacing.sm,
                 borderRadius: radius.md,
@@ -101,7 +126,7 @@ export function TodoRows({
               accessibilityLabel={`${t("todo.markDone")}: ${todo.title}`}
               disabled={todo.waiting}
               hitSlop={8}
-              onPress={() => setStatus(todo, done ? "open" : "done")}
+              onPress={() => setStatus(rows, done ? "open" : "done")}
               style={{ padding: 4, opacity: todo.waiting ? 0.4 : 1 }}
             >
               <Ionicons
@@ -112,14 +137,15 @@ export function TodoRows({
             </Pressable>
             <Pressable
               accessibilityRole="button"
+              disabled={!mayEdit(todo)}
               onPress={() =>
                 todo.waiting
-                  ? askAboutWaitingRow(todo.id, todo.title)
-                  : setEditing({ todo, visible: true })
+                  ? askAboutWaitingRow(together.map(({ id }) => id), todo.title)
+                  : setEditing({ todo, together, visible: true })
               }
               style={({ pressed }) => ({
                 flex: 1,
-                paddingVertical: spacing.sm,
+                paddingVertical: underDay ? 4 : spacing.sm,
                 opacity: pressed ? 0.6 : 1,
               })}
             >
@@ -132,22 +158,39 @@ export function TodoRows({
               >
                 {todo.title}
               </AppText>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-                <View
-                  style={{
-                    width: 8,
-                    height: 8,
-                    borderRadius: 4,
-                    backgroundColor:
-                      todo.child_id === null
-                        ? myColor || colors.primary
-                        : getChildCalendarColor(todo.child_id, child?.color),
-                  }}
-                />
+              <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 5 }}>
+                {together.map(({ id, child_id, status }) => {
+                  const child = children.find((item) => item.id === child_id);
+                  return (
+                    <React.Fragment key={id}>
+                      <View
+                        style={{
+                          width: 8,
+                          height: 8,
+                          borderRadius: 4,
+                          backgroundColor:
+                            child_id === null
+                              ? myColor || colors.primary
+                              : getChildCalendarColor(child_id, child?.color),
+                        }}
+                      />
+                      <AppText
+                        variant="caption"
+                        tone="secondary"
+                        style={{
+                          marginRight: 4,
+                          // Done for this one, but not for the others.
+                          textDecorationLine: status === "done" && !done ? "line-through" : "none",
+                        }}
+                      >
+                        {child_id === null ? t("personal.me") : child?.name.trim()}
+                      </AppText>
+                    </React.Fragment>
+                  );
+                })}
                 <AppText variant="caption" tone="secondary" numberOfLines={2} style={{ flexShrink: 1 }}>
-                  {todo.child_id === null ? t("personal.me") : child?.name.trim()}
-                  {" · "}
-                  {done ? (
+                  {todo.due_date === underDay ? "" : "· "}
+                  {todo.due_date === underDay ? null : done ? (
                     todo.child_id === null ? t("todo.done") : t("todo.doneBy", { name: byName(todo) })
                   ) : (
                     <AppText
@@ -158,20 +201,34 @@ export function TodoRows({
                       {whenText(todo)}
                     </AppText>
                   )}
-                  {todo.status === "started" ? ` · ${todo.child_id === null ? t("todo.started") : t("todo.startedBy", { name: byName(todo) })}` : ""}
-                  {seenBy(todo)}
+                  {todo.status === "started" &&
+                  todo.child_id !== null &&
+                  !(underDay && todo.status_by === user?.id)
+                    ? `${todo.due_date === underDay ? "" : " "}· ${t("todo.startedBy", { name: byName(todo) })}`
+                    : ""}
+                  {seenBy(together)}
                   {todo.waiting ? ` · ${t("offline.waiting")}` : ""}
                 </AppText>
               </View>
             </Pressable>
-            {todo.status === "open" && !todo.waiting ? (
+            {!done && !todo.waiting && !underDay ? (
               <Button
-                label={t("todo.begin")}
+                label={t(todo.status === "started" ? "todo.started" : "todo.begin")}
+                icon={todo.status === "started" ? "checkmark" : undefined}
+                accessibilityLabel={
+                  todo.status === "started"
+                    ? `${t("todo.beginRegret")}: ${todo.title}`
+                    : `${t("todo.begin")}: ${todo.title}`
+                }
                 size="sm"
-                variant="secondary"
+                variant={todo.status === "started" ? "ghost" : "secondary"}
                 fullWidth={false}
                 style={{ alignSelf: "center" }}
-                onPress={() => setStatus(todo, "started")}
+                onPress={() => {
+                  const begin = todo.status === "open";
+                  setStatus(rows, begin ? "started" : "open");
+                  if (begin) showToast(t("todo.beginUndo"));
+                }}
               />
             ) : null}
           </View>
@@ -179,8 +236,9 @@ export function TodoRows({
       })}
       {editing ? (
         <TodoSheet
-          key={editing.todo.id}
+          key={editing.together[0].id}
           todo={editing.todo}
+          together={editing.together}
           childOptions={children}
           visible={editing.visible}
           onClose={() => {

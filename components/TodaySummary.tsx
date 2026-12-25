@@ -1,53 +1,76 @@
-import type { AgendaEvent } from "@/components/calendar/DayAgenda";
-import { EMPTY_CALENDAR, useFamilyCalendar } from "@/hooks/queries/useFamilyCalendar";
-import { useWithPhoneEvents } from "@/hooks/queries/usePhoneCalendar";
-import { useWithWaiting } from "@/hooks/queries/useOutbox";
-import { useCalendarDays } from "@/hooks/useCalendarDays";
+import { EventPeople } from "@/components/calendar/EventPeople";
+import type { AgendaEvent, HandoverLine } from "@/components/calendar/DayAgenda";
+import { useDayActions } from "@/components/calendar/useDayActions";
+import { openTodos } from "@/components/TodoSwipe";
+import { TodoCard } from "@/components/todos/TodoCard";
+import { TodoRows } from "@/components/todos/TodoRows";
+import { useChildren } from "@/hooks/queries/useChildren";
+import { useTodos } from "@/hooks/queries/useTodos";
+import { useFamilyDays } from "@/hooks/useFamilyDays";
 import { useTheme } from "@/hooks/useTheme";
+import { isAllDay } from "@/lib/calendar/eventDays";
 import { PERSONAL_ID } from "@/lib/calendar/personal";
 import { formatLocalDateKey } from "@/lib/calendar/utils";
 import { getLocale, useLanguage } from "@/lib/i18n";
+import { todosForDay, todosTogether, type Todo } from "@/lib/todos";
 import { Ionicons } from "@expo/vector-icons";
 import React from "react";
-import { View } from "react-native";
+import { Pressable, View } from "react-native";
 import { AppText, Card } from "./ui";
 
 /** Today, tomorrow and then up to a week from today. */
 const DAYS_AHEAD = 7;
 
+type DayActions = Pick<ReturnType<typeof useDayActions>, "openDay" | "openEvent">;
+
 /**
  * “Today across the family” (DOP-117), what to prepare for tomorrow (DOP-184)
- * and the days after that. It shows what the calendar shows for those days.
+ * and the days after that. It shows what the calendar shows for those days, and
+ * each to-do on the day it has to be done.
  */
-export function TodaySummary({
-  userId,
-  children,
-}: {
-  userId: string | undefined;
-  /** Shown between today and tomorrow. */
-  children?: React.ReactNode;
-}) {
+export function TodaySummary({ userId }: { userId: string | undefined }) {
   const { t } = useLanguage();
+  const { sheets, ...actions } = useDayActions(userId);
+  const { data: children } = useChildren(userId);
+  const { todos, unavailable } = useTodos(userId);
   const today = new Date();
+  const dueOn = (date: Date) =>
+    todosForDay(todos, formatLocalDateKey(date), formatLocalDateKey(today));
   const days = Array.from(
     { length: DAYS_AHEAD },
     (_, index) => new Date(today.getFullYear(), today.getMonth(), today.getDate() + index),
   );
 
+  // The days are about the children: without any there is only the list.
+  if (children?.length === 0) return <TodoCard userId={userId} />;
+
   return (
     <>
-      <DaySummary title={t("home.today")} date={days[0]} userId={userId} />
-      {children}
-      <DaySummary title={t("date.tomorrow")} date={days[1]} userId={userId} tomorrow />
-      <ComingDays dates={days.slice(2)} userId={userId} />
+      <DaySummary
+        title={t("home.today")}
+        date={days[0]}
+        userId={userId}
+        actions={actions}
+        todos={dueOn(days[0])}
+        footer={
+          unavailable ? null : (
+            <AllTodos
+              count={todosTogether(todos.filter(({ status }) => status !== "done")).length}
+            />
+          )
+        }
+      />
+      <DaySummary
+        title={t("date.tomorrow")}
+        date={days[1]}
+        userId={userId}
+        actions={actions}
+        todos={dueOn(days[1])}
+      />
+      <ComingDays dates={days.slice(2)} userId={userId} actions={actions} dueOn={dueOn} />
+      {sheets}
     </>
   );
-}
-
-function useDays(userId: string | undefined, date: Date) {
-  const family = useFamilyCalendar(userId, undefined, date).data ?? EMPTY_CALENDAR;
-  const data = useWithPhoneEvents(useWithWaiting(family), userId, date);
-  return { children: data.children, ...useCalendarDays(data, userId, data.children, true) };
 }
 
 const longDate = (date: Date) =>
@@ -57,18 +80,20 @@ function DaySummary({
   title,
   date,
   userId,
-  tomorrow = false,
+  actions,
+  todos,
+  footer,
 }: {
   title: string;
   date: Date;
   userId: string | undefined;
-  /** Leaves out children with nothing on, to keep the card short. You always show. */
-  tomorrow?: boolean;
+  actions: DayActions;
+  todos: Todo[];
+  footer?: React.ReactNode;
 }) {
-  const { spacing } = useTheme();
-  const { t } = useLanguage();
+  const { colors, spacing } = useTheme();
   const { children, childColorMap, getEventsForDate, getCustodyText, getNotesForDate } =
-    useDays(userId, date);
+    useFamilyDays(userId, date);
   if (children.length === 0) return null;
 
   const events = getEventsForDate(date);
@@ -79,13 +104,13 @@ function DaySummary({
   ]
     .map((person) => ({
       ...person,
-      events: events.filter((event) => event.childId === person.id),
+      events: events.filter((event) =>
+        event.people.some(({ childId }) => childId === person.id),
+      ),
     }))
+    // Whoever has nothing on is left out, you too, to keep the card short.
     .filter(
-      (person) =>
-        !tomorrow ||
-        person.id === PERSONAL_ID ||
-        person.events.length + person.custody.length + person.handovers.length > 0,
+      ({ events, custody, handovers }) => events.length + custody.length + handovers.length > 0,
     );
 
   return (
@@ -99,9 +124,12 @@ function DaySummary({
         }}
       >
         <AppText variant="subhead">{title}</AppText>
-        <AppText variant="caption" tone="secondary">
-          {longDate(date)}
-        </AppText>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
+          <AppText variant="caption" tone="secondary">
+            {longDate(date)}
+          </AppText>
+          <ChangeDay date={date} onPress={actions.openDay} />
+        </View>
       </View>
 
       <Notes notes={notes} />
@@ -125,36 +153,75 @@ function DaySummary({
               <IconLine
                 key={line.key}
                 icon="home-outline"
-                text={line.changed ? t("calendar.handoverDay", { text: line.text }) : line.text}
+                text={line.text}
               />
             ))}
-            {person.handovers.map((handover) => (
-              <IconLine
-                key={handover.key}
-                icon="swap-horizontal"
-                text={`${handover.timeLabel} ${handover.text}`}
-              />
-            ))}
-            {person.events.length === 0 ? (
-              <AppText variant="footnote" tone="muted">
-                {t("home.nothingPlanned")}
-              </AppText>
-            ) : (
-              person.events.map((event) => <EventLine key={event.id} event={event} />)
-            )}
+            <DayInOrder
+              events={person.events}
+              handovers={person.handovers}
+              onOpenEvent={(event) => actions.openEvent(date, event)}
+            />
           </View>
         </View>
       ))}
+
+      {todos.length > 0 || footer ? (
+        <View
+          style={{
+            marginTop: spacing.sm,
+            paddingTop: spacing.sm,
+            borderTopWidth: 1,
+            borderTopColor: colors.line,
+          }}
+        >
+          <TodoRows todos={todos} underDay={formatLocalDateKey(date)} />
+          {footer}
+        </View>
+      ) : null}
     </Card>
   );
 }
 
-function ComingDays({ dates, userId }: { dates: Date[]; userId: string | undefined }) {
+/** The way to the whole list, with what is due later and what is done. */
+function AllTodos({ count }: { count: number }) {
+  const { colors, spacing } = useTheme();
+  const { t } = useLanguage();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={openTodos}
+      style={({ pressed }) => ({
+        flexDirection: "row",
+        alignItems: "center",
+        gap: spacing.sm,
+        minHeight: 40,
+        opacity: pressed ? 0.6 : 1,
+      })}
+    >
+      <AppText variant="footnote" weight="600" tone="primary" style={{ flex: 1 }}>
+        {count > 0 ? t("home.allTodos", { count: String(count) }) : t("todo.title")}
+      </AppText>
+      <Ionicons name="chevron-forward" size={16} color={colors.primary} />
+    </Pressable>
+  );
+}
+
+function ComingDays({
+  dates,
+  userId,
+  actions,
+  dueOn,
+}: {
+  dates: Date[];
+  userId: string | undefined;
+  actions: DayActions;
+  dueOn: (date: Date) => Todo[];
+}) {
   const { colors, spacing } = useTheme();
   const { t } = useLanguage();
   // The days can fall in two months, and each month is loaded on its own.
-  const first = useDays(userId, dates[0]);
-  const last = useDays(userId, dates[dates.length - 1]);
+  const first = useFamilyDays(userId, dates[0]);
+  const last = useFamilyDays(userId, dates[dates.length - 1]);
   const days = dates
     .map((date) => {
       const month = date.getMonth() === dates[0].getMonth() ? first : last;
@@ -166,11 +233,17 @@ function ComingDays({ dates, userId }: { dates: Date[]; userId: string | undefin
         // Who has the children is news on the day it changes.
         changes: custody.filter((line) => line.changed),
         handovers,
+        todos: dueOn(date),
       };
     })
     .filter(
       (day) =>
-        day.events.length + day.notes.length + day.changes.length + day.handovers.length > 0,
+        day.events.length +
+          day.notes.length +
+          day.changes.length +
+          day.handovers.length +
+          day.todos.length >
+        0,
     );
   if (days.length === 0) return null;
 
@@ -186,34 +259,94 @@ function ComingDays({ dates, userId }: { dates: Date[]; userId: string | undefin
             borderTopColor: colors.line,
           }}
         >
-          <AppText variant="callout" weight="600" style={{ textTransform: "capitalize" }}>
-            {day.date.toLocaleDateString(getLocale(), { weekday: "long" })}{" "}
-            <AppText variant="caption" tone="secondary" style={{ textTransform: "none" }}>
-              {day.date.toLocaleDateString(getLocale(), { day: "numeric", month: "long" })}
+          <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
+            <AppText
+              variant="callout"
+              weight="600"
+              style={{ flex: 1, textTransform: "capitalize" }}
+            >
+              {day.date.toLocaleDateString(getLocale(), { weekday: "long" })}{" "}
+              <AppText variant="caption" tone="secondary" style={{ textTransform: "none" }}>
+                {day.date.toLocaleDateString(getLocale(), { day: "numeric", month: "long" })}
+              </AppText>
             </AppText>
-          </AppText>
+            <ChangeDay date={day.date} onPress={actions.openDay} />
+          </View>
           <Notes notes={day.notes} />
           {day.changes.map((line) => (
             <IconLine
               key={line.key}
               icon="swap-horizontal"
-              text={t("calendar.handoverDay", { text: line.text })}
+              text={line.text}
             />
           ))}
-          {day.handovers.map((handover) => (
-            <IconLine
-              key={handover.key}
-              icon="swap-horizontal"
-              text={`${handover.timeLabel} ${handover.text}`}
-            />
-          ))}
-          {day.events.map((event) => (
-            <EventLine key={event.id} event={event} showName />
-          ))}
+          <DayInOrder
+            events={day.events}
+            handovers={day.handovers}
+            onOpenEvent={(event) => actions.openEvent(day.date, event)}
+            showName
+          />
+          <TodoRows todos={day.todos} underDay={formatLocalDateKey(day.date)} />
         </View>
       ))}
     </Card>
   );
+}
+
+/** Small on purpose: every day has one. The touch area is larger than the icon. */
+function ChangeDay({ date, onPress }: { date: Date; onPress: (date: Date) => void }) {
+  const { colors } = useTheme();
+  const { t } = useLanguage();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={t("home.changeDay", { date: longDate(date) })}
+      hitSlop={14}
+      onPress={() => onPress(date)}
+      style={({ pressed }) => ({ opacity: pressed ? 0.5 : 1 })}
+    >
+      <Ionicons name="create-outline" size={17} color={colors.primary} />
+    </Pressable>
+  );
+}
+
+/** Events and handovers by the clock, all-day events first, like the calendar. */
+function DayInOrder({
+  events,
+  handovers,
+  onOpenEvent,
+  showName,
+}: {
+  events: AgendaEvent[];
+  handovers: HandoverLine[];
+  onOpenEvent: (event: AgendaEvent) => void;
+  showName?: boolean;
+}) {
+  return [
+    ...events.map((event) => ({
+      sort: isAllDay(event) ? "" : event.startLabel,
+      node: (
+        <EventLine
+          key={event.id}
+          event={event}
+          onPress={() => onOpenEvent(event)}
+          showName={showName}
+        />
+      ),
+    })),
+    ...handovers.map((handover) => ({
+      sort: handover.timeLabel,
+      node: (
+        <IconLine
+          key={handover.key}
+          icon="swap-horizontal"
+          text={`${handover.timeLabel} ${handover.text}`}
+        />
+      ),
+    })),
+  ]
+    .sort((a, b) => a.sort.localeCompare(b.sort))
+    .map(({ node }) => node);
 }
 
 function Notes({ notes }: { notes: string[] }) {
@@ -248,9 +381,17 @@ function IconLine({ icon, text }: { icon: "home-outline" | "swap-horizontal"; te
   );
 }
 
-function EventLine({ event, showName = false }: { event: AgendaEvent; showName?: boolean }) {
+function EventLine({
+  event,
+  onPress,
+  showName = false,
+}: {
+  event: AgendaEvent;
+  onPress: () => void;
+  showName?: boolean;
+}) {
   const { t } = useLanguage();
-  const allDay = event.startLabel === "00:00" && event.endLabel === "23:59";
+  const showAll = showName && event.people.length > 1;
   const status = event.isWaiting
     ? t("offline.waitingShort")
     : event.isDeclined
@@ -260,23 +401,36 @@ function EventLine({ event, showName = false }: { event: AgendaEvent; showName?:
       : null;
 
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+    <Pressable
+      accessibilityRole="button"
+      onPress={onPress}
+      hitSlop={{ top: 2, bottom: 2 }}
+      style={({ pressed }) => ({
+        flexDirection: "row",
+        alignItems: showAll ? "flex-start" : "center",
+        gap: 6,
+        opacity: pressed ? 0.5 : 1,
+      })}
+    >
       <AppText variant="footnote" tone="secondary">
-        {allDay ? t("calendar.allDay") : `${event.startLabel}–${event.endLabel}`}
+        {isAllDay(event) ? t("calendar.allDay") : `${event.startLabel}–${event.endLabel}`}
       </AppText>
-      <AppText
-        variant="footnote"
-        numberOfLines={1}
-        style={[{ flex: 1 }, event.isDeclined && { textDecorationLine: "line-through" }]}
-      >
-        {event.title}
-      </AppText>
+      <View style={{ flex: 1 }}>
+        <AppText
+          variant="footnote"
+          numberOfLines={1}
+          style={event.isDeclined ? { textDecorationLine: "line-through" } : undefined}
+        >
+          {event.title}
+        </AppText>
+        {showAll ? <EventPeople people={event.people} /> : null}
+      </View>
       {status ? (
         <AppText variant="caption" tone={event.isDeclined ? "danger" : "muted"}>
           {status}
         </AppText>
       ) : null}
-      {showName ? (
+      {showName && !showAll ? (
         <>
           <Dot color={event.childColor} />
           <AppText variant="caption" tone="secondary" numberOfLines={1} style={{ maxWidth: 90 }}>
@@ -284,6 +438,6 @@ function EventLine({ event, showName = false }: { event: AgendaEvent; showName?:
           </AppText>
         </>
       ) : null}
-    </View>
+    </Pressable>
   );
 }

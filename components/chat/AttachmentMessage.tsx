@@ -18,9 +18,12 @@ export function AttachmentMessage({
   message,
   mine,
   onBubbleColor,
+  onLongPress,
 }: {
   message: Message;
   mine: boolean;
+  /** A picture or file takes the touch from the bubble it lies in. */
+  onLongPress?: () => void;
   /** Text colour on your own bubble when the chat has a theme (DOP-137). */
   onBubbleColor?: string;
 }) {
@@ -61,6 +64,7 @@ export function AttachmentMessage({
         color={mine ? (onBubbleColor ?? colors.onPrimary) : colors.primary}
         textColor={mine ? (onBubbleColor ?? colors.onPrimary) : colors.ink}
         hasText={!!message.content}
+        onLongPress={onLongPress}
       />
     );
   }
@@ -86,7 +90,8 @@ export function AttachmentMessage({
           accessibilityLabel={t("chat.openImage", { name })}
           accessibilityHint={t("chat.openImageHint")}
           onPress={() => signedUrl && setViewerUrl(signedUrl)}
-          disabled={!signedUrl}
+          delayLongPress={280}
+          onLongPress={onLongPress}
           style={{ marginBottom: message.content ? spacing.sm : 0 }}
         >
           {signedUrl ? (
@@ -122,6 +127,7 @@ export function AttachmentMessage({
         <ImageViewer
           url={viewerUrl}
           name={name}
+          type={message.attachment_type}
           onClose={() => setViewerUrl(null)}
         />
       </>
@@ -133,7 +139,8 @@ export function AttachmentMessage({
       accessibilityRole="button"
       accessibilityLabel={t("chat.openFile", { name })}
       onPress={openFile}
-      disabled={!signedUrl}
+      delayLongPress={280}
+      onLongPress={onLongPress}
       style={{
         flexDirection: "row",
         alignItems: "center",
@@ -174,12 +181,14 @@ function VoicePlayer({
   color,
   textColor,
   hasText,
+  onLongPress,
 }: {
   url: string | null;
   failed: boolean;
   color: string;
   textColor: string;
   hasText: boolean;
+  onLongPress?: () => void;
 }) {
   const { t } = useLanguage();
   const { spacing } = useTheme();
@@ -204,7 +213,8 @@ function VoicePlayer({
       accessibilityRole="button"
       accessibilityLabel={status.playing ? t("chat.pauseVoice") : t("chat.playVoice")}
       onPress={toggle}
-      disabled={!ready}
+      delayLongPress={280}
+      onLongPress={onLongPress}
       style={{
         flexDirection: "row",
         alignItems: "center",

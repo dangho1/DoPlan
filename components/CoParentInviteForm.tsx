@@ -1,5 +1,7 @@
+import { isNotInstalled } from "@/hooks/queries/useExpenses";
 import { useTheme } from "@/hooks/useTheme";
 import {
+  type InviteRole,
   useCoParentSuggestions,
   type CoParentSuggestion,
   useChildGuardianInvites,
@@ -12,7 +14,7 @@ import { Pressable, View } from "react-native";
 import { useLanguage } from "@/lib/i18n";
 import { looksLikeEmail, searchProfiles } from "@/lib/profileSearch";
 import type { UserSearchResult } from "@/lib/types";
-import { AppText, Avatar, Button, Field } from "./ui";
+import { AppText, Avatar, Button, Field, Segmented } from "./ui";
 
 /**
  * Tappable list of people who are obvious co-parent invites: guardians of
@@ -35,8 +37,9 @@ export function CoParentInviteForm({
   const { colors, spacing, radius } = useTheme();
   const { data: suggestions = [] } = useCoParentSuggestions(userId);
   const { data: pending = [] } = useChildGuardianInvites(childId);
-  const inviteByEmail = useInviteChildGuardian(childId, moreChildIds);
-  const inviteById = useInviteChildGuardianById(childId, moreChildIds);
+  const [role, setRole] = useState<InviteRole>("guardian");
+  const inviteByEmail = useInviteChildGuardian(childId, moreChildIds, role);
+  const inviteById = useInviteChildGuardianById(childId, moreChildIds, role);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -78,8 +81,10 @@ export function CoParentInviteForm({
       } else {
         setError(t("childSettings.inviteFailed"));
       }
-    } catch {
-      setError(t("childSettings.inviteFailed"));
+    } catch (failure) {
+      setError(
+        t(isNotInstalled(failure) ? "changes.notReady" : "childSettings.inviteFailed"),
+      );
     } finally {
       setBusy(false);
     }
@@ -123,8 +128,19 @@ export function CoParentInviteForm({
   }, [matches, query, suggestions]);
   return (
     <View style={{ gap: spacing.sm }}>
+      <Segmented
+        value={role}
+        onChange={(next) => {
+          setRole(next);
+          setError(null);
+        }}
+        options={[
+          { value: "guardian", label: t("invite.asGuardian") },
+          { value: "child", label: t("invite.asChild") },
+        ]}
+      />
       <AppText variant="footnote" tone="secondary">
-        {t("childSettings.inviteHint")}
+        {t(role === "child" ? "invite.childHint" : "childSettings.inviteHint")}
       </AppText>
       <Field
         label={t("home.inviteField")}

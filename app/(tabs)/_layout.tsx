@@ -7,6 +7,8 @@ import { useOutboxSync } from "@/hooks/queries/useOutbox";
 import { usePrepareOffline } from "@/hooks/usePrepareOffline";
 import { useCalendarRealtime } from "@/hooks/useCalendarRealtime";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { usePackingReminders } from "@/hooks/usePackingReminders";
+import { useSwishQuestion } from "@/hooks/useSwishQuestion";
 import { useTodoReminders } from "@/hooks/useTodoReminders";
 import { useTheme } from "@/hooks/useTheme";
 import { useLanguage } from "@/lib/i18n";
@@ -22,6 +24,8 @@ export default function TabLayout() {
   useOutboxSync(user?.id);
   usePrepareOffline(user?.id);
   useTodoReminders(user?.id);
+  usePackingReminders(user?.id);
+  useSwishQuestion(user?.id);
   const { data: children = [] } = useChildren(user?.id);
   const { data: conversations = [] } = useConversations(user?.id);
   const unread = conversations.reduce((sum, chat) => sum + (chat.unread_count ?? 0), 0);
@@ -65,6 +69,24 @@ export default function TabLayout() {
         }}
       />
       <Tabs.Screen
+        name="combined-calendar"
+        options={{
+          title: t("tab.calendar"),
+          tabBarBadge: toAnswer > 0 ? toAnswer : undefined,
+          tabBarBadgeStyle: { backgroundColor: colors.danger, color: "#FFFFFF" },
+          tabBarAccessibilityLabel:
+            toAnswer > 0
+              ? `${t("tab.calendar")}, ${t(
+                  toAnswer === 1 ? "calendar.oneToAnswer" : "calendar.manyToAnswer",
+                  { count: String(toAnswer) },
+                )}`
+              : undefined,
+          tabBarIcon: ({ color, focused }) => (
+            <TabBarIcon name={focused ? "calendar" : "calendar-outline"} color={color} size={24} />
+          ),
+        }}
+      />
+      <Tabs.Screen
         name="friends"
         options={{
           title: t("tab.messages"),
@@ -80,24 +102,6 @@ export default function TabLayout() {
               color={color}
               size={24}
             />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="combined-calendar"
-        options={{
-          title: t("tab.calendar"),
-          tabBarBadge: toAnswer > 0 ? toAnswer : undefined,
-          tabBarBadgeStyle: { backgroundColor: colors.danger, color: "#FFFFFF" },
-          tabBarAccessibilityLabel:
-            toAnswer > 0
-              ? `${t("tab.calendar")}, ${t(
-                  toAnswer === 1 ? "calendar.oneToAnswer" : "calendar.manyToAnswer",
-                  { count: String(toAnswer) },
-                )}`
-              : undefined,
-          tabBarIcon: ({ color, focused }) => (
-            <TabBarIcon name={focused ? "calendar" : "calendar-outline"} color={color} size={24} />
           ),
         }}
       />

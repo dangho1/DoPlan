@@ -2,10 +2,9 @@ import CombinedCalendar from "@/components/calendar/CombinedCalendar";
 import { useLocalSearchParams, useRouter } from "expo-router";
 
 export default function ChildCalendarScreen() {
-  const { childId, date, open } = useLocalSearchParams<{
+  const { childId, date } = useLocalSearchParams<{
     childId?: string;
     date?: string;
-    open?: "custody";
   }>();
   const router = useRouter();
 
@@ -13,7 +12,6 @@ export default function ChildCalendarScreen() {
     <CombinedCalendar
       childId={childId}
       date={date}
-      openOnLoad={open}
       onBack={() => router.back()}
     />
   );

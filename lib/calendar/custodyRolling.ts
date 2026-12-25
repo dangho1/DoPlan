@@ -1,17 +1,7 @@
+import { MAX_TURN_DAYS, type RollingPlan } from "./rollingPlan";
 import { parseLocalDateInput } from "./utils";
 
-export type RollingTurn = { guardianId: string; days: number };
-
-/** Turns that follow each other from a start date and then begin again. */
-export type RollingPlan = {
-  /** "weeks" is every other week: two turns of seven days. */
-  kind: "weeks" | "days";
-  /** YYYY-MM-DD, the first day of the first turn. */
-  start: string;
-  turns: RollingTurn[];
-};
-
-export const MAX_TURN_DAYS = 14;
+export { MAX_TURN_DAYS, type RollingPlan };
 
 export const getCycleLength = (plan: RollingPlan) =>
   plan.turns.reduce((sum, turn) => sum + turn.days, 0);

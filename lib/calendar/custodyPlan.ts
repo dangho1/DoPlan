@@ -1,4 +1,6 @@
 import type { CustodyDraft, WeekPattern } from "./types";
+import { readHandover, type HandoverRule } from "./handover";
+import { plainRolling, readRolling, type RollingPlan, type SavedRolling } from "./rollingPlan";
 import { getWeekPatternForDate } from "./utils";
 
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
@@ -25,6 +27,65 @@ export const hasOnlyWholeDays = (drafts: CustodyDrafts) =>
       return range.start === WHOLE_DAY.start && range.end === WHOLE_DAY.end;
     }),
   );
+
+/** The rule in a proposal or saved schedule; everyone in it has the same. */
+export const getDraftsHandover = (drafts: CustodyDrafts): HandoverRule | null =>
+  activeDrafts(drafts).flatMap(([, draft]) => readHandover(draft.dayTimeRanges.handover) ?? [])[0] ??
+  null;
+
+export const getDraftsRolling = (drafts: CustodyDrafts): SavedRolling | null =>
+  activeDrafts(drafts).flatMap(([, draft]) => readRolling(draft.dayTimeRanges.rolling) ?? [])[0] ??
+  null;
+
+/**
+ * A rolling schedule as a proposal. `current` is what applies now, by days and
+ * by turns, and keeps applying until the new one starts.
+ */
+export function rollingToDrafts(
+  plan: RollingPlan,
+  guardianIds: readonly string[],
+  current: CustodyDrafts,
+  currentRolling: SavedRolling | null,
+  today: string,
+): CustodyDrafts {
+  const nothingBefore = currentRolling ? currentRolling.nothingBefore : isEmptyCustodyPlan(current);
+  // One that never began is not what applied before.
+  const previous =
+    currentRolling && currentRolling.start > today
+      ? currentRolling.previous
+      : (plainRolling(currentRolling) ?? undefined);
+  const rolling: SavedRolling = {
+    ...plan,
+    ...(previous ? { previous } : {}),
+    ...(nothingBefore ? { nothingBefore: true as const } : {}),
+  };
+  const days: CustodyDrafts = isEmptyCustodyPlan(current)
+    ? planToDrafts(
+        { kind: "weekdays", owners: ALL_DAYS.map(() => plan.turns[0].guardianId) },
+        guardianIds,
+      )
+    : current;
+  return Object.fromEntries(
+    Object.entries(days).map(([id, draft]) => [
+      id,
+      draft.days.length > 0
+        ? { ...draft, dayTimeRanges: { ...draft.dayTimeRanges, rolling } }
+        : draft,
+    ]),
+  );
+}
+
+/** Own times say when each handover is, so a rule only goes with whole days. */
+export const withHandover = (drafts: CustodyDrafts, rule: HandoverRule): CustodyDrafts => {
+  const wholeDays = hasOnlyWholeDays(drafts) || getDraftsRolling(drafts) !== null;
+  const saved = wholeDays ? readHandover({ ...rule, note: rule.note.trim() }) : null;
+  return Object.fromEntries(
+    Object.entries(drafts).map(([id, draft]) => {
+      const { handover: _old, ...days } = draft.dayTimeRanges;
+      return [id, { ...draft, dayTimeRanges: saved && draft.days.length > 0 ? { ...days, handover: saved } : days }];
+    }),
+  );
+};
 
 /** The simple plan these drafts amount to, or null when they say more than one can. */
 export function readSimplePlan(drafts: CustodyDrafts): SimpleCustodyPlan | null {

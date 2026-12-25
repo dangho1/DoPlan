@@ -1,6 +1,10 @@
 import { WaitingRows } from "@/components/WaitingRows";
 import { ActivityDecision } from "@/components/calendar/ActivityDecision";
+import { WhoToChange } from "@/components/calendar/EventPeople";
+import { useFamilyCalendar } from "@/hooks/queries/useFamilyCalendar";
+import { groupSentTogether, seriesKey } from "@/lib/sentTogether";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { useIsKid } from "@/hooks/queries/useKids";
 import { useTheme } from "@/hooks/useTheme";
 import {
   useActivities,
@@ -98,8 +102,27 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
     refetch: refetchActivities,
   } = useActivities(resolvedChildId);
   const saveActivity = useSaveActivity(resolvedChildId);
-  const deleteActivity = useDeleteActivity(resolvedChildId);
-  const toggleActivity = useToggleActivity(resolvedChildId);
+  const deleteActivity = useDeleteActivity();
+  const toggleActivity = useToggleActivity();
+
+  // The same activity for other children, when it was added for several.
+  const [today] = useState(() => new Date());
+  const { data: family } = useFamilyCalendar(userId, undefined, today);
+  const getPeople = (activity: RecurringActivity) => {
+    const together =
+      groupSentTogether(family?.recurringActivities ?? [], seriesKey).find((rows) =>
+        rows.some(({ id }) => id === activity.id),
+      ) ?? [];
+    return together.length < 2
+      ? [{ rowId: activity.id, childId: resolvedChildId, name: resolvedChildName }]
+      : together.map((row) => ({
+          rowId: row.id,
+          childId: row.child_id,
+          name: family?.children.find(({ id }) => id === row.child_id)?.name.trim() ?? "",
+        }));
+  };
+  /** Rows this change is not for. */
+  const [leftOut, setLeftOut] = useState<string[]>([]);
 
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<RecurringActivity | null>(null);
@@ -130,8 +153,12 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
   const [search, setSearch] = useState("");
   const [showMore, setShowMore] = useState(false);
 
+  const chosen = editing
+    ? getPeople(editing).filter(({ rowId }) => !leftOut.includes(rowId))
+    : [{ rowId: undefined, childId: resolvedChildId, name: resolvedChildName }];
+
   const { data: exceptions = [] } = useActivityExceptions(editing?.id);
-  const clearExceptions = useClearActivityExceptions(resolvedChildId);
+  const clearExceptions = useClearActivityExceptions();
 
   const resetForm = () => {
     setActivityName("");
@@ -148,10 +175,12 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
     setReminderDirty(false);
     editingIdRef.current = null;
     setEditing(null);
+    setLeftOut([]);
     setError(null);
     setShowMore(false);
   };
 
+  const isKid = useIsKid(resolvedChildId);
   const openAdd = () => {
     resetForm();
     setOpen(true);
@@ -159,6 +188,7 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
 
   const openEdit = (activity: RecurringActivity) => {
     setEditing(activity);
+    setLeftOut([]);
     editingIdRef.current = activity.id;
     setActivityName(activity.activity_name);
     setActivityType(activity.activity_type || "");
@@ -221,14 +251,15 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
             : schedule),
           start_time: `${startTime}:00`,
           end_time: `${endTime}:00`,
-          color: selectedColor,
+          // Each child keeps its own colour unless another one was picked.
+          ...(editing && selectedColor === editing.color ? {} : { color: selectedColor }),
           is_active: true,
         },
         userId,
-        editingId: editing?.id,
+        editingIds: editing ? chosen.map(({ rowId }) => rowId!) : undefined,
       },
       {
-        onSuccess: (savedId) => {
+        onSuccess: async (savedIds) => {
           const applyReminder = reminderDirty;
           const minutes = reminderMinutes;
           const time = startTime;
@@ -240,12 +271,12 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
           // Make the reminder choice stick after creation, and re-arm the
           // local notification for the next occurrence (DOP-163). Reminders
           // are stored per user, so the other guardian can set their own.
-          if (savedId && applyReminder) {
-            void scheduleActivityAlert({
-              activityId: savedId,
+          for (const activityId of applyReminder ? savedIds : []) {
+            await scheduleActivityAlert({
+              activityId,
               title,
               startTimeISO: nextOccurrence(schedule, () => time)?.toISOString() ?? new Date().toISOString(),
-              childName: resolvedChildName,
+              childName: chosen.find(({ rowId }) => rowId === activityId)?.name ?? resolvedChildName,
               minutesBefore: minutes,
             });
           }
@@ -273,11 +304,21 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
     // Warn about double-bookings before writing (DOP-111, DOP-194): any other
     // activity or one-off event for this child at an overlapping time.
     if (resolvedChildId) {
-      const clashes = await fetchClashes(
-        resolvedChildId,
-        { kind: "series", schedule, startTime, endTime },
-        { seriesId: editing?.id },
-      );
+      const clashes = (
+        await Promise.all(
+          chosen.map(async ({ childId: id, rowId, name }) =>
+            (
+              await fetchClashes(
+                id,
+                { kind: "series", schedule, startTime, endTime },
+                { seriesId: rowId },
+              )
+            ).map((clash) =>
+              chosen.length > 1 ? { ...clash, name: `${name}: ${clash.name}` } : clash,
+            ),
+          ),
+        )
+      ).flat();
       if (!(await confirmClashes(clashes, t("activities.saveAnyway")))) return;
     }
 
@@ -285,12 +326,24 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
   };
 
   const confirmDelete = (activity: RecurringActivity) => {
+    const people = getPeople(activity);
     Alert.alert(t("activities.deleteTitle"), t("activities.deleteBody", { name: activity.activity_name }), [
       { text: t("common.cancel"), style: "cancel" },
+      ...(people.length > 1
+        ? [
+            {
+              text: t("activities.deleteForOne", { name: resolvedChildName }),
+              onPress: () => deleteActivity.mutate([activity.id]),
+            },
+          ]
+        : []),
       {
-        text: t("common.delete"),
-        style: "destructive",
-        onPress: () => deleteActivity.mutate(activity.id),
+        text:
+          people.length > 1
+            ? t("activities.deleteForAll", { names: people.map(({ name }) => name).join(", ") })
+            : t("common.delete"),
+        style: "destructive" as const,
+        onPress: () => deleteActivity.mutate(people.map(({ rowId }) => rowId)),
       },
     ]);
   };
@@ -320,7 +373,11 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
         subtitle={resolvedChildName || undefined}
         showBack
         onBack={handleBack}
-        right={<IconButton icon="add" label={t("activities.add")} onPress={openAdd} filled />}
+        right={
+          isKid ? undefined : (
+            <IconButton icon="add" label={t("activities.add")} onPress={openAdd} filled />
+          )
+        }
       />
 
       {isLoading ? (
@@ -366,8 +423,8 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
               icon="repeat-outline"
               title={t("activities.emptyTitle")}
               message={t("activities.emptyMessage")}
-              actionLabel={t("activities.emptyAction")}
-              onAction={openAdd}
+              actionLabel={isKid ? undefined : t("activities.emptyAction")}
+              onAction={isKid ? undefined : openAdd}
             />
           ) : visibleActivities.length === 0 ? (
             <EmptyState
@@ -400,6 +457,7 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
                       decidedBy={activity.decided_by}
                       decidedAt={activity.decided_at}
                       currentUserId={userId}
+                      canDecide={!isKid}
                     />
                   </View>
                   <View style={{ flexDirection: "row", alignItems: "flex-start", gap: spacing.md }}>
@@ -423,30 +481,36 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
                           : daysLabel(activity.days_of_week) + (activity.recurrence === "biweekly" ? " · " + t("calendar.biweekly") : "")}
                       </AppText>
                     </View>
-                    <IconButton
-                      icon={activity.is_active ? "pause-circle-outline" : "play-circle-outline"}
-                      label={activity.is_active ? t("activities.pause") : t("activities.resume")}
-                      onPress={() =>
-                        toggleActivity.mutate({
-                          activityId: activity.id,
-                          isActive: activity.is_active ?? true,
-                        })
-                      }
-                      size={20}
-                    />
-                    <IconButton
-                      icon="pencil"
-                      label={t("activities.edit", { name: activity.activity_name })}
-                      onPress={() => openEdit(activity)}
-                      size={18}
-                    />
-                    <IconButton
-                      icon="trash-outline"
-                      label={t("activities.delete", { name: activity.activity_name })}
-                      onPress={() => confirmDelete(activity)}
-                      size={18}
-                      tint={colors.danger}
-                    />
+                    {/* A child can take back what they suggested until it is approved. */}
+                    {!isKid ||
+                    (activity.user_id === userId && activity.approval_status !== "approved") ? (
+                      <>
+                        <IconButton
+                          icon={activity.is_active ? "pause-circle-outline" : "play-circle-outline"}
+                          label={activity.is_active ? t("activities.pause") : t("activities.resume")}
+                          onPress={() =>
+                            toggleActivity.mutate({
+                              activityId: activity.id,
+                              isActive: activity.is_active ?? true,
+                            })
+                          }
+                          size={20}
+                        />
+                        <IconButton
+                          icon="pencil"
+                          label={t("activities.edit", { name: activity.activity_name })}
+                          onPress={() => openEdit(activity)}
+                          size={18}
+                        />
+                        <IconButton
+                          icon="trash-outline"
+                          label={t("activities.delete", { name: activity.activity_name })}
+                          onPress={() => confirmDelete(activity)}
+                          size={18}
+                          tint={colors.danger}
+                        />
+                      </>
+                    ) : null}
                   </View>
 
                   <View
@@ -513,6 +577,9 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
           />
         }
       >
+        {editing ? (
+          <WhoToChange people={getPeople(editing)} leftOut={leftOut} onChange={setLeftOut} />
+        ) : null}
         {editing && exceptions.length > 0 ? (
           <View
             style={{
@@ -534,7 +601,7 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
               variant="ghost"
               loading={clearExceptions.isPending}
               onPress={() =>
-                clearExceptions.mutate(editing.id, {
+                clearExceptions.mutate(chosen.map(({ rowId }) => rowId!), {
                   onError: () =>
                     Alert.alert(t("activities.resetFailed"), t("common.tryAgain")),
                 })

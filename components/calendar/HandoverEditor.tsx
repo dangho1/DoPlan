@@ -1,15 +1,17 @@
 import React, { useState } from "react";
 import { Pressable, View } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
 import { AppText, Button, Field, TimeField } from "@/components/ui";
 import { useTheme } from "@/hooks/useTheme";
 import {
   isMoreHandover,
   MAIN_HANDOVERS,
   MORE_HANDOVERS,
+  type HandoverKind,
   type HandoverOption,
   type HandoverRule,
 } from "@/lib/calendar/handover";
-import { useLanguage } from "@/lib/i18n";
+import { translate, useLanguage, type TranslationKey } from "@/lib/i18n";
 
 type Person = { name: string; color: string };
 
@@ -23,7 +25,43 @@ interface HandoverEditorProps {
   withNote?: boolean;
   /** The time in the rule comes from the form around this, and is chosen there. */
   timeGiven?: boolean;
+  /** One row with the choice, which opens the rest. */
+  folds?: boolean;
 }
+
+const LABELS: Record<HandoverOption, TranslationKey> = {
+  schoolStart: "custody.handoverSchoolStart",
+  schoolEnd: "custody.handoverSchoolEnd",
+  custom: "custody.handoverAtTime",
+  afterCare: "custody.handoverAfterCare",
+  activity: "custody.handoverActivity",
+  broughtHome: "custody.handoverBroughtHome",
+  collectedHome: "custody.handoverCollectedHome",
+};
+
+/** The choice in words. A change with times of its own hands over when it starts. */
+export const getHandoverLabel = (rule: HandoverRule, allDay: boolean, startTime: string) =>
+  rule.kind === "none"
+    ? ""
+    : translate(LABELS[rule.kind], { time: allDay ? rule.time : startTime });
+
+/** The saved rule in words, with the guardians' own note. */
+export const getHandoverSummary = (rule: HandoverRule) =>
+  [
+    getHandoverLabel(rule, true, ""),
+    rule.note.trim() ? `“${rule.note.trim()}”` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+/** The same, with what the form says about handing back after whole days. */
+export const getHandoverText = (rule: HandoverRule, allDay: boolean, startTime: string) =>
+  [
+    `${getHandoverLabel(rule, allDay, startTime)}.`,
+    allDay ? translate("custody.handoverBack") : null,
+  ]
+    .filter(Boolean)
+    .join(" ");
 
 /** What moves the responsibility, and what that means if the child gets sick at school. */
 export function HandoverEditor({
@@ -33,14 +71,17 @@ export function HandoverEditor({
   to,
   withNote = true,
   timeGiven = false,
+  folds = false,
 }: HandoverEditorProps) {
   const { colors, radius, spacing } = useTheme();
   const { t } = useLanguage();
   const [moreOpen, setMoreOpen] = useState(false);
+  const [open, setOpen] = useState(!folds);
   // A choice from the longer list stays in sight.
   const showMore = moreOpen || isMoreHandover(rule.kind);
 
-  const texts: Record<HandoverOption, { label: string; hint: string; after: string }> = {
+  const texts: Record<HandoverKind, { label: string; hint: string; after: string }> = {
+    none: { label: t("custody.handoverNone"), hint: t("custody.handoverNoneHint"), after: "" },
     schoolStart: {
       label: t("custody.handoverSchoolStart"),
       hint: t("custody.handoverSchoolStartHint"),
@@ -80,14 +121,18 @@ export function HandoverEditor({
     },
   };
 
-  const renderOption = (kind: HandoverOption) => {
+  const renderOption = (kind: HandoverKind) => {
     const selected = kind === rule.kind;
     return (
       <Pressable
         key={kind}
         accessibilityRole="radio"
         accessibilityState={{ selected }}
-        onPress={() => onChange({ ...rule, kind })}
+        onPress={() => {
+          onChange({ ...rule, kind });
+          // Nothing more to fill in.
+          if (folds && kind === "none") setOpen(false);
+        }}
         style={({ pressed }) => ({
           paddingHorizontal: spacing.lg,
           paddingVertical: spacing.md,
@@ -132,16 +177,46 @@ export function HandoverEditor({
     </View>
   );
 
+  const summary = getHandoverSummary(rule) || t("custody.handoverNone");
+  const row = folds ? (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${t("calendar.handover")}: ${summary}`}
+      accessibilityState={{ expanded: open }}
+      onPress={() => setOpen((shown) => !shown)}
+      style={({ pressed }) => ({
+        flexDirection: "row",
+        alignItems: "center",
+        gap: spacing.md,
+        paddingHorizontal: spacing.lg,
+        paddingVertical: spacing.md,
+        borderRadius: radius.md,
+        borderWidth: 1,
+        borderColor: colors.line,
+        backgroundColor: colors.surface,
+        opacity: pressed ? 0.75 : 1,
+      })}
+    >
+      <View style={{ flex: 1 }}>
+        <AppText variant="callout" weight="600">
+          {t("calendar.handover")}
+        </AppText>
+        <AppText variant="footnote" tone="secondary" numberOfLines={2}>
+          {summary}
+        </AppText>
+      </View>
+      <Ionicons name={open ? "chevron-up" : "chevron-down"} size={20} color={colors.ink} />
+    </Pressable>
+  ) : null;
+  if (!open) return row;
+
   return (
     <View style={{ gap: spacing.sm }}>
+      {row}
       <AppText variant="subhead" accessibilityRole="header">
         {t("custody.handoverQuestion")}
       </AppText>
-      {rule.kind === "none" ? (
-        <AppText variant="footnote" tone="secondary">
-          {t("custody.handoverUnset")}
-        </AppText>
-      ) : null}
+      {renderOption("none")}
       {MAIN_HANDOVERS.map(renderOption)}
       {showMore ? MORE_HANDOVERS.map(renderOption) : null}
       {isMoreHandover(rule.kind) ? null : (
@@ -152,7 +227,7 @@ export function HandoverEditor({
           variant="ghost"
           size="sm"
           fullWidth={false}
-          onPress={() => setMoreOpen((open) => !open)}
+          onPress={() => setMoreOpen((shown) => !shown)}
         />
       )}
 

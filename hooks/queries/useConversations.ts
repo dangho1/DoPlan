@@ -1,4 +1,5 @@
 import { readDepartures } from '@/lib/chat/departures'
+import { findMainChat } from '@/lib/chat/mainChat'
 import { supabase } from '@/lib/supabase'
 import type { ConversationDetails, ConversationWithDetails } from '@/lib/types'
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -39,6 +40,22 @@ export function useConversations(userId: string | undefined) {
           !clearedById.get(conversation.id) ||
           !!overviewById.get(conversation.id)?.last_message_time,
       )
+
+      // A last message without text is a picture or file, or was deleted.
+      const wordlessIds = (overview ?? [])
+        .filter((row) => row.last_message_id && !row.last_message?.trim())
+        .map((row) => row.last_message_id)
+      const deletedIds = new Set<string>()
+      if (wordlessIds.length > 0) {
+        const { data: wordless, error: wordlessError } = await supabase
+          .from('messages')
+          .select('*')
+          .in('id', wordlessIds)
+        if (wordlessError) throw wordlessError
+        for (const message of wordless ?? []) {
+          if (message.deleted_at) deletedIds.add(message.id)
+        }
+      }
 
       const otherParticipantIds = Array.from(
         new Set(
@@ -90,6 +107,7 @@ export function useConversations(userId: string | undefined) {
           created_at: conversation.created_at,
           last_message_id: summary?.last_message_id ?? null,
           last_message: summary?.last_message ?? null,
+          last_message_deleted: !!summary && deletedIds.has(summary.last_message_id),
           last_message_sender_id: summary?.last_message_sender_id ?? null,
           last_message_time: summary?.last_message_time ?? null,
           last_message_read: summary?.last_message_read ?? null,
@@ -172,6 +190,37 @@ export function useCreateConversation(userId: string | undefined) {
       })
 
       if (error) throw error
+      return data as string
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['conversations', userId] })
+    },
+  })
+}
+
+/**
+ * The id of the main chat with a friend, started if there is none. Asks the
+ * database first, so that both people end up in the same chat.
+ */
+export function useOpenMainChat(userId: string | undefined) {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: async (friendId: string) => {
+      const { data: chats, error } = await supabase
+        .from('conversations')
+        .select('id, title, participant_ids, created_at')
+        .contains('participant_ids', [userId!, friendId])
+      if (error) throw error
+
+      const existing = findMainChat(chats ?? [], userId!, friendId)
+      if (existing) return existing.id
+
+      const { data, error: createError } = await supabase.rpc('create_conversation', {
+        p_created_by: userId!,
+        p_participant_ids: [userId!, friendId],
+      })
+      if (createError) throw createError
       return data as string
     },
     onSuccess: () => {

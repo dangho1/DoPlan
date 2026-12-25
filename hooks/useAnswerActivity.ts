@@ -1,5 +1,5 @@
-import { useApproveActivity } from "@/hooks/queries/useActivities";
-import { confirmClashes, fetchClashesForActivity } from "@/lib/calendar/clashesApi";
+import { fetchPendingTogether, useApproveActivity } from "@/hooks/queries/useActivities";
+import { confirmClashes, fetchClashesForActivities } from "@/lib/calendar/clashesApi";
 import { useLanguage } from "@/lib/i18n";
 import { Alert } from "react-native";
 
@@ -13,11 +13,12 @@ export function useAnswerActivity() {
     table: "calendar_events" | "recurring_activities",
     decision: "approved" | "declined",
   ) => {
-    if (
-      decision === "approved" &&
-      !(await confirmClashes(await fetchClashesForActivity(table, id), t("activities.approveAnyway")))
-    ) {
-      return;
+    if (decision === "approved") {
+      const clashes = await fetchPendingTogether(table, id)
+        .then((ids) => fetchClashesForActivities(table, ids))
+        // Failing to look is no reason not to answer; saving tells if it is offline.
+        .catch(() => []);
+      if (!(await confirmClashes(clashes, t("activities.approveAnyway")))) return;
     }
     approve.mutate(
       { id, table, decision },

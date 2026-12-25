@@ -33,9 +33,9 @@ export function RestOfTimePrompt({ userId }: { userId: string | undefined }) {
   if (!userId || !guardians || !schedules || !proposals || !asked) return null;
 
   const waiting = children.flatMap((child) => {
-    const both = guardians[child.id] ?? [];
+    const both = (guardians[child.id] ?? []).filter(({ isKid }) => !isKid);
     const other = both.find((guardian) => guardian.userId !== userId);
-    if (both.length !== 2 || !other || asked.includes(child.id)) return [];
+    if (both.length !== 2 || !both.some((guardian) => guardian.userId === userId) || !other || asked.includes(child.id)) return [];
     if (proposals.some((proposal) => proposal.child_id === child.id)) return [];
     const drafts = scheduleDrafts(
       schedules.filter((row) => row.child_id === child.id),

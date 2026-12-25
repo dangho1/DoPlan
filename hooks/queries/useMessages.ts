@@ -1,8 +1,10 @@
 import { supabase } from '@/lib/supabase'
 import { track } from '@/lib/analytics'
 import type { Message } from '@/lib/types'
+import { isNotInstalled } from '@/hooks/queries/useExpenses'
 import { newId } from '@/lib/outbox'
 import { saveOrQueue } from '@/lib/outboxStore'
+import { afterDeleting } from '@/lib/chat/deletedMessage'
 import { applyReaction } from '@/lib/chat/reactions'
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
@@ -223,6 +225,10 @@ export function useSendMessage(
         updated_at: null,
         reactions: {},
         reply_to_id: outgoing.replyToId ?? null,
+        payment_id: null,
+        deleted_at: null,
+        pinned_at: null,
+        pinned_by: null,
       }
       updateCachedMessages((old) => [...old, optimisticMsg])
       return { optimisticId: optimisticMsg.id }
@@ -245,6 +251,60 @@ export function useSendMessage(
         old.filter((m) => m.id !== context?.optimisticId),
       )
     },
+  })
+}
+
+/** The pinned messages of a chat, latest pin first. */
+export function usePinnedMessages(
+  currentUserId: string | undefined,
+  friendId: string | undefined,
+  conversationId: string | undefined,
+  since: string | null = null,
+  ready = true,
+) {
+  return useQuery({
+    // Same shape as the search key, so changes in the chat refresh it too.
+    queryKey: [
+      ...messageQueryKeyBase(currentUserId, friendId, conversationId),
+      'pinned',
+      'all',
+      since,
+    ],
+    queryFn: async () => {
+      let query = supabase
+        .from('messages')
+        .select('*')
+        .eq('conversation_id', conversationId!)
+        .not('pinned_at', 'is', null)
+      if (since) query = query.gt('created_at', since)
+      const { data, error } = await query.order('pinned_at', { ascending: false }).limit(50)
+      // chat_pins_deleted.sql has not been run yet.
+      if (error && isNotInstalled(error)) return []
+      if (error) throw error
+      return data as Message[]
+    },
+    enabled: ready && !!currentUserId && !!conversationId,
+  })
+}
+
+/** Pin a message for everyone in the chat, or unpin it. */
+export function useSetMessagePinned(
+  currentUserId: string | undefined,
+  friendId: string | undefined,
+  conversationId?: string | null,
+) {
+  const queryClient = useQueryClient()
+  const baseKey = messageQueryKeyBase(currentUserId, friendId, conversationId)
+
+  return useMutation({
+    mutationFn: async ({ messageId, pinned }: { messageId: string; pinned: boolean }) => {
+      const { error } = await supabase.rpc('set_message_pinned', {
+        p_message_id: messageId,
+        p_pinned: pinned,
+      })
+      if (error) throw error
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: baseKey }),
   })
 }
 
@@ -296,7 +356,10 @@ export function useSetMessageReaction(
   })
 }
 
-/** Delete one of your own messages (DOP-152). */
+/**
+ * Delete one of your own messages (DOP-152). The database keeps an empty one, so
+ * the others can see that something was removed.
+ */
 export function useDeleteMessage(
   currentUserId: string | undefined,
   friendId: string | undefined,
@@ -306,17 +369,28 @@ export function useDeleteMessage(
   const baseKey = messageQueryKeyBase(currentUserId, friendId, conversationId)
 
   return useMutation({
-    mutationFn: async (messageId: string) => {
+    mutationFn: async ({ id: messageId, attachment_url }: Message) => {
       const { error } = await supabase
         .from('messages')
         .delete()
         .eq('id', messageId)
         .eq('sender_id', currentUserId!)
       if (error) throw error
+      // The picture or file goes too. The message is gone even if this fails.
+      if (attachment_url) {
+        await supabase.storage.from('chat-attachments').remove([attachment_url]).catch(() => {})
+      }
     },
-    onMutate: async (messageId) => {
-      queryClient.setQueriesData<Message[]>({ queryKey: baseKey }, (old = []) =>
-        old.filter((message) => message.id !== messageId),
+    onMutate: async ({ id }) => {
+      const isHistory = (key: readonly unknown[]) => key[baseKey.length + 1] === ''
+      queryClient.setQueriesData<Message[]>(
+        { queryKey: baseKey, predicate: ({ queryKey }) => isHistory(queryKey) },
+        (old = []) => afterDeleting(old, id, new Date().toISOString()),
+      )
+      // Search hits, pinned messages, pictures and files.
+      queryClient.setQueriesData<{ id: string }[]>(
+        { queryKey: baseKey, predicate: ({ queryKey }) => !isHistory(queryKey) },
+        (old = []) => old.filter((message) => message.id !== id),
       )
     },
     onSuccess: () => {

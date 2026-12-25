@@ -9,7 +9,11 @@ export type CoParentInvite = {
   child_name: string;
   inviter_name: string;
   created_at: string;
+  /** Asked to join as a child, who sees and changes less. */
+  asKid?: boolean;
 };
+
+export type InviteRole = "guardian" | "child";
 
 export type PendingGuardianInvite = {
   id: string;
@@ -41,7 +45,16 @@ export function useMyChildInvites() {
     queryFn: async () => {
       const { data, error } = await supabase.rpc("list_my_child_invites");
       if (error) throw error;
-      return (data ?? []) as CoParentInvite[];
+      const invites = (data ?? []) as CoParentInvite[];
+      if (invites.length === 0) return invites;
+      // Every column, as `role` is not there until child_accounts.sql has been run.
+      const { data: rows, error: rowsError } = await supabase
+        .from("child_guardian_invites")
+        .select("*")
+        .in("id", invites.map((invite) => invite.invite_id));
+      if (rowsError) throw rowsError;
+      const kids = new Set(rows.filter(({ role }) => role === "child").map(({ id }) => id));
+      return invites.map((invite) => ({ ...invite, asKid: kids.has(invite.invite_id) }));
     },
     staleTime: 30 * 1000,
   });
@@ -84,16 +97,17 @@ async function inviteToEach<T extends { status: InviteStatus }>(
 export function useInviteChildGuardian(
   childId: string | undefined,
   moreChildIds: string[] = [],
+  role: InviteRole = "guardian",
 ) {
   const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: (email: string) =>
       inviteToEach([childId, ...moreChildIds], async (child) => {
-        const { data, error } = await supabase.rpc("invite_child_guardian", {
-          p_child: child,
-          p_email: email.trim().toLowerCase(),
-        });
+        const { data, error } = await supabase.rpc(
+          role === "child" ? "invite_family_child" : "invite_child_guardian",
+          { p_child: child, p_email: email.trim().toLowerCase() },
+        );
         if (error) throw error;
         const status = statusOf(data);
         if (status === "invited") track("co_parent_invite_sent");
@@ -116,6 +130,7 @@ export function useInviteChildGuardian(
 export function useInviteChildGuardianById(
   childId: string | undefined,
   moreChildIds: string[] = [],
+  role: InviteRole = "guardian",
 ) {
   const queryClient = useQueryClient();
 
@@ -123,7 +138,7 @@ export function useInviteChildGuardianById(
     mutationFn: (userId: string) =>
       inviteToEach([childId, ...moreChildIds], async (child) => {
         const { data, error } = await rpcUntyped<Record<string, unknown>>(
-          "invite_child_guardian_by_user",
+          role === "child" ? "invite_family_child" : "invite_child_guardian_by_user",
           { p_child: child, p_user: userId },
         );
         if (error) throw error;
@@ -240,6 +255,7 @@ export function useRespondChildInvite() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["childInvites"] });
       queryClient.invalidateQueries({ queryKey: ["children"] });
+      queryClient.invalidateQueries({ queryKey: ["myRoles"] });
       queryClient.invalidateQueries({ queryKey: ["familyCalendar"] });
       queryClient.invalidateQueries({ queryKey: ["childGuardians"] });
     },
@@ -271,6 +287,8 @@ export type ChildGuardian = {
   color: string | null;
   /** Null when the birth date is unknown. */
   age: number | null;
+  /** A child with an account of their own. */
+  isKid?: boolean;
 };
 
 /** Everyone who shares each child, the signed-in user included. */
@@ -282,7 +300,7 @@ export function useChildGuardians(childIds: string[]) {
     queryFn: async () => {
       const { data: links, error } = await supabase
         .from("user_children")
-        .select("child_id, user_id")
+        .select("*")
         .in("child_id", childIds);
       if (error) throw error;
 
@@ -294,7 +312,7 @@ export function useChildGuardians(childIds: string[]) {
 
       const byId = new Map((profiles ?? []).map((profile) => [profile.user_id, profile]));
       const guardians: Record<string, ChildGuardian[]> = {};
-      for (const { child_id, user_id } of links ?? []) {
+      for (const { child_id, user_id, role } of links ?? []) {
         const profile = byId.get(user_id);
         (guardians[child_id] ??= []).push({
           userId: user_id,
@@ -302,6 +320,7 @@ export function useChildGuardians(childIds: string[]) {
           avatarUrl: profile?.avatar_url ?? null,
           color: profile?.color ?? null,
           age: calculateAge(profile?.birth_date),
+          isKid: role === "child",
         });
       }
       return guardians;

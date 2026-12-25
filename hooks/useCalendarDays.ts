@@ -1,4 +1,5 @@
 import type { AgendaEvent, CustodyLine, HandoverLine } from "@/components/calendar/DayAgenda";
+import { getHandoverSummary } from "@/components/calendar/HandoverEditor";
 import { formatDateRange } from "@/components/ui";
 import { getChildCalendarColor } from "@/constants/ChildColors";
 import type { FamilyCalendarData, FamilyChild } from "@/hooks/queries/useFamilyCalendar";
@@ -6,22 +7,29 @@ import { useTheme } from "@/hooks/useTheme";
 import {
   describeCustodyDay,
   getCustodySlots,
+  getHandoverRule,
   NO_ONE_ID,
   OTHER_PREFIX,
 } from "@/lib/calendar/custodyDay";
+import { eventsTogether } from "@/lib/calendar/eventsTogether";
 import { getEventOnDay, getEventRange } from "@/lib/calendar/eventDays";
 import { indexOccurrenceExceptions, resolveOccurrence } from "@/lib/calendar/exceptions";
 import { PERSONAL_ID } from "@/lib/calendar/personal";
-import { activityOccursOnDate, formatLocalDateKey, getShiftedDate } from "@/lib/calendar/utils";
+import type { HandoverRule } from "@/lib/calendar/handover";
+import {
+  activityOccursOnDate,
+  formatLocalDateKey,
+  formatMinutes,
+  getShiftedDate,
+  lowerFirst,
+  parseMinutes,
+} from "@/lib/calendar/utils";
 import { parseBirthDate } from "@/lib/dateUtils";
 import { getHolidayForDate } from "@/lib/holidays";
 import { useLanguage } from "@/lib/i18n";
 import { useMemo } from "react";
 
 const PARENT_FALLBACK_COLORS = ["#1D3557", "#E76F51", "#2A9D8F", "#6A4C93"];
-
-const timeLabel = (minutes: number) =>
-  `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 
 /**
  * What a day holds: events, who has the children, handovers, holidays and
@@ -80,11 +88,17 @@ export function useCalendarDays(
     const dateKey = formatLocalDateKey(day);
     const isVisible = (id: string) => 
       id === PERSONAL_ID ? showsPersonal : visibleChildren.some((child) => child.id === id);
-    const childMeta = (id: string) => ({
-      childId: id,
-      childName: childColorMap[id]?.name || t("child.unknown"),
-      childColor: childColorMap[id]?.color || colors.primary,
-    });
+    const childMeta = (id: string, row: { id: string; created_at?: string | null }) => {
+      const name = childColorMap[id]?.name || t("child.unknown");
+      const color = childColorMap[id]?.color || colors.primary;
+      return {
+        childId: id,
+        childName: name,
+        childColor: color,
+        sentAt: row.created_at,
+        people: [{ rowId: row.id, childId: id, name, color }],
+      };
+    };
 
     const oneOff = events
       .filter((event) => isVisible(event.child_id))
@@ -93,7 +107,7 @@ export function useCalendarDays(
         return part ? [{ event, part, range: getEventRange(event) }] : [];
       })
       .map(({ event, part, range }): AgendaEvent => ({
-        ...childMeta(event.child_id),
+        ...childMeta(event.child_id, event),
         id: event.id,
         title: event.activity_name,
         startLabel: part.start,
@@ -130,7 +144,7 @@ export function useCalendarDays(
         const id = `recurring-${activity.id}-${dateKey}`;
         return [
           {
-            ...childMeta(activity.child_id),
+            ...childMeta(activity.child_id, activity),
             id,
             title: occurrence.name,
             startLabel: occurrence.start,
@@ -154,7 +168,7 @@ export function useCalendarDays(
         ];
       });
 
-    return [...oneOff, ...recurring].sort((a, b) => a.startLabel.localeCompare(b.startLabel));
+    return eventsTogether([...oneOff, ...recurring]).sort((a, b) => a.startLabel.localeCompare(b.startLabel));
   };
 
   // --- Custody --------------------------------------------------------------
@@ -182,19 +196,32 @@ export function useCalendarDays(
     of: readonly FamilyChild[] = visibleChildren,
   ): { custody: CustodyLine[]; handovers: HandoverLine[] } => {
     const yesterday = getShiftedDate(day, "prev");
-    const groups = new Map<string, { names: string[]; info: NonNullable<ReturnType<typeof describeCustodyDay>> }>();
-    const handoverGroups = new Map<string, { names: string[]; minute: number; owners: string[] }>();
+    const groups = new Map<
+      string,
+      { ids: string[]; names: string[]; info: NonNullable<ReturnType<typeof describeCustodyDay>>; rule: HandoverRule | null }
+    >();
+    const handoverGroups = new Map<string, { ids: string[]; names: string[]; minute: number; owners: string[]; note: string }>();
 
     of.forEach((child) => {
       const info = describeCustodyDay(slotsFor(child.id, day), slotsFor(child.id, yesterday));
       if (!info) return;
       const { handovers: childHandovers, ...line } = info;
-      const key = JSON.stringify(line);
-      groups.set(key, { info, names: [...(groups.get(key)?.names ?? []), child.name.trim()] });
-      childHandovers.forEach((handover) => {
+      const agreed = getHandoverRule(child.id, day, custodySchedules, overrides);
+      // One with a time is a handover of its own, further down.
+      const rule = line.changedOvernight && agreed?.kind !== "custom" ? agreed : null;
+      const key = JSON.stringify([line, rule && getHandoverSummary(rule)]);
+      groups.set(key, {
+        info,
+        rule,
+        ids: [...(groups.get(key)?.ids ?? []), child.id],
+        names: [...(groups.get(key)?.names ?? []), child.name.trim()] });
+      childHandovers.forEach((change) => {
+        const isAgreed = agreed?.kind === "custom" && parseMinutes(agreed.time) === change.minute;
+        const handover = { ...change, note: isAgreed ? agreed.note.trim() : "" };
         const handoverKey = JSON.stringify(handover);
         handoverGroups.set(handoverKey, {
           ...handover,
+          ids: [...(handoverGroups.get(handoverKey)?.ids ?? []), child.id],
           names: [...(handoverGroups.get(handoverKey)?.names ?? []), child.name.trim()],
         });
       });
@@ -202,7 +229,7 @@ export function useCalendarDays(
 
     const total = of.length;
     return {
-      custody: [...groups].map(([key, { names, info }]) => {
+      custody: [...groups].map(([key, { ids, names, info, rule }]) => {
         const who = ownerNames(info.owners);
         const base =
           names.length < total
@@ -212,24 +239,32 @@ export function useCalendarDays(
               : t(total === 2 ? "custody.bothWith" : "custody.allWith", { who });
         const text =
           info.from !== null && info.until !== null
-            ? t("custody.between", { text: base, from: timeLabel(info.from), until: timeLabel(info.until) })
+            ? t("custody.between", { text: base, from: formatMinutes(info.from), until: formatMinutes(info.until) })
             : info.until !== null
-              ? t("custody.until", { text: base, time: timeLabel(info.until) })
+              ? t("custody.until", { text: base, time: formatMinutes(info.until) })
               : info.from !== null
-                ? t("custody.from", { text: base, time: timeLabel(info.from) })
+                ? t("custody.from", { text: base, time: formatMinutes(info.from) })
                 : base;
         return {
           key,
-          text,
+          text: !info.changedOvernight
+            ? text
+            : rule
+              ? t("calendar.handoverWhen", { text, when: lowerFirst(getHandoverSummary(rule)) })
+              : t("calendar.handoverDay", { text }),
           mine: !!userId && info.owners.includes(userId),
           changed: info.changedOvernight,
+          childIds: ids,
         };
       }),
-      handovers: [...handoverGroups].map(([key, { names, minute, owners }]) => {
-        const text = t("custody.handoverTo", { who: ownerNames(owners) });
+      handovers: [...handoverGroups].map(([key, { ids, names, minute, owners, note }]) => {
+        const text = [t("custody.handoverTo", { who: ownerNames(owners) }), note && `“${note}”`]
+          .filter(Boolean)
+          .join(" · ");
         return {
           key,
-          timeLabel: timeLabel(minute),
+          childIds: ids,
+          timeLabel: formatMinutes(minute),
           text: names.length < total ? `${joinNames(names)}: ${text}` : text,
         };
       }),

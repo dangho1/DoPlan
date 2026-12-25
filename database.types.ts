@@ -94,6 +94,7 @@ export type Database = {
           invited_by: string
           invited_user_id: string
           responded_at: string | null
+          role: string
           status: string
         }
         ComputedFields: never
@@ -105,6 +106,7 @@ export type Database = {
           invited_by: string
           invited_user_id: string
           responded_at?: string | null
+          role?: string
           status?: string
         }
         Update: {
@@ -115,6 +117,7 @@ export type Database = {
           invited_by?: string
           invited_user_id?: string
           responded_at?: string | null
+          role?: string
           status?: string
         }
         Relationships: [
@@ -141,6 +144,24 @@ export type Database = {
           },
         ]
       }
+      change_log: {
+        Row: {
+          action: string
+          approved_by: string | null
+          child_id: string
+          created_at: string
+          details: Json
+          id: string
+          kind: string
+          subject: string
+          user_id: string
+          visible_to: string[] | null
+        }
+        ComputedFields: never
+        Insert: never
+        Update: never
+        Relationships: []
+      }
       children: {
         Row: {
           avatar_url: string | null
@@ -151,6 +172,8 @@ export type Database = {
           date_of_birth: string | null
           id: string
           name: string
+          packing_list: string[]
+          packing_once: Json
         }
         ComputedFields: never
         Insert: {
@@ -162,6 +185,8 @@ export type Database = {
           date_of_birth?: string | null
           id?: string
           name: string
+          packing_list?: string[]
+          packing_once?: Json
         }
         Update: {
           avatar_url?: string | null
@@ -172,6 +197,8 @@ export type Database = {
           date_of_birth?: string | null
           id?: string
           name?: string
+          packing_list?: string[]
+          packing_once?: Json
         }
         Relationships: [
           {
@@ -715,36 +742,63 @@ export type Database = {
       expense_settlements: {
         Row: {
           amount: number
-          child_id: string
+          answered_at: string | null
+          child_id: string | null
+          child_ids: string[] | null
+          child_parts: Json | null
+          conversation_id: string | null
           created_at: string
           created_by: string
+          currency: string | null
           date: string
+          expense_ids: string[] | null
           from_user_id: string
           id: string
           note: string | null
+          request_id: string | null
+          status: string
+          swish_number: string | null
           to_user_id: string
         }
         ComputedFields: never
         Insert: {
           amount: number
-          child_id: string
+          answered_at?: string | null
+          child_id?: string | null
+          child_ids?: string[] | null
+          child_parts?: Json | null
+          conversation_id?: string | null
           created_at?: string
           created_by: string
+          currency?: string | null
           date?: string
+          expense_ids?: string[] | null
           from_user_id: string
           id?: string
           note?: string | null
+          request_id?: string | null
+          status?: string
+          swish_number?: string | null
           to_user_id: string
         }
         Update: {
           amount?: number
-          child_id?: string
+          answered_at?: string | null
+          child_id?: string | null
+          child_ids?: string[] | null
+          child_parts?: Json | null
+          conversation_id?: string | null
           created_at?: string
           created_by?: string
+          currency?: string | null
           date?: string
+          expense_ids?: string[] | null
           from_user_id?: string
           id?: string
           note?: string | null
+          request_id?: string | null
+          status?: string
+          swish_number?: string | null
           to_user_id?: string
         }
         Relationships: [
@@ -788,11 +842,14 @@ export type Database = {
           description: string
           id: string
           paid: boolean | null
+          paid_confirmed_by: string | null
           payer: string
           payer_user_id: string | null
           receipt_url: string | null
           recurring_expense_id: string | null
           recurring_period: string | null
+          share_weights: Json | null
+          shared_with: string[] | null
           updated_at: string | null
           user_id: string
         }
@@ -806,11 +863,14 @@ export type Database = {
           description: string
           id?: string
           paid?: boolean | null
+          paid_confirmed_by?: string | null
           payer: string
           payer_user_id?: string | null
           receipt_url?: string | null
           recurring_expense_id?: string | null
           recurring_period?: string | null
+          share_weights?: Json | null
+          shared_with?: string[] | null
           updated_at?: string | null
           user_id: string
         }
@@ -823,11 +883,14 @@ export type Database = {
           description?: string
           id?: string
           paid?: boolean | null
+          paid_confirmed_by?: string | null
           payer?: string
           payer_user_id?: string | null
           receipt_url?: string | null
           recurring_expense_id?: string | null
           recurring_period?: string | null
+          share_weights?: Json | null
+          shared_with?: string[] | null
           updated_at?: string | null
           user_id?: string
         }
@@ -961,7 +1024,11 @@ export type Database = {
           content: string
           conversation_id: string | null
           created_at: string | null
+          deleted_at: string | null
           id: string
+          payment_id: string | null
+          pinned_at: string | null
+          pinned_by: string | null
           reactions: NonNullable<Json>
           read: boolean | null
           receiver_id: string | null
@@ -977,7 +1044,11 @@ export type Database = {
           content?: string
           conversation_id?: string | null
           created_at?: string | null
+          deleted_at?: string | null
           id?: string
+          payment_id?: string | null
+          pinned_at?: string | null
+          pinned_by?: string | null
           reactions?: NonNullable<Json>
           read?: boolean | null
           receiver_id?: string | null
@@ -992,7 +1063,11 @@ export type Database = {
           content?: string
           conversation_id?: string | null
           created_at?: string | null
+          deleted_at?: string | null
           id?: string
+          payment_id?: string | null
+          pinned_at?: string | null
+          pinned_by?: string | null
           reactions?: NonNullable<Json>
           read?: boolean | null
           receiver_id?: string | null
@@ -1040,6 +1115,9 @@ export type Database = {
       }
       notification_preferences: {
         Row: {
+          custody_days_require_approval: boolean
+          custody_schedules_require_approval: boolean
+          muted: string[]
           activities_require_approval: boolean
           event_alerts_enabled: boolean
           push_enabled: boolean
@@ -1048,6 +1126,9 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          custody_days_require_approval?: boolean
+          custody_schedules_require_approval?: boolean
+          muted?: string[]
           activities_require_approval?: boolean
           event_alerts_enabled?: boolean
           push_enabled?: boolean
@@ -1055,6 +1136,9 @@ export type Database = {
           user_id: string
         }
         Update: {
+          custody_days_require_approval?: boolean
+          custody_schedules_require_approval?: boolean
+          muted?: string[]
           activities_require_approval?: boolean
           event_alerts_enabled?: boolean
           push_enabled?: boolean
@@ -1259,6 +1343,9 @@ export type Database = {
       }
       recurring_expenses: {
         Row: {
+          added_until: string | null
+          interval_count: number
+          interval_unit: string
           amount: number
           category: string
           child_id: string
@@ -1268,12 +1355,17 @@ export type Database = {
           id: string
           is_active: boolean
           payer: string
+          share_weights: Json | null
+          shared_with: string[] | null
           payer_user_id: string | null
           start_date: string
           user_id: string
         }
         ComputedFields: never
         Insert: {
+          added_until?: string | null
+          interval_count?: number
+          interval_unit?: string
           amount: number
           category?: string
           child_id: string
@@ -1284,10 +1376,15 @@ export type Database = {
           is_active?: boolean
           payer: string
           payer_user_id?: string | null
+          share_weights?: Json | null
+          shared_with?: string[] | null
           start_date?: string
           user_id: string
         }
         Update: {
+          added_until?: string | null
+          interval_count?: number
+          interval_unit?: string
           amount?: number
           category?: string
           child_id?: string
@@ -1298,6 +1395,8 @@ export type Database = {
           is_active?: boolean
           payer?: string
           payer_user_id?: string | null
+          share_weights?: Json | null
+          shared_with?: string[] | null
           start_date?: string
           user_id?: string
         }
@@ -1454,6 +1553,7 @@ export type Database = {
           child_id: string
           created_at: string | null
           id: string
+          role: string
           user_id: string
         }
         ComputedFields: never
@@ -1461,12 +1561,14 @@ export type Database = {
           child_id: string
           created_at?: string | null
           id?: string
+          role?: string
           user_id: string
         }
         Update: {
           child_id?: string
           created_at?: string | null
           id?: string
+          role?: string
           user_id?: string
         }
         Relationships: [
@@ -1724,6 +1826,10 @@ export type Database = {
       }
     }
     Functions: {
+      add_due_recurring_expenses: {
+        Args: { p_child: string; p_today: string }
+        Returns: number
+      }
       accept_friend_request: {
         Args: { friendship_uuid: string }
         Returns: Json
@@ -1747,6 +1853,10 @@ export type Database = {
       block_user: { Args: { p_user_id: string }; Returns: undefined }
       can_view_profile: { Args: { target_user: string }; Returns: boolean }
       change_username: { Args: { p_username: string }; Returns: Json }
+      answer_payment: {
+        Args: { p_answer: string; p_id: string }
+        Returns: string
+      }
       child_guardian_count: { Args: { target_child: string }; Returns: number }
       conversation_overview: {
         Args: Record<PropertyKey, never>
@@ -1819,6 +1929,11 @@ export type Database = {
         Args: { p_child: string; p_user: string }
         Returns: Json
       }
+      invite_family_child: {
+        Args: { p_child: string; p_email?: string; p_user?: string }
+        Returns: Json
+      }
+      am_kid_of: { Args: { p_child: string }; Returns: boolean }
       is_child_guardian: { Args: { target_child: string }; Returns: boolean }
       is_placeholder_display_name: {
         Args: { input_text: string }
@@ -1865,6 +1980,26 @@ export type Database = {
         Args: { p_conversation_id: string; p_user_id: string }
         Returns: undefined
       }
+      request_payment: {
+        Args: {
+          p_amount: number
+          p_child_parts?: Json
+          p_children?: string[]
+          p_conversation?: string
+          p_currency: string
+          p_date?: string
+          p_expense_amount?: number
+          p_from: string
+          p_message: string
+          p_note?: string
+          p_payer_name?: string
+          p_people?: Json
+          p_share_weights?: Json
+          p_shared_with?: string[]
+          p_swish_number?: string
+        }
+        Returns: string
+      }
       remind_about_request: {
         Args: { p_id: string; p_kind: string }
         Returns: Json
@@ -1895,6 +2030,10 @@ export type Database = {
           p_is_admin: boolean
           p_user_id: string
         }
+        Returns: undefined
+      }
+      set_message_pinned: {
+        Args: { p_message_id: string; p_pinned: boolean }
         Returns: undefined
       }
       set_message_reaction: {

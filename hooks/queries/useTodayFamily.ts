@@ -1,6 +1,7 @@
 import { supabase } from "@/lib/supabase";
 import { indexOccurrenceExceptions } from "@/lib/calendar/exceptions";
 import { fetchOccurrenceExceptions } from "@/lib/calendar/exceptionsApi";
+import { groupSentTogether } from "@/lib/sentTogether";
 import { nextSearchHit } from "@/lib/calendar/eventSearch";
 import { useEffect, useState } from "react";
 import type { TranslationKey } from "@/lib/i18n";
@@ -37,7 +38,7 @@ export function useFamilySearch(children: ChildRef[], term: string, includeChild
       const events = () =>
         supabase
           .from("calendar_events")
-          .select("id, activity_name, child_id, start_time")
+          .select("id, activity_name, child_id, start_time, created_at")
           .in("child_id", childIds)
           .ilike("activity_name", pattern);
       const [upcoming, past, series, contactsResult] = await Promise.all([
@@ -70,7 +71,9 @@ export function useFamilySearch(children: ChildRef[], term: string, includeChild
         children.find((child) => child.id === childId)?.name ?? "";
       const recurring = series.data.flatMap((activity) => {
         const hit = nextSearchHit(activity, query, exceptions, now);
-        return hit ? [{ ...hit, childName: nameFor(hit.childId) }] : [];
+        return hit
+          ? [{ ...hit, childName: nameFor(hit.childId), sentAt: activity.created_at }]
+          : [];
       });
       const oneOff = (event: typeof upcoming.data[number]) => ({
         id: event.id,
@@ -79,6 +82,7 @@ export function useFamilySearch(children: ChildRef[], term: string, includeChild
         childName: nameFor(event.child_id),
         startTime: event.start_time,
         recurring: false,
+        sentAt: event.created_at,
       });
       const future = [...upcoming.data.map(oneOff), ...recurring].sort(
         (a, b) => Date.parse(a.startTime) - Date.parse(b.startTime),
@@ -91,7 +95,15 @@ export function useFamilySearch(children: ChildRef[], term: string, includeChild
         throw contactsResult.error;
       return {
         children: matchedChildren,
-        events: [...future, ...past.data.map(oneOff)],
+        // One added for several children is one event.
+        events: groupSentTogether([...future, ...past.data.map(oneOff)], (event) =>
+          event.sentAt ? JSON.stringify([event.sentAt, event.name, event.startTime]) : null,
+        ).map(([event, ...others]) => ({
+          ...event,
+          childName: [...new Set([event, ...others].map(({ childName }) => childName.trim()))].join(
+            ", ",
+          ),
+        })),
         contacts: (contactsResult.data ?? []).map((contact) => ({
           id: contact.id,
           name: contact.name,

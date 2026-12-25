@@ -9,6 +9,7 @@ import {
 } from "@/hooks/queries/useChildInvites";
 import { useAddChild, useChildren } from "@/hooks/queries/useChildren";
 import { useUpcomingEvents } from "@/hooks/queries/useUpcomingEvents";
+import { useIsKid } from "@/hooks/queries/useKids";
 import { useTheme } from "@/hooks/useTheme";
 import { ageLabel, isValidBirthDate, toDate } from "@/lib/dateUtils";
 import { getLocale, useLanguage } from "@/lib/i18n";
@@ -159,6 +160,49 @@ function ChildCard({ child, coParents, onPress }: ChildCardProps) {
   );
 }
 
+/** What is gathered for all children. */
+function FamilyTile({
+  icon,
+  title,
+  onPress,
+}: {
+  icon: React.ComponentProps<typeof Ionicons>["name"];
+  title: string;
+  onPress: () => void;
+}) {
+  const { colors, radius, spacing } = useTheme();
+  const { t } = useLanguage();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${title}. ${t("expenses.family")}`}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        flex: 1,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: spacing.md,
+        padding: spacing.lg,
+        borderRadius: radius.lg,
+        borderWidth: 1,
+        borderColor: colors.line,
+        backgroundColor: colors.surface,
+        opacity: pressed ? 0.9 : 1,
+      })}
+    >
+      <Ionicons name={icon} size={24} color={colors.primary} />
+      <View style={{ flex: 1 }}>
+        <AppText variant="callout" weight="600" numberOfLines={1}>
+          {title}
+        </AppText>
+        <AppText variant="caption" tone="secondary" numberOfLines={1}>
+          {t("expenses.family")}
+        </AppText>
+      </View>
+    </Pressable>
+  );
+}
+
 /** Your children, and how to add one and share it with a co-parent. */
 export function MyChildren({
   userId,
@@ -169,9 +213,10 @@ export function MyChildren({
   onlyWhenEmpty?: boolean;
 }) {
   const router = useRouter();
-  const { colors, radius, spacing } = useTheme();
+  const { colors, spacing } = useTheme();
   const { t } = useLanguage();
   const offline = useIsOffline();
+  const isKid = useIsKid();
   const {
     data: children = [],
     isPending,
@@ -292,7 +337,7 @@ export function MyChildren({
         ) : onlyWhenEmpty ? null : (
           <>
             <AppText variant="subhead" style={{ marginBottom: spacing.md }}>
-              {children.length === 1 ? t("home.child") : t("home.children")}
+              {isKid ? t("kid.family") : children.length === 1 ? t("home.child") : t("home.children")}
             </AppText>
 
             {children.map((child) => (
@@ -316,44 +361,34 @@ export function MyChildren({
               />
             ))}
 
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`${t("contacts.title")}. ${t("contacts.allCaption")}`}
-              onPress={() => router.push("/contacts")}
-              style={({ pressed }) => ({
-                flexDirection: "row",
-                alignItems: "center",
-                gap: spacing.md,
-                padding: spacing.lg,
-                marginBottom: spacing.md,
-                borderRadius: radius.lg,
-                borderWidth: 1,
-                borderColor: colors.line,
-                backgroundColor: colors.surface,
-                opacity: pressed ? 0.9 : 1,
-              })}
-            >
-              <Ionicons name="people-outline" size={24} color={colors.primary} />
-              <View style={{ flex: 1 }}>
-                <AppText variant="subhead">{t("contacts.title")}</AppText>
-                <AppText variant="footnote" tone="secondary">
-                  {t("contacts.allCaption")}
-                </AppText>
-              </View>
-              <Ionicons name="chevron-forward" size={18} color={colors.inkTertiary} />
-            </Pressable>
+            <View style={{ flexDirection: "row", gap: spacing.md, marginBottom: spacing.md }}>
+              {children.length > 1 ? (
+                <FamilyTile
+                  icon="wallet-outline"
+                  title={t("expenses.title")}
+                  onPress={() => router.push("/child/family-expenses")}
+                />
+              ) : null}
+              <FamilyTile
+                icon="people-outline"
+                title={t("contacts.title")}
+                onPress={() => router.push("/contacts")}
+              />
+            </View>
 
-            <Button
-              label={t("home.addAnother")}
-              variant="ghost"
-              icon="add"
-              onPress={openAddChild}
-              style={{ marginTop: spacing.sm }}
-            />
+            {isKid ? null : (
+              <Button
+                label={t("home.addAnother")}
+                variant="ghost"
+                icon="add"
+                onPress={openAddChild}
+                style={{ marginTop: spacing.sm }}
+              />
+            )}
           </>
         )}
 
-        {!isPending && !onlyWhenEmpty && childWithoutCoParent ? (
+        {!isPending && !onlyWhenEmpty && childWithoutCoParent && !isKid ? (
           <Card style={{ marginTop: spacing.md }}>
             <View
               style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}

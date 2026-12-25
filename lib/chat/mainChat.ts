@@ -1,0 +1,44 @@
+/** What decides whether a chat is the main one between two people. */
+export type ChatIdentity = {
+  id: string;
+  title: string | null;
+  participant_ids: string[];
+  created_at: string | null;
+};
+
+const createdAt = (chat: ChatIdentity) => (chat.created_at ? Date.parse(chat.created_at) : Infinity);
+
+/** Two people and no name. A named chat is about a topic, not everything. */
+const canBeMain = (chat: ChatIdentity) =>
+  chat.participant_ids.length === 2 && !chat.title?.trim();
+
+/**
+ * The main chat between two people. Several unnamed chats can exist from before,
+ * so the oldest counts: both people then get the same one.
+ */
+export function findMainChat<T extends ChatIdentity>(
+  chats: T[],
+  userId: string,
+  otherId: string,
+): T | undefined {
+  return chats
+    .filter(
+      (chat) =>
+        canBeMain(chat) &&
+        chat.participant_ids.includes(userId) &&
+        chat.participant_ids.includes(otherId),
+    )
+    .sort((a, b) => createdAt(a) - createdAt(b) || a.id.localeCompare(b.id))[0];
+}
+
+/** Splits the chats into one main chat per person and the rest, order kept. */
+export function splitChats<T extends ChatIdentity>(
+  chats: T[],
+  userId: string,
+): { main: T[]; others: T[] } {
+  const isMain = (chat: T) => {
+    const otherId = chat.participant_ids.find((id) => id !== userId);
+    return !!otherId && findMainChat(chats, userId, otherId)?.id === chat.id;
+  };
+  return { main: chats.filter(isMain), others: chats.filter((chat) => !isMain(chat)) };
+}

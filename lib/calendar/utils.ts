@@ -1,17 +1,19 @@
+import { readHandover } from "./handover";
+import { readRolling } from "./rollingPlan";
 import type {
     CalendarDayCell,
     CalendarEvent,
-    DayTimeRange,
+    DayTimeRanges,
     LaidOutDayEvent,
     WeekPattern,
 } from "./types";
 
-export const parseDayTimeRanges = (value: unknown): Record<number, DayTimeRange> => {
+export const parseDayTimeRanges = (value: unknown): DayTimeRanges => {
     if (!value || typeof value !== "object" || Array.isArray(value)) {
         return {};
     }
 
-    const result: Record<number, DayTimeRange> = {};
+    const result: DayTimeRanges = {};
     for (const [key, range] of Object.entries(value as Record<string, unknown>)) {
         const dayOfWeek = Number(key);
         if (
@@ -25,6 +27,10 @@ export const parseDayTimeRanges = (value: unknown): Record<number, DayTimeRange>
         }
         result[dayOfWeek] = { start: (range as any).start, end: (range as any).end };
     }
+    const handover = readHandover((value as { handover?: unknown }).handover);
+    if (handover) result.handover = handover;
+    const rolling = readRolling((value as { rolling?: unknown }).rolling);
+    if (rolling) result.rolling = rolling;
     return result;
 };
 
@@ -158,6 +164,12 @@ export const parseLocalDateInput = (text: string) => {
 
   return parsed;
 };
+
+export const formatMinutes = (minutes: number) =>
+  `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+
+/** For a label in the middle of a sentence. */
+export const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 
 export const parseMinutes = (time: string) => {
   const match = /^(\d{2}):(\d{2})$/.exec(time);

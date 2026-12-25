@@ -1,3 +1,4 @@
+import { openTodos } from "@/components/TodoSwipe";
 import { AppText, Button, Card, IconButton } from "@/components/ui";
 import { useChildren } from "@/hooks/queries/useChildren";
 import { useTodos } from "@/hooks/queries/useTodos";
@@ -5,7 +6,6 @@ import { useTheme } from "@/hooks/useTheme";
 import { formatLocalDateKey } from "@/lib/calendar/utils";
 import { useLanguage } from "@/lib/i18n";
 import { groupTodos } from "@/lib/todos";
-import { useRouter } from "expo-router";
 import React, { useState } from "react";
 import { View } from "react-native";
 import { TodoRows } from "./TodoRows";
@@ -17,7 +17,6 @@ const SHOWN = 4;
 export function TodoCard({ userId }: { userId: string | undefined }) {
   const { t } = useLanguage();
   const { spacing } = useTheme();
-  const router = useRouter();
   const { data: children = [] } = useChildren(userId);
   const { todos, unavailable } = useTodos(userId);
   const [adding, setAdding] = useState({ key: 0, visible: false });
@@ -47,7 +46,7 @@ export function TodoCard({ userId }: { userId: string | undefined }) {
         label={hidden > 0 ? t("todo.showAllMore", { count: String(hidden) }) : t("todo.showAll")}
         variant="ghost"
         size="sm"
-        onPress={() => router.push("/todos")}
+        onPress={openTodos}
         style={{ marginTop: spacing.sm }}
       />
       {adding.key > 0 ? (

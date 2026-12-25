@@ -4,9 +4,12 @@ import { Alert, Pressable, View } from "react-native";
 import { KeyboardAwareScrollView, KeyboardToolbar } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText, Button, DateField, Field, LogoMark } from "../../components/ui";
+import { CountryField } from "../../components/CountryField";
 import { useTheme } from "../../hooks/useTheme";
 import { authErrorKey } from "../../lib/authErrors";
+import { readCountry } from "../../lib/country";
 import { useLanguage } from "../../lib/i18n";
+import { getRegion } from "../../lib/region";
 import { supabase } from "../../lib/supabase";
 import { getAuthRedirectUrl } from "../../lib/authRedirect";
 import { track } from "../../lib/analytics";
@@ -19,7 +22,7 @@ interface AuthFormProps {
 }
 
 type Errors = Partial<
-  Record<"firstName" | "lastName" | "birthDate" | "email" | "password" | "confirmPassword", string>
+  Record<"firstName" | "lastName" | "birthDate" | "country" | "email" | "password" | "confirmPassword", string>
 >;
 
 const isEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
@@ -41,6 +44,7 @@ export default function AuthForm({
   const [lastName, setLastName] = useState("");
   const [birthDate, setBirthDate] = useState("");
   const [phoneNumber, setPhoneNumber] = useState("");
+  const [country, setCountry] = useState(() => readCountry(getRegion()));
   const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState<Errors>({});
   const [sentTo, setSentTo] = useState<string | null>(null);
@@ -105,6 +109,7 @@ export default function AuthForm({
       if (!firstName.trim()) next.firstName = t("auth.enterFirstName");
       if (!lastName.trim()) next.lastName = t("auth.enterLastName");
       if (!birthDate) next.birthDate = t("auth.chooseDob");
+      if (!country) next.country = t("country.need");
       if (password !== confirmPassword) next.confirmPassword = t("auth.passwordsDontMatch");
     }
 
@@ -167,6 +172,7 @@ export default function AuthForm({
           first_name: firstName.trim(),
           last_name: lastName.trim(),
           birth_date: birthDate,
+          country,
           phone_number: phoneNumber.trim() || null,
           age,
         },
@@ -380,6 +386,15 @@ export default function AuthForm({
                 maximumDate={new Date()}
                 hint={t("auth.dobHint")}
                 mode="wheels"
+              />
+
+              <CountryField
+                value={country}
+                onChange={(code) => {
+                  setCountry(code);
+                  clearError("country");
+                }}
+                error={errors.country}
               />
 
               <Field

@@ -3,11 +3,11 @@ import { describe, test } from "node:test";
 import { sharedGuardianIds, toggleChild, toggleShownChild } from "../lib/calendar/severalChildren";
 
 describe("choosing several children", () => {
-  test("adds and removes, but keeps the last one", () => {
+  test("adds and removes, also the last one", () => {
     assert.deepEqual(toggleChild([], "a"), ["a"]);
     assert.deepEqual(toggleChild(["a"], "b"), ["a", "b"]);
     assert.deepEqual(toggleChild(["a", "b"], "a"), ["b"]);
-    assert.deepEqual(toggleChild(["b"], "b"), ["b"]);
+    assert.deepEqual(toggleChild(["b"], "b"), []);
   });
 
   test("the calendar shows the chosen ones, and all of them when none is", () => {

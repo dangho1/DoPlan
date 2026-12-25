@@ -7,20 +7,29 @@ import { useRouter } from "expo-router";
 import React from "react";
 import { Pressable, View } from "react-native";
 
-/** In every page's header: how many things wait for your answer. */
+/** In every page's header: what waits for your answer, and answers you got. */
 export function NotificationBell() {
   const { colors } = useTheme();
   const { t } = useLanguage();
   const router = useRouter();
-  const count = useInboxCount();
+  const { toAnswer, newAnswers, newChanges } = useInboxCount();
+  const count = toAnswer + newAnswers;
 
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={[
         t("inbox.title"),
-        count > 0 &&
-          t(count === 1 ? "calendar.oneToAnswer" : "calendar.manyToAnswer", { count: String(count) }),
+        toAnswer > 0 &&
+          t(toAnswer === 1 ? "calendar.oneToAnswer" : "calendar.manyToAnswer", {
+            count: String(toAnswer),
+          }),
+        newAnswers > 0 &&
+          t(newAnswers === 1 ? "inbox.oneNewAnswer" : "inbox.newAnswers", {
+            count: String(newAnswers),
+          }),
+        newChanges > 0 &&
+          t(newChanges === 1 ? "changes.oneNew" : "changes.manyNew", { count: String(newChanges) }),
       ]
         .filter(Boolean)
         .join(", ")}
@@ -59,6 +68,19 @@ export function NotificationBell() {
             {count > 99 ? "99+" : count}
           </AppText>
         </View>
+      ) : newChanges > 0 ? (
+        // Nothing to answer: a quiet dot, no number.
+        <View
+          style={{
+            position: "absolute",
+            top: 7,
+            right: 8,
+            width: 9,
+            height: 9,
+            borderRadius: 5,
+            backgroundColor: colors.primary,
+          }}
+        />
       ) : null}
     </Pressable>
   );

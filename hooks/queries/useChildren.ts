@@ -1,5 +1,9 @@
 import { supabase } from '@/lib/supabase'
 import { isValidBirthDate } from '@/lib/dateUtils'
+import { currencyForRegion } from '@/lib/currency'
+import { getCountry } from '@/lib/country'
+import { formatLocalDateKey } from '@/lib/calendar/utils'
+import { withItemsOn } from '@/lib/packing'
 import { track } from '@/lib/analytics'
 import { CHILD_COLOR_SWATCHES } from '@/constants/ChildColors'
 import type { Child } from '@/lib/types'
@@ -97,7 +101,13 @@ export function useAddChild(userId: string | undefined) {
 
       const { data: childData, error: childError } = await supabase
         .from('children')
-        .insert({ name: normalizedName, date_of_birth: dateOfBirth || null, avatar_url: null, color })
+        .insert({
+          name: normalizedName,
+          date_of_birth: dateOfBirth || null,
+          avatar_url: null,
+          color,
+          currency: currencyForRegion(getCountry()),
+        })
         .select()
         .single()
 
@@ -117,6 +127,45 @@ export function useAddChild(userId: string | undefined) {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['children', userId] })
+    },
+  })
+}
+
+/** Saves what some children take along when they change hands. */
+export function useSavePackingLists(userId: string | undefined) {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: async ({
+      day,
+      lists,
+    }: {
+      day: string
+      lists: { childId: string; always: string[]; onlyThen: string[] }[]
+    }) => {
+      for (const { childId, always, onlyThen } of lists) {
+        // Asked again here: the other parent may have written for another day.
+        const { data: child, error: readError } = await supabase
+          .from('children')
+          .select('packing_once')
+          .eq('id', childId)
+          .single()
+        if (readError) throw readError
+        const { error } = await supabase
+          .from('children')
+          .update({
+            packing_list: always,
+            packing_once: withItemsOn(child.packing_once, day, onlyThen, formatLocalDateKey(new Date())),
+          })
+          .eq('id', childId)
+          .select('id')
+          .single()
+        if (error) throw error
+      }
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: ['child'] })
+      return queryClient.invalidateQueries({ queryKey: ['children', userId] })
     },
   })
 }

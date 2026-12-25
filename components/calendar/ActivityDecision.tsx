@@ -2,11 +2,11 @@ import { Ionicons } from "@expo/vector-icons";
 import React from "react";
 import { Alert, View } from "react-native";
 import { AppText, Button } from "@/components/ui";
-import { useApproveActivity } from "@/hooks/queries/useActivities";
+import { fetchPendingTogether, useApproveActivity } from "@/hooks/queries/useActivities";
 import { useTheme } from "@/hooks/useTheme";
 import { getLocale, useLanguage } from "@/lib/i18n";
 import { supabase } from "@/lib/supabase";
-import { confirmClashes, describeClashes, fetchClashesForActivity } from "@/lib/calendar/clashesApi";
+import { confirmClashes, describeClashes, fetchClashesForActivities } from "@/lib/calendar/clashesApi";
 import { useQuery } from "@tanstack/react-query";
 
 type Props = {
@@ -20,6 +20,8 @@ type Props = {
   /** A guardian's name when the screen already knows it; else it is looked up. */
   nameFor?: (userId: string) => string | undefined;
   onDecided?: (decision: "approved" | "declined") => void;
+  /** False for a child with an account of their own. */
+  canDecide?: boolean;
 };
 
 /**
@@ -36,6 +38,7 @@ export function ActivityDecision({
   currentUserId,
   nameFor,
   onDecided,
+  canDecide = true,
 }: Props) {
   const { t } = useLanguage();
   const { colors, spacing, radius } = useTheme();
@@ -74,7 +77,7 @@ export function ActivityDecision({
     : null;
   const isPending = status === "pending";
   const isDeclined = status === "declined";
-  const canAnswer = isPending && !!currentUserId && !!authorId && authorId !== currentUserId;
+  const canAnswer = canDecide && isPending && !!currentUserId && !!authorId && authorId !== currentUserId;
 
   const statusLine = isPending
     ? t("activities.waitingForAnswer")
@@ -87,7 +90,7 @@ export function ActivityDecision({
   // Tell whoever answers when it double-books the child (DOP-194).
   const { data: clashes = [] } = useQuery({
     queryKey: ["activityClashes", table, id],
-    queryFn: () => fetchClashesForActivity(table, id),
+    queryFn: async () => fetchClashesForActivities(table, await fetchPendingTogether(table, id)),
     enabled: isPending,
     // Holds Dates, which don't survive the JSON cache on disk.
     meta: { persist: false },

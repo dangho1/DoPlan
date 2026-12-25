@@ -18,12 +18,23 @@ import {
   Screen,
   ScreenHeader,
   Section,
+  Segmented,
 } from "@/components/ui";
+import { isNotInstalled } from "@/hooks/queries/useExpenses";
+import {
+  canRequireApproval,
+  CHANGE_KINDS,
+  getLevel,
+  getLevelPatch,
+  type ChangeKind,
+  type ChangeLevel,
+} from "@/lib/changeLevels";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import {
   useNotificationPreferences,
   useUpdateNotificationPreferences,
 } from "@/hooks/queries/useNotificationPreferences";
+import { useIsKid } from "@/hooks/queries/useKids";
 import { useTheme } from "@/hooks/useTheme";
 import { cancelAllEventAlerts } from "@/lib/eventNotifications";
 import { useLanguage } from "@/lib/i18n";
@@ -50,7 +61,7 @@ export default function NotificationSettingsScreen() {
 
   const [permission, setPermission] = useState<
     "granted" | "denied" | "undetermined"
-  >("undetermined");
+  >("granted");
 
   const refreshPermission = useCallback(async () => {
     const current = await Notifications.getPermissionsAsync();
@@ -106,6 +117,21 @@ export default function NotificationSettingsScreen() {
       await cancelAllEventAlerts();
     }
   };
+
+  const chooseLevel = (kind: ChangeKind, level: ChangeLevel) => {
+    const patch = getLevelPatch(preferences, kind, level);
+    if (!userId || Object.keys(patch).length === 0) return;
+    updatePreferences.mutate(patch, {
+      onError: (error) =>
+        Alert.alert(
+          t("common.saveFailed"),
+          t(isNotInstalled(error) ? "changes.notReady" : "common.tryAgain"),
+        ),
+    });
+  };
+
+  // A child approves nothing, and is not told what the guardians decide.
+  const isKid = useIsKid();
 
   const rowStyle = {
     flexDirection: "row" as const,
@@ -170,79 +196,64 @@ export default function NotificationSettingsScreen() {
             />
           </View>
 
-          <View style={{ height: 1, backgroundColor: colors.line }} />
-
-          <View style={rowStyle}>
-            <View style={{ flex: 1 }}>
-              <AppText variant="callout" weight="600">
-                {t("notifications.approval")}
-              </AppText>
-              <AppText variant="caption" tone="secondary">
-                {t("notifications.approvalDescription")}
-              </AppText>
-            </View>
-            <Switch
-              accessibilityLabel={t("notifications.approval")}
-              disabled={updatePreferences.isPending || !userId}
-              value={preferences?.activities_require_approval ?? true}
-              onValueChange={(value) =>
-                updatePreferences.mutate({ activities_require_approval: value }, {
-                  onError: () => Alert.alert(t("common.tryAgain")),
-                })
-              }
-              trackColor={{ true: colors.primary, false: colors.lineStrong }}
-            />
-          </View>
         </Card>
 
-        <Section
-          title={t("notifications.permission")}
-          description={
-            permission === "granted"
-              ? t("notifications.allowed")
-              : t("notifications.blocked")
-          }
-        >
-          <View style={rowStyle}>
-            <Ionicons
-              name={
-                permission === "granted"
-                  ? "checkmark-circle"
-                  : "alert-circle-outline"
-              }
-              size={20}
-              color={
-                permission === "granted" ? colors.success : colors.warning
-              }
-            />
-            <AppText variant="callout" style={{ flex: 1 }}>
-              {permission === "granted"
-                ? t("notifications.allowed")
-                : permission === "denied"
-                  ? t("notifications.denied")
-                  : t("notifications.notAsked")}
+        {isKid ? null : (
+          <Section title={t("changes.settings")} description={t("changes.settingsHint")}>
+            <Card>
+              {CHANGE_KINDS.map((kind) => (
+                <View key={kind} style={{ paddingVertical: spacing.sm }}>
+                  <AppText variant="callout" weight="600" style={{ marginBottom: 6 }}>
+                    {t(`changes.kind.${kind}`)}
+                  </AppText>
+                  <Segmented
+                    compact
+                    value={getLevel(preferences, kind)}
+                    onChange={(level) => chooseLevel(kind, level)}
+                    options={(["approve", "notify", "list"] as const)
+                      .filter((level) => level !== "approve" || canRequireApproval(kind))
+                      .map((level) => ({ value: level, label: t(`changes.level.${level}`) }))}
+                  />
+                </View>
+              ))}
+            </Card>
+            <AppText variant="footnote" tone="secondary" style={{ marginTop: spacing.sm }}>
+              {t("changes.settingsFootnote")}
             </AppText>
-          </View>
-          {permission !== "granted" ? (
-            <Button
-              label={t("notifications.openSettings")}
-              variant="secondary"
-              icon="settings-outline"
-              onPress={() => Linking.openSettings()}
-            />
-          ) : null}
-        </Section>
+          </Section>
+        )}
 
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={t("notifications.refreshPermission")}
-          onPress={refreshPermission}
-          style={{ alignSelf: "center", paddingVertical: spacing.lg }}
-        >
-          <AppText variant="footnote" tone="muted">
-            {t("notifications.refresh")}
-          </AppText>
-        </Pressable>
+        {permission !== "granted" ? (
+          <>
+            <Section
+              title={t("notifications.permission")}
+              description={t("notifications.blocked")}
+            >
+              <View style={rowStyle}>
+                <Ionicons name="alert-circle-outline" size={20} color={colors.warning} />
+                <AppText variant="callout" style={{ flex: 1 }}>
+                  {t(permission === "denied" ? "notifications.denied" : "notifications.notAsked")}
+                </AppText>
+              </View>
+              <Button
+                label={t("notifications.openSettings")}
+                variant="secondary"
+                icon="settings-outline"
+                onPress={() => Linking.openSettings()}
+              />
+            </Section>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t("notifications.refreshPermission")}
+              onPress={refreshPermission}
+              style={{ alignSelf: "center", paddingVertical: spacing.lg }}
+            >
+              <AppText variant="footnote" tone="muted">
+                {t("notifications.refresh")}
+              </AppText>
+            </Pressable>
+          </>
+        ) : null}
       </ScrollView>
     </Screen>
   );

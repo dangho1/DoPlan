@@ -1,4 +1,8 @@
+import { PaymentActions } from "@/components/payments/PaymentActions";
+import { ChangeList } from "@/components/ChangeList";
 import { OfflineBar } from "@/components/OfflineBar";
+import { ChildCalendarSheets } from "@/components/calendar/ChildCalendarSheets";
+import { describeRequestDays } from "@/components/calendar/requestText";
 import { RequestReplySheet, type RequestReply } from "@/components/calendar/RequestReplySheet";
 import {
   AppText,
@@ -13,8 +17,17 @@ import {
 } from "@/components/ui";
 import { useRespondChildInvite } from "@/hooks/queries/useChildInvites";
 import { useOverrideRequestActions } from "@/hooks/queries/useCustodyOverrideRequests";
+import type { ExpenseSettlement } from "@/hooks/queries/useExpenses";
 import { useAcceptFriendRequest, useDenyFriendRequest } from "@/hooks/queries/useFriendships";
-import { useInbox, useSendReminder } from "@/hooks/queries/useInbox";
+import {
+  countNewAnswers,
+  countNewChanges,
+  useInbox,
+  useMarkSeen,
+  useSeenAt,
+  useSendReminder,
+  type InboxKind,
+} from "@/hooks/queries/useInbox";
 import { useAnswerActivity } from "@/hooks/useAnswerActivity";
 import { useTheme } from "@/hooks/useTheme";
 import {
@@ -22,12 +35,15 @@ import {
   getCounteredRequest,
   getOverrideAssignee,
   peopleToAsk,
+  type OverrideRequestGroup,
 } from "@/lib/calendar/custodyRequests";
 import { getEventRange } from "@/lib/calendar/eventDays";
-import type { CustodyOverrideRequest } from "@/lib/calendar/types";
 import { formatLocalDateKey, nextOccurrence, parseLocalDateInput } from "@/lib/calendar/utils";
+import { DEFAULT_CURRENCY, formatMoney } from "@/lib/currency";
 import { getLocale, useLanguage } from "@/lib/i18n";
-import { getReminderStatus, type ReminderKind } from "@/lib/reminders";
+import { activityKey, groupSentTogether, isNewAnswer } from "@/lib/sentTogether";
+import { getReminderStatus } from "@/lib/reminders";
+import { getPaymentChildren, getPaymentStatus, isPaymentToAnswer } from "@/lib/settleUp";
 import { Ionicons } from "@expo/vector-icons";
 import { useQueryClient } from "@tanstack/react-query";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
@@ -35,10 +51,10 @@ import React, { useCallback, useEffect, useState } from "react";
 import { Alert, RefreshControl, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-type Tab = "toAnswer" | "waiting" | "answered";
+type Tab = "toAnswer" | "waiting" | "answered" | "changes";
 
 type Item = {
-  kind: ReminderKind;
+  kind: InboxKind;
   id: string;
   title: string;
   detail?: string;
@@ -60,15 +76,18 @@ const INBOX_QUERIES = [
   "sentRequests",
   "answeredRequests",
   "requestReminders",
+  "expenseSettlements",
+  "changes",
 ];
 
-const ICONS: Record<ReminderKind, keyof typeof Ionicons.glyphMap> = {
+const ICONS: Record<InboxKind, keyof typeof Ionicons.glyphMap> = {
   custody_day: "swap-horizontal",
   custody_schedule: "calendar-outline",
   event: "flag-outline",
   activity: "repeat-outline",
   child_invite: "people-outline",
   friend: "person-add-outline",
+  payment: "wallet-outline",
 };
 
 /** Waiting this long is worth pointing out. */
@@ -92,6 +111,11 @@ export default function InboxScreen() {
   const [reply, setReply] = useState<RequestReply | null>(null);
   // Kept apart from `reply`, so the sheet has its content while it closes.
   const [replyOpen, setReplyOpen] = useState(false);
+
+  /** The proposed schedule being looked at. */
+  const [schedule, setSchedule] = useState<{ key: number; childId: string; date: Date } | null>(
+    null,
+  );
 
   const { answer: answerActivity, isPending: answeringActivity } = useAnswerActivity();
   const { decide, cancel } = useOverrideRequestActions();
@@ -128,23 +152,35 @@ export default function InboxScreen() {
     Object.values(guardians)
       .flat()
       .find((guardian) => guardian.userId === id)?.name || t("child.guardian");
-  const othersFor = (childId: string) =>
-    (guardians[childId] ?? [])
-      .filter((guardian) => guardian.userId !== user?.id)
-      .map((guardian) => guardian.name || t("child.guardian"))
-      .join(", ");
+  const childNames = (ids: readonly string[]) => ids.map(childName).filter(Boolean).join(", ");
+  const othersFor = (childIds: readonly string[]) =>
+    [
+      ...new Map(
+        childIds
+          .flatMap((id) => guardians[id] ?? [])
+          .filter((guardian) => guardian.userId !== user?.id)
+          .map((guardian) => [guardian.userId, guardian.name || t("child.guardian")]),
+      ).values(),
+    ].join(", ");
   const failed = () => Alert.alert(t("common.tryAgain"));
 
-  const timeText = (request: CustodyOverrideRequest) =>
-    request.start_time && request.end_time
-      ? `${request.start_time.slice(0, 5)}–${request.end_time.slice(0, 5)}`
-      : t("custody.wholeDay");
+  const timeText = (group: OverrideRequestGroup) => {
+    const { days, times } = describeRequestDays(group);
+    if (times) return times;
+    if (group.times) return days;
+    return t(group.range.from === group.range.to ? "custody.wholeDay" : "custody.wholeDays");
+  };
 
-  const allDayRequests = [
-    ...calendar.incomingRequests,
-    ...calendar.outgoingRequests,
-    ...inbox.answeredDays,
-  ];
+  const { answered, answeredGroups, dayRequests: allDayRequests } = inbox;
+  const counteredBy = (group: OverrideRequestGroup) => {
+    const answered = getCounteredRequest(group.requests[0], inbox.answeredDays);
+    return answered && answeredGroups.find(({ requests }) => requests.includes(answered));
+  };
+  const canPassOn = (group: OverrideRequestGroup) =>
+    group.requests.every((request) =>
+      canAskSomeoneElse(request, allDayRequests, user?.id, today),
+    );
+  const idsOf = (group: OverrideRequestGroup) => group.requests.map((request) => request.id);
   const today = formatLocalDateKey(new Date());
 
   const openReply = (next: RequestReply) => {
@@ -155,7 +191,9 @@ export default function InboxScreen() {
   // The calendar sends you here with the request you want another time for.
   const { suggest } = useLocalSearchParams<{ suggest?: string }>();
   const suggested = suggest
-    ? calendar.incomingRequests.find((request) => request.id === suggest && !request.is_removal)
+    ? calendar.incomingRequests.find((group) =>
+        group.requests.some((request) => request.id === suggest && !request.is_removal),
+      )
     : undefined;
   useEffect(() => {
     if (!suggested) return;
@@ -174,25 +212,22 @@ export default function InboxScreen() {
       onPress={onPress}
     />
   );
-  const askSomeoneElse = (request: CustodyOverrideRequest, from = request) =>
+  const askSomeoneElse = (request: OverrideRequestGroup, from = request) =>
     smallButton(t("inbox.askSomeoneElse"), () => openReply({ mode: "person", request, from }));
 
-  const dayText = (request: CustodyOverrideRequest) => {
-    const day = parseLocalDateInput(request.date.slice(0, 10));
-    const child = childName(request.child_id);
+  const dayText = (group: OverrideRequestGroup) => {
+    const [request] = group.requests;
+    const child = childNames(group.childIds);
     const assignee = getOverrideAssignee(request, personName);
-    const times =
-      request.start_time && request.end_time
-        ? ` · ${request.start_time.slice(0, 5)}–${request.end_time.slice(0, 5)}`
-        : "";
+    const { days, times } = describeRequestDays(group);
     return {
-      title: [child, day ? shortDate(day) : request.date].filter(Boolean).join(" · "),
+      title: [child, days].filter(Boolean).join(" · "),
       detail: request.is_removal
         ? t("custody.requestRemoval", { child })
         : `${t("custody.requestAssignee", {
             child,
             who: assignee.kind === "none" ? t("custody.noOne") : assignee.name,
-          })}${times}`,
+          })}${times ? ` · ${times}` : ""}`,
       note: request.note,
     };
   };
@@ -200,10 +235,12 @@ export default function InboxScreen() {
   const moment = (value: Date) =>
     value.toLocaleString(getLocale(), { dateStyle: "medium", timeStyle: "short" });
   const activities = [
-    ...calendar.pendingActivities.events.map((event) => {
+    ...groupSentTogether(calendar.pendingActivities.events, activityKey).map((rows) => {
+      const [event] = rows;
       const range = getEventRange(event);
       return {
         row: event,
+        childIds: rows.map((row) => row.child_id),
         kind: "event" as const,
         table: "calendar_events" as const,
         detail:
@@ -211,10 +248,12 @@ export default function InboxScreen() {
           (range.from === range.to ? "" : ` – ${moment(new Date(event.end_time))}`),
       };
     }),
-    ...calendar.pendingActivities.series.map((series) => {
+    ...groupSentTogether(calendar.pendingActivities.series, activityKey).map((rows) => {
+      const [series] = rows;
       const next = nextOccurrence(series, () => series.start_time);
       return {
         row: series,
+        childIds: rows.map((row) => row.child_id),
         kind: "activity" as const,
         table: "recurring_activities" as const,
         detail: [
@@ -232,8 +271,8 @@ export default function InboxScreen() {
       };
     }),
   ];
-  const activityTitle = (row: { child_id: string; activity_name: string }) =>
-    [childName(row.child_id), row.activity_name].filter(Boolean).join(" · ");
+  const activityTitle = (childIds: string[], name: string) =>
+    [childNames(childIds), name].filter(Boolean).join(" · ");
 
   const yesNo = (yes: string, no: string, onYes: () => void, onNo: () => void) => (
     <>
@@ -242,15 +281,54 @@ export default function InboxScreen() {
     </>
   );
 
+  const paymentCurrency = (payment: ExpenseSettlement) =>
+    payment.currency ??
+    children.find((child) => child.id === getPaymentChildren(payment)[0])?.currency ??
+    DEFAULT_CURRENCY;
+  const paymentTitle = (payment: ExpenseSettlement) =>
+    [
+      formatMoney(payment.amount, paymentCurrency(payment), getLocale()),
+      payment.note,
+      getPaymentChildren(payment).map(childName).join(", "),
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  const paymentItem = (payment: ExpenseSettlement): Item => {
+    const mine = payment.from_user_id === user?.id;
+    const who = personName(mine ? payment.to_user_id : payment.from_user_id);
+    const requested = getPaymentStatus(payment) === "requested";
+    return {
+      kind: "payment",
+      id: payment.id,
+      title: paymentTitle(payment),
+      detail: isPaymentToAnswer(payment, user?.id)
+        ? t(requested ? "payments.asksYou" : "payments.askReceived", { name: who })
+        : t(requested ? "payments.requested" : "payments.pending"),
+      createdAt: payment.created_at,
+      who,
+      actions: (
+        <View style={{ flex: 1 }}>
+          <PaymentActions
+            payment={payment}
+            userId={user?.id}
+            currency={paymentCurrency(payment)}
+            otherName={who}
+          />
+        </View>
+      ),
+    };
+  };
+
   // --- The three lists ------------------------------------------------------
 
   const oldestFirst = (a: Item, b: Item) =>
     Date.parse(a.createdAt ?? "") - Date.parse(b.createdAt ?? "") || 0;
 
   const toAnswer: Item[] = [
-    ...calendar.incomingRequests.map((request): Item => {
-      const countered = getCounteredRequest(request, inbox.answeredDays);
-      const text = dayText(request);
+    ...calendar.incomingRequests.map((group): Item => {
+      const [request] = group.requests;
+      const countered = counteredBy(group);
+      const text = dayText(group);
       return {
         kind: "custody_day",
         id: request.id,
@@ -259,7 +337,7 @@ export default function InboxScreen() {
           ? [
               t("inbox.counterFrom", { name: personName(request.requested_by) }),
               text.detail,
-              t(countered.requested_by === user?.id ? "inbox.youAsked" : "inbox.theyAsked", {
+              t(countered.requests[0].requested_by === user?.id ? "inbox.youAsked" : "inbox.theyAsked", {
                 time: timeText(countered),
               }),
             ].join("\n")
@@ -269,16 +347,16 @@ export default function InboxScreen() {
         actions: yesNo(
           t("custody.approve"),
           t("custody.decline"),
-          () => decide.mutate({ id: request.id, decision: "approved" }, { onError: failed }),
-          () => decide.mutate({ id: request.id, decision: "rejected" }, { onError: failed }),
+          () => decide.mutate({ ids: idsOf(group), decision: "approved" }, { onError: failed }),
+          () => decide.mutate({ ids: idsOf(group), decision: "rejected" }, { onError: failed }),
         ),
         moreActions: request.is_removal ? null : (
           <>
             {smallButton(t("inbox.suggestTime"), () =>
-              openReply({ mode: "time", request, from: request }),
+              openReply({ mode: "time", request: group, from: group }),
             )}
-            {countered && countered.requested_by === user?.id && request.assigned_user_id !== user?.id
-              ? askSomeoneElse(request, countered)
+            {countered?.requests[0].requested_by === user?.id && request.assigned_user_id !== user?.id
+              ? askSomeoneElse(group, countered)
               : null}
           </>
         ),
@@ -298,10 +376,11 @@ export default function InboxScreen() {
             size="sm"
             style={{ flex: 1 }}
             onPress={() =>
-              router.push({
-                pathname: "/child/calendar",
-                params: { childId: proposal.child_id, open: "custody" },
-              })
+              setSchedule((opened) => ({
+                key: (opened?.key ?? 0) + 1,
+                childId: proposal.child_id,
+                date: new Date(),
+              }))
             }
           />
         ),
@@ -310,10 +389,10 @@ export default function InboxScreen() {
     ...activities
       .filter(({ row }) => row.user_id !== user?.id)
       .map(
-        ({ row, kind, table, detail }): Item => ({
+        ({ row, childIds, kind, table, detail }): Item => ({
           kind,
           id: row.id,
-          title: activityTitle(row),
+          title: activityTitle(childIds, row.activity_name),
           detail,
           createdAt: row.created_at,
           who: personName(row.user_id),
@@ -341,6 +420,9 @@ export default function InboxScreen() {
         ),
       }),
     ),
+    ...inbox.payments
+      .filter((payment) => isPaymentToAnswer(payment, user?.id))
+      .map(paymentItem),
     ...inbox.friendRequests.map(
       (request): Item => ({
         kind: "friend",
@@ -361,12 +443,12 @@ export default function InboxScreen() {
 
   const waiting: Item[] = [
     ...calendar.outgoingRequests.map(
-      (request): Item => ({
+      (group): Item => ({
         kind: "custody_day",
-        id: request.id,
-        ...dayText(request),
-        createdAt: request.created_at,
-        who: othersFor(request.child_id),
+        id: group.id,
+        ...dayText(group),
+        createdAt: group.requests[0].created_at,
+        who: othersFor(group.childIds),
         actions: (
           <Button
             label={t("inbox.withdraw")}
@@ -374,12 +456,10 @@ export default function InboxScreen() {
             size="sm"
             style={{ flex: 1 }}
             disabled={busy}
-            onPress={() => cancel.mutate(request.id, { onError: failed })}
+            onPress={() => cancel.mutate(idsOf(group), { onError: failed })}
           />
         ),
-        moreActions: canAskSomeoneElse(request, allDayRequests, user?.id, today)
-          ? askSomeoneElse(request)
-          : null,
+        moreActions: canPassOn(group) ? askSomeoneElse(group) : null,
       }),
     ),
     ...calendar.sentProposals.map(
@@ -389,21 +469,24 @@ export default function InboxScreen() {
         title: childName(proposal.child_id),
         detail: t("inbox.newSchedule"),
         createdAt: proposal.created_at,
-        who: othersFor(proposal.child_id),
+        who: othersFor([proposal.child_id]),
       }),
     ),
     ...activities
       .filter(({ row }) => row.user_id === user?.id)
       .map(
-        ({ row, kind, detail }): Item => ({
+        ({ row, childIds, kind, detail }): Item => ({
           kind,
           id: row.id,
-          title: activityTitle(row),
+          title: activityTitle(childIds, row.activity_name),
           detail,
           createdAt: row.created_at,
-          who: othersFor(row.child_id),
+          who: othersFor(childIds),
         }),
       ),
+    ...inbox.payments
+      .filter((payment) => !isPaymentToAnswer(payment, user?.id))
+      .map(paymentItem),
     ...inbox.sentInvites.map(
       (invite): Item => ({
         kind: "child_invite",
@@ -425,12 +508,51 @@ export default function InboxScreen() {
     ),
   ].sort(oldestFirst);
 
-  const tab: Tab =
-    chosenTab ?? (toAnswer.length > 0 || waiting.length === 0 ? "toAnswer" : "waiting");
+  // What was new when the page was opened stays marked until it is left.
+  const { data: seenAt } = useSeenAt("answers", user?.id);
+  const markSeen = useMarkSeen("answers", user?.id);
+  const [seenBefore, setSeenBefore] = useState<string | null>();
+  if (seenBefore === undefined && seenAt !== undefined) setSeenBefore(seenAt);
+  const newAnswers = countNewAnswers(answered, seenAt);
 
-  const remind = (item: Item) =>
+  const { data: changesSeenAt } = useSeenAt("changes", user?.id);
+  const markChangesSeen = useMarkSeen("changes", user?.id);
+  const [changesSeenBefore, setChangesSeenBefore] = useState<string | null>();
+  if (changesSeenBefore === undefined && changesSeenAt !== undefined) {
+    setChangesSeenBefore(changesSeenAt);
+  }
+  const newChanges = countNewChanges(inbox.changes, changesSeenAt);
+
+  const tab: Tab =
+    chosenTab ??
+    (toAnswer.length > 0
+      ? "toAnswer"
+      : newAnswers > 0
+        ? "answered"
+        : newChanges > 0
+          ? "changes"
+          : waiting.length > 0
+          ? "waiting"
+          : "toAnswer");
+
+  const newestAnswer = answered[0]?.answeredAt;
+  useEffect(() => {
+    if (tab !== "answered" || !newestAnswer || seenAt === undefined) return;
+    // Stay here when nothing is new any more.
+    setChosenTab("answered");
+    if (isNewAnswer(newestAnswer, seenAt)) markSeen(newestAnswer);
+  }, [tab, newestAnswer, seenAt, markSeen]);
+
+  const newestChange = inbox.changes[0]?.createdAt;
+  useEffect(() => {
+    if (tab !== "changes" || !newestChange || changesSeenAt === undefined) return;
+    setChosenTab("changes");
+    if (isNewAnswer(newestChange, changesSeenAt)) markChangesSeen(newestChange);
+  }, [tab, newestChange, changesSeenAt, markChangesSeen]);
+
+  const remind = (kind: Exclude<InboxKind, "payment">, id: string) =>
     sendReminder.mutate(
-      { kind: item.kind, id: item.id },
+      { kind, id },
       {
         onSuccess: (result) => {
           if (result === "sent") showToast(t("inbox.reminderSent"));
@@ -454,6 +576,7 @@ export default function InboxScreen() {
         : t("inbox.sentDaysAgo", { count: String(days) });
 
   const renderItem = (item: Item, mine: boolean) => {
+    const { kind } = item;
     const remindedAt = reminders[`${item.kind}:${item.id}`];
     const status = item.createdAt ? getReminderStatus(item.createdAt, remindedAt, new Date()) : null;
     const long = !!status && status.waitedDays >= LONG_WAIT_DAYS;
@@ -480,7 +603,7 @@ export default function InboxScreen() {
         moreActions={item.moreActions}
       >
         {item.actions}
-        {mine ? (
+        {mine && kind !== "payment" ? (
           status && !status.canRemind ? (
             <AppText variant="caption" tone="muted" style={{ flex: 1, alignSelf: "center" }}>
               {t("inbox.remindFrom", {
@@ -499,7 +622,7 @@ export default function InboxScreen() {
               style={{ flex: 1 }}
               loading={sendReminder.isPending && sendReminder.variables?.id === item.id}
               disabled={sendReminder.isPending}
-              onPress={() => remind(item)}
+              onPress={() => remind(kind, item.id)}
             />
           )
         ) : null}
@@ -507,9 +630,11 @@ export default function InboxScreen() {
     );
   };
 
-  const answeredTitle = (item: (typeof inbox.answered)[number]) => {
+  const answeredTitle = (item: (typeof answered)[number]) => {
+    if (item.group) return dayText(item.group).title;
+    if (item.payment) return paymentTitle(item.payment);
     const day = item.kind === "custody_day" ? parseLocalDateInput(item.subject.slice(0, 10)) : null;
-    return [childName(item.childId), day ? shortDate(day) : item.subject].filter(Boolean).join(" · ");
+    return [childNames(item.childIds), day ? shortDate(day) : item.subject].filter(Boolean).join(" · ");
   };
 
   const empty = (icon: keyof typeof Ionicons.glyphMap, title: string, message?: string) => (
@@ -539,7 +664,12 @@ export default function InboxScreen() {
           options={[
             { value: "toAnswer", label: t("inbox.toAnswer"), count: toAnswer.length },
             { value: "waiting", label: t("inbox.waiting"), count: waiting.length },
-            { value: "answered", label: t("inbox.answered") },
+            {
+              value: "answered",
+              label: t("inbox.answered"),
+              count: newAnswers || undefined,
+            },
+            { value: "changes", label: t("inbox.changes"), count: newChanges || undefined },
           ]}
         />
       </View>
@@ -566,7 +696,21 @@ export default function InboxScreen() {
         <AppText variant="footnote" tone="secondary">
           {t(`inbox.${tab}Hint`)}
         </AppText>
-        {tab === "toAnswer"
+        {tab === "changes" ? (
+          inbox.changes.length > 0 ? (
+            <ChangeList
+              changes={inbox.changes}
+              seenBefore={changesSeenBefore}
+              childNames={childNames}
+              personName={personName}
+              currencyOf={(childId) =>
+                children.find((child) => child.id === childId)?.currency ?? DEFAULT_CURRENCY
+              }
+            />
+          ) : (
+            empty("checkmark-circle-outline", t("inbox.changesEmpty"))
+          )
+        ) : tab === "toAnswer"
           ? toAnswer.length > 0
             ? toAnswer.map((item) => renderItem(item, false))
             : empty("checkmark-circle-outline", t("inbox.toAnswerEmpty"))
@@ -574,35 +718,38 @@ export default function InboxScreen() {
             ? waiting.length > 0
               ? waiting.map((item) => renderItem(item, true))
               : empty("checkmark-circle-outline", t("inbox.waitingEmpty"))
-            : inbox.answered.length > 0
-              ? inbox.answered.map((item) => {
-                  const request =
-                    item.kind === "custody_day"
-                      ? inbox.answeredDays.find((day) => day.id === item.id)
-                      : undefined;
-                  const countered =
-                    !!request &&
-                    allDayRequests.some(
-                      (other) => getCounteredRequest(other, [request])?.id === request.id,
-                    );
+            : answered.length > 0
+              ? answered.map((item) => {
+                  const { group, countered } = item;
                   return (
                     <RequestCard
                       key={`${item.kind}-${item.id}`}
                       icon={ICONS[item.kind]}
                       type={t(`inbox.kind.${item.kind}`)}
                       title={answeredTitle(item)}
-                      detail={request ? dayText(request).detail : undefined}
+                      detail={
+                        group
+                          ? dayText(group).detail
+                          : item.payment
+                            ? t(
+                                item.approved
+                                  ? "payments.arrived"
+                                  : item.payment.status === "refused"
+                                    ? "payments.refusedDetail"
+                                    : "payments.notArrived",
+                              )
+                            : undefined
+                      }
                       meta={[
                         item.answeredBy && item.kind !== "child_invite" && personName(item.answeredBy),
                         shortDate(new Date(item.answeredAt)),
                       ]
                         .filter(Boolean)
                         .join(" · ")}
+                      isNew={seenBefore !== undefined && isNewAnswer(item.answeredAt, seenBefore)}
                       result={item.approved ? "approved" : countered ? "countered" : "declined"}
                       moreActions={
-                        request && canAskSomeoneElse(request, allDayRequests, user?.id, today)
-                          ? askSomeoneElse(request)
-                          : null
+                        group && canPassOn(group) ? askSomeoneElse(group) : null
                       }
                     />
                   );
@@ -616,16 +763,33 @@ export default function InboxScreen() {
           visible={replyOpen}
           onClose={() => setReplyOpen(false)}
           userId={user.id}
-          childName={childName(reply.request.child_id)}
+          childName={childNames(reply.request.childIds)}
           summary={`${dayText(reply.from).title} · ${timeText(reply.from)}`}
-          people={peopleToAsk(guardians[reply.request.child_id] ?? [], [
-            user.id,
-            reply.request.assigned_user_id,
-            reply.request.requested_by,
-            reply.request.reviewed_by ??
-              inbox.answeredDays.find((day) => day.id === reply.request.id)?.reviewed_by,
-          ])}
-          approvers={othersFor(reply.request.child_id)}
+          people={peopleToAsk(
+            // Only those who share every child it is about.
+            (guardians[reply.request.childIds[0]] ?? []).filter(({ userId }) =>
+              reply.request.childIds.every((id) =>
+                guardians[id]?.some((guardian) => guardian.userId === userId),
+              ),
+            ),
+            [
+              user.id,
+              reply.request.requests[0].assigned_user_id,
+              reply.request.requests[0].requested_by,
+              reply.request.requests[0].reviewed_by ??
+                inbox.answeredDays.find((day) => day.id === reply.request.id)?.reviewed_by,
+            ],
+          )}
+          approvers={othersFor(reply.request.childIds)}
+        />
+      ) : null}
+      {schedule ? (
+        <ChildCalendarSheets
+          key={`schedule-${schedule.key}`}
+          child={{ id: schedule.childId, name: childName(schedule.childId) }}
+          childOptions={children}
+          initialDate={schedule.date}
+          mode="custody"
         />
       ) : null}
     </Screen>
@@ -642,6 +806,7 @@ function RequestCard({
   warn = false,
   extra,
   result,
+  isNew = false,
   moreActions,
   children,
 }: {
@@ -655,6 +820,8 @@ function RequestCard({
   warn?: boolean;
   extra?: string;
   result?: "approved" | "declined" | "countered";
+  /** An answer that was not there last time. */
+  isNew?: boolean;
   moreActions?: React.ReactNode;
   children?: React.ReactNode;
 }) {
@@ -669,7 +836,7 @@ function RequestCard({
   const hasActions = React.Children.toArray(children).length > 0;
 
   return (
-    <Card>
+    <Card style={isNew ? { borderColor: colors.primary } : undefined}>
       <View style={{ flexDirection: "row", gap: spacing.md }}>
         <View
           style={{
@@ -685,7 +852,7 @@ function RequestCard({
         </View>
         <View style={{ flex: 1 }}>
           <AppText variant="caption" tone="secondary">
-            {type}
+            {isNew ? `${t("inbox.new")} · ${type}` : type}
           </AppText>
           <AppText variant="callout" weight="600">
             {title}

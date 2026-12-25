@@ -1,0 +1,46 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { findMainChat, splitChats, type ChatIdentity } from "../lib/chat/mainChat";
+
+const chat = (
+  id: string,
+  participant_ids: string[],
+  title: string | null = null,
+  created_at: string | null = "2026-12-01T10:00:00Z",
+): ChatIdentity => ({ id, participant_ids, title, created_at });
+
+test("the main chat has two people and no name", () => {
+  const chats = [
+    chat("topic", ["me", "andy"], "Holidays", "2026-01-01T10:00:00Z"),
+    chat("group", ["me", "andy", "daisy"], null, "2026-01-01T10:00:00Z"),
+    chat("alone", ["me"], null, "2026-01-01T10:00:00Z"),
+    chat("main", ["andy", "me"]),
+  ];
+  assert.equal(findMainChat(chats, "me", "andy")?.id, "main");
+  assert.equal(findMainChat(chats, "me", "daisy"), undefined);
+});
+
+test("both people get the same chat when there are several unnamed ones", () => {
+  const older = chat("older", ["me", "andy"], null, "2026-02-01T10:00:00Z");
+  const newer = chat("newer", ["me", "andy"], " ", "2026-03-01T10:00:00Z");
+  const undated = chat("a", ["me", "andy"], null, null);
+  assert.equal(findMainChat([newer, undated, older], "me", "andy")?.id, "older");
+  assert.equal(findMainChat([older, newer, undated], "andy", "me")?.id, "older");
+  const twin = { ...older, id: "aaa" };
+  assert.equal(findMainChat([older, twin], "me", "andy")?.id, "aaa");
+  assert.equal(findMainChat([twin, older], "andy", "me")?.id, "aaa");
+});
+
+test("splits into one main chat per person and the rest, in the same order", () => {
+  const chats = [
+    chat("topic", ["me", "andy"], "Holidays"),
+    chat("daisy", ["me", "daisy"]),
+    chat("extra", ["me", "andy"], null, "2026-12-05T10:00:00Z"),
+    chat("andy", ["me", "andy"]),
+    chat("group", ["me", "andy", "daisy"]),
+    chat("alone", ["me"]),
+  ];
+  const { main, others } = splitChats(chats, "me");
+  assert.deepEqual(main.map(({ id }) => id), ["daisy", "andy"]);
+  assert.deepEqual(others.map(({ id }) => id), ["topic", "extra", "group", "alone"]);
+});

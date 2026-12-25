@@ -59,6 +59,7 @@ export type ConversationWithDetails = {
   created_at: string | null
   last_message_id: string | null
   last_message: string | null
+  last_message_deleted?: boolean
   last_message_sender_id: string | null
   last_message_time: string | null
   last_message_read: boolean | null

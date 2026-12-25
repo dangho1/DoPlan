@@ -1,14 +1,20 @@
 import * as Notifications from "expo-notifications";
 import { router, useRootNavigationState } from "expo-router";
+import { onlineManager } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef } from "react";
+import { AppState } from "react-native";
 import {
   readPushTarget,
   registerPushNotifications,
+  retryPushRegistration,
   unregisterPushNotifications,
   updatePushLanguage,
   type PushTarget,
 } from "@/lib/pushNotifications";
 import { useLanguage } from "@/lib/i18n";
+
+/** Requests and answers live there, whichever child they are about. */
+const openInbox = () => router.navigate("/inbox");
 
 function openTarget(target: PushTarget) {
   switch (target.target) {
@@ -26,19 +32,19 @@ function openTarget(target: PushTarget) {
         router.push("/(tabs)/friends");
       }
       break;
+    case "inbox":
+      openInbox();
+      break;
     case "calendar":
+      // Something to answer, an answer or a reminder, unless it only informs.
+      if (!target.info) {
+        openInbox();
+        break;
+      }
       router.push({
         pathname: "/child/calendar",
         params: { childId: target.childId, date: target.date },
       });
-      break;
-    case "child":
-      if (target.childId) {
-        router.push({
-          pathname: "/child/menu",
-          params: { childId: target.childId },
-        });
-      }
       break;
     case "expenses":
       if (target.childId) {
@@ -51,7 +57,6 @@ function openTarget(target: PushTarget) {
     case "todos":
       router.push("/todos");
       break;
-    case "home":
     default:
       router.push("/(tabs)");
       break;
@@ -78,7 +83,18 @@ export function usePushNotifications(userId: string | undefined) {
     if (!userId) return;
     registerPushNotifications(userId);
 
+    // A phone that could not register at the start would get no pushes until
+    // the app was closed and opened again.
+    const appState = AppState.addEventListener("change", (state) => {
+      if (state === "active") void retryPushRegistration(userId);
+    });
+    const stopListening = onlineManager.subscribe((online) => {
+      if (online) void retryPushRegistration(userId);
+    });
+
     return () => {
+      appState.remove();
+      stopListening();
       unregisterPushNotifications(userId);
     };
   }, [userId]);

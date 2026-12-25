@@ -86,6 +86,28 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       },
     ],
     [
+      "expo-image-picker",
+      {
+        photosPermission:
+          "DoPlan opens your photos so you can pick one to share or add to a profile.",
+        cameraPermission: "DoPlan uses the camera for pictures you take and send in chat.",
+        microphonePermission:
+          "DoPlan uses the microphone to record voice messages you send in chat.",
+      },
+    ],
+    [
+      "expo-media-library",
+      {
+        photosPermission:
+          "DoPlan opens your photos so you can pick one to share or add to a profile.",
+        savePhotosPermission: "DoPlan saves a picture from the chat when you ask it to.",
+        isAccessMediaLocationEnabled: false,
+        // The chat has its own way to show more pictures.
+        preventAutomaticLimitedAccessAlert: true,
+        granularPermissions: ["photo"],
+      },
+    ],
+    [
       "expo-contacts",
       {
         contactsPermission:

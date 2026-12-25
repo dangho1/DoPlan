@@ -30,6 +30,8 @@ import {
   prepareImageUpload,
 } from "../../lib/imageUpload";
 import { ensurePhotoPermission } from "../../lib/photoPermission";
+import { getCountry } from "../../lib/country";
+import { usesSwish } from "../../lib/paymentMethod";
 import { useLanguage, type TranslationKey } from "../../lib/i18n";
 import type { UserProfile } from "../../lib/types";
 
@@ -451,6 +453,9 @@ export default function ProfileScreen() {
               value={editedProfile.phone_number ?? ""}
               onChangeText={(value) => setEditedProfile({ ...editedProfile, phone_number: value })}
               keyboardType="phone-pad"
+              textContentType="telephoneNumber"
+              autoComplete="tel"
+              hint={usesSwish(getCountry()) ? t("profile.phoneSwish") : undefined}
               placeholder={t("common.optional")}
             />
             <DateField

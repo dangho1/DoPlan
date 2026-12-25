@@ -4,10 +4,13 @@ import {
   getOverrideSpans,
   type OwnedSpan,
 } from "./custodyRequests";
-import type { CustodyOverride, DayTimeRange, WeekPattern } from "./types";
+import { getRollingOwner } from "./custodyRolling";
+import { readHandover, type HandoverRule } from "./handover";
+import type { CustodyOverride, DayTimeRanges, WeekPattern } from "./types";
 import {
   formatLocalDateKey,
   getDayOfWeekMondayIndex,
+  getShiftedDate,
   getWeekPatternForDate,
   parseMinutes,
 } from "./utils";
@@ -23,7 +26,7 @@ type Schedule = {
   child_id: string;
   user_id: string;
   days_of_week: number[];
-  day_time_ranges?: Record<number, DayTimeRange>;
+  day_time_ranges?: DayTimeRanges;
   week_pattern?: WeekPattern;
 };
 
@@ -61,6 +64,65 @@ const scheduleSpans = (schedule: Schedule, dayOfWeek: number): OwnedSpan[] => {
   return [span(0, end), span(start, MINUTES_PER_DAY)].filter((s) => s.endMinutes > s.startMinutes);
 };
 
+/** The regular schedule alone, without changes for single days. */
+const getScheduledSpans = (
+  childId: string,
+  date: Date,
+  schedules: readonly Schedule[],
+): OwnedSpan[] => {
+  const rolling = schedules.find(
+    (schedule) => schedule.child_id === childId && schedule.day_time_ranges?.rolling,
+  )?.day_time_ranges?.rolling;
+  if (rolling) {
+    const owner =
+      getRollingOwner(rolling, date) ??
+      (rolling.previous ? getRollingOwner(rolling.previous, date) : null);
+    if (owner) return [{ startMinutes: 0, endMinutes: MINUTES_PER_DAY, userId: owner }];
+    if (rolling.nothingBefore) return [];
+  }
+  const dayOfWeek = getDayOfWeekMondayIndex(date);
+  const weekPattern = getWeekPatternForDate(date);
+  return schedules
+    .filter((schedule) => {
+      const pattern = schedule.week_pattern || "all";
+      return (
+        schedule.child_id === childId &&
+        schedule.days_of_week.includes(dayOfWeek) &&
+        (pattern === "all" || pattern === weekPattern)
+      );
+    })
+    .flatMap((schedule) => scheduleSpans(schedule, dayOfWeek));
+};
+
+/**
+ * What the guardians agreed on for the handover this day, when the weekly
+ * schedule has one. After a change for single days they decide for themselves.
+ */
+export function getHandoverRule(
+  childId: string,
+  date: Date,
+  schedules: readonly Schedule[],
+  overrides: readonly CustodyOverride[],
+): HandoverRule | null {
+  const rule = schedules
+    .filter((schedule) => schedule.child_id === childId)
+    .flatMap((schedule) => readHandover(schedule.day_time_ranges?.handover) ?? [])[0];
+  if (!rule) return null;
+
+  const yesterday = getShiftedDate(date, "prev");
+  const yesterdayKey = formatLocalDateKey(yesterday);
+  if (overrides.some((o) => o.child_id === childId && o.date.slice(0, 10) === yesterdayKey)) {
+    return null;
+  }
+  const before = getScheduledSpans(childId, yesterday, schedules);
+  const after = getScheduledSpans(childId, date, schedules);
+  const wholeDays = [...before, ...after].every(
+    (span) => span.startMinutes === 0 && span.endMinutes === MINUTES_PER_DAY,
+  );
+  const someoneNew = after.some(({ userId }) => !before.some((span) => span.userId === userId));
+  return before.length > 0 && wholeDays && someoneNew ? rule : null;
+}
+
 /**
  * Who has one child through one day: the weekly schedule with an approved
  * one-off change on top (DOP-139). Hours nobody is scheduled for are left out.
@@ -72,19 +134,20 @@ export function getCustodySlots(
   overrides: readonly CustodyOverride[],
 ): CustodySlot[] {
   const dateKey = formatLocalDateKey(date);
-  const dayOfWeek = getDayOfWeekMondayIndex(date);
-  const weekPattern = getWeekPatternForDate(date);
+  let spans = getScheduledSpans(childId, date, schedules);
 
-  let spans = schedules
-    .filter((schedule) => {
-      const pattern = schedule.week_pattern || "all";
-      return (
-        schedule.child_id === childId &&
-        schedule.days_of_week.includes(dayOfWeek) &&
-        (pattern === "all" || pattern === weekPattern)
-      );
-    })
-    .flatMap((schedule) => scheduleSpans(schedule, dayOfWeek));
+  const rule = getHandoverRule(childId, date, schedules, overrides);
+  const minute = rule?.kind === "custom" ? parseMinutes(rule.time) : null;
+  if (minute) {
+    // Whoever had the child yesterday still does until then.
+    spans = [
+      ...getScheduledSpans(childId, getShiftedDate(date, "prev"), schedules).map((span) => ({
+        ...span,
+        endMinutes: minute,
+      })),
+      ...spans.map((span) => ({ ...span, startMinutes: minute })),
+    ];
+  }
 
   for (const override of overrides) {
     if (override.child_id !== childId || override.date.slice(0, 10) !== dateKey) continue;
