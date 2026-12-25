@@ -16,13 +16,14 @@ import {
 } from "@/hooks/queries/useFriendships";
 import { useConversations, useCreateConversation, useOpenMainChat } from "@/hooks/queries/useConversations";
 import { useMarkAllMessagesRead } from "@/hooks/queries/useMessages";
+import { usePinnedChats, useSetChatPinned } from "@/hooks/queries/usePinnedChats";
 import type {
   ConversationWithDetails,
   FriendRequest,
   FriendWithMessages,
   UserSearchResult,
 } from "@/lib/types";
-import { splitChats } from "@/lib/chat/mainChat";
+import { findMainChat, splitChats } from "@/lib/chat/mainChat";
 import { supabase } from "@/lib/supabase";
 import { searchProfiles } from "@/lib/profileSearch";
 import { Ionicons } from "@expo/vector-icons";
@@ -44,7 +45,10 @@ import {
   Segmented,
   Sheet,
   SkeletonRow,
+  showToast,
 } from "../../../components/ui";
+
+const NO_IDS: string[] = [];
 
 type Mode = "chats" | "requests" | "friends";
 
@@ -101,6 +105,8 @@ export default function FriendshipsScreen() {
   const cancelRequest = useCancelSentRequest(userId);
   const removeFriend = useRemoveFriend(userId);
 
+  const { data: pinnedIds = NO_IDS } = usePinnedChats(userId);
+  const setPinned = useSetChatPinned(userId);
   const [mode, setMode] = useState<Mode>("chats");
   const [newChatOpen, setNewChatOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -161,7 +167,7 @@ export default function FriendshipsScreen() {
 
   // One tap to the chat that is always there between two people.
   const openMain = (friend: FriendWithMessages) => {
-    const existing = mainChats.find((chat) => chat.other_participant_id === friend.user_id);
+    const existing = mainChatWith(friend.user_id);
     if (existing) {
       setNewChatOpen(false);
       openConversation(existing);
@@ -285,15 +291,18 @@ export default function FriendshipsScreen() {
           ),
     [conversations, filterNeedle],
   );
-  const { main: mainChats, others: otherChats } = useMemo(
-    () =>
-      splitChats(
-        conversations.map((chat) => ({ ...chat, id: chat.conversation_id })),
-        userId ?? "",
-      ),
-    [conversations, userId],
+  const chats = useMemo(
+    () => conversations.map((chat) => ({ ...chat, id: chat.conversation_id })),
+    [conversations],
   );
+  const mainChatWith = (friendId: string) => findMainChat(chats, userId ?? "", friendId);
+  const {
+    pinned: pinnedChats,
+    main: mainChats,
+    others: otherChats,
+  } = useMemo(() => splitChats(chats, userId ?? "", pinnedIds), [chats, userId, pinnedIds]);
   const visibleIds = new Set(visibleConversations.map((chat) => chat.conversation_id));
+  const visiblePinned = pinnedChats.filter((chat) => visibleIds.has(chat.conversation_id));
   const visibleMain = mainChats.filter((chat) => visibleIds.has(chat.conversation_id));
   const visibleOthers = otherChats.filter((chat) => visibleIds.has(chat.conversation_id));
   const visibleFriends = useMemo(
@@ -309,7 +318,7 @@ export default function FriendshipsScreen() {
   );
   // Friends always have a main chat to tap, also before the first message.
   const friendsWithoutMain = visibleFriends.filter(
-    (friend) => !mainChats.some((chat) => chat.other_participant_id === friend.user_id),
+    (friend) => !mainChatWith(friend.user_id),
   );
   const matchesFilter = (name?: string | null, username?: string | null) =>
     !filterNeedle ||
@@ -321,6 +330,33 @@ export default function FriendshipsScreen() {
   );
   const visibleSentRequests = sentRequests.filter((request) =>
     matchesFilter(request.display_name, request.username),
+  );
+
+  const chatRow = (chat: (typeof chats)[number], pinned = false) => (
+    <ChatRow
+      key={chat.id}
+      chat={chat}
+      pinned={pinned}
+      // Named after its topic, so it also says who it is with.
+      detail={
+        chat.participant_ids.length !== 2 ||
+        mainChatWith(chat.other_participant_id ?? "")?.id === chat.id
+          ? undefined
+          : chat.title
+            ? chat.other_participant_name
+            : t("messages.extraChat")
+      }
+      onPress={() => openConversation(chat)}
+      onTogglePin={() =>
+        setPinned.mutate(
+          { conversationId: chat.id, pinned: !pinned },
+          {
+            onSuccess: () => showToast(t(pinned ? "messages.chatUnpinned" : "messages.chatPinned")),
+            onError: () => Alert.alert(t("chat.pinFailed"), t("common.tryAgain")),
+          },
+        )
+      }
+    />
   );
 
   return (
@@ -422,14 +458,20 @@ export default function FriendshipsScreen() {
             </AppText>
           ) : (
             <>
+              {visiblePinned.length > 0 ? (
+                <View style={{ marginBottom: spacing.md }}>
+                  <AppText variant="label" tone="secondary" style={{ marginBottom: spacing.sm }}>
+                    {t("messages.pinnedChats")}
+                  </AppText>
+                  {visiblePinned.map((chat) => chatRow(chat, true))}
+                </View>
+              ) : null}
               {visibleMain.length + friendsWithoutMain.length > 0 ? (
                 <AppText variant="label" tone="secondary" style={{ marginBottom: spacing.sm }}>
                   {t("messages.mainChats")}
                 </AppText>
               ) : null}
-              {visibleMain.map((chat) => (
-                <ChatRow key={chat.id} chat={chat} onPress={() => openConversation(chat)} />
-              ))}
+              {visibleMain.map((chat) => chatRow(chat))}
               {friendsWithoutMain.map((friend) => (
                 <ChatRow
                   key={friend.user_id}
@@ -447,21 +489,7 @@ export default function FriendshipsScreen() {
                   {t("messages.otherChats")}
                 </AppText>
               ) : null}
-              {visibleOthers.map((chat) => (
-                <ChatRow
-                  key={chat.id}
-                  chat={chat}
-                  // Named after its topic, so it also says who it is with.
-                  detail={
-                    chat.participant_ids.length !== 2
-                      ? undefined
-                      : chat.title
-                        ? chat.other_participant_name
-                        : t("messages.extraChat")
-                  }
-                  onPress={() => openConversation(chat)}
-                />
-              ))}
+              {visibleOthers.map((chat) => chatRow(chat))}
             </>
           )
         ) : mode === "requests" ? (
@@ -760,13 +788,18 @@ function ChatRow({
   friend,
   detail,
   busy = false,
+  pinned = false,
   onPress,
+  onTogglePin,
 }: {
   chat?: ConversationWithDetails;
   friend?: FriendWithMessages;
   detail?: string;
   busy?: boolean;
+  pinned?: boolean;
   onPress: () => void;
+  /** Holding the row pins the chat, or takes it down again. */
+  onTogglePin?: () => void;
 }) {
   const { colors, spacing, radius, isDark } = useTheme();
   const { t } = useLanguage();
@@ -793,8 +826,14 @@ function ChatRow({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={[t("messages.chatWith", { name }), detail].filter(Boolean).join(", ")}
+      accessibilityHint={onTogglePin && t(pinned ? "messages.unpinHint" : "messages.pinHint")}
+      accessibilityActions={
+        onTogglePin && [{ name: "pin", label: t(pinned ? "chat.unpin" : "chat.pin") }]
+      }
+      onAccessibilityAction={onTogglePin}
       disabled={busy}
       onPress={onPress}
+      onLongPress={onTogglePin}
       style={({ pressed }) => ({
         flexDirection: "row",
         alignItems: "center",
@@ -837,6 +876,7 @@ function ChatRow({
               </AppText>
             ) : null}
           </AppText>
+          {pinned ? <Ionicons name="pin" size={15} color={colors.inkTertiary} /> : null}
           <AppText variant="caption" tone="muted">
             {formatWhen(chat?.last_message_time)}
           </AppText>

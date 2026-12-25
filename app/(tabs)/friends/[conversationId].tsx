@@ -42,6 +42,7 @@ import { ComposerBar } from "@/components/chat/ComposerBar";
 import { PendingMediaStrip } from "@/components/chat/PendingMediaStrip";
 import { PhotoPanel } from "@/components/chat/PhotoPanel";
 import { PhotoEditor } from "@/components/chat/PhotoEditor";
+import { usePinnedChats, useSetChatPinned } from "@/hooks/queries/usePinnedChats";
 import { PinnedMessages } from "@/components/chat/PinnedMessages";
 import { EmojiPanel } from "@/components/chat/EmojiPanel";
 import { AttachmentMessage } from "@/components/chat/AttachmentMessage";
@@ -447,6 +448,10 @@ export default function ChatConversationScreen() {
       { text: t("common.cancel"), style: "cancel" },
     ]);
   };
+
+  const { data: pinnedChats } = usePinnedChats(currentUserId);
+  const setChatPinned = useSetChatPinned(currentUserId);
+  const chatPinned = !!conversationId && !!pinnedChats?.includes(conversationId);
 
   const togglePinned = (message: Message, pinned: boolean) => {
     setActionMessage(null);
@@ -1994,6 +1999,44 @@ export default function ChatConversationScreen() {
           </View>
         }
       >
+        {conversationId ? (
+          <Pressable
+            accessibilityRole="switch"
+            accessibilityState={{ checked: chatPinned }}
+            onPress={() =>
+              setChatPinned.mutate(
+                { conversationId, pinned: !chatPinned },
+                { onError: () => Alert.alert(t("chat.pinFailed"), t("common.tryAgain")) },
+              )
+            }
+            style={({ pressed }) => ({
+              flexDirection: "row",
+              alignItems: "center",
+              gap: spacing.md,
+              padding: spacing.md,
+              marginBottom: spacing.sm,
+              borderRadius: radius.md,
+              borderWidth: 1,
+              borderColor: colors.line,
+              backgroundColor: colors.surface,
+              opacity: pressed ? 0.6 : 1,
+            })}
+          >
+            <Ionicons
+              name={chatPinned ? "pin" : "pin-outline"}
+              size={22}
+              color={colors.primary}
+            />
+            <AppText variant="callout" style={{ flex: 1 }}>
+              {t("chat.pinChat")}
+            </AppText>
+            <Ionicons
+              name={chatPinned ? "checkmark-circle" : "ellipse-outline"}
+              size={22}
+              color={chatPinned ? colors.primary : colors.inkTertiary}
+            />
+          </Pressable>
+        ) : null}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t("chat.media")}
