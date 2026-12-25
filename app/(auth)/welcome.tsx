@@ -12,9 +12,12 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { GoogleButton } from "../../components/GoogleButton";
 import { AppText, Button, LogoMark } from "../../components/ui";
 import { useTheme } from "../../hooks/useTheme";
 import { authErrorKey } from "../../lib/authErrors";
+import { env } from "../../lib/env";
+import { signInWithGoogle } from "../../lib/googleSignIn";
 import { supabase } from "../../lib/supabase";
 
 interface WelcomeScreenProps {
@@ -26,7 +29,23 @@ export default function WelcomeScreen({ onEmailSignUp, onLogin }: WelcomeScreenP
   const { colors, spacing, isDark } = useTheme();
   const insets = useSafeAreaInsets();
   const [appleLoading, setAppleLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
   const { t } = useLanguage();
+
+  async function continueWithGoogle() {
+    if (googleLoading) return;
+    setGoogleLoading(true);
+    try {
+      await signInWithGoogle();
+    } catch (error) {
+      Alert.alert(
+        t("auth.googleFailed"),
+        t(authErrorKey(error instanceof Error ? error.message : "")),
+      );
+    } finally {
+      setGoogleLoading(false);
+    }
+  }
 
   async function signInWithApple() {
     if (appleLoading) return;
@@ -131,6 +150,10 @@ export default function WelcomeScreen({ onEmailSignUp, onLogin }: WelcomeScreenP
             style={[styles.appleButton, appleLoading && { opacity: 0.5 }]}
             onPress={signInWithApple}
           />
+        ) : null}
+
+        {env.googleSignIn ? (
+          <GoogleButton busy={googleLoading} onPress={continueWithGoogle} />
         ) : null}
 
         <Button

@@ -40,6 +40,8 @@ export const env = {
   supabaseAnonKey: supabaseAnonKey as string,
   revenueCatIosKey,
   revenueCatAndroidKey,
+  /** Off until Google is set up in Supabase; see docs/google-sign-in.md. */
+  googleSignIn: process.env.EXPO_PUBLIC_GOOGLE_SIGN_IN === "true",
   /** Development-only escape hatch so Pro screens can be exercised locally. */
   billingDevUnlock: process.env.EXPO_PUBLIC_BILLING_DEV_UNLOCK === "true",
 };

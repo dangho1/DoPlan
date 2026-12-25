@@ -48,6 +48,7 @@ loudly at startup instead of silently pointing at the wrong project.
 | `EXPO_PUBLIC_APP_LINK_HOST` | no | Public host for universal/share links |
 | `EXPO_PUBLIC_TERMS_URL` / `EXPO_PUBLIC_PRIVACY_URL` | no | Legal pages |
 | `EXPO_PUBLIC_REVENUECAT_IOS_KEY` | no | Apple SDK key for DoPlan Pro; empty = billing disabled |
+| `EXPO_PUBLIC_GOOGLE_SIGN_IN` | no | `true` shows "Continue with Google" |
 | `EXPO_PUBLIC_REVENUECAT_ANDROID_KEY` | no | Google SDK key for DoPlan Pro |
 | `EXPO_PUBLIC_BILLING_DEV_UNLOCK` | no | `__DEV__`-only Pro unlock for local UI work |
 | `APP_LINK_HOST` | no | Build-time only: adds the iOS/Android universal-link config |
@@ -140,7 +141,8 @@ Other dashboard steps:
 
 - **Auth → URL Configuration**: allow `doplan://auth/callback` and the
   production HTTPS callback. See [docs/auth-redirects.md](./docs/auth-redirects.md).
-- **Auth → Providers**: email/password; Apple enabled for iOS.
+- **Auth → Providers**: email/password; Apple enabled for iOS; Google is
+  optional, see [docs/google-sign-in.md](./docs/google-sign-in.md).
 - **Auth → Users**: create the review account; see
   [docs/app-store-review.md](./docs/app-store-review.md).
 - **Storage**: buckets above; upload limits are enforced in the app (8 MB).
