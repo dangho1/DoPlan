@@ -252,6 +252,12 @@ export function useCalendarDays(
             : rule
               ? t("calendar.handoverWhen", { text, when: lowerFirst(getHandoverSummary(rule)) })
               : t("calendar.handoverDay", { text }),
+          shortText: info.changedOvernight
+            ? t("calendar.handoverShort", {
+                text,
+                when: rule ? lowerFirst(getHandoverSummary(rule)) : t("calendar.noTimeSet"),
+              })
+            : text,
           mine: !!userId && info.owners.includes(userId),
           changed: info.changedOvernight,
           childIds: ids,

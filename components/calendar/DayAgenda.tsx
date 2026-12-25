@@ -49,6 +49,8 @@ export type AgendaEvent = {
 export type CustodyLine = {
   key: string;
   text: string;
+  /** Without the word handover, for beside its arrows. */
+  shortText: string;
   mine: boolean;
   /** A handover without a time, which `text` says. */
   changed: boolean;
@@ -199,34 +201,35 @@ export function DayAgenda({
     key,
     timeLabel,
     text,
+    spoken = text,
     childIds,
-  }: Omit<HandoverLine, "timeLabel"> & { timeLabel?: string }) {
+  }: Omit<HandoverLine, "timeLabel"> & { timeLabel?: string; spoken?: string }) {
     const packing = packingFor(childIds);
     const change = changeHandoverFor(childIds);
     const inset = timeLabel ? spacing.md : spacing.sm;
     return (
       <View
         key={key}
-        style={{
-          // With a time it is a row among the events, else a box of its own.
-          borderRadius: timeLabel ? 0 : radius.md,
-          backgroundColor: colors.primarySoft,
-          overflow: "hidden",
-        }}
+        style={{ flexDirection: "row", alignItems: "center", backgroundColor: colors.primarySoft }}
       >
         <Pressable
           accessible
+          accessibilityLabel={[timeLabel, spoken, packing?.text && t("packing.bring", { items: packing.text })]
+            .filter(Boolean)
+            .join(". ")}
           accessibilityRole={change ? "button" : undefined}
           accessibilityHint={change ? t("custody.changeResponsibility") : undefined}
           disabled={!change}
           onPress={change}
           style={({ pressed }) => ({
+            flex: 1,
             flexDirection: "row",
             alignItems: "center",
             gap: spacing.sm,
-            minHeight: 40,
-            paddingHorizontal: inset,
-            paddingVertical: spacing.sm,
+            minHeight: 44,
+            paddingLeft: inset,
+            paddingRight: packing?.onPress ? 0 : inset,
+            paddingVertical: 6,
             opacity: pressed ? 0.6 : 1,
           })}
         >
@@ -236,35 +239,36 @@ export function DayAgenda({
             </AppText>
           ) : null}
           <Ionicons name="swap-horizontal" size={16} color={colors.primary} />
-          <AppText variant="footnote" weight="600" tone="primary" style={{ flex: 1 }}>
-            {text}
-          </AppText>
+          <View style={{ flex: 1 }}>
+            <AppText variant="footnote" weight="600" tone="primary">
+              {text}
+            </AppText>
+            {packing?.text ? (
+              <AppText variant="caption" tone="secondary" numberOfLines={2}>
+                {t("packing.bring", { items: packing.text })}
+              </AppText>
+            ) : null}
+          </View>
           {change ? <Ionicons name="create-outline" size={16} color={colors.primary} /> : null}
         </Pressable>
-        {packing ? (
+        {packing?.onPress ? (
           <Pressable
-            accessible
-            accessibilityRole={packing.onPress ? "button" : undefined}
-            disabled={!packing.onPress}
+            accessibilityRole="button"
+            accessibilityLabel={t(packing.text ? "packing.title" : "packing.add")}
             onPress={packing.onPress}
             style={({ pressed }) => ({
-              flexDirection: "row",
+              width: 44,
+              minHeight: 44,
               alignItems: "center",
-              gap: spacing.sm,
-              minHeight: 40,
-              paddingHorizontal: inset,
-              paddingVertical: spacing.sm,
-              borderTopWidth: 1,
-              borderTopColor: colors.line,
+              justifyContent: "center",
               opacity: pressed ? 0.6 : 1,
             })}
           >
-            {/* In line with the arrows above. */}
-            {timeLabel ? <View style={{ minWidth: 40 }} /> : null}
-            <Ionicons name="bag-handle-outline" size={16} color={colors.primary} />
-            <AppText variant="caption" tone="secondary" style={{ flex: 1 }}>
-              {packing.text ? t("packing.bring", { items: packing.text }) : t("packing.add")}
-            </AppText>
+            <Ionicons
+              name={packing.text ? "bag-handle" : "bag-handle-outline"}
+              size={18}
+              color={colors.primary}
+            />
           </Pressable>
         ) : null}
       </View>
@@ -314,10 +318,16 @@ export function DayAgenda({
         <View style={{ flex: 1, gap: 2 }}>
           {custody.length > 0 ? (
             <View style={{ gap: 2 }}>
-              {custody.map((line) =>
-                line.changed ? (
-                  renderHandover(line)
-                ) : (
+              <RowGroup>
+                {custody
+                  .filter((line) => line.changed)
+                  .map((line) =>
+                    renderHandover({ ...line, text: line.shortText, spoken: line.text }),
+                  )}
+              </RowGroup>
+              {custody
+                .filter((line) => !line.changed)
+                .map((line) => (
                   <AppText
                     key={line.key}
                     variant="footnote"
@@ -326,8 +336,7 @@ export function DayAgenda({
                   >
                     {line.text}
                   </AppText>
-                ),
-              )}
+                ))}
             </View>
           ) : null}
 
