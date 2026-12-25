@@ -226,7 +226,7 @@ export function useSaveRecurringExpense() {
         | 'shared_with'
         | 'share_weights'
       > &
-        Partial<Pick<RecurringExpense, 'category' | 'shared_with' | 'share_weights'>>)[]
+        Partial<Pick<RecurringExpense, 'shared_with' | 'share_weights'>>)[]
       userId: string
       editingId?: string
     }) => {
@@ -521,17 +521,14 @@ export function useRequestPayment() {
     mutationFn: async ({
       args,
       receipts = [],
-      category,
     }: {
       args: Database['public']['Functions']['request_payment']['Args']
       /** Where the receipt is for each of `p_children`, when it is a new expense. */
       receipts?: string[]
-      /** When the new expense is something other than a cost. */
-      category?: string
     }) => {
       const { data: id, error } = await supabase.rpc('request_payment', args)
       if (error) throw error
-      if (receipts.length === 0 && !category) return true
+      if (receipts.length === 0) return true
 
       // One expense for each child, in the same order.
       const { data: payment } = await supabase
@@ -544,14 +541,11 @@ export function useRequestPayment() {
         expenseIds.map((expenseId, index) =>
           supabase
             .from('expenses')
-            .update({
-              ...(receipts[index] ? { receipt_url: receipts[index] } : {}),
-              ...(category ? { category } : {}),
-            })
+            .update({ receipt_url: receipts[index] })
             .eq('id', expenseId),
         ),
       )
-      return saved.length >= receipts.length && saved.every((result) => !result.error)
+      return saved.length === receipts.length && saved.every((result) => !result.error)
     },
     onSuccess: () => {
       for (const key of ['expenses', 'expenseSettlements', 'messages', 'conversations']) {

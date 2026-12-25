@@ -42,7 +42,6 @@ import { ExpenseSheet } from "@/components/payments/ExpenseSheet";
 import { openReceipt } from "@/lib/receipts";
 import { isInHistory, PaymentHistory } from "@/components/payments/PaymentHistory";
 import { findPayerId, getParentName, getPayerName, getReasons, useChildBalances } from "@/hooks/useChildBalances";
-import { isSupport } from "@/lib/support";
 import type { Expense } from "@/lib/types";
 import { useSubscription } from "@/lib/subscription";
 import { ProUpsellCard } from "@/components/billing/ProUpsellCard";
@@ -172,8 +171,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
 
   const formatCurrency = (value: number) => formatMoney(value, currency, getLocale());
 
-  // Support is passed on, not spent.
-  const periodTotal = filteredByPeriod.filter((expense) => !isSupport(expense)).reduce((total, expense) => total + expense.amount, 0);
+  const periodTotal = filteredByPeriod.reduce((total, expense) => total + expense.amount, 0);
   const unpaidTotal = expenses
     .filter((expense) => !isDone(expense))
     .reduce((total, expense) => total + expense.amount, 0);
@@ -258,13 +256,6 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
       ],
     );
   };
-
-  /** Who passes the money on, and to whom. */
-  const supportText = (item: Pick<Expense, "payer_user_id"> & { shared_with?: string[] | null }) =>
-    t("expenses.toPayTo", {
-      from: settlementName(item.shared_with?.[0] ?? ""),
-      to: settlementName(item.payer_user_id ?? ""),
-    });
 
   /** "Andy pays all of it", or nothing when everyone splits it. */
   const shareText = (
@@ -602,11 +593,9 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
                         day: "numeric",
                       })}{" "}
                       ·{" "}
-                      {isSupport(expense)
-                        ? supportText(expense)
-                        : [getPayerName(expense, parents), shareText(expense)]
-                            .filter(Boolean)
-                            .join(" · ")}
+                      {[getPayerName(expense, parents), shareText(expense)]
+                        .filter(Boolean)
+                        .join(" · ")}
                     </AppText>
                   </View>
 
@@ -692,18 +681,16 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
                   {recurringText(template)}
                 </AppText>
                 <AppText variant="caption" tone="secondary">
-                  {isSupport(template)
-                    ? supportText(template)
-                    : [
-                        t("payments.pays", {
-                          name: template.payer_user_id
-                            ? settlementName(template.payer_user_id)
-                            : template.payer,
-                        }),
-                        shareText(template),
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
+                  {[
+                    t("payments.pays", {
+                      name: template.payer_user_id
+                        ? settlementName(template.payer_user_id)
+                        : template.payer,
+                    }),
+                    shareText(template),
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
                 </AppText>
               </Pressable>
               <Ionicons name="chevron-forward" size={16} color={colors.inkTertiary} />

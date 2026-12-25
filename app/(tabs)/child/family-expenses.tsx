@@ -14,7 +14,7 @@ import { getChildCalendarColor } from "@/constants/ChildColors";
 import { useChildren } from "@/hooks/queries/useChildren";
 import { useMyPayments, usePaymentNames, type ExpenseSettlement } from "@/hooks/queries/useExpenses";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
-import { getParentName, getPayerName } from "@/hooks/useChildBalances";
+import { getPayerName } from "@/hooks/useChildBalances";
 import { useFamilyExpenses } from "@/hooks/useFamilyExpenses";
 import { usePullToRefresh } from "@/hooks/usePullToRefresh";
 import { useTheme } from "@/hooks/useTheme";
@@ -32,8 +32,7 @@ import { getLocale, useLanguage } from "@/lib/i18n";
 import { useIsOffline } from "@/lib/network";
 import { getPaymentChildren, getPaymentStatus, isPaid } from "@/lib/settleUp";
 import { useSubscription } from "@/lib/subscription";
-import { isSupport } from "@/lib/support";
-import type { Child, Expense } from "@/lib/types";
+import type { Child } from "@/lib/types";
 import { Ionicons } from "@expo/vector-icons";
 import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
 import { useLocalSearchParams, useRouter } from "expo-router";
@@ -113,8 +112,6 @@ export default function FamilyExpensesScreen() {
       ),
     };
   }, [allPayments, family, period, view]);
-  // Support is passed on, not spent.
-  const costs = visible.filter(({ expense }) => !isSupport(expense));
   const paidPayments = payments.filter(isPaid);
   const ownCosts = payments.filter(isOwnCost);
 
@@ -138,12 +135,6 @@ export default function FamilyExpensesScreen() {
     }));
 
   const parents = family?.parents ?? [];
-  const describePayer = (expense: Expense) => {
-    const from = parents.find(({ user_id }) => user_id === expense.shared_with?.[0]);
-    return isSupport(expense) && from
-      ? t("expenses.toPayTo", { from: getParentName(from), to: getPayerName(expense, parents) })
-      : getPayerName(expense, parents);
-  };
   /** What a payment was for, when it says nothing itself. */
   const costNames = Object.fromEntries(
     (family?.expenses ?? []).map(({ expense }) => [expense.id, expense.description]),
@@ -196,14 +187,14 @@ export default function FamilyExpensesScreen() {
         </AppText>
         <AppText variant="title" style={{ marginTop: 2 }}>
           {sum([
-            ...costs.map(({ expense, currency }) => ({ currency, amount: expense.amount })),
+            ...visible.map(({ expense, currency }) => ({ currency, amount: expense.amount })),
             ...amountsOf(ownCosts),
           ])}
         </AppText>
         <AppText variant="caption" tone="secondary" style={{ marginBottom: spacing.md }}>
           {t("expenses.yourPart", {
             amount: sum([
-              ...costs.map(({ myPart, currency }) => ({ currency, amount: myPart })),
+              ...visible.map(({ myPart, currency }) => ({ currency, amount: myPart })),
               ...amountsOf(ownCosts.filter(({ from_user_id }) => from_user_id === userId)),
             ]),
           })}
@@ -242,7 +233,7 @@ export default function FamilyExpensesScreen() {
             childLine(
               child,
               money(
-                costs
+                visible
                   .filter((item) => item.child.id === child.id)
                   .reduce((total, { expense }) => total + expense.amount, 0),
                 child.currency ?? "",
@@ -410,7 +401,7 @@ export default function FamilyExpensesScreen() {
                     month: "short",
                     day: "numeric",
                   }),
-                  describePayer(expense),
+                  getPayerName(expense, parents),
                 ]
                   .filter(Boolean)
                   .join(" · ")}

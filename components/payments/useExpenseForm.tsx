@@ -22,7 +22,7 @@ import { describeReasons } from "@/lib/familyExpenses";
 import { getLocale, useLanguage } from "@/lib/i18n";
 import { usesSwish } from "@/lib/paymentMethod";
 import { uploadReceipt } from "@/lib/receipts";
-import { getInterval } from "@/lib/recurringExpenses";
+import { getInterval, type Interval } from "@/lib/recurringExpenses";
 import {
   canPay,
   getChildPayer,
@@ -39,7 +39,6 @@ import {
   type SplitChoice,
 } from "@/lib/settleUp";
 import { useSubscription } from "@/lib/subscription";
-import { isSupport, SUPPORT_CATEGORY } from "@/lib/support";
 import type { Expense } from "@/lib/types";
 import { useQueries } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
@@ -47,11 +46,11 @@ import React, { useState } from "react";
 import { Alert, View } from "react-native";
 import { CostSplit } from "./CostSplit";
 import { ReceiptField, type Receipt } from "./ReceiptField";
-import { readRepeat, RepeatField, type Repeat } from "./RepeatField";
+import { RepeatField } from "./RepeatField";
 
 type Person = { id: string; name: string };
-/** Something to split, money one of them passes on, or what is owed already. */
-type Kind = "cost" | "support" | "debt";
+/** Something to split, or what is owed already. */
+type Kind = "cost" | "debt";
 
 /** Where the form is, when it is in a chat: what others owe you is asked for there. */
 export type ChatForm = {
@@ -63,7 +62,7 @@ export type ChatForm = {
 };
 
 /**
- * The one form for money: a cost, support or a debt, once or again and again, for
+ * The one form for money: a cost or a debt, once or again and again, for
  * a sheet to show. It has the same choices in the same order wherever it is.
  */
 export function useExpenseForm({
@@ -109,31 +108,27 @@ export function useExpenseForm({
       (initialDate && (initialDate < now || repeating) ? initialDate : now)
     );
   };
-  const firstRepeat = (): Repeat => {
-    if (!editingRecurring) return repeating ? { unit: "month", count: "1" } : null;
-    const { unit, count } = getInterval(editingRecurring);
-    return { unit, count: String(count) };
-  };
+  const firstRepeat = (): Interval | null =>
+    editingRecurring
+      ? getInterval(editingRecurring)
+      : repeating
+        ? { unit: "month", count: 1 }
+        : null;
 
   const [chosen, setChosen] = useState<string[] | null>(null);
-  const [chosenKind, setChosenKind] = useState<Kind>(saved && isSupport(saved) ? "support" : "cost");
+  const [chosenKind, setChosenKind] = useState<Kind>("cost");
   const [description, setDescription] = useState(saved?.description ?? "");
   const [amount, setAmount] = useState(saved ? String(saved.amount) : "");
   const [date, setDate] = useState(firstDate);
-  const [repeat, setRepeat] = useState<Repeat>(firstRepeat);
+  const [repeat, setRepeat] = useState<Interval | null>(firstRepeat);
   const [chosenPayer, setChosenPayer] = useState<string | null>(null);
   const [typedPayer, setTypedPayer] = useState(saved?.payer ?? "");
   const [chosenSplit, setChosenSplit] = useState<SplitChoice | null>(null);
-  /** Who passes the money on, and who gets it. */
-  const [chosenGiver, setChosenGiver] = useState<string | null>(saved?.shared_with?.[0] ?? null);
-  const [chosenGetter, setChosenGetter] = useState<string | null>(saved?.payer_user_id ?? null);
   const [receipt, setReceipt] = useState<Receipt | null>(
     editing?.receipt_url ? { path: editing.receipt_url } : null,
   );
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  /** Changes when the form starts again, for the fields that remember something. */
-  const [round, setRound] = useState(0);
 
   const saveExpense = useSaveExpense();
   const deleteExpense = useDeleteExpense(saved?.child_id);
@@ -211,18 +206,6 @@ export function useExpenseForm({
           parts: null,
         };
 
-  // --- Support --------------------------------------------------------------
-  const firstOther = people.find(({ id }) => id !== userId)?.id ?? null;
-  const getterId = isPerson(chosenGetter)
-    ? chosenGetter
-    : isPerson(userId) && chosenGiver !== userId
-      ? userId
-      : firstOther;
-  const giverId =
-    isPerson(chosenGiver) && chosenGiver !== getterId
-      ? chosenGiver
-      : (people.find(({ id }) => id !== getterId)?.id ?? null);
-
   // --- A debt, in a chat ------------------------------------------------------
   const debtor = chat?.people.length === 1 ? chat.people[0] : undefined;
   // What they owe is counted for each child.
@@ -234,23 +217,16 @@ export function useExpenseForm({
   const rest =
     owed &&
     getRest(owed, getOpenPayments(balances.payments, owed, debtChildId), debtChildId);
-  const kind: Kind =
-    chosenKind === "debt" && !(rest && rest.amount > 0)
-      ? "cost"
-      : chosenKind === "support" && people.length < 2 && !loading
-        ? "cost"
-        : chosenKind;
+  const kind: Kind = chosenKind === "debt" && rest && rest.amount > 0 ? "debt" : "cost";
 
   const isRepeating = !!repeat && kind !== "debt";
   /** Money for you, in a chat with whoever is to pay it. The rest is only written down. */
   const asking =
-    !!chat &&
-    (kind === "debt" || (!isRepeating && (kind === "support" ? getterId : payerId) === userId));
+    !!chat && (kind === "debt" || (!isRepeating && payerId === userId));
 
-  const involved =
-    kind === "support"
-      ? [giverId, getterId].filter((id): id is string => !!id)
-      : [...new Set([...split.sharers, ...(payerId && isPerson(payerId) ? [payerId] : [])])];
+  const involved = [
+    ...new Set([...split.sharers, ...(payerId && isPerson(payerId) ? [payerId] : [])]),
+  ];
   // Everyone has to share the child for it to be added to Expenses. Otherwise the
   // child is only named in the request.
   const notShared = chat
@@ -264,7 +240,6 @@ export function useExpenseForm({
   const getRequest = (): { amounts: Record<string, number>; mine: number } | null => {
     if (!total) return null;
     if (kind === "debt" && debtor) return { amounts: { [debtor.userId]: total }, mine: 0 };
-    if (kind === "support") return giverId ? { amounts: { [giverId]: total }, mine: 0 } : null;
     const ids = split.sharers.filter((id) => id !== userId);
     const { uneven, weights } = getSplit(split, total, userId);
     if (!uneven) return splitRequest(total, ids.length < split.sharers.length ? "half" : "whole", ids);
@@ -345,10 +320,9 @@ export function useExpenseForm({
               date,
               sharedWith,
               weights:
-                kind === "cost" && uneven && sharedWith.length > 1
+                uneven && sharedWith.length > 1
                   ? { ...(request.mine ? { [userId]: request.mine } : {}), ...request.amounts }
                   : undefined,
-              category: kind === "support" ? SUPPORT_CATEGORY : undefined,
               receipts: receipts.filter((path): path is string => !!path),
             }
           : undefined,
@@ -385,11 +359,8 @@ export function useExpenseForm({
     // Only a request can be without a child: there is nowhere else to keep it.
     if (childIds.length === 0) return setError(t("payments.needChild"));
     if (!isExpense) return setError(t("payments.notAllShare"));
-    if (kind === "support" ? !giverId || !getterId : !payer.trim()) {
-      return setError(t("expenses.needPayer"));
-    }
-    const interval = isRepeating ? readRepeat(repeat) : null;
-    if (isRepeating && !interval) return setError(t("expenses.checkInterval"));
+    if (!payer.trim()) return setError(t("expenses.needPayer"));
+    const interval = isRepeating ? repeat : null;
 
     const parts = scaleParts(
       childIds.map((id) => ({ childId: id, amount: 1 })),
@@ -399,29 +370,20 @@ export function useExpenseForm({
 
     const rows = [];
     for (const [index, part] of parts.entries()) {
-      const shares =
-        kind === "support"
-          ? { shared_with: [giverId!], ...(saved?.share_weights ? { share_weights: null } : {}) }
-          : getSplitFields(
-              split,
-              total,
-              userId,
-              getDefaultSharers(parentsOf[index].data ?? [], isRepeating ? today : date),
-              saved,
-            );
+      const shares = getSplitFields(
+        split,
+        total,
+        userId,
+        getDefaultSharers(parentsOf[index].data ?? [], isRepeating ? today : date),
+        saved,
+      );
       if (!shares) return setError(t("expenses.needShares"));
       rows.push({
         child_id: part.childId,
         description: description.trim(),
         amount: part.amount,
-        payer: kind === "support" ? nameOf(getterId!) : payer.trim(),
-        payer_user_id: kind === "support" ? getterId : payerId === childPayer?.id ? null : payerId,
-        // Left alone when it is neither, so nothing older is changed.
-        ...(kind === "support"
-          ? { category: SUPPORT_CATEGORY }
-          : saved && isSupport(saved)
-            ? { category: "other" }
-            : {}),
+        payer: payer.trim(),
+        payer_user_id: payerId === childPayer?.id ? null : payerId,
         ...shares,
       });
     }
@@ -507,11 +469,8 @@ export function useExpenseForm({
     setChosenPayer(null);
     setTypedPayer("");
     setChosenSplit(null);
-    setChosenGiver(null);
-    setChosenGetter(null);
     setReceipt(null);
     setError(null);
-    setRound((current) => current + 1);
   };
 
   const chips = { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm } as const;
@@ -527,7 +486,6 @@ export function useExpenseForm({
   );
   const kinds = [
     { value: "cost" as const, label: t("expenses.kindCost") },
-    ...(people.length > 1 ? [{ value: "support" as const, label: t("expenses.kindSupport") }] : []),
     ...(rest && rest.amount > 0
       ? [{ value: "debt" as const, label: t("payments.debt", { amount: money(rest.amount) }) }]
       : []),
@@ -565,13 +523,7 @@ export function useExpenseForm({
       <Button
         label={
           !asking
-            ? t(
-                kind === "support"
-                  ? "expenses.addSupport"
-                  : isRepeating
-                    ? "expenses.recurringAdd"
-                    : "expenses.add",
-              )
+            ? t(isRepeating ? "expenses.recurringAdd" : "expenses.add")
             : askedSum
               ? t("payments.askFor", {
                   name:
@@ -638,11 +590,6 @@ export function useExpenseForm({
                 setError(null);
                 if (value === "debt") setAmount(String(rest?.amount ?? ""));
                 else if (kind === "debt") setAmount("");
-                // Support mostly comes every month.
-                if (value === "support" && !repeat) {
-                  setRepeat({ unit: "month", count: "1" });
-                  setRound((current) => current + 1);
-                }
               }}
               compact
             />
@@ -657,9 +604,7 @@ export function useExpenseForm({
               setDescription(value);
               setError(null);
             }}
-            placeholder={t(
-              kind === "support" ? "expenses.supportPlaceholder" : "payments.whatPlaceholder",
-            )}
+            placeholder={t("payments.whatPlaceholder")}
             autoCapitalize="sentences"
             maxLength={saved ? undefined : 50}
             autoFocus={autoFocus && !saved && childIds.length > 0}
@@ -692,42 +637,7 @@ export function useExpenseForm({
           )}
         </View>
 
-        {kind === "support" ? (
-          <>
-            {label(t("expenses.whoPays"))}
-            <View style={chips}>
-              {people.map(({ id, name }) => (
-                <Chip
-                  key={id}
-                  label={name}
-                  selected={id === giverId}
-                  onPress={() => {
-                    if (id === getterId) setChosenGetter(giverId);
-                    else setChosenGetter(getterId);
-                    setChosenGiver(id);
-                    setError(null);
-                  }}
-                />
-              ))}
-            </View>
-            {label(t("expenses.whoGets"), spacing.md)}
-            <View style={chips}>
-              {people.map(({ id, name }) => (
-                <Chip
-                  key={id}
-                  label={name}
-                  selected={id === getterId}
-                  onPress={() => {
-                    if (id === giverId) setChosenGiver(getterId);
-                    else setChosenGiver(giverId);
-                    setChosenGetter(id);
-                    setError(null);
-                  }}
-                />
-              ))}
-            </View>
-          </>
-        ) : kind === "debt" ? null : people.length > 0 ? (
+        {kind === "debt" ? null : people.length > 0 ? (
           <CostSplit
             people={people}
             userId={userId}
@@ -761,7 +671,6 @@ export function useExpenseForm({
 
         {kind === "debt" || editing ? null : (
           <RepeatField
-            key={round}
             value={repeat}
             onChange={(value) => {
               setRepeat(value);

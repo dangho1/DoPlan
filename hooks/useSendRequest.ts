@@ -29,7 +29,6 @@ type Request = {
     date: string;
     sharedWith: string[];
     weights?: Record<string, number>;
-    category?: string;
     receipts: string[];
   };
 };
@@ -58,7 +57,6 @@ export function useSendRequest(userId: string) {
     request.mutate(
       {
         receipts: expense?.receipts,
-        category: expense?.category,
         args: {
           p_from: people[0].userId,
           ...(people.length > 1 ? { p_people: amounts } : {}),
