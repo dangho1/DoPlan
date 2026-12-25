@@ -1,3 +1,4 @@
+import { shownNames } from '@/lib/names'
 import { supabase } from '@/lib/supabase'
 import { searchProfiles } from '@/lib/profileSearch'
 import type { FriendRequest, FriendWithMessages } from '@/lib/types'
@@ -30,7 +31,7 @@ export function useFriends(userId: string | undefined) {
 
         const { data: profile } = await supabase
           .from('user_profiles')
-          .select('user_id, display_name, username, avatar_url')
+          .select('user_id, first_name, display_name, username, avatar_url')
           .eq('user_id', friendUserId)
           .single()
 
@@ -61,12 +62,17 @@ export function useFriends(userId: string | undefined) {
           avatar_url: profile.avatar_url,
           status: friendship.status,
           created_at: friendship.created_at,
+          first_name: profile.first_name,
           unread_count: unreadCount ?? 0,
           last_message: lastMsg?.content ?? null,
           last_message_time: lastMsg?.created_at ?? null,
         })
       }
 
+      const names = shownNames(friendsData)
+      for (const friend of friendsData) {
+        friend.display_name = names.get(friend.user_id) || friend.display_name
+      }
       return friendsData.sort((a, b) => {
         if (!a.last_message_time && !b.last_message_time) return 0
         if (!a.last_message_time) return 1

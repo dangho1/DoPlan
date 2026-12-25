@@ -53,6 +53,7 @@ import {
   CUSTODY_OVERRIDE_THIRD_PARTY_COLOR,
   PARENT_COLOR_FALLBACKS,
 } from "@/constants/ParentColors";
+import { shownNames } from "@/lib/names";
 import { rpcUntyped, supabase } from "@/lib/supabase";
 import { eventLink } from "@/lib/appLinks";
 import { getHolidayForDate } from "@/lib/holidays";
@@ -842,19 +843,12 @@ export function ChildCalendarSheets({
         data: { user },
       } = await supabase.auth.getUser();
 
+      const names = shownNames(profilesData ?? []);
       const parentList = (profilesData || []).map(
         (profile: any, index: number) => {
-          // Get name from profile - prefer display_name
-          let name = "";
-          if (profile.display_name) {
-            name = profile.display_name;
-          } else if (profile.first_name && profile.last_name) {
-            name = `${profile.first_name} ${profile.last_name}`;
-          } else if (profile.email) {
-            name = profile.email;
-          } else {
-            name = translate("custody.guardianNumber", { number: `${index + 1}` });
-          }
+          let name =
+            names.get(profile.user_id) ||
+            translate("custody.guardianNumber", { number: `${index + 1}` });
 
           // If this is the current user, add "(You)" indicator
           if (user && profile.user_id === user.id) {

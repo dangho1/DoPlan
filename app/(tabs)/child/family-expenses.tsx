@@ -13,6 +13,7 @@ import {
 import { getChildCalendarColor } from "@/constants/ChildColors";
 import { useChildren } from "@/hooks/queries/useChildren";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { getPayerName } from "@/hooks/useChildBalances";
 import { useFamilyExpenses } from "@/hooks/useFamilyExpenses";
 import { usePullToRefresh } from "@/hooks/usePullToRefresh";
 import { useTheme } from "@/hooks/useTheme";
@@ -297,7 +298,7 @@ export default function FamilyExpensesScreen() {
                     month: "short",
                     day: "numeric",
                   }),
-                  expense.payer,
+                  getPayerName(expense, family?.parents ?? []),
                 ]
                   .filter(Boolean)
                   .join(" · ")}

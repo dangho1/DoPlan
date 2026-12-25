@@ -5,6 +5,7 @@ import {
 } from "@/hooks/queries/useExpenses";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { getBalances, getDebts, getOpenExpenses, onlyMyPart, withSharers } from "@/lib/settleUp";
+import { fullName, shownName } from "@/lib/names";
 import type { Expense } from "@/lib/types";
 import { useMemo } from "react";
 
@@ -14,18 +15,20 @@ const NO_PARENTS: Parent[] = [];
 const NO_EXPENSES: Expense[] = [];
 const NO_PAYMENTS: NonNullable<ReturnType<typeof useExpenseSettlements>["data"]> = [];
 
-export const getParentName = (parent: Parent) =>
-  (
-    parent.display_name ||
-    `${parent.first_name} ${parent.last_name}`.trim() ||
-    parent.email
-  ).trim();
+export const getParentName = (parent: Parent) => parent.shownName || shownName(parent);
 
 /** Rows saved before payers had an id fall back to an exact name match (DOP-101). */
 export function findPayerId(expense: Expense, parents: readonly Parent[]): string | null {
   if (expense.payer_user_id) return expense.payer_user_id;
   const name = expense.payer?.trim().toLowerCase();
-  return parents.find((parent) => getParentName(parent).toLowerCase() === name)?.user_id ?? null;
+  return parents.find((parent) => fullName(parent).toLowerCase() === name)?.user_id ?? null;
+}
+
+/** The payer as they are called now, or as it was written when it is nobody here. */
+export function getPayerName(expense: Expense, parents: readonly Parent[]): string {
+  const payerId = findPayerId(expense, parents);
+  const payer = parents.find((parent) => parent.user_id === payerId);
+  return payer ? getParentName(payer) : expense.payer;
 }
 
 type Payment = (typeof NO_PAYMENTS)[number];

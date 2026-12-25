@@ -1,4 +1,5 @@
 import { formatLocalDateKey } from '@/lib/calendar/utils'
+import { shownNames } from '@/lib/names'
 import { supabase } from '@/lib/supabase'
 import type { Expense, ExpenseInsert, UserProfile } from '@/lib/types'
 import type { Database, Tables } from '@/database.types'
@@ -52,8 +53,10 @@ export const childParentsQuery = (childId: string | undefined) =>
       const kids = new Set(
         userChildrenData.filter(({ role }) => role === 'child').map(({ user_id }) => user_id),
       )
+      const names = shownNames(data ?? [])
       return (data ?? []).map((profile) => ({
         ...profile,
+        shownName: names.get(profile.user_id),
         isKid: kids.has(profile.user_id),
       })) as (Pick<
         UserProfile,
@@ -64,7 +67,7 @@ export const childParentsQuery = (childId: string | undefined) =>
         | 'last_name'
         | 'phone_number'
         | 'birth_date'
-      > & { isKid?: boolean })[]
+      > & { isKid?: boolean; shownName?: string })[]
     },
     enabled: !!childId,
     staleTime: 5 * 60 * 1000,

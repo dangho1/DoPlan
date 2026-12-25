@@ -76,6 +76,7 @@ export type FriendWithMessages = {
   friendship_id: string
   user_id: string
   display_name: string
+  first_name?: string | null
   username: string | null
   avatar_url: string | null
   status: string

@@ -54,7 +54,7 @@ import { CostSplit } from "@/components/payments/CostSplit";
 import { CurrencySheet } from "@/components/payments/CurrencySheet";
 import { DebtRow } from "@/components/payments/DebtRow";
 import { isInHistory, PaymentHistory } from "@/components/payments/PaymentHistory";
-import { findPayerId, getParentName, useChildBalances } from "@/hooks/useChildBalances";
+import { findPayerId, getParentName, getPayerName, useChildBalances } from "@/hooks/useChildBalances";
 import type { Expense } from "@/lib/types";
 import { supabase } from "@/lib/supabase";
 import { useSubscription } from "@/lib/subscription";
@@ -837,7 +837,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
                         day: "numeric",
                       })}{" "}
                       · {[
-                        expense.payer,
+                        getPayerName(expense, parents),
                         shareText(expense),
                       ]
                         .filter(Boolean)
@@ -1055,7 +1055,11 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
                   {recurringText(template)}
                 </AppText>
                 <AppText variant="caption" tone="secondary">
-                  {[t("payments.pays", { name: template.payer }), shareText(template)]
+                  {[t("payments.pays", {
+                      name:
+                        people.find(({ id }) => id === template.payer_user_id)?.name ??
+                        template.payer,
+                    }), shareText(template)]
                     .filter(Boolean)
                     .join(" · ")}
                 </AppText>
