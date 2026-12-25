@@ -17,7 +17,6 @@ import { askAboutWaitingRow } from "@/hooks/queries/useOutbox";
 import { getOutbox, saveOrQueue } from "@/lib/outboxStore";
 import { useColorScheme } from "@/hooks/useColorScheme";
 import { useTodoForm } from "@/components/todos/useTodoForm";
-import { useKeyboardState } from "react-native-keyboard-controller";
 import { useRouter } from "expo-router";
 import React, { useEffect, useMemo, useLayoutEffect, useRef, useState } from "react";
 import {
@@ -181,14 +180,8 @@ type RecurringActivityException = {
 };
 
 /** What the add sheet shows for one of its forms. */
-export type AddFormKind = "event" | "responsibility" | "break" | "todo";
+export type AddFormKind = "event" | "responsibility" | "todo";
 type AddForm = Omit<React.ComponentProps<typeof Sheet>, "visible">;
-
-/** Out of the way while the keyboard is up, when there is little room. */
-function WhileNotTyping({ children }: { children: React.ReactNode }) {
-  const typing = useKeyboardState((state) => state.isVisible);
-  return typing ? null : <>{children}</>;
-}
 
 const BREAK_NAMES = [
   "break.winter",
@@ -309,7 +302,7 @@ export function ChildCalendarSheets({
   const [loadedChildId, setLoadedChildId] = useState<string | null>(null);
   const overrideReady = !!target && loadedChildId === target.id;
   const [addEventModalVisible, setAddEventModalVisible] = useState(
-    mode === "add" && (initialForm === "event" || initialForm === "break"),
+    mode === "add" && initialForm === "event",
   );
   const [dayVisible, setDayVisible] = useState(mode === "day");
   const [editEventModalVisible, setEditEventModalVisible] = useState(false);
@@ -347,7 +340,7 @@ export function ChildCalendarSheets({
   const [suggestionUsed, setSuggestionUsed] = useState(false);
   /** The event form adds days off: whole days, and nothing more to fill in than a name. */
   const [pausing, setPausing] = useState(false);
-  const [addingBreak, setAddingBreak] = useState(mode === "add" && initialForm === "break");
+  const [addingBreak, setAddingBreak] = useState(false);
   const [editMore, setEditMore] = useState(false);
   /** Rows of an event for several people that this change is not for. */
   const [leftOut, setLeftOut] = useState<string[]>([]);
@@ -507,15 +500,13 @@ export function ChildCalendarSheets({
   const formOpen = addEventModalVisible || overrideModalVisible || todoVisible;
   const switchAddForm = (to: AddFormKind) => {
     setOverrideFromAdd(true);
-    setAddEventModalVisible(to === "event" || to === "break");
-    if (to === "event" || to === "break") setAddingBreak(to === "break");
+    setAddEventModalVisible(to === "event");
     setOverrideModalVisible(to === "responsibility");
     setTodoVisible(to === "todo");
   };
 
-  /** Down by the button: near the thumb, and in the same place in every form. */
   const renderAddChoice = (value: AddFormKind) => (
-    <WhileNotTyping>
+    <View style={{ marginBottom: spacing.sm }}>
       <Segmented
         fitLabels
         options={[
@@ -528,7 +519,6 @@ export function ChildCalendarSheets({
                   label: translate("custody.changeResponsibility"),
                 },
               ]),
-          { value: "break", label: translate("calendar.break") },
           { value: "todo", label: translate("todo.title") },
         ]}
         value={value}
@@ -536,7 +526,7 @@ export function ChildCalendarSheets({
           if (next !== value) switchAddForm(next);
         }}
       />
-    </WhileNotTyping>
+    </View>
   );
 
   // The custody schedule needs the guardians, and the file picker must open only
@@ -2489,6 +2479,7 @@ export function ChildCalendarSheets({
     setNewEventLocation("");
     setNewEventNotes("");
     setNewEventAllDay(false);
+    setAddingBreak(false);
     setPausing(false);
     setNewEventRepeat("none");
     setNewEventAlertMinutes(null);
@@ -3817,7 +3808,8 @@ export function ChildCalendarSheets({
             : target
               ? ` · ${resolvedChildName}`
               : ""),
-      subtitle: overrideFromAdd ? pickedDays : translate("custody.temporaryHint"),
+      // The days are in the form.
+      subtitle: overrideFromAdd ? undefined : translate("custody.temporaryHint"),
       footer: (
           <View style={{ flexDirection: "row", gap: spacing.md }}>
             {existingOverride ? (
@@ -3852,6 +3844,7 @@ export function ChildCalendarSheets({
       ),
       children: (
         <>
+        {overrideFromAdd ? renderAddChoice("responsibility") : null}
         {renderChildChoice()}
         <View
           pointerEvents={overrideReady ? "auto" : "none"}
@@ -3869,6 +3862,9 @@ export function ChildCalendarSheets({
           value={overrideRange}
           onChange={setOverrideRange}
         />
+        {/* Who has them and who can take over depends on the child. */}
+        {target ? (
+        <>
         {renderResponsibility()}
         <AppText variant="label" tone="secondary" style={{ marginBottom: 4 }}>
           {translate("custody.whoTakesOver")}
@@ -3878,7 +3874,7 @@ export function ChildCalendarSheets({
             flexDirection: "row",
             flexWrap: "wrap",
             gap: spacing.sm,
-            // Nobody to show before a child is chosen; the form keeps its height.
+            // Nobody to show until the child has loaded; the form keeps its height.
             minHeight: guardians.length > 0 || !ready ? 28 : undefined,
           }}
         >
@@ -3996,6 +3992,8 @@ export function ChildCalendarSheets({
         </View>
         </>
         ) : null}
+        </>
+        ) : null}
         </View>
         </>
       ),
@@ -4051,6 +4049,18 @@ export function ChildCalendarSheets({
     if (option) toggleChosenChild(option);
   };
 
+  /** Rarely needed, so it is one of the options of an event and not a choice of its own. */
+  const renderBreakSwitch = () => (
+    <View style={{ marginTop: addingBreak ? spacing.sm : 0 }}>
+      {renderSwitch(
+        translate("calendar.breakSwitch"),
+        addingBreak,
+        () => setAddingBreak((previous) => !previous),
+        translate("calendar.breakSwitchHint"),
+      )}
+    </View>
+  );
+
   const getEventForm = (): AddForm => {
     const days = countRangeDays(overrideRange);
     const repeatDays = chosenRepeatDays;
@@ -4085,7 +4095,6 @@ export function ChildCalendarSheets({
       title: translate(
         copying ? "calendar.copyEvent" : addingBreak ? "calendar.newBreak" : "calendar.newEvent",
       ),
-      subtitle: pickedDays,
       footer: (
         <Button
           label={translate(
@@ -4096,6 +4105,7 @@ export function ChildCalendarSheets({
       ),
       children: (
         <>
+        {copying ? null : renderAddChoice("event")}
         {renderChildChoice(offerPersonal)}
 
         <DateRangeField
@@ -4133,6 +4143,7 @@ export function ChildCalendarSheets({
             {renderPause(chosenChildIds, overrideRange, pausing, () =>
               setPausing((previous) => !previous),
             )}
+            {renderBreakSwitch()}
           </>
         ) : (
           <>
@@ -4216,6 +4227,7 @@ export function ChildCalendarSheets({
 
         {showMore ? (
           <>
+        {copying ? null : renderBreakSwitch()}
         {onlyMe ? null : (
         <>
         <AppText variant="label" tone="secondary" style={{ marginBottom: 6 }}>
@@ -4328,9 +4340,13 @@ export function ChildCalendarSheets({
     onClose: () => setTodoVisible(false),
     doneLabel: translate("common.done"),
     title: translate("todo.new"),
-    subtitle: pickedDays,
     footer: todoForm.footer,
-    children: todoForm.body,
+    children: (
+      <>
+        {renderAddChoice("todo")}
+        {todoForm.body}
+      </>
+    ),
   });
 
   // While the sheet slides away it keeps showing the form that was closed.
@@ -4346,17 +4362,6 @@ export function ChildCalendarSheets({
         : lastForm.current === "todo"
           ? getTodoForm()
           : getEventForm();
-  /** The form that is open, when the others can be chosen instead. */
-  const addChoice: AddFormKind | null =
-    lastForm.current === "todo"
-      ? "todo"
-      : lastForm.current === "responsibility" && overrideFromAdd
-        ? "responsibility"
-        : lastForm.current === "event" && !copying
-          ? addingBreak
-            ? "break"
-            : "event"
-          : null;
 
   // iOS only presents a modal on top of another when it is nested inside it, so
   // the forms move into the day view while that one is open.
@@ -4366,18 +4371,8 @@ export function ChildCalendarSheets({
       <Sheet
         visible={formOpen || editEventModalVisible}
         scrollKey={lastForm.current === "edit" ? "edit" : "add"}
+        // No fixed height: as low as what is in it, so everything is near the thumb.
         {...addForm}
-        // As low as what is in it, so everything is near the thumb.
-        footer={
-          addChoice ? (
-            <View style={{ gap: spacing.sm }}>
-              {renderAddChoice(addChoice)}
-              {addForm.footer}
-            </View>
-          ) : (
-            addForm.footer
-          )
-        }
       />
 
       {renderOccurrenceSheet()}

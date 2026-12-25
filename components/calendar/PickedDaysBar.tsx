@@ -10,7 +10,6 @@ import { Animated } from "react-native";
 const CHOICES = [
   { kind: "event", icon: "calendar-outline", label: "calendar.event" },
   { kind: "responsibility", icon: "swap-horizontal", label: "custody.changeResponsibility" },
-  { kind: "break", icon: "sunny-outline", label: "calendar.break" },
   { kind: "todo", icon: "checkbox-outline", label: "todo.title" },
 ] as const;
 
