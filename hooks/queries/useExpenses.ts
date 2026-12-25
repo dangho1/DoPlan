@@ -77,38 +77,44 @@ export function useChildParents(childId: string | undefined) {
   return useQuery(childParentsQuery(childId))
 }
 
-export function useSaveExpense(childId: string | undefined) {
+type NewExpense = Omit<ExpenseInsert, 'user_id' | 'id' | 'created_at' | 'updated_at'>
+
+/** Adds one for each child it is about, all or none, or changes one that is there. */
+export function useSaveExpense() {
   const queryClient = useQueryClient()
 
   return useMutation({
     mutationFn: async ({
-      expense,
+      expenses,
+      label,
       userId,
       editingId,
     }: {
-      expense: Omit<ExpenseInsert, 'child_id' | 'user_id' | 'id' | 'created_at' | 'updated_at'>
+      expenses: NewExpense[]
+      /** What it is called while it waits for internet. */
+      label: string
       userId: string
       editingId?: string
     }) => {
       if (editingId) {
-        const { error } = await supabase
-          .from('expenses')
-          .update(expense)
-          .eq('id', editingId)
+        const { child_id: _, ...changes } = expenses[0]
+        const { error } = await supabase.from('expenses').update(changes).eq('id', editingId)
 
         if (error) throw error
       } else {
         await saveOrQueue(
           userId,
           'expenses',
-          [{ ...expense, id: newId(), child_id: childId!, user_id: userId }],
-          `${expense.description} · ${expense.amount}`,
+          expenses.map((expense) => ({ ...expense, id: newId(), user_id: userId })),
+          label,
         )
         track('expense_created')
       }
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['expenses', childId] })
+    onSuccess: (_, { expenses }) => {
+      for (const { child_id } of expenses) {
+        queryClient.invalidateQueries({ queryKey: ['expenses', child_id] })
+      }
     },
   })
 }

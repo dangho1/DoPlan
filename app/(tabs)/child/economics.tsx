@@ -13,12 +13,10 @@ import { useTheme } from "@/hooks/useTheme";
 import { useChild, useChildren } from "@/hooks/queries/useChildren";
 import {
   isNotInstalled,
-  useDeleteExpense,
   useDeleteRecurringExpense,
   useExpenses,
   useMaterialiseRecurringExpenses,
   useRecurringExpenses,
-  useSaveExpense,
   useSaveRecurringExpense,
   useToggleExpensePaid,
   useUpdateCurrency,
@@ -48,24 +46,22 @@ import {
   parseAmount,
 } from "@/lib/settleUp";
 import { PeriodPicker, SPENT_KEYS } from "@/components/payments/PeriodPicker";
-import { formatLocalDateKey } from "@/lib/calendar/utils";
 import { getPeriodStart, type Period } from "@/lib/familyExpenses";
 import { CostSplit } from "@/components/payments/CostSplit";
 import { CurrencySheet } from "@/components/payments/CurrencySheet";
 import { DebtRow } from "@/components/payments/DebtRow";
+import { ExpenseSheet } from "@/components/payments/ExpenseSheet";
+import { openReceipt } from "@/lib/receipts";
 import { isInHistory, PaymentHistory } from "@/components/payments/PaymentHistory";
 import { findPayerId, getParentName, getPayerName, useChildBalances } from "@/hooks/useChildBalances";
 import type { Expense } from "@/lib/types";
-import { supabase } from "@/lib/supabase";
 import { useSubscription } from "@/lib/subscription";
 import { ProUpsellCard } from "@/components/billing/ProUpsellCard";
 import { Ionicons } from "@expo/vector-icons";
 import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Linking, Pressable, ScrollView, View } from "react-native";
-import * as ImagePicker from "expo-image-picker";
-import { ensurePhotoPermission } from "@/lib/photoPermission";
+import { Alert, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   AppText,
@@ -102,8 +98,6 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
   const params = useLocalSearchParams<{
     childName?: string;
     childId?: string;
-    /** Opens the form for a new one; another value opens it again. */
-    add?: string;
   }>();
   const resolvedChildName =
     childName ?? (typeof params.childName === "string" ? params.childName : "");
@@ -134,12 +128,10 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
   const memberIds = parents.map((parent) => parent.user_id);
   const defaultSharers = getDefaultSharers(parents, formatDateInput(new Date()));
   const { data: child } = useChild(resolvedChildId);
-  const saveExpense = useSaveExpense(resolvedChildId);
   const { data: recurringExpenses = [] } = useRecurringExpenses(resolvedChildId);
   const saveRecurringExpense = useSaveRecurringExpense(resolvedChildId);
   const deleteRecurringExpense = useDeleteRecurringExpense(resolvedChildId);
   const materialiseRecurring = useMaterialiseRecurringExpenses();
-  const deleteExpense = useDeleteExpense(resolvedChildId);
   const toggleExpensePaid = useToggleExpensePaid(resolvedChildId);
   const { data: allChildren = [] } = useChildren(userId);
   const updateChildCurrency = useUpdateCurrency();
@@ -149,16 +141,11 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
   const [timeFilter, setTimeFilter] = useState<Period>("month");
   const [paidFilter, setPaidFilter] = useState<"all" | "unpaid" | "paid">("all");
   const [currencyOpen, setCurrencyOpen] = useState(false);
-  const [sheetOpen, setSheetOpen] = useState(false);
-  const [editing, setEditing] = useState<Expense | null>(null);
-  const [description, setDescription] = useState("");
-  const [amount, setAmount] = useState("");
-  const [date, setDate] = useState(() => formatLocalDateKey(new Date()));
-  const [payer, setPayer] = useState("");
-  const [payerUserId, setPayerUserId] = useState<string | null>(null);
-  const [split, setSplit] = useState<SplitChoice>({ sharers: [], parts: null });
-  const [receiptUrl, setReceiptUrl] = useState<string | null>(null);
-  const [uploadingReceipt, setUploadingReceipt] = useState(false);
+  const [sheet, setSheet] = useState<{ key: number; open: boolean; editing: Expense | null }>({
+    key: 0,
+    open: false,
+    editing: null,
+  });
   const [recurringOpen, setRecurringOpen] = useState(false);
   const [recDescription, setRecDescription] = useState("");
   const [recAmount, setRecAmount] = useState("");
@@ -170,7 +157,6 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
   const [recSplit, setRecSplit] = useState<SplitChoice>({ sharers: [], parts: null });
   const [recEditing, setRecEditing] = useState<RecurringExpense | null>(null);
   const [recError, setRecError] = useState<string | null>(null);
-  const [formError, setFormError] = useState<string | null>(null);
 
   // A child with an account of their own can pay too, when they are old enough.
   const people = parents.filter((parent) => canPay(parent, formatDateInput(new Date()))).map((parent) => ({ id: parent.user_id, name: getParentName(parent) }));
@@ -228,30 +214,11 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
 
   // Guardians add what things cost. A child asks for their money in the chat.
   const isKid = useIsKid(resolvedChildId);
+  const openSheet = (editing: Expense | null) =>
+    setSheet(({ key }) => ({ key: key + 1, open: true, editing }));
   const openAdd = () => {
-    if (!ensurePro()) return;
-    setEditing(null);
-    setDescription("");
-    setAmount("");
-    setDate(formatLocalDateKey(new Date()));
-    // Whoever adds it is most often who paid, and only the payer can change it later.
-    const me = parents.find((parent) => parent.user_id === userId) ?? parents[0];
-    setPayer(me ? getParentName(me) : "");
-    setPayerUserId(me?.user_id ?? null);
-    setSplit({ sharers: defaultSharers, parts: null });
-    setReceiptUrl(null);
-    setFormError(null);
-    setSheetOpen(true);
+    if (ensurePro()) openSheet(null);
   };
-
-  const openedFor = useRef<string | null>(null);
-  const readyToAdd = parents.length > 0 && !!userId && !checkingPro;
-  useEffect(() => {
-    if (!params.add || !readyToAdd || openedFor.current === params.add) return;
-    openedFor.current = params.add;
-    openAdd();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [params.add, readyToAdd]);
 
   /** Says who decides, and returns false, when it is someone else. */
   const ensureMine = (expense: Expense) => {
@@ -266,91 +233,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
   };
 
   const openEdit = (expense: Expense) => {
-    if (!ensurePro() || !ensureMine(expense)) return;
-    setEditing(expense);
-    setDescription(expense.description);
-    setAmount(expense.amount.toString());
-    setDate(expense.date);
-    setPayer(expense.payer);
-    setReceiptUrl(expense.receipt_url);
-    setSplit(getSplitChoice(withSharers(expense, parents), memberIds));
-    setPayerUserId(getPayerId(expense));
-    setFormError(null);
-    setSheetOpen(true);
-  };
-
-  const handleSave = () => {
-    if (!ensurePro()) return;
-    if (!description.trim()) {
-      setFormError(t("expenses.needDescription"));
-      return;
-    }
-    const numericAmount = Number.parseFloat(amount.replace(",", "."));
-    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
-      setFormError(t("expenses.needAmount"));
-      return;
-    }
-    if (!date) {
-      setFormError(t("expenses.needDate"));
-      return;
-    }
-    if (!payer.trim()) {
-      setFormError(t("expenses.needPayer"));
-      return;
-    }
-    if (!userId) return;
-    const shares = getSplitFields(
-      split,
-      numericAmount,
-      userId,
-      getDefaultSharers(parents, date),
-      editing,
-    );
-    if (!shares) {
-      setFormError(t("expenses.needShares"));
-      return;
-    }
-
-    saveExpense.mutate(
-      {
-        expense: {
-          description: description.trim(),
-          amount: numericAmount,
-          date,
-          payer: payer.trim(),
-          payer_user_id: payerUserId,
-          receipt_url: receiptUrl,
-          ...shares,
-        },
-        userId,
-        editingId: editing?.id,
-      },
-      {
-        onSuccess: () => {
-          setSheetOpen(false);
-        },
-        onError: (error) =>
-          setFormError(
-            t(isNotInstalled(error) ? "expenses.shareNotReady" : "expenses.saveFailed"),
-          ),
-      },
-    );
-  };
-
-  const confirmDelete = () => {
-    if (!editing) return;
-    Alert.alert(t("expenses.deleteTitle"), t("expenses.deleteBody"), [
-      { text: t("common.cancel"), style: "cancel" },
-      {
-        text: t("common.delete"),
-        style: "destructive",
-        onPress: () =>
-          deleteExpense.mutate(editing.id, {
-            onSuccess: () => setSheetOpen(false),
-            onError: () => Alert.alert(t("common.deleteFailed"), t("common.tryAgain")),
-          }),
-      },
-    ]);
+    if (ensurePro() && ensureMine(expense)) openSheet(expense);
   };
 
   // Create this month's row for any due recurring template (idempotent).
@@ -398,49 +281,6 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
         { text: t(paid ? "expenses.untickYes" : "payments.gotYes"), onPress: save },
       ],
     );
-  };
-
-  const pickReceipt = async () => {
-    if (!(await ensurePhotoPermission())) return;
-
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ["images"],
-      quality: 0.6,
-    });
-
-    if (result.canceled || !result.assets[0] || !resolvedChildId) return;
-
-    setUploadingReceipt(true);
-    try {
-      const asset = result.assets[0];
-      const response = await fetch(asset.uri);
-      const bytes = await response.arrayBuffer();
-      const path = `${resolvedChildId}/${Date.now()}.jpg`;
-
-      const { error } = await supabase.storage
-        .from("receipts")
-        .upload(path, bytes, { contentType: "image/jpeg", upsert: false });
-
-      if (error) throw error;
-      setReceiptUrl(path);
-    } catch {
-      Alert.alert(t("expenses.receiptFailed"), t("common.tryAgain"));
-    } finally {
-      setUploadingReceipt(false);
-    }
-  };
-
-  const openReceipt = async (path: string) => {
-    try {
-      const { data, error } = await supabase.storage
-        .from("receipts")
-        .createSignedUrl(path, 120);
-
-      if (error || !data?.signedUrl) throw error;
-      await Linking.openURL(data.signedUrl);
-    } catch {
-      Alert.alert(t("expenses.receiptOpenFailed"), t("common.tryAgain"));
-    }
   };
 
   /** "Andy pays all of it", or nothing when everyone splits it. */
@@ -891,126 +731,16 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
         onChange={handleCurrency}
       />
 
-      <Sheet
-        visible={sheetOpen}
-        onClose={() => setSheetOpen(false)}
-        title={editing ? t("expenses.editTitle") : t("expenses.newTitle")}
-        subtitle={resolvedChildName || undefined}
-        footer={
-          editing ? (
-            <View style={{ flexDirection: "row", gap: spacing.md }}>
-              <Button label={t("common.delete")} variant="ghost" onPress={confirmDelete} style={{ flex: 1 }} />
-              <Button
-                label={t("common.save")}
-                loading={saveExpense.isPending}
-                onPress={handleSave}
-                style={{ flex: 2 }}
-              />
-            </View>
-          ) : (
-            <Button label={t("expenses.add")} loading={saveExpense.isPending} onPress={handleSave} />
-          )
-        }
-      >
-        <Field
-          label={t("expenses.description")}
-          value={description}
-          onChangeText={(value) => {
-            setDescription(value);
-            setFormError(null);
-          }}
-          placeholder={t("expenses.descriptionPlaceholder")}
-          autoCapitalize="sentences"
-          autoFocus={!editing}
+      {userId && sheet.key > 0 ? (
+        <ExpenseSheet
+          key={sheet.key}
+          visible={sheet.open}
+          onClose={() => setSheet((current) => ({ ...current, open: false }))}
+          userId={userId}
+          childId={resolvedChildId}
+          editing={sheet.editing}
         />
-
-        <Field
-          label={t("expenses.amountIn", { currency })}
-          value={amount}
-          onChangeText={(value) => {
-            setAmount(value);
-            setFormError(null);
-          }}
-          placeholder="0.00"
-          keyboardType="decimal-pad"
-          icon="cash-outline"
-        />
-
-        <DateField label={t("expenses.date")} value={date} onChange={setDate} maximumDate={new Date()} />
-
-        {people.length > 0 ? (
-          <CostSplit
-            people={people}
-            userId={userId}
-            payerLabel={t("expenses.whoPaid")}
-            payerId={payerUserId ?? people.find(({ name }) => name === payer)?.id ?? null}
-            onPayer={(id) => {
-              setPayer(settlementName(id));
-              setPayerUserId(id);
-              setFormError(null);
-            }}
-            value={split}
-            onChange={(value) => {
-              setSplit(value);
-              setFormError(null);
-            }}
-            amount={parseAmount(amount)}
-            currency={currency}
-          />
-        ) : (
-          <Field
-            label={t("expenses.whoPaid")}
-            value={payer}
-            onChangeText={(value) => {
-              setPayer(value);
-              setPayerUserId(null);
-            }}
-            placeholder={t("expenses.payerPlaceholder")}
-            autoCapitalize="words"
-            containerStyle={{ marginBottom: 0 }}
-          />
-        )}
-
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: spacing.sm,
-            marginTop: spacing.lg,
-          }}
-        >
-          <Button
-            label={receiptUrl ? t("expenses.replaceReceipt") : t("expenses.attachReceipt")}
-            variant="secondary"
-            size="sm"
-            icon="camera-outline"
-            loading={uploadingReceipt}
-            onPress={pickReceipt}
-          />
-          {receiptUrl ? (
-            <>
-              <Button
-                label={t("expenses.view")}
-                variant="ghost"
-                size="sm"
-                onPress={() => openReceipt(receiptUrl)}
-              />
-              <Button
-                label={t("common.remove")}
-                variant="ghost"
-                size="sm"
-                onPress={() => setReceiptUrl(null)}
-              />
-            </>
-          ) : null}
-        </View>
-
-        {formError ? (
-          <AppText variant="footnote" tone="danger" style={{ marginTop: spacing.md }}>
-            {formError}
-          </AppText>
-        ) : null}
-      </Sheet>
+      ) : null}
 
       <Sheet
         visible={recurringOpen}
