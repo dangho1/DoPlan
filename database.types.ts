@@ -144,6 +144,19 @@ export type Database = {
           },
         ]
       }
+      calendar_links: {
+        Row: {
+          created_at: string
+          language: string
+          timezone: string
+          token: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: never
+        Update: never
+        Relationships: []
+      }
       care_requests: {
         Row: {
           accepted_by: string | null
@@ -2002,6 +2015,10 @@ export type Database = {
       remove_conversation_participant: {
         Args: { p_conversation_id: string; p_user_id: string }
         Returns: undefined
+      }
+      set_calendar_link: {
+        Args: { p_action: string; p_language?: string; p_timezone?: string }
+        Returns: string | null
       }
       request_care: {
         Args: {
