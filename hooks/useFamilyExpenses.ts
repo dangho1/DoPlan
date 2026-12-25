@@ -5,7 +5,7 @@ import {
   recurringExpensesQuery,
   useMaterialiseRecurringExpenses,
 } from "@/hooks/queries/useExpenses";
-import { calculateChildBalances } from "@/hooks/useChildBalances";
+import { calculateChildBalances, getReasons } from "@/hooks/useChildBalances";
 import { DEFAULT_CURRENCY, isCurrencyCode } from "@/lib/currency";
 import { getFamilyDebts } from "@/lib/familyExpenses";
 import { getShares, isOwedToChild, withSharers } from "@/lib/settleUp";
@@ -62,7 +62,24 @@ export function useFamilyExpenses(
       ),
     }));
     return {
-      debts: getFamilyDebts(perChild, userId),
+      debts: getFamilyDebts(perChild, userId).map((debt) => ({
+        ...debt,
+        reasons: debt.parts.flatMap((part) => {
+          const index = children.findIndex(({ id }) => id === part.childId);
+          const child = {
+            parents: allParents[index],
+            expenses: allExpenses[index],
+            openExpenses: perChild[index].openExpenses,
+          };
+          return part.amount >= 0
+            ? getReasons(part.childId, child, debt)
+            : // For this child it goes the other way, and is taken off.
+              getReasons(part.childId, child, { from: debt.to, to: debt.from }).map((reason) => ({
+                ...reason,
+                amount: -reason.amount,
+              }));
+        }),
+      })),
       parents: [
         ...new Map(allParents.flat().map((parent) => [parent.user_id, parent])).values(),
       ],

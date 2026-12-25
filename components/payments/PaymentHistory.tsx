@@ -5,6 +5,7 @@ import { useDeleteSettlement, type ExpenseSettlement } from "@/hooks/queries/use
 import { getParentName, type Parent } from "@/hooks/useChildBalances";
 import { useTheme } from "@/hooks/useTheme";
 import { DEFAULT_CURRENCY, formatMoney } from "@/lib/currency";
+import { describeReasons } from "@/lib/familyExpenses";
 import { getLocale, useLanguage } from "@/lib/i18n";
 import { getPaymentChildren, getPaymentStatus, isPaid } from "@/lib/settleUp";
 import { Ionicons } from "@expo/vector-icons";
@@ -23,9 +24,8 @@ export function PaymentHistory({
   childList,
   userId,
   alwaysNameChild = false,
-  title,
   names,
-  withActions = false,
+  costNames,
 }: {
   payments: readonly ExpenseSettlement[];
   parents: readonly Parent[];
@@ -33,11 +33,10 @@ export function PaymentHistory({
   userId: string | undefined;
   /** When the page is about more than one child. */
   alwaysNameChild?: boolean;
-  title?: string;
   /** For those who share no child. */
   names?: Record<string, string>;
-  /** Pay, refuse or take back what is only asked for. */
-  withActions?: boolean;
+  /** What the expenses are called, for payments that do not say what they are for. */
+  costNames?: Record<string, string>;
 }) {
   const { t } = useLanguage();
   const { colors, spacing } = useTheme();
@@ -65,7 +64,7 @@ export function PaymentHistory({
 
   return (
     <Card style={{ marginBottom: spacing.lg }}>
-      <AppText variant="subhead">{title ?? t("expenses.settledUp")}</AppText>
+      <AppText variant="subhead">{t("expenses.settledUp")}</AppText>
       {payments.slice(0, showAll ? undefined : SHOWN).map((payment) => {
         const status = getPaymentStatus(payment);
         const paid = isPaid(payment);
@@ -101,7 +100,12 @@ export function PaymentHistory({
                   </AppText>
                   {[
                     "",
-                    payment.note,
+                    payment.note ||
+                      describeReasons(
+                        (payment.expense_ids ?? []).map((id) => ({
+                          description: costNames?.[id] ?? "",
+                        })),
+                      ),
                     new Date(`${payment.date}T00:00:00`).toLocaleDateString(getLocale(), {
                       year: "numeric",
                       month: "short",
@@ -129,14 +133,12 @@ export function PaymentHistory({
                 </Pressable>
               ) : null}
             </View>
-            {withActions || (asked && status === "pending") ? (
+            {asked && status === "pending" ? (
               <PaymentActions
                 payment={payment}
                 userId={userId}
                 currency={currency}
-                otherName={nameOf(asked ? payment.from_user_id : payment.to_user_id)}
-                // One to several people is taken back for all of them, in the chat.
-                show={asked && payment.request_id ? "received" : undefined}
+                otherName={nameOf(payment.from_user_id)}
               />
             ) : null}
           </View>

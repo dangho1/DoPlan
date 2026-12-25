@@ -14,14 +14,16 @@ import { getChildCalendarColor } from "@/constants/ChildColors";
 import { useChildren } from "@/hooks/queries/useChildren";
 import { useMyPayments, usePaymentNames, type ExpenseSettlement } from "@/hooks/queries/useExpenses";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
-import { getPayerName } from "@/hooks/useChildBalances";
+import { getParentName, getPayerName } from "@/hooks/useChildBalances";
 import { useFamilyExpenses } from "@/hooks/useFamilyExpenses";
 import { usePullToRefresh } from "@/hooks/usePullToRefresh";
 import { useTheme } from "@/hooks/useTheme";
 import { DEFAULT_CURRENCY, formatMoney } from "@/lib/currency";
 import {
   getLooseRequests,
+  getPersonTotal,
   getPeriodStart,
+  groupByPerson,
   isOwnCost,
   sumByCurrency,
   type Period,
@@ -30,7 +32,8 @@ import { getLocale, useLanguage } from "@/lib/i18n";
 import { useIsOffline } from "@/lib/network";
 import { getPaymentChildren, getPaymentStatus, isPaid } from "@/lib/settleUp";
 import { useSubscription } from "@/lib/subscription";
-import type { Child } from "@/lib/types";
+import { isSupport } from "@/lib/support";
+import type { Child, Expense } from "@/lib/types";
 import { Ionicons } from "@expo/vector-icons";
 import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
 import { useLocalSearchParams, useRouter } from "expo-router";
@@ -74,18 +77,34 @@ export default function FamilyExpensesScreen() {
     [family, myPayments],
   );
   const { data: names } = usePaymentNames(allPayments);
-  const requests = getLooseRequests(allPayments, family?.debts ?? []);
+  const currencyOf = (payment: ExpenseSettlement) =>
+    payment.currency ??
+    children.find(({ id }) => id === getPaymentChildren(payment)[0])?.currency ??
+    DEFAULT_CURRENCY;
+  /** What is left to pay, one for each two people. */
+  const people = family
+    ? groupByPerson(
+        family.debts,
+        getLooseRequests(allPayments, family.debts),
+        currencyOf,
+        userId,
+      )
+    : [];
 
   const { visible, listed, payments } = useMemo(() => {
     const start = getPeriodStart(period, new Date());
     const all = family?.expenses ?? [];
+    const explained = new Set(
+      family?.debts.flatMap(({ reasons }) => reasons.map(({ id }) => id)) ?? [],
+    );
     const visible = all.filter(({ expense }) => expense.date >= start);
     return {
       visible,
       // What is not paid is there until it is, however old.
       listed:
         view === "toPay"
-          ? all.filter(({ paid }) => !paid)
+          ? // The rest is listed with whoever is to pay for it.
+            all.filter(({ expense, paid }) => !paid && !explained.has(expense.id))
           : view === "paid"
             ? visible.filter(({ paid }) => paid)
             : visible,
@@ -94,6 +113,8 @@ export default function FamilyExpensesScreen() {
       ),
     };
   }, [allPayments, family, period, view]);
+  // Support is passed on, not spent.
+  const costs = visible.filter(({ expense }) => !isSupport(expense));
   const paidPayments = payments.filter(isPaid);
   const ownCosts = payments.filter(isOwnCost);
 
@@ -113,11 +134,20 @@ export default function FamilyExpensesScreen() {
   const amountsOf = (list: readonly ExpenseSettlement[]) =>
     list.map((payment) => ({
       amount: payment.amount,
-      currency:
-        payment.currency ??
-        children.find(({ id }) => id === getPaymentChildren(payment)[0])?.currency ??
-        DEFAULT_CURRENCY,
+      currency: currencyOf(payment),
     }));
+
+  const parents = family?.parents ?? [];
+  const describePayer = (expense: Expense) => {
+    const from = parents.find(({ user_id }) => user_id === expense.shared_with?.[0]);
+    return isSupport(expense) && from
+      ? t("expenses.toPayTo", { from: getParentName(from), to: getPayerName(expense, parents) })
+      : getPayerName(expense, parents);
+  };
+  /** What a payment was for, when it says nothing itself. */
+  const costNames = Object.fromEntries(
+    (family?.expenses ?? []).map(({ expense }) => [expense.id, expense.description]),
+  );
 
   // Profile is another tab, and going back between tabs ends up on Home.
   const goBack = () => (from === "child" ? router.back() : router.navigate("/profile"));
@@ -166,14 +196,14 @@ export default function FamilyExpensesScreen() {
         </AppText>
         <AppText variant="title" style={{ marginTop: 2 }}>
           {sum([
-            ...visible.map(({ expense, currency }) => ({ currency, amount: expense.amount })),
+            ...costs.map(({ expense, currency }) => ({ currency, amount: expense.amount })),
             ...amountsOf(ownCosts),
           ])}
         </AppText>
         <AppText variant="caption" tone="secondary" style={{ marginBottom: spacing.md }}>
           {t("expenses.yourPart", {
             amount: sum([
-              ...visible.map(({ myPart, currency }) => ({ currency, amount: myPart })),
+              ...costs.map(({ myPart, currency }) => ({ currency, amount: myPart })),
               ...amountsOf(ownCosts.filter(({ from_user_id }) => from_user_id === userId)),
             ]),
           })}
@@ -189,8 +219,12 @@ export default function FamilyExpensesScreen() {
             {
               label: t("expenses.leftToPay"),
               color: colors.danger,
-              // Requests about a child are part of the debts already.
-              amount: sum([...family.debts, ...amountsOf(requests.filter(isOwnCost))]),
+              amount: sum(
+                people.map((row) => ({
+                  currency: row.currency,
+                  amount: getPersonTotal(row, row.loose),
+                })),
+              ),
             },
           ].map(({ label, color, amount }) => (
             <View key={label} style={{ flex: 1 }}>
@@ -208,7 +242,7 @@ export default function FamilyExpensesScreen() {
             childLine(
               child,
               money(
-                visible
+                costs
                   .filter((item) => item.child.id === child.id)
                   .reduce((total, { expense }) => total + expense.amount, 0),
                 child.currency ?? "",
@@ -247,48 +281,34 @@ export default function FamilyExpensesScreen() {
         />
       </View>
 
-      {view === "toPay" && family.debts.length > 0 ? (
-        <Card style={{ marginBottom: spacing.lg, paddingVertical: spacing.sm }}>
-          {family.debts.map((debt) => (
-            <DebtRow
-              key={`${debt.currency}-${debt.from.userId}-${debt.to.userId}`}
-              debt={debt}
-              open={debt.open}
-              rest={debt.rest}
-              currency={debt.currency}
-              userId={userId}
-              parents={family.parents}
-              childList={children}
-              ensurePro={ensurePro}
-              details={
-                <View>
-                  {debt.parts.map((part) => {
-                    const child = children.find(({ id }) => id === part.childId);
-                    return child ? childLine(child, money(part.amount, debt.currency)) : null;
-                  })}
-                </View>
-              }
-            />
-          ))}
-        </Card>
-      ) : null}
       {view === "toPay" ? (
-        <PaymentHistory
-          title={t("expenses.requests")}
-          payments={requests}
-          parents={family.parents}
-          childList={children}
-          names={names}
-          userId={userId}
-          alwaysNameChild
-          withActions
-        />
+        people.length > 0 ? (
+          <Card style={{ marginBottom: spacing.lg, paddingVertical: spacing.xs }}>
+            {people.map((row) => (
+              <DebtRow
+                key={`${row.currency}-${row.from.userId}-${row.to.userId}`}
+                debt={row}
+                reasons={row.reasons}
+                open={row.open}
+                loose={row.loose}
+                rest={row.rest}
+                currency={row.currency}
+                userId={userId}
+                parents={family.parents}
+                names={names}
+                childList={children}
+                ensurePro={ensurePro}
+              />
+            ))}
+          </Card>
+        ) : null
       ) : (
         <PaymentHistory
           payments={view === "paid" ? paidPayments : payments}
           parents={family.parents}
           childList={children}
           names={names}
+          costNames={costNames}
           userId={userId}
           alwaysNameChild
         />
@@ -317,7 +337,7 @@ export default function FamilyExpensesScreen() {
         ListEmptyComponent={
           family ? (
             view === "toPay" ? (
-              family.debts.length > 0 || requests.length > 0 ? null : (
+              people.length > 0 ? null : (
                 <View
                   style={{
                     flexDirection: "row",
@@ -390,7 +410,7 @@ export default function FamilyExpensesScreen() {
                     month: "short",
                     day: "numeric",
                   }),
-                  getPayerName(expense, family?.parents ?? []),
+                  describePayer(expense),
                 ]
                   .filter(Boolean)
                   .join(" · ")}

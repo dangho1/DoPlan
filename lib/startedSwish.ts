@@ -1,16 +1,19 @@
 import type { ChildPart } from "@/lib/settleUp";
 
 /** What to save once the payer is back from Swish. */
-export type SwishPaid =
-  | { kind: "answer"; paymentId: string }
-  | {
-      kind: "record";
-      fromUserId: string;
-      toUserId: string;
-      amount: number;
-      currency: string;
-      parts: ChildPart[];
-    };
+export type SwishPaid = {
+  /** The requests it pays. */
+  paymentIds: string[];
+  /** What was owed besides them. */
+  rest?: {
+    fromUserId: string;
+    toUserId: string;
+    amount: number;
+    currency: string;
+    parts: ChildPart[];
+    note?: string;
+  };
+};
 
 /** A payment that was opened in Swish and not saved yet. */
 export type StartedSwish = {
@@ -35,7 +38,7 @@ export function readStartedSwish(stored: string | null, now: number): StartedSwi
   if (!stored) return null;
   try {
     const started = JSON.parse(stored) as StartedSwish | null;
-    if (!started?.paid) return null;
+    if (!Array.isArray(started?.paid?.paymentIds)) return null;
     const away = now - started.at;
     return away >= SHORTEST_MS && away < LONGEST_MS ? started : null;
   } catch {

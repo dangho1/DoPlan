@@ -1,10 +1,6 @@
 import { showToast } from "@/components/ui";
-import {
-  isAlreadyRecorded,
-  useAnswerPayment,
-  useRecordSettlement,
-  type ExpenseSettlement,
-} from "@/hooks/queries/useExpenses";
+import type { ExpenseSettlement } from "@/hooks/queries/useExpenses";
+import { useSavePaid } from "@/hooks/useSavePaid";
 import { translate } from "@/lib/i18n";
 import { forgetStartedSwish, getStartedSwish } from "@/lib/payWithSwish";
 import type { StartedSwish } from "@/lib/startedSwish";
@@ -22,8 +18,7 @@ const UNDO_MS = 6000;
  */
 export function useSwishReturn(userId: string | undefined) {
   const queryClient = useQueryClient();
-  const { mutateAsync: record } = useRecordSettlement();
-  const { mutateAsync: answer } = useAnswerPayment();
+  const savePaid = useSavePaid(userId);
 
   useEffect(() => {
     if (!userId) return;
@@ -35,11 +30,7 @@ export function useSwishReturn(userId: string | undefined) {
 
     const save = async ({ at, paid }: StartedSwish) => {
       try {
-        if (paid.kind === "answer") {
-          await answer({ id: paid.paymentId, answer: "paid" });
-        } else if (!(await isAlreadyRecorded(paid, at))) {
-          await record({ ...paid, userId });
-        }
+        await savePaid(paid, at);
       } catch {
         // The buttons are there again, so it can be said by hand.
         void reload();
@@ -47,14 +38,14 @@ export function useSwishReturn(userId: string | undefined) {
       }
     };
 
-    const showAsPaid = async (paymentId: string) => {
+    const showAsPaid = async (paymentIds: string[]) => {
       // What is being loaded right now does not know about it yet.
       await queryClient.cancelQueries({ queryKey: ["expenseSettlements"] });
       queryClient.setQueriesData<ExpenseSettlement[]>(
         { queryKey: ["expenseSettlements"] },
         (payments) =>
           payments?.map((payment) =>
-            payment.id === paymentId ? { ...payment, status: "pending" } : payment,
+            paymentIds.includes(payment.id) ? { ...payment, status: "pending" } : payment,
           ),
       );
     };
@@ -69,7 +60,7 @@ export function useSwishReturn(userId: string | undefined) {
         busy = false;
         return;
       }
-      if (started.paid.kind === "answer") await showAsPaid(started.paid.paymentId);
+      await showAsPaid(started.paid.paymentIds);
       const finish = () => {
         clearTimeout(timer);
         return forgetStartedSwish(userId)
@@ -98,5 +89,5 @@ export function useSwishReturn(userId: string | undefined) {
       clearTimeout(timer);
       subscription.remove();
     };
-  }, [answer, queryClient, record, userId]);
+  }, [queryClient, savePaid, userId]);
 }

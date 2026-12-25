@@ -2,22 +2,15 @@ import { WaitingRows } from "@/components/WaitingRows";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { getLocale, useLanguage } from "@/lib/i18n";
 import {
-  COMMON_INTERVALS,
   getInterval,
   getNextDue,
-  INTERVAL_UNITS,
-  sameInterval,
-  type Interval,
 } from "@/lib/recurringExpenses";
 import { useTheme } from "@/hooks/useTheme";
 import { useChild, useChildren } from "@/hooks/queries/useChildren";
 import {
-  isNotInstalled,
-  useDeleteRecurringExpense,
   useExpenses,
   useMaterialiseRecurringExpenses,
   useRecurringExpenses,
-  useSaveRecurringExpense,
   useToggleExpensePaid,
   useUpdateCurrency,
   type RecurringExpense,
@@ -34,27 +27,22 @@ import { usesSwish } from "@/lib/paymentMethod";
 import {
   getOthersShare,
   getShares,
-  getSplitChoice,
-  getSplitFields,
-  canPay,
   withSharers,
-  type SplitChoice,
-  getChildPayer,
   getDefaultSharers,
   getExpenseOwner,
   getOpenPayments,
   getRest,
-  parseAmount,
 } from "@/lib/settleUp";
 import { PeriodPicker, SPENT_KEYS } from "@/components/payments/PeriodPicker";
 import { getPeriodStart, type Period } from "@/lib/familyExpenses";
-import { CostSplit } from "@/components/payments/CostSplit";
+import { useIntervalText } from "@/components/payments/RepeatField";
 import { CurrencySheet } from "@/components/payments/CurrencySheet";
 import { DebtRow } from "@/components/payments/DebtRow";
 import { ExpenseSheet } from "@/components/payments/ExpenseSheet";
 import { openReceipt } from "@/lib/receipts";
 import { isInHistory, PaymentHistory } from "@/components/payments/PaymentHistory";
-import { findPayerId, getParentName, getPayerName, useChildBalances } from "@/hooks/useChildBalances";
+import { findPayerId, getParentName, getPayerName, getReasons, useChildBalances } from "@/hooks/useChildBalances";
+import { isSupport } from "@/lib/support";
 import type { Expense } from "@/lib/types";
 import { useSubscription } from "@/lib/subscription";
 import { ProUpsellCard } from "@/components/billing/ProUpsellCard";
@@ -68,19 +56,14 @@ import {
   AppText,
   Button,
   Card,
-  Chip,
-  DateField,
   formatDateInput,
   parseDateInput,
   EmptyState,
   ErrorState,
-  Field,
   IconButton,
   ScreenHeader,
-  Section,
   Segmented,
   Sheet,
-  SkeletonRow,
 } from "../../../components/ui";
 
 interface EconomicsProps {
@@ -130,8 +113,6 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
   const defaultSharers = getDefaultSharers(parents, formatDateInput(new Date()));
   const { data: child } = useChild(resolvedChildId);
   const { data: recurringExpenses = [] } = useRecurringExpenses(resolvedChildId);
-  const saveRecurringExpense = useSaveRecurringExpense(resolvedChildId);
-  const deleteRecurringExpense = useDeleteRecurringExpense(resolvedChildId);
   const materialiseRecurring = useMaterialiseRecurringExpenses();
   const toggleExpensePaid = useToggleExpensePaid(resolvedChildId);
   const { data: allChildren = [] } = useChildren(userId);
@@ -148,22 +129,12 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
     editing: null,
   });
   const [recurringOpen, setRecurringOpen] = useState(false);
-  const [recDescription, setRecDescription] = useState("");
-  const [recAmount, setRecAmount] = useState("");
-  const [recStart, setRecStart] = useState(() => formatDateInput(new Date()));
-  const [recInterval, setRecInterval] = useState<Interval>({ unit: "month", count: 1 });
-  /** Text while it is typed; null for one of the usual intervals. */
-  const [recCount, setRecCount] = useState<string | null>(null);
-  const [recPayerId, setRecPayerId] = useState<string | null>(null);
-  const [recSplit, setRecSplit] = useState<SplitChoice>({ sharers: [], parts: null });
-  const [recEditing, setRecEditing] = useState<RecurringExpense | null>(null);
-  const [recError, setRecError] = useState<string | null>(null);
-
-  // A child with an account of their own can pay too, when they are old enough.
-  const people = parents.filter((parent) => canPay(parent, formatDateInput(new Date()))).map((parent) => ({ id: parent.user_id, name: getParentName(parent) }));
-
-  const childPayer =
-    parents.length > 0 ? getChildPayer(child ?? undefined, parents, formatDateInput(new Date())) : null;
+  /** The form for something recurring, on top of the list of them. */
+  const [recurringSheet, setRecurringSheet] = useState<{
+    key: number;
+    open: boolean;
+    editing: RecurringExpense | null;
+  }>({ key: 0, open: false, editing: null });
 
   const getPayerId = (expense: Expense) => findPayerId(expense, parents);
   /** A tick nobody can vouch for does not count. */
@@ -201,7 +172,8 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
 
   const formatCurrency = (value: number) => formatMoney(value, currency, getLocale());
 
-  const periodTotal = filteredByPeriod.reduce((total, expense) => total + expense.amount, 0);
+  // Support is passed on, not spent.
+  const periodTotal = filteredByPeriod.filter((expense) => !isSupport(expense)).reduce((total, expense) => total + expense.amount, 0);
   const unpaidTotal = expenses
     .filter((expense) => !isDone(expense))
     .reduce((total, expense) => total + expense.amount, 0);
@@ -287,6 +259,13 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
     );
   };
 
+  /** Who passes the money on, and to whom. */
+  const supportText = (item: Pick<Expense, "payer_user_id"> & { shared_with?: string[] | null }) =>
+    t("expenses.toPayTo", {
+      from: settlementName(item.shared_with?.[0] ?? ""),
+      to: settlementName(item.payer_user_id ?? ""),
+    });
+
   /** "Andy pays all of it", or nothing when everyone splits it. */
   const shareText = (
     expense: Pick<Expense, "amount"> & Partial<Pick<Expense, "shared_with" | "share_weights">>,
@@ -306,12 +285,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
       : t("expenses.shareOf", { names: people.map(({ id }) => settlementName(id)).join(", ") });
   };
 
-  const intervalText = ({ unit, count }: Interval) =>
-    count === 1
-      ? t(`expenses.every.${unit}`)
-      : unit === "week" && count === 2
-        ? t("expenses.everyOtherWeek")
-        : t(`expenses.everyMany.${unit}`, { count: String(count) });
+  const intervalText = useIntervalText();
 
   const recurringText = (template: RecurringExpense) => {
     const next = parseDateInput(getNextDue(template, formatDateInput(new Date())));
@@ -326,90 +300,13 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
       .join(" · ");
   };
 
-  const clearRecurring = () => {
-    setRecEditing(null);
-    setRecDescription("");
-    setRecAmount("");
-    setRecStart(formatDateInput(new Date()));
-    setRecInterval({ unit: "month", count: 1 });
-    setRecCount(null);
-    setRecPayerId(people.find(({ id }) => id === userId)?.id ?? people[0]?.id ?? null);
-    setRecSplit({ sharers: defaultSharers, parts: null });
-    setRecError(null);
-  };
-
-  const editRecurring = (template: RecurringExpense) => {
-    if (template.user_id !== userId) {
-      const name = settlementName(template.user_id).trim();
+  const openRecurring = (editing: RecurringExpense | null) => {
+    if (editing && editing.user_id !== userId) {
+      const name = settlementName(editing.user_id).trim();
       Alert.alert(t("expenses.onlyPayer", { name }), t("expenses.recurringOnlyOwner", { name }));
       return;
     }
-    const interval = getInterval(template);
-    setRecEditing(template);
-    setRecDescription(template.description);
-    setRecAmount(String(template.amount));
-    setRecStart(template.start_date);
-    setRecInterval(interval);
-    setRecCount(
-      COMMON_INTERVALS.some((usual) => sameInterval(usual, interval)) ? null : String(interval.count),
-    );
-    setRecPayerId(
-      template.payer_user_id ??
-        (childPayer?.name === template.payer.trim() ? childPayer.id : null),
-    );
-    setRecSplit(
-      getSplitChoice(
-        withSharers({ ...template, date: formatDateInput(new Date()) }, parents),
-        memberIds,
-      ),
-    );
-    setRecError(null);
-  };
-
-  const saveRecurring = () => {
-    if (!recDescription.trim()) return setRecError(t("expenses.needDescription"));
-    const amount = parseAmount(recAmount);
-    if (!amount) return setRecError(t("expenses.needAmount"));
-    const count = recCount === null ? recInterval.count : Number(recCount);
-    if (!Number.isInteger(count) || count < 1 || count > 99) {
-      return setRecError(t("expenses.checkInterval"));
-    }
-    const recPayer = [...people, ...(childPayer ? [childPayer] : [])].find(
-      ({ id }) => id === recPayerId,
-    );
-    if (!recPayer) return setRecError(t("expenses.needPayer"));
-    const shares = getSplitFields(recSplit, amount, userId, defaultSharers, recEditing);
-    if (!shares) return setRecError(t("expenses.needShares"));
-    if (!userId) return;
-
-    saveRecurringExpense.mutate(
-      {
-        template: {
-          description: recDescription.trim(),
-          amount,
-          payer: recPayer.name,
-          payer_user_id: recPayer.id === childPayer?.id ? null : recPayer.id,
-          day_of_month: Math.min(Number(recStart.slice(8)), 28),
-          start_date: recStart,
-          interval_unit: recInterval.unit,
-          interval_count: count,
-          ...shares,
-        },
-        userId,
-        editingId: recEditing?.id,
-      },
-      {
-        onSuccess: () => {
-          clearRecurring();
-          // The first time may already be here.
-          materialisedRef.current = false;
-        },
-        onError: (error) =>
-          setRecError(
-            t(isNotInstalled(error) ? "expenses.intervalNotReady" : "expenses.saveFailed"),
-          ),
-      },
-    );
+    setRecurringSheet(({ key }) => ({ key: key + 1, open: true, editing }));
   };
 
   const settlementName = (id: string) => {
@@ -441,7 +338,6 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
                 label={t("expenses.recurring")}
                 onPress={() => {
                   if (!ensurePro()) return;
-                  clearRecurring();
                   setRecurringOpen(true);
                 }}
               />
@@ -576,6 +472,11 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
                         <DebtRow
                           key={`${debt.from.userId}-${debt.to.userId}`}
                           debt={debt}
+                          reasons={getReasons(
+                            resolvedChildId,
+                            { parents, expenses, openExpenses },
+                            debt,
+                          )}
                           open={open}
                           rest={{
                             ...rest,
@@ -609,6 +510,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
             payments={settlementsHistory.filter(isInHistory)}
             parents={parents}
             childList={allChildren}
+            costNames={Object.fromEntries(expenses.map(({ id, description }) => [id, description]))}
             userId={userId}
           />
 
@@ -699,12 +601,12 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
                         month: "short",
                         day: "numeric",
                       })}{" "}
-                      · {[
-                        getPayerName(expense, parents),
-                        shareText(expense),
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
+                      ·{" "}
+                      {isSupport(expense)
+                        ? supportText(expense)
+                        : [getPayerName(expense, parents), shareText(expense)]
+                            .filter(Boolean)
+                            .join(" · ")}
                     </AppText>
                   </View>
 
@@ -757,22 +659,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
         title={t("expenses.recurring")}
         subtitle={t("expenses.recurringSubtitle")}
         footer={
-          <View style={{ flexDirection: "row", gap: spacing.md }}>
-            {recEditing ? (
-              <Button
-                label={t("common.cancel")}
-                variant="ghost"
-                onPress={clearRecurring}
-                style={{ flex: 1 }}
-              />
-            ) : null}
-            <Button
-              label={t(recEditing ? "common.save" : "expenses.recurringAdd")}
-              loading={saveRecurringExpense.isPending}
-              onPress={saveRecurring}
-              style={{ flex: 2 }}
-            />
-          </View>
+          <Button label={t("expenses.recurringAdd")} onPress={() => openRecurring(null)} />
         }
       >
         {recurringExpenses.length === 0 ? (
@@ -795,149 +682,45 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
               <Pressable
                 accessibilityRole="button"
                 accessibilityHint={t("expenses.recurringEdit")}
-                onPress={() => editRecurring(template)}
+                onPress={() => openRecurring(template)}
                 style={{ flex: 1 }}
               >
-                <AppText
-                  variant="callout"
-                  tone={recEditing?.id === template.id ? "primary" : "default"}
-                >
+                <AppText variant="callout">
                   {template.description}
                 </AppText>
                 <AppText variant="caption" tone="secondary">
                   {recurringText(template)}
                 </AppText>
                 <AppText variant="caption" tone="secondary">
-                  {[t("payments.pays", {
-                      name:
-                        people.find(({ id }) => id === template.payer_user_id)?.name ??
-                        template.payer,
-                    }), shareText(template)]
-                    .filter(Boolean)
-                    .join(" · ")}
+                  {isSupport(template)
+                    ? supportText(template)
+                    : [
+                        t("payments.pays", {
+                          name: template.payer_user_id
+                            ? settlementName(template.payer_user_id)
+                            : template.payer,
+                        }),
+                        shareText(template),
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
                 </AppText>
               </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={t("common.deleteItem", { name: template.description })}
-                onPress={() =>
-                  deleteRecurringExpense.mutate(template.id, {
-                    onSuccess: () => {
-                      if (recEditing?.id === template.id) clearRecurring();
-                    },
-                    onError: () =>
-                      Alert.alert(t("common.deleteFailed"), t("common.tryAgain")),
-                  })
-                }
-                hitSlop={8}
-              >
-                <Ionicons name="trash-outline" size={18} color={colors.danger} />
-              </Pressable>
+              <Ionicons name="chevron-forward" size={16} color={colors.inkTertiary} />
             </View>
           ))
         )}
 
-        <AppText variant="label" tone="secondary" style={{ marginTop: spacing.lg, marginBottom: 6 }}>
-          {t(recEditing ? "expenses.recurringEdit" : "expenses.recurringAddTitle")}
-        </AppText>
-        <Field
-          label={t("expenses.recurringWhat")}
-          value={recDescription}
-          onChangeText={setRecDescription}
-          placeholder={t("expenses.recurringPlaceholder")}
-        />
-        <View style={{ flexDirection: "row", gap: spacing.md }}>
-          <View style={{ flex: 1 }}>
-            <Field
-              label={t("expenses.amountIn", { currency })}
-              value={recAmount}
-              onChangeText={setRecAmount}
-              keyboardType="decimal-pad"
-              placeholder="0.00"
-            />
-          </View>
-          <View style={{ flex: 1 }}>
-            <DateField
-              label={t("expenses.firstTime")}
-              value={recStart}
-              onChange={setRecStart}
-              short
-            />
-          </View>
-        </View>
-        <AppText variant="label" tone="secondary" style={{ marginBottom: 6 }}>
-          {t("expenses.howOften")}
-        </AppText>
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
-          {COMMON_INTERVALS.map((interval) => (
-            <Chip
-              key={`${interval.unit}-${interval.count}`}
-              label={intervalText(interval)}
-              selected={recCount === null && sameInterval(interval, recInterval)}
-              onPress={() => {
-                setRecInterval(interval);
-                setRecCount(null);
-              }}
-            />
-          ))}
-          <Chip
-            label={t("payments.other")}
-            selected={recCount !== null}
-            onPress={() => setRecCount(recCount ?? String(Math.max(2, recInterval.count)))}
+        {userId && recurringSheet.key > 0 ? (
+          <ExpenseSheet
+            key={recurringSheet.key}
+            visible={recurringSheet.open}
+            onClose={() => setRecurringSheet((current) => ({ ...current, open: false }))}
+            userId={userId}
+            childId={resolvedChildId}
+            editingRecurring={recurringSheet.editing}
+            repeating
           />
-        </View>
-        {recCount !== null ? (
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: spacing.sm,
-              marginTop: spacing.md,
-            }}
-          >
-            <AppText variant="callout">{t("expenses.everyNth")}</AppText>
-            <View style={{ width: 64 }}>
-              <Field
-                accessibilityLabel={t("expenses.howOften")}
-                value={recCount}
-                onChangeText={setRecCount}
-                keyboardType="number-pad"
-                maxLength={2}
-                selectTextOnFocus
-                containerStyle={{ marginBottom: 0 }}
-              />
-            </View>
-            {t("expenses.everyNthEnd") ? (
-              <AppText variant="callout">{t("expenses.everyNthEnd")}</AppText>
-            ) : null}
-            <View style={{ flex: 1 }}>
-              <Segmented
-                value={recInterval.unit}
-                onChange={(unit) => setRecInterval({ ...recInterval, unit })}
-                options={INTERVAL_UNITS.map((unit) => ({
-                  value: unit,
-                  label: t(`expenses.unit.${unit}`),
-                }))}
-              />
-            </View>
-          </View>
-        ) : null}
-        <CostSplit
-          people={people}
-          userId={userId}
-          childPayer={childPayer}
-          payerLabel={t("expenses.whoPays")}
-          payerId={recPayerId}
-          onPayer={setRecPayerId}
-          value={recSplit}
-          onChange={setRecSplit}
-          amount={parseAmount(recAmount)}
-          currency={currency}
-        />
-        {recError ? (
-          <AppText variant="footnote" tone="danger" style={{ marginTop: spacing.md }}>
-            {recError}
-          </AppText>
         ) : null}
       </Sheet>
     </View>

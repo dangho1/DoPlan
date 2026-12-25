@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
+  describeReasons,
   getFamilyDebts,
   getLooseRequests,
   getPeriodStart,
+  getPersonTotal,
+  getUnexplained,
+  groupByPerson,
   isOwnCost,
   sumByCurrency,
 } from "../lib/familyExpenses";
@@ -158,4 +162,52 @@ describe("requests in the overview of the family", () => {
     );
     assert.deepEqual(loose.map(({ id }) => id), ["alone", "never came"]);
   });
+});
+
+test("what a debt is for is named once each, and kept short", () => {
+  const costs = (...names: string[]) => names.map((description) => ({ description }));
+  assert.equal(describeReasons(costs("Skor", " Skor ", "", "Fotboll")), "Skor, Fotboll");
+  const long = describeReasons(costs("Vinterjacka och skor", "Fotbollsläger i juli", "Glasögon"));
+  assert.equal(long, "Vinterjacka och skor, Fotbollsläger i juli +1");
+  assert.equal(describeReasons(costs("a".repeat(80))).length, 44);
+});
+
+test("what has been paid already is taken off, and rounding is not shown", () => {
+  assert.equal(getUnexplained({ amount: 70 }, [{ amount: 50 }, { amount: 50 }]), -30);
+  assert.equal(getUnexplained({ amount: 120 }, [{ amount: 100 }]), 20);
+  assert.equal(getUnexplained({ amount: 33.33 }, [{ amount: 100 / 3 }]), 0);
+});
+
+test("all that is to be paid to one person is in one place, yours first", () => {
+  const request = (id: string, from: string, to: string, amount: number, currency = "SEK") => ({
+    id,
+    from_user_id: from,
+    to_user_id: to,
+    amount,
+    currency,
+    child_id: null,
+    child_ids: null,
+    child_parts: null,
+    status: "requested",
+  });
+  const debts = getFamilyDebts([child("a", [debt("b", "me", 500), debt("me", "c", 100)])], "me");
+  const rows = groupByPerson(
+    debts,
+    [
+      request("1", "me", "c", 20.1),
+      request("2", "me", "d", 5),
+      request("3", "me", "c", 7, "EUR"),
+    ] as unknown as Parameters<typeof groupByPerson>[1],
+    (payment) => payment.currency ?? "SEK",
+    "me",
+  );
+  assert.deepEqual(
+    rows.map((row) => [row.from.userId, row.to.userId, row.currency, getPersonTotal(row, row.loose)]),
+    [
+      ["me", "c", "SEK", 120.1],
+      ["me", "c", "EUR", 7],
+      ["me", "d", "SEK", 5],
+      ["b", "me", "SEK", 500],
+    ],
+  );
 });

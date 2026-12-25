@@ -32,7 +32,7 @@ import { splitMatches } from "@/lib/chat/searchHighlight";
 import { useTypingIndicator } from "@/hooks/useTypingIndicator";
 import { GroupPaymentCard } from "@/components/payments/GroupPaymentCard";
 import { PaymentCard } from "@/components/payments/PaymentCard";
-import { PaymentRequestSheet } from "@/components/payments/PaymentRequestSheet";
+import { ExpenseSheet } from "@/components/payments/ExpenseSheet";
 import { PaymentStatusSheet } from "@/components/payments/PaymentStatusSheet";
 import { useChildren } from "@/hooks/queries/useChildren";
 import { isNotInstalled, useMyPayments, type ExpenseSettlement } from "@/hooks/queries/useExpenses";
@@ -1877,17 +1877,18 @@ export default function ChatConversationScreen() {
       ) : null}
 
       {currentUserId && requestOpen ? (
-        <PaymentRequestSheet
+        <ExpenseSheet
           visible
           onClose={() => setRequestOpen(false)}
           userId={currentUserId}
-          people={(conversation?.members ?? [])
-            .filter((member) => member.user_id !== currentUserId)
-            .map((member) => ({ userId: member.user_id, name: member.display_name.trim() }))}
-          conversationId={conversationId}
-          onSendPhoto={(uri) =>
-            void uploadAndSendAttachment(uri, `photo-${Date.now()}.jpg`, "image/jpeg")
-          }
+          chat={{
+            conversationId,
+            people: (conversation?.members ?? [])
+              .filter((member) => member.user_id !== currentUserId)
+              .map((member) => ({ userId: member.user_id, name: member.display_name.trim() })),
+            onSendPhoto: (uri) =>
+              void uploadAndSendAttachment(uri, `photo-${Date.now()}.jpg`, "image/jpeg"),
+          }}
         />
       ) : null}
 

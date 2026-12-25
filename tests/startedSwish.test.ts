@@ -6,7 +6,7 @@ const started: StartedSwish = {
   name: "Andy",
   sum: "250 kr",
   at: Date.UTC(2026, 11, 25, 12),
-  paid: { kind: "answer", paymentId: "p1" },
+  paid: { paymentIds: ["p1"] },
 };
 const MINUTE = 60 * 1000;
 
