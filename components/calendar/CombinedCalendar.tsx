@@ -1,7 +1,7 @@
+import type { AddFormKind } from "@/components/calendar/AddChoices";
 import { openTodos } from "@/components/TodoSwipe";
 import {
   ChildCalendarSheets,
-  type AddFormKind,
   type ChildCalendarMode,
 } from "@/components/calendar/ChildCalendarSheets";
 import { CalendarTip } from "./CalendarTip";

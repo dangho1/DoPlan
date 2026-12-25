@@ -7,7 +7,8 @@ import { useLanguage } from "@/lib/i18n";
 import React, { useState } from "react";
 import { Alert } from "react-native";
 import { DaySheet } from "../DaySheet";
-import { ChildCalendarSheets, type AddFormKind } from "./ChildCalendarSheets";
+import type { AddFormKind } from "./AddChoices";
+import { ChildCalendarSheets } from "./ChildCalendarSheets";
 
 /**
  * Opens what the app's own forms cannot change: something not sent yet, or an

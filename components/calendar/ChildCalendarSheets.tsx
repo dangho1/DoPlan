@@ -16,7 +16,10 @@ import { newId, type OutboxTable } from "@/lib/outbox";
 import { askAboutWaitingRow } from "@/hooks/queries/useOutbox";
 import { getOutbox, saveOrQueue } from "@/lib/outboxStore";
 import { useColorScheme } from "@/hooks/useColorScheme";
+import { useExpenseForm } from "@/components/payments/useExpenseForm";
 import { useTodoForm } from "@/components/todos/useTodoForm";
+import { useSubscription } from "@/lib/subscription";
+import { getAddChoices, type AddFormKind } from "./AddChoices";
 import { useRouter } from "expo-router";
 import React, { useEffect, useMemo, useLayoutEffect, useRef, useState } from "react";
 import {
@@ -180,7 +183,6 @@ type RecurringActivityException = {
 };
 
 /** What the add sheet shows for one of its forms. */
-export type AddFormKind = "event" | "responsibility" | "todo";
 type AddForm = Omit<React.ComponentProps<typeof Sheet>, "visible">;
 
 const BREAK_NAMES = [
@@ -494,33 +496,36 @@ export function ChildCalendarSheets({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [overrideModalVisible, overrideReady]);
 
-  // "Add" offers an event, a change of who is responsible or something to do, in
-  // the same sheet.
+  // "Add" offers an event, a change of who is responsible, something to do or a
+  // cost, in the same sheet.
   const [todoVisible, setTodoVisible] = useState(mode === "add" && initialForm === "todo");
-  const formOpen = addEventModalVisible || overrideModalVisible || todoVisible;
+  const [costChosen, setCostChosen] = useState(mode === "add" && initialForm === "cost");
+  const { isPro, isLoading: checkingPro } = useSubscription();
+  const costVisible = costChosen && isPro;
+  const formOpen = addEventModalVisible || overrideModalVisible || todoVisible || costVisible;
+  // Costs are part of Pro. This is closed first, or it would lie on top of that page.
+  useEffect(() => {
+    if (!costChosen || isPro || checkingPro) return;
+    setCostChosen(false);
+    onLeave?.();
+    router.push("/paywall");
+  }, [costChosen, isPro, checkingPro, onLeave, router]);
   const switchAddForm = (to: AddFormKind) => {
     setOverrideFromAdd(true);
     setAddEventModalVisible(to === "event");
     setOverrideModalVisible(to === "responsibility");
     setTodoVisible(to === "todo");
+    setCostChosen(to === "cost");
   };
 
   const renderAddChoice = (value: AddFormKind) => (
     <View style={{ marginBottom: spacing.sm }}>
       <Segmented
         fitLabels
-        options={[
-          { value: "event", label: translate("calendar.event") },
-          ...(isKid
-            ? []
-            : [
-                {
-                  value: "responsibility" as const,
-                  label: translate("custody.changeResponsibility"),
-                },
-              ]),
-          { value: "todo", label: translate("todo.title") },
-        ]}
+        options={getAddChoices(isKid).map(({ kind, label }) => ({
+          value: kind,
+          label: translate(label),
+        }))}
         value={value}
         onChange={(next) => {
           if (next !== value) switchAddForm(next);
@@ -608,6 +613,12 @@ export function ChildCalendarSheets({
     initialStart: initialRange?.from,
     onDone: () => setTodoVisible(false),
   });
+  const costForm = useExpenseForm({
+    userId: authUser?.id ?? "",
+    initialChildIds: [...(initialChild ? [initialChild.id] : []), ...initialExtraChildIds],
+    initialDate: initialRange?.from ?? formatLocalDateKey(initialDate),
+    onClose: () => setCostChosen(false),
+  });
 
   const toggleChosenChild = (option: ChildRef) => {
     const [first, ...others] = toggleChild(chosenChildIds, option.id);
@@ -655,6 +666,8 @@ export function ChildCalendarSheets({
     if (!overrideFromAdd) return;
     setOverrideFromAdd(false);
     resetAddEventForm();
+    costForm.reset();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [formOpen, overrideFromAdd]);
   // The day view goes on showing the child it was opened for. One load at a
   // time, so a slow one cannot overwrite the next.
@@ -3800,14 +3813,14 @@ export function ChildCalendarSheets({
     return {
       onClose: () => setOverrideModalVisible(false),
       title:
-          (asksFirst ? translate("custody.requestTitle") : translate("custody.changeTitle")) +
-          (overrideFromAdd
-            ? ""
-            : severalChildren
-            ? ` · ${chosenChildren.map((option) => option.name.trim()).join(", ")}`
-            : target
-              ? ` · ${resolvedChildName}`
-              : ""),
+        overrideFromAdd
+          ? translate("custody.changeResponsibility")
+          : (asksFirst ? translate("custody.requestTitle") : translate("custody.changeTitle")) +
+            (severalChildren
+              ? ` · ${chosenChildren.map((option) => option.name.trim()).join(", ")}`
+              : target
+                ? ` · ${resolvedChildName}`
+                : ""),
       // The days are in the form.
       subtitle: overrideFromAdd ? undefined : translate("custody.temporaryHint"),
       footer: (
@@ -4349,10 +4362,25 @@ export function ChildCalendarSheets({
     ),
   });
 
+  const getCostForm = (): AddForm => ({
+    onClose: () => setCostChosen(false),
+    doneLabel: translate("common.done"),
+    title: costForm.title,
+    subtitle: costForm.subtitle,
+    footer: costForm.footer,
+    children: (
+      <>
+        {renderAddChoice("cost")}
+        {costForm.body}
+      </>
+    ),
+  });
+
   // While the sheet slides away it keeps showing the form that was closed.
   if (editEventModalVisible) lastForm.current = "edit";
   else if (overrideModalVisible) lastForm.current = "responsibility";
   else if (todoVisible) lastForm.current = "todo";
+  else if (costVisible) lastForm.current = "cost";
   else if (addEventModalVisible) lastForm.current = "event";
   const addForm =
     lastForm.current === "edit"
@@ -4361,7 +4389,9 @@ export function ChildCalendarSheets({
         ? getOverrideForm()
         : lastForm.current === "todo"
           ? getTodoForm()
-          : getEventForm();
+          : lastForm.current === "cost"
+            ? getCostForm()
+            : getEventForm();
 
   // iOS only presents a modal on top of another when it is nested inside it, so
   // the forms move into the day view while that one is open.

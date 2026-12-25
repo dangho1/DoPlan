@@ -47,7 +47,7 @@ export function TodaySummary({ userId }: { userId: string | undefined }) {
 
   return (
     <>
-      {children ? <QuickActions userId={userId} onAdd={actions.add} /> : null}
+      {children ? <QuickActions onAdd={actions.add} /> : null}
       <DaySummary
         title={t("home.today")}
         date={days[0]}

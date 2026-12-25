@@ -1,17 +1,10 @@
-import type { AddFormKind } from "@/components/calendar/ChildCalendarSheets";
-import { ChoiceRow, formatDateRange, IconButton } from "@/components/ui";
-import { useIsKid } from "@/hooks/queries/useKids";
+import { DayChoices, type AddFormKind } from "@/components/calendar/AddChoices";
+import { IconButton } from "@/components/ui";
 import { useTheme } from "@/hooks/useTheme";
 import type { OverrideRange } from "@/lib/calendar/overrideRange";
 import { useLanguage } from "@/lib/i18n";
 import React, { useEffect, useRef } from "react";
 import { Animated } from "react-native";
-
-const CHOICES = [
-  { kind: "event", icon: "calendar-outline", label: "calendar.event" },
-  { kind: "responsibility", icon: "swap-horizontal", label: "custody.changeResponsibility" },
-  { kind: "todo", icon: "checkbox-outline", label: "todo.title" },
-] as const;
 
 /**
  * Slides up once a day or several are picked in the month: what to do with them.
@@ -64,30 +57,5 @@ export function PickedDaysBar({
       <DayChoices range={range} onChoose={onChoose} />
       <IconButton icon="close" label={t("calendar.clearDays")} onPress={onClose} />
     </Animated.View>
-  );
-}
-
-/** What can be added to a day or several. */
-export function DayChoices({
-  range,
-  onChoose,
-}: {
-  range: OverrideRange;
-  onChoose: (kind: AddFormKind) => void;
-}) {
-  const { t } = useLanguage();
-  const isKid = useIsKid();
-  return (
-    <ChoiceRow
-      choices={CHOICES.filter(({ kind }) => !isKid || kind !== "responsibility").map(
-        ({ kind, icon, label }) => ({
-          key: kind,
-          icon,
-          label: t(label),
-          hint: formatDateRange(range),
-          onPress: () => onChoose(kind),
-        }),
-      )}
-    />
   );
 }
