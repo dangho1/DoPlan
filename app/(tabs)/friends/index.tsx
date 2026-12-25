@@ -784,7 +784,7 @@ function ChatRow({
         t(
           chat.last_message_deleted
             ? "chat.deletedPreview"
-            : chat.last_message_id 
+            : chat.last_message_id
               ? "chat.attachment"
               : "chat.noMessages",
         );

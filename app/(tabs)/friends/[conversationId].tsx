@@ -21,6 +21,8 @@ import {
   useMarkMessagesRead,
   useMessageMatches,
   useMessages,
+  usePinnedMessages,
+  useSetMessagePinned,
   useSendMessage,
   useSetMessageReaction,
 } from "@/hooks/queries/useMessages";
@@ -32,11 +34,12 @@ import { GroupPaymentCard } from "@/components/payments/GroupPaymentCard";
 import { PaymentCard } from "@/components/payments/PaymentCard";
 import { PaymentRequestSheet } from "@/components/payments/PaymentRequestSheet";
 import { useChildren } from "@/hooks/queries/useChildren";
-import { useMyPayments } from "@/hooks/queries/useExpenses";
+import { isNotInstalled, useMyPayments } from "@/hooks/queries/useExpenses";
 import { DEFAULT_CURRENCY } from "@/lib/currency";
 import { getPaymentChildren } from "@/lib/settleUp";
 import { AttachmentPanel, type AttachmentChoice } from "@/components/chat/AttachmentPanel";
 import { ComposerBar } from "@/components/chat/ComposerBar";
+import { PinnedMessages } from "@/components/chat/PinnedMessages";
 import { EmojiPanel } from "@/components/chat/EmojiPanel";
 import { AttachmentMessage } from "@/components/chat/AttachmentMessage";
 import { ChatAvatar } from "@/components/chat/ChatAvatar";
@@ -56,6 +59,7 @@ import { useVoiceRecorder } from "@/hooks/useVoiceRecorder";
 import { getLocale, useLanguage } from "@/lib/i18n";
 import { askAboutWaitingRow, useWaitingRows } from "@/hooks/queries/useOutbox";
 import { isOffline } from "@/lib/network";
+import { saveImage } from "@/lib/saveImage";
 import { supabase } from "@/lib/supabase";
 import type { Message } from "@/lib/types";
 import { Ionicons } from "@expo/vector-icons";
@@ -85,6 +89,7 @@ import {
   IconButton,
   ScreenHeader,
   Sheet,
+  showToast,
 } from "../../../components/ui";
 
 const NO_MESSAGES: Message[] = [];
@@ -279,6 +284,14 @@ export default function ChatConversationScreen() {
     effectiveFriendId,
     conversationId,
   );
+  const setPinned = useSetMessagePinned(currentUserId, effectiveFriendId, conversationId);
+  const { data: pinnedMessages = NO_MESSAGES } = usePinnedMessages(
+    currentUserId,
+    effectiveFriendId,
+    conversationId,
+    conversation?.cleared_at ?? null,
+    !!conversation,
+  );
   const { mutate: markMessagesRead } = useMarkMessagesRead(
     currentUserId,
     effectiveFriendId,
@@ -423,8 +436,40 @@ export default function ChatConversationScreen() {
     ]);
   };
 
+  const togglePinned = (message: Message, pinned: boolean) => {
+    setActionMessage(null);
+    setPinned.mutate(
+      { messageId: message.id, pinned },
+      {
+        onError: (error) =>
+          Alert.alert(
+            t("chat.pinFailed"),
+            t(isNotInstalled(error) ? "changes.notReady" : "common.tryAgain"),
+          ),
+      },
+    );
+  };
+
+  const savePhoto = async ({ attachment_url, attachment_type }: Message) => {
+    setActionMessage(null);
+    if (!attachment_url) return;
+    const { data, error } = await supabase.storage
+      .from("chat-attachments")
+      .createSignedUrl(attachment_url, 60);
+    if (error || !data?.signedUrl) {
+      Alert.alert(t("chat.photoSaveFailed"), t("common.tryAgain"));
+      return;
+    }
+    if (await saveImage(data.signedUrl, attachment_type)) showToast(t("chat.photoSaved"));
+  };
+
   const handleDeleteMessage = (message: Message) => {
-    Alert.alert(t("chat.deleteMessage"), t("chat.deleteConfirm"), [
+    // Known only once the database keeps a trace (chat_pins_deleted.sql).
+    const leavesTrace = message.deleted_at !== undefined;
+    Alert.alert(
+      t("chat.deleteMessage"),
+      t(leavesTrace ? "chat.deleteTraceConfirm" : "chat.deleteConfirm"),
+      [
       { text: t("common.cancel"), style: "cancel" },
       {
         text: t("chat.deleteMessage"),
@@ -437,7 +482,8 @@ export default function ChatConversationScreen() {
           if (replyingTo?.id === message.id) setReplyingTo(null);
         },
       },
-    ]);
+      ],
+    );
   };
 
   // Find out how many messages arrived after the hit, grow the history window
@@ -559,6 +605,15 @@ export default function ChatConversationScreen() {
         predicate: (query) => Boolean(query.queryKey[queryKey.length + 1]),
       });
     };
+    const refreshLists = (changed: Message) => {
+      const wasPinned = queryClient
+        .getQueriesData<Message[]>({
+          queryKey,
+          predicate: (query) => query.queryKey[queryKey.length] === "pinned",
+        })
+        .some(([, pinned]) => pinned?.some((message) => message.id === changed.id));
+      if (changed.deleted_at || wasPinned !== !!changed.pinned_at) refreshSearch();
+    };
     const refreshPayments = () => {
       void queryClient.invalidateQueries({ queryKey: ["expenseSettlements"] });
     };
@@ -615,7 +670,10 @@ export default function ChatConversationScreen() {
         "postgres_changes",
         { event: "UPDATE", schema: "public", table: "messages" },
         (payload) => {
-          if ((payload.new as Message).payment_id) refreshPayments();
+          const changed = payload.new as Message;
+          if (changed.payment_id) refreshPayments();
+          // Pinned, unpinned or deleted; being read changes none of the lists.
+          refreshLists(changed);
           queryClient.setQueriesData<Message[]>(historyQueries, (old = []) =>
             old.map((message) =>
               message.id === payload.new.id ? (payload.new as Message) : message,
@@ -1055,6 +1113,10 @@ export default function ChatConversationScreen() {
         </>
       );
     }
+    const openActions = () => {
+      if (waiting) askAboutWaitingRow(item.id, messagePreview(item));
+      else if (!item.id.startsWith("optimistic-")) setActionMessage(item);
+    };
     const highlighted =
       highlightedId === item.id || (searchOpen && currentMatch?.id === item.id);
 
@@ -1108,10 +1170,7 @@ export default function ChatConversationScreen() {
               }
             }}
             delayLongPress={280}
-            onLongPress={() => {
-              if (waiting) askAboutWaitingRow(item.id, messagePreview(item));
-              else if (!item.id.startsWith("optimistic-")) setActionMessage(item);
-            }}
+            onLongPress={openActions}
             onPress={
               isMatch
                 ? () => setSelectedMatchId(item.id)
@@ -1139,7 +1198,12 @@ export default function ChatConversationScreen() {
                 missing={!quoted}
               />
             ) : null}
-            <AttachmentMessage message={item} mine={mine} onBubbleColor={onBubbleColor} />
+            <AttachmentMessage
+              message={item}
+              mine={mine}
+              onBubbleColor={onBubbleColor}
+              onLongPress={openActions}
+            />
             {payments.length > 1 ? (
               <GroupPaymentCard
                 payments={payments}
@@ -1246,6 +1310,7 @@ export default function ChatConversationScreen() {
             {waiting && !waiting.sent
               ? t(waiting.failed ? "offline.failed" : "offline.waiting")
               : sentAt}
+            {item.pinned_at ? ` · ${t("chat.pinned")}` : ""}
             {mine ? (item.read ? ` · ${t("chat.read")}` : "") : ""}
           </AppText>
         </View>
@@ -1371,6 +1436,16 @@ export default function ChatConversationScreen() {
             </View>
           </View>
         ) : null}
+        {searchOpen ? null : (
+          <PinnedMessages
+            messages={pinnedMessages}
+            color={bubbleColor}
+            preview={messagePreview}
+            sender={senderLabel}
+            onOpen={(message) => void jumpToMessage(message)}
+            onUnpin={(message) => togglePinned(message, false)}
+          />
+        )}
         <FlatList
           ref={listRef}
           data={messages}
@@ -1782,6 +1857,20 @@ export default function ChatConversationScreen() {
             setActionMessage(null);
           }}
         />
+        {actionMessage && conversationId ? (
+          <MessageActionRow
+            icon={actionMessage.pinned_at ? "pin" : "pin-outline"}
+            label={t(actionMessage.pinned_at ? "chat.unpin" : "chat.pin")}
+            onPress={() => togglePinned(actionMessage, !actionMessage.pinned_at)}
+          />
+        ) : null}
+        {actionMessage?.attachment_type?.startsWith("image/") ? (
+          <MessageActionRow
+            icon="download-outline"
+            label={t("chat.savePhoto")}
+            onPress={() => void savePhoto(actionMessage)}
+          />
+        ) : null}
         {actionMessage?.sender_id === currentUserId ? (
           <MessageActionRow
             icon="trash-outline"

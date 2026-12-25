@@ -1,9 +1,10 @@
 import { Ionicons } from "@expo/vector-icons";
-import React from "react";
+import React, { useState } from "react";
 import { Image, Modal, Pressable, View } from "react-native";
 import { AppText } from "@/components/ui/AppText";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLanguage } from "@/lib/i18n";
+import { saveImage } from "@/lib/saveImage";
 
 /**
  * Full-screen in-app image viewer (DOP-158). Tapping an image used to hand
@@ -13,14 +14,26 @@ import { useLanguage } from "@/lib/i18n";
 export function ImageViewer({
   url,
   name,
+  type,
   onClose,
 }: {
   url: string | null;
   name?: string;
+  type?: string | null;
   onClose: () => void;
 }) {
   const { t } = useLanguage();
   const insets = useSafeAreaInsets();
+  const [saving, setSaving] = useState(false);
+  const [savedUrl, setSavedUrl] = useState<string | null>(null);
+  const saved = !!url && savedUrl === url;
+
+  const save = async () => {
+    if (!url || saving || saved) return;
+    setSaving(true);
+    if (await saveImage(url, type)) setSavedUrl(url);
+    setSaving(false);
+  };
 
   return (
     <Modal
@@ -44,7 +57,7 @@ export function ImageViewer({
         {url ? (
           <Image
             source={{ uri: url }}
-            style={{ width: "100%", height: "82%" }}
+            style={{ width: "100%", height: "76%" }}
             resizeMode="contain"
           />
         ) : null}
@@ -57,6 +70,28 @@ export function ImageViewer({
             {name}
           </AppText>
         ) : null}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ disabled: saving || saved }}
+          onPress={save}
+          disabled={saving || saved}
+          style={({ pressed }) => ({
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 8,
+            marginTop: 12,
+            paddingHorizontal: 20,
+            minHeight: 44,
+            borderRadius: 22,
+            backgroundColor: "rgba(255,255,255,0.18)",
+            opacity: pressed || saving ? 0.6 : 1,
+          })}
+        >
+          <Ionicons name={saved ? "checkmark" : "download-outline"} size={20} color="#FFFFFF" />
+          <AppText variant="callout" weight="600" style={{ color: "#FFFFFF" }}>
+            {t(saved ? "chat.photoSaved" : "chat.savePhoto")}
+          </AppText>
+        </Pressable>
         <View
           style={{
             position: "absolute",

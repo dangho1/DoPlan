@@ -1,6 +1,7 @@
 import { supabase } from '@/lib/supabase'
 import { track } from '@/lib/analytics'
 import type { Message } from '@/lib/types'
+import { isNotInstalled } from '@/hooks/queries/useExpenses'
 import { newId } from '@/lib/outbox'
 import { saveOrQueue } from '@/lib/outboxStore'
 import { afterDeleting } from '@/lib/chat/deletedMessage'
@@ -250,6 +251,60 @@ export function useSendMessage(
         old.filter((m) => m.id !== context?.optimisticId),
       )
     },
+  })
+}
+
+/** The pinned messages of a chat, latest pin first. */
+export function usePinnedMessages(
+  currentUserId: string | undefined,
+  friendId: string | undefined,
+  conversationId: string | undefined,
+  since: string | null = null,
+  ready = true,
+) {
+  return useQuery({
+    // Same shape as the search key, so changes in the chat refresh it too.
+    queryKey: [
+      ...messageQueryKeyBase(currentUserId, friendId, conversationId),
+      'pinned',
+      'all',
+      since,
+    ],
+    queryFn: async () => {
+      let query = supabase
+        .from('messages')
+        .select('*')
+        .eq('conversation_id', conversationId!)
+        .not('pinned_at', 'is', null)
+      if (since) query = query.gt('created_at', since)
+      const { data, error } = await query.order('pinned_at', { ascending: false }).limit(50)
+      // chat_pins_deleted.sql has not been run yet.
+      if (error && isNotInstalled(error)) return []
+      if (error) throw error
+      return data as Message[]
+    },
+    enabled: ready && !!currentUserId && !!conversationId,
+  })
+}
+
+/** Pin a message for everyone in the chat, or unpin it. */
+export function useSetMessagePinned(
+  currentUserId: string | undefined,
+  friendId: string | undefined,
+  conversationId?: string | null,
+) {
+  const queryClient = useQueryClient()
+  const baseKey = messageQueryKeyBase(currentUserId, friendId, conversationId)
+
+  return useMutation({
+    mutationFn: async ({ messageId, pinned }: { messageId: string; pinned: boolean }) => {
+      const { error } = await supabase.rpc('set_message_pinned', {
+        p_message_id: messageId,
+        p_pinned: pinned,
+      })
+      if (error) throw error
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: baseKey }),
   })
 }
 
