@@ -60,8 +60,8 @@ export type MonthStripHandle = {
 };
 
 /**
- * The stripes of one day: one per child, drawn only for the hours that child is
- * with you, in the child's colour. Other guardians' days are left out, which
+ * The stripes of one day: one per child that is with you for any of it, in the
+ * child's colour. Other guardians' days are left out, which
  * keeps the month readable with several children (DOP-190).
  */
 export const getMyCustodyLanes = (
@@ -311,7 +311,7 @@ const Week = memo(function Week({
     const custodyText = days.getCustodyText(day);
     const isHandover = days.hasHandover(custodyText);
     const lanes = getMyCustodyLanes(days, userId, day);
-    // For part of a day the line and the arrows are enough: a green strip says little.
+    // Part of a day has the whole line too, as a short one is hard to see, but no green.
     const hasWholeDay = lanes.some(
       ({ spans }) =>
         spans.reduce((sum, slot) => sum + slot.end - slot.start, 0) >= MINUTES_PER_DAY,
@@ -366,22 +366,14 @@ const Week = memo(function Week({
           }}
         >
           <View pointerEvents="none" style={{ position: "absolute", top: 0, left: 0, right: 0, gap: 1 }}>
-            {lanes.map(({ childId: laneChildId, spans }) => (
-              <View key={laneChildId} style={{ height: 3 }}>
-                {spans.map((slot) => (
-                  <View
-                    key={slot.start}
-                    style={{
-                      position: "absolute",
-                      top: 0,
-                      bottom: 0,
-                      left: `${slot.start / 14.4}%`,
-                      width: `${(slot.end - slot.start) / 14.4}%`,
-                      backgroundColor: childColorMap[laneChildId]?.color || colors.primary,
-                    }}
-                  />
-                ))}
-              </View>
+            {lanes.map(({ childId: laneChildId }) => (
+              <View
+                key={laneChildId}
+                style={{
+                  height: 3,
+                  backgroundColor: childColorMap[laneChildId]?.color || colors.primary,
+                }}
+              />
             ))}
           </View>
 
