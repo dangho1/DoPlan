@@ -39,6 +39,8 @@ import { DEFAULT_CURRENCY } from "@/lib/currency";
 import { getPaymentChildren } from "@/lib/settleUp";
 import { AttachmentPanel, type AttachmentChoice } from "@/components/chat/AttachmentPanel";
 import { ComposerBar } from "@/components/chat/ComposerBar";
+import { PendingMediaStrip } from "@/components/chat/PendingMediaStrip";
+import { PhotoPanel } from "@/components/chat/PhotoPanel";
 import { PhotoEditor } from "@/components/chat/PhotoEditor";
 import { PinnedMessages } from "@/components/chat/PinnedMessages";
 import { EmojiPanel } from "@/components/chat/EmojiPanel";
@@ -53,10 +55,17 @@ import {
   summarizeReactions,
 } from "@/lib/chat/reactions";
 import { insertAt, THUMB, type TextSelection } from "@/lib/chat/composer";
-import type { PhotoText } from "@/lib/chat/photoText";
+import {
+  isPhoto,
+  photoNumbers,
+  togglePhoto,
+  type PendingMedia,
+} from "@/lib/chat/pendingMedia";
 import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
+import * as MediaLibrary from "expo-media-library";
 import { ensurePhotoPermission } from "@/lib/photoPermission";
+import { preparePhoto } from "@/lib/preparePhoto";
 import { useVoiceRecorder } from "@/hooks/useVoiceRecorder";
 import { getLocale, useLanguage } from "@/lib/i18n";
 import { askAboutWaitingRow, useWaitingRows } from "@/hooks/queries/useOutbox";
@@ -72,13 +81,11 @@ import {
   Alert,
   Clipboard,
   FlatList,
-  Image,
   Keyboard,
   KeyboardAvoidingView,
   Linking,
   Platform,
   Pressable,
-  ScrollView,
   TextInput,
   View,
 } from "react-native";
@@ -314,19 +321,17 @@ export default function ChatConversationScreen() {
   const { data: myChildren = [] } = useChildren(currentUserId);
   const [requestOpen, setRequestOpen] = useState(false);
   // What has taken the place of the keyboard.
-  const [panel, setPanel] = useState<"more" | "emoji" | null>(null);
+  const [panel, setPanel] = useState<"more" | "emoji" | "photos" | null>(null);
 
   const [draft, setDraft] = useState("");
   const [uploadingAttachment, setUploadingAttachment] = useState(false);
   // Photos/files chosen but not yet sent (DOP-156): they wait in the composer
   // like Messenger, so picking an image never sends it by itself.
-  const [pendingMedia, setPendingMedia] = useState<
-    { uri: string; name: string; type: string; photo?: string; texts?: PhotoText[] }[]
-  >([]);
-  // The place in `pendingMedia` of the picture being written on. `photo` there
-  // is the picture without the text, so the text can be changed again.
+  const [pendingMedia, setPendingMedia] = useState<PendingMedia[]>([]);
+  // The place in `pendingMedia` of the picture being written on.
   const [editingPhoto, setEditingPhoto] = useState<number | null>(null);
-  const photoToEdit = editingPhoto === null ? undefined : pendingMedia[editingPhoto];
+  // Copies being made of the phone's own pictures, from the moment they are picked.
+  const copiesRef = useRef(new Map<string, Promise<string | null>>());
   const [choosingPhoto, setChoosingPhoto] = useState(false);
   const voice = useVoiceRecorder();
   const [manageOpen, setManageOpen] = useState(false);
@@ -742,16 +747,69 @@ export default function ChatConversationScreen() {
   const stagePhotos = (assets: ImagePicker.ImagePickerAsset[]) =>
     setPendingMedia((current) => [
       ...current,
-      ...assets.map((asset) => ({
-        uri: asset.uri,
-        name: asset.fileName || `photo-${Date.now()}.jpg`,
-        type: asset.mimeType || "image/jpeg",
-      })),
+      ...assets
+        .filter(({ assetId }) => !assetId || !current.some((item) => item.assetId === assetId))
+        .map((asset) => ({
+          assetId: asset.assetId ?? undefined,
+          uri: asset.uri,
+          name: asset.fileName || `photo-${Date.now()}.jpg`,
+          type: asset.mimeType || "image/jpeg",
+        })),
     ]);
 
-  const pickPhoto = async () => {
-    if (!(await ensurePhotoPermission())) return;
+  /** The file to send. A picture from the grid is first copied and made smaller. */
+  const fileOf = async (item: PendingMedia): Promise<string | null> => {
+    const id = item.assetId;
+    if (!id || item.original !== item.uri) return item.uri;
+    const uri = await copyOf(id);
+    // Try again next time, perhaps with internet.
+    if (!uri) copiesRef.current.delete(id);
+    return uri;
+  };
 
+  const copyOf = (id: string) => {
+    const made = copiesRef.current.get(id) ?? preparePhoto(id);
+    copiesRef.current.set(id, made);
+    return made;
+  };
+
+  const photoUnreadable = () => Alert.alert(t("chat.photoUnreadable"), t("common.tryAgain"));
+
+  const openEditor = async (index: number) => {
+    const item = pendingMedia[index];
+    if (!item) return;
+    const photo = item.photo ?? (await fileOf(item));
+    if (!photo) {
+      setEditingPhoto(null);
+      photoUnreadable();
+      return;
+    }
+    Keyboard.dismiss();
+    setPendingMedia((current) =>
+      current.map((media) => (media === item ? { ...media, photo } : media)),
+    );
+    setEditingPhoto(index);
+  };
+
+  const openPhotos = async () => {
+    if (panel === "photos") {
+      setPanel(null);
+      return;
+    }
+    let access = await MediaLibrary.getPermissionsAsync(false, ["photo"]);
+    if (!access.granted && access.canAskAgain) {
+      access = await MediaLibrary.requestPermissionsAsync(false, ["photo"]);
+    }
+    if (access.granted) {
+      Keyboard.dismiss();
+      setPanel("photos");
+    } else {
+      // The phone's own picker only hands over what is picked in it.
+      await pickPhoto();
+    }
+  };
+
+  const pickPhoto = async () => {
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ["images"],
       quality: 0.7,
@@ -889,10 +947,10 @@ export default function ChatConversationScreen() {
 
   const attachmentChoices: AttachmentChoice[] = [
     // In the row beside the text, until the text needs the room.
-    ...(draft.trim()
+    ...(draft.trim() || pendingMedia.length > 0
       ? [
           { label: t("chat.camera"), icon: "camera" as const, color: "#7A5FC7", onPress: choose(takePhoto) },
-          { label: t("common.photo"), icon: "image" as const, color: "#3F7FD9", onPress: choose(pickPhoto) },
+          { label: t("common.photo"), icon: "image" as const, color: "#3F7FD9", onPress: () => void openPhotos() },
         ]
       : []),
     { label: t("common.file"), icon: "document-text", color: "#D9812F", onPress: choose(pickFile) },
@@ -929,6 +987,7 @@ export default function ChatConversationScreen() {
     setDraft("");
     setReplyingTo(null);
     setPendingMedia([]);
+    if (media.length > 0) setPanel(null);
 
     if (media.length === 0) {
       sendMessage.mutate(
@@ -948,14 +1007,18 @@ export default function ChatConversationScreen() {
     void (async () => {
       for (let index = 0; index < media.length; index++) {
         const item = media[index];
-        const sent = await uploadAndSendAttachment(
-          item.uri,
-          item.name,
-          item.type,
-          index === 0 ? content : "",
-        );
+        setUploadingAttachment(true);
+        const uri = await fileOf(item);
+        if (!uri) {
+          setUploadingAttachment(false);
+          photoUnreadable();
+        }
+        const sent =
+          !!uri &&
+          (await uploadAndSendAttachment(uri, item.name, item.type, index === 0 ? content : ""));
         if (!sent) {
-          setDraft(content);
+          // The text went with the first one.
+          if (index === 0) setDraft(content);
           setPendingMedia(media.slice(index));
           return;
         }
@@ -1581,123 +1644,6 @@ export default function ChatConversationScreen() {
           </View>
         ) : null}
 
-        {pendingMedia.length > 0 ? (
-          <View
-            style={{
-              flexDirection: "row",
-              gap: spacing.sm,
-              paddingHorizontal: spacing.lg,
-              marginBottom: 6,
-              maxWidth: 760,
-              width: "100%",
-              alignSelf: "center",
-            }}
-          >
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              style={{ flex: 1 }}
-              contentContainerStyle={{ gap: spacing.sm, paddingTop: 6, paddingRight: 8 }}
-            >
-              {pendingMedia.map((media, index) => (
-                <View key={`${media.uri}-${index}`} style={{ position: "relative" }}>
-                  {media.type.startsWith("image/") ? (
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={t("chat.photoToSend", { name: media.name })}
-                      accessibilityHint={t("chat.photoAddText")}
-                      onPress={() => {
-                        setPanel(null);
-                        Keyboard.dismiss();
-                        setEditingPhoto(index);
-                      }}
-                      disabled={uploadingAttachment}
-                    >
-                      <Image
-                        source={{ uri: media.uri }}
-                        style={{
-                          width: 96,
-                          height: 96,
-                          borderRadius: radius.md,
-                          backgroundColor: colors.surfaceSunken,
-                        }}
-                        resizeMode="cover"
-                      />
-                      <View
-                        style={{
-                          position: "absolute",
-                          left: 4,
-                          bottom: 4,
-                          flexDirection: "row",
-                          alignItems: "center",
-                          gap: 3,
-                          paddingHorizontal: 7,
-                          paddingVertical: 3,
-                          borderRadius: 999,
-                          backgroundColor: "rgba(0,0,0,0.65)",
-                        }}
-                      >
-                        <Ionicons name="pencil" size={11} color="#FFFFFF" />
-                        {media.texts?.length ? null : (
-                          <AppText variant="caption" maxFontSizeMultiplier={1} style={{ color: "#FFFFFF" }}>
-                            {t("chat.photoWrite")}
-                          </AppText>
-                        )}
-                      </View>
-                    </Pressable>
-                  ) : (
-                    <View
-                      style={{
-                        width: 96,
-                        height: 96,
-                        borderRadius: radius.md,
-                        backgroundColor: colors.surface,
-                        borderWidth: 1,
-                        borderColor: colors.line,
-                        alignItems: "center",
-                        justifyContent: "center",
-                        paddingHorizontal: 4,
-                      }}
-                    >
-                      <Ionicons
-                        name="document-attach-outline"
-                        size={20}
-                        color={colors.primary}
-                      />
-                      <AppText variant="caption" tone="secondary" numberOfLines={1}>
-                        {media.name}
-                      </AppText>
-                    </View>
-                  )}
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={t("common.removeItem", { name: media.name })}
-                    onPress={() =>
-                      setPendingMedia((current) =>
-                        current.filter((_, position) => position !== index),
-                      )
-                    }
-                    hitSlop={6}
-                    style={{
-                      position: "absolute",
-                      top: -6,
-                      right: -6,
-                      width: 22,
-                      height: 22,
-                      borderRadius: 11,
-                      backgroundColor: colors.ink,
-                      alignItems: "center",
-                      justifyContent: "center",
-                    }}
-                  >
-                    <Ionicons name="close" size={14} color={colors.canvas} />
-                  </Pressable>
-                </View>
-              ))}
-            </ScrollView>
-          </View>
-        ) : null}
-
         {isAlone ? (
           <View
             style={{
@@ -1799,15 +1745,26 @@ export default function ChatConversationScreen() {
               }}
               onFocus={() => setPanel(null)}
               color={bubbleColor}
+              onColor={onBubbleColor}
               panel={panel}
               onMore={() => togglePanel("more")}
               onEmoji={() => togglePanel("emoji")}
               onCamera={choose(takePhoto)}
-              onPhoto={choose(pickPhoto)}
+              onPhoto={() => void openPhotos()}
               onVoice={choose(startVoiceMessage)}
               onThumb={() => sendContent(THUMB)}
               onSend={() => sendContent(draft.trim())}
-              hasMedia={pendingMedia.length > 0}
+              mediaCount={pendingMedia.length}
+              media={
+                <PendingMediaStrip
+                  media={pendingMedia}
+                  disabled={uploadingAttachment}
+                  onEdit={(index) => void openEditor(index)}
+                  onRemove={(index) =>
+                    setPendingMedia((current) => current.filter((_, position) => position !== index))
+                  }
+                />
+              }
               uploading={uploadingAttachment}
               sending={sendMessage.isPending || !effectiveFriendId}
             />
@@ -1817,18 +1774,41 @@ export default function ChatConversationScreen() {
         {panel && !isAlone && !voice.isRecording && !voice.busy ? (
           panel === "emoji" ? (
             <EmojiPanel onPick={addEmoji} />
+          ) : panel === "photos" ? (
+            <PhotoPanel
+              numbers={photoNumbers(pendingMedia)}
+              count={pendingMedia.length}
+              color={bubbleColor}
+              onColor={onBubbleColor}
+              busy={uploadingAttachment || sendMessage.isPending}
+              onToggle={(asset) => {
+                void copyOf(asset.id);
+                setPendingMedia((current) => togglePhoto(current, asset));
+              }}
+              onAlbums={() => void pickPhoto()}
+              onEdit={
+                pendingMedia.some(isPhoto)
+                  ? () => void openEditor(pendingMedia.findIndex(isPhoto))
+                  : undefined
+              }
+              onSend={() => sendContent(draft.trim())}
+            />
           ) : (
             <AttachmentPanel choices={attachmentChoices} />
           )
         ) : null}
       </KeyboardAvoidingView>
 
-      {photoToEdit ? (
+      {editingPhoto !== null && pendingMedia[editingPhoto] ? (
         <PhotoEditor
-          uri={photoToEdit.photo ?? photoToEdit.uri}
-          texts={photoToEdit.texts ?? []}
+          photos={pendingMedia.flatMap((media, index) =>
+            isPhoto(media)
+              ? [{ index, uri: media.photo ?? media.uri, thumb: media.uri, texts: media.texts ?? [] }]
+              : [],
+          )}
+          index={editingPhoto}
           onCancel={() => setEditingPhoto(null)}
-          onDone={(uri, texts) => {
+          onDone={(uri, texts, next) => {
             setPendingMedia((current) =>
               current.map((media, index) =>
                 index !== editingPhoto
@@ -1837,14 +1817,14 @@ export default function ChatConversationScreen() {
                       ...media,
                       uri,
                       texts,
-                      photo: media.photo ?? media.uri,
                       ...(texts.length > 0
                         ? { name: `photo-${Date.now()}.jpg`, type: "image/jpeg" }
                         : {}),
                     },
               ),
             );
-            setEditingPhoto(null);
+            if (next === undefined) setEditingPhoto(null);
+            else void openEditor(next);
           }}
         />
       ) : null}

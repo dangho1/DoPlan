@@ -102,6 +102,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
           "DoPlan opens your photos so you can pick one to share or add to a profile.",
         savePhotosPermission: "DoPlan saves a picture from the chat when you ask it to.",
         isAccessMediaLocationEnabled: false,
+        // The chat has its own way to show more pictures.
+        preventAutomaticLimitedAccessAlert: true,
         granularPermissions: ["photo"],
       },
     ],

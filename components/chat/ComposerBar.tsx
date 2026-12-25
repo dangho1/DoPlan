@@ -1,3 +1,4 @@
+import { AppText } from "@/components/ui";
 import { useTheme } from "@/hooks/useTheme";
 import type { TextSelection } from "@/lib/chat/composer";
 import { useLanguage } from "@/lib/i18n";
@@ -15,8 +16,10 @@ type ComposerBarProps = {
   onFocus: () => void;
   /** The colour of the chat. */
   color: string;
+  /** What can be read on it. */
+  onColor: string;
   /** What has taken the place of the keyboard. */
-  panel: "more" | "emoji" | null;
+  panel: "more" | "emoji" | "photos" | null;
   onMore: () => void;
   onEmoji: () => void;
   onCamera: () => void;
@@ -24,8 +27,9 @@ type ComposerBarProps = {
   onVoice: () => void;
   onThumb: () => void;
   onSend: () => void;
-  /** Pictures or files are waiting to be sent. */
-  hasMedia: boolean;
+  /** Pictures and files that wait to be sent, and how many they are. */
+  media: React.ReactNode;
+  mediaCount: number;
   uploading: boolean;
   sending: boolean;
 };
@@ -41,6 +45,7 @@ export function ComposerBar({
   onSelectionChange,
   onFocus,
   color,
+  onColor,
   panel,
   onMore,
   onEmoji,
@@ -49,13 +54,15 @@ export function ComposerBar({
   onVoice,
   onThumb,
   onSend,
-  hasMedia,
+  media,
+  mediaCount,
   uploading,
   sending,
 }: ComposerBarProps) {
   const { t } = useLanguage();
   const { colors } = useTheme();
   const writing = value.trim().length > 0;
+  const hasMedia = mediaCount > 0;
 
   const button = (
     icon: IconName,
@@ -89,14 +96,22 @@ export function ComposerBar({
         onMore,
         { size: 30, expanded: panel === "more" },
       )}
-      {writing ? null : (
-        <>
-          {button("camera", t("chat.takePhoto"), onCamera)}
-          {button("image", t("chat.sendPhoto"), onPhoto)}
-          {button("mic", t("chat.recordVoice"), onVoice)}
-        </>
-      )}
-      <View style={{ flex: 1, marginHorizontal: 4, justifyContent: "flex-end" }}>
+      {writing || hasMedia ? null : button("camera", t("chat.takePhoto"), onCamera)}
+      {writing || (hasMedia && panel === "photos")
+        ? null
+        : button("image", t("chat.sendPhoto"), onPhoto, { expanded: panel === "photos" })}
+      {writing || hasMedia ? null : button("mic", t("chat.recordVoice"), onVoice)}
+      <View
+        style={{
+          flex: 1,
+          marginHorizontal: 4,
+          justifyContent: "flex-end",
+          borderRadius: 22,
+          overflow: "hidden",
+          backgroundColor: colors.surfaceSunken,
+        }}
+      >
+        {hasMedia ? media : null}
         <TextInput
           ref={inputRef}
           value={value}
@@ -104,7 +119,7 @@ export function ComposerBar({
           onChangeText={onChangeText}
           onSelectionChange={({ nativeEvent }) => onSelectionChange(nativeEvent.selection)}
           accessibilityLabel={t("chat.messagePlaceholder")}
-          placeholder={t("chat.composerPlaceholder")}
+          placeholder={t(hasMedia ? "chat.captionPlaceholder" : "chat.composerPlaceholder")}
           placeholderTextColor={colors.inkTertiary}
           multiline
           maxLength={1000}
@@ -114,8 +129,6 @@ export function ComposerBar({
             paddingLeft: 16,
             paddingRight: 42,
             paddingVertical: 11,
-            borderRadius: 22,
-            backgroundColor: colors.surfaceSunken,
             color: colors.ink,
             fontSize: 17,
           }}
@@ -127,11 +140,41 @@ export function ComposerBar({
           })}
         </View>
       </View>
-      {writing || hasMedia
-        ? button(uploading ? "hourglass-outline" : "send", t("chat.sendMessage"), onSend, {
+      {writing || hasMedia ? (
+        <View>
+          {button(uploading ? "hourglass-outline" : "send", t("chat.sendMessage"), onSend, {
             disabled: sending || uploading,
-          })
-        : button("thumbs-up", t("chat.sendThumb"), onThumb, { disabled: sending || uploading })}
+          })}
+          {mediaCount > 1 && !uploading ? (
+            <View
+              pointerEvents="none"
+              style={{
+                position: "absolute",
+                top: -4,
+                right: -2,
+                minWidth: 20,
+                height: 20,
+                paddingHorizontal: 5,
+                borderRadius: 10,
+                alignItems: "center",
+                justifyContent: "center",
+                backgroundColor: color,
+              }}
+            >
+              <AppText
+                variant="caption"
+                weight="700"
+                maxFontSizeMultiplier={1}
+                style={{ color: onColor }}
+              >
+                {mediaCount}
+              </AppText>
+            </View>
+          ) : null}
+        </View>
+      ) : (
+        button("thumbs-up", t("chat.sendThumb"), onThumb, { disabled: sending || uploading })
+      )}
     </>
   );
 }

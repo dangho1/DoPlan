@@ -10,6 +10,7 @@ import {
 } from "@/lib/chat/photoText";
 import { useLanguage } from "@/lib/i18n";
 import { Ionicons } from "@expo/vector-icons";
+import { Image as Picture } from "expo-image";
 import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -20,6 +21,7 @@ import {
   PanResponder,
   Platform,
   Pressable,
+  ScrollView,
   Text,
   TextInput,
   View,
@@ -46,17 +48,52 @@ const letters = (item: Pick<PhotoText, "color" | "size">, width: number): TextSt
   };
 };
 
-type PhotoEditorProps = {
+type EditablePhoto = {
+  /** Its place among everything that waits to be sent. */
+  index: number;
   /** The picture as it was chosen, without any text. */
   uri: string;
+  /** The picture as it looks now. */
+  thumb: string;
   texts: PhotoText[];
-  onCancel: () => void;
-  /** `uri` is the picture to send, with the text as part of it. */
-  onDone: (uri: string, texts: PhotoText[]) => void;
 };
 
-/** Write on a picture before it is sent. */
-export function PhotoEditor({ uri, texts: initial, onCancel, onDone }: PhotoEditorProps) {
+type PhotoEditorProps = {
+  photos: EditablePhoto[];
+  /** The one on screen. */
+  index: number;
+  onCancel: () => void;
+  /**
+   * `uri` is the picture to send, with the text as part of it. `next` is the
+   * picture to go on with, when another one was tapped.
+   */
+  onDone: (uri: string, texts: PhotoText[], next?: number) => void;
+};
+
+/** Write on pictures before they are sent. */
+export function PhotoEditor({ photos, index, onCancel, onDone }: PhotoEditorProps) {
+  const photo = photos.find((item) => item.index === index);
+  return (
+    <Modal visible animationType="slide" onRequestClose={onCancel} statusBarTranslucent>
+      {photo ? (
+        <EditorPage
+          key={index}
+          photo={photo}
+          photos={photos}
+          onCancel={onCancel}
+          onDone={onDone}
+        />
+      ) : null}
+    </Modal>
+  );
+}
+
+function EditorPage({
+  photo: { index, uri, texts: initial },
+  photos,
+  onCancel,
+  onDone,
+}: Omit<PhotoEditorProps, "index"> & { photo: EditablePhoto }) {
   const { t } = useLanguage();
   const insets = useSafeAreaInsets();
   const keyboardShown = useKeyboardState((state) => state.isVisible);
@@ -65,9 +102,9 @@ export function PhotoEditor({ uri, texts: initial, onCancel, onDone }: PhotoEdit
   const [picture, setPicture] = useState<Size | null>(null);
   const [box, setBox] = useState<Size>({ width: 0, height: 0 });
   const [saving, setSaving] = useState(false);
-  // The text being written. A picture without text starts there at once.
+  // The text being written. A single picture without text starts there at once.
   const [writing, setWriting] = useState<PhotoText | null>(() =>
-    initial.length === 0 ? newText() : null,
+    initial.length === 0 && photos.length === 1 ? newText() : null,
   );
   const frame = picture ? fitInside(picture, box) : { width: 0, height: 0 };
 
@@ -99,16 +136,16 @@ export function PhotoEditor({ uri, texts: initial, onCancel, onDone }: PhotoEdit
     setWriting(null);
   };
 
-  const finish = async () => {
+  const finish = async (next?: number) => {
     if (texts.length === 0) {
-      onDone(uri, []);
+      onDone(uri, [], next);
       return;
     }
     if (frame.width === 0) return;
     setSaving(true);
     try {
       const shot = await captureRef(canvasRef, { format: "jpg", quality: 0.9, result: "tmpfile" });
-      onDone(shot.startsWith("file:") ? shot : `file://${shot}`, texts);
+      onDone(shot.startsWith("file:") ? shot : `file://${shot}`, texts, next);
     } catch {
       setSaving(false);
       Alert.alert(t("chat.photoEditFailed"), t("common.tryAgain"));
@@ -142,12 +179,7 @@ export function PhotoEditor({ uri, texts: initial, onCancel, onDone }: PhotoEdit
   );
 
   return (
-    <Modal
-      visible
-      animationType="slide"
-      onRequestClose={writing ? keepWriting : onCancel}
-      statusBarTranslucent
-    >
+    <>
       <View
         style={{ flex: 1, backgroundColor: "#000000" }}
         accessibilityElementsHidden={!!writing}
@@ -197,6 +229,37 @@ export function PhotoEditor({ uri, texts: initial, onCancel, onDone }: PhotoEdit
             opacity: writing ? 0 : 1,
           }}
         >
+          {photos.length > 1 ? (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              style={{ flexGrow: 0 }}
+              contentContainerStyle={{ gap: 8, paddingHorizontal: 16 }}
+            >
+              {photos.map((item, place) => (
+                <Pressable
+                  key={item.index}
+                  accessibilityRole="button"
+                  accessibilityLabel={t("chat.photoNumber", { number: `${place + 1}` })}
+                  accessibilityState={{ selected: item.index === index }}
+                  disabled={saving || item.index === index}
+                  onPress={() => void finish(item.index)}
+                  style={{
+                    borderRadius: 10,
+                    borderWidth: 3,
+                    borderColor: item.index === index ? "#FFFFFF" : "transparent",
+                    overflow: "hidden",
+                  }}
+                >
+                  <Picture
+                    source={{ uri: item.thumb }}
+                    contentFit="cover"
+                    style={{ width: 56, height: 56 }}
+                  />
+                </Pressable>
+              ))}
+            </ScrollView>
+          ) : null}
           <AppText variant="footnote" style={{ color: "rgba(255,255,255,0.75)" }}>
             {texts.length > 0 ? t("chat.photoTextHint") : " "}
           </AppText>
@@ -242,7 +305,7 @@ export function PhotoEditor({ uri, texts: initial, onCancel, onDone }: PhotoEdit
                 setTexts((current) => current.filter((item) => item.id !== writing.id));
                 setWriting(null);
                 // Nothing to go back to: the picture had no text yet.
-                if (!writing.text && texts.length === 0) onCancel();
+                if (!writing.text && texts.length === 0 && photos.length === 1) onCancel();
               },
             },
             keepWriting,
@@ -313,7 +376,7 @@ export function PhotoEditor({ uri, texts: initial, onCancel, onDone }: PhotoEdit
           </View>
         </KeyboardAvoidingView>
       ) : null}
-    </Modal>
+    </>
   );
 }
 
