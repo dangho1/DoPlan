@@ -392,7 +392,7 @@ export function useRecordSettlement() {
         from_user_id: settlement.fromUserId,
         to_user_id: settlement.toUserId,
         amount: settlement.amount,
-        date: new Date().toISOString().split('T')[0],
+        date: formatLocalDateKey(new Date()),
       })
 
       if (error) throw error

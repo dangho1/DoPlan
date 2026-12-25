@@ -48,6 +48,7 @@ import {
   parseAmount,
 } from "@/lib/settleUp";
 import { PeriodPicker, SPENT_KEYS } from "@/components/payments/PeriodPicker";
+import { formatLocalDateKey } from "@/lib/calendar/utils";
 import { getPeriodStart, type Period } from "@/lib/familyExpenses";
 import { CostSplit } from "@/components/payments/CostSplit";
 import { CurrencySheet } from "@/components/payments/CurrencySheet";
@@ -147,7 +148,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
   const [editing, setEditing] = useState<Expense | null>(null);
   const [description, setDescription] = useState("");
   const [amount, setAmount] = useState("");
-  const [date, setDate] = useState(() => new Date().toISOString().split("T")[0]);
+  const [date, setDate] = useState(() => formatLocalDateKey(new Date()));
   const [payer, setPayer] = useState("");
   const [payerUserId, setPayerUserId] = useState<string | null>(null);
   const [split, setSplit] = useState<SplitChoice>({ sharers: [], parts: null });
@@ -227,7 +228,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
     setEditing(null);
     setDescription("");
     setAmount("");
-    setDate(new Date().toISOString().split("T")[0]);
+    setDate(formatLocalDateKey(new Date()));
     // Whoever adds it is most often who paid, and only the payer can change it later.
     const me = parents.find((parent) => parent.user_id === userId) ?? parents[0];
     setPayer(me ? getParentName(me) : "");
