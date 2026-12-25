@@ -1,3 +1,4 @@
+import { ChildActions } from "@/components/ChildActions";
 import { CoParentInviteForm } from "@/components/CoParentInviteForm";
 import { CopyFromChildSheet } from "@/components/CopyFromChildSheet";
 import { getChildCalendarColor } from "@/constants/ChildColors";
@@ -17,8 +18,8 @@ import { useIsOffline } from "@/lib/network";
 import type { Child } from "@/lib/types";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
-import React, { useState } from "react";
-import { Pressable, View } from "react-native";
+import React, { useEffect, useState } from "react";
+import { LayoutAnimation, Pressable, View } from "react-native";
 import {
   AppText,
   Avatar,
@@ -37,10 +38,13 @@ interface ChildCardProps {
   child: Child;
   /** The other guardians, so it is clear who the child is shared with. */
   coParents: ChildGuardian[];
+  /** Folded out, with everything about the child under the name. */
+  open: boolean;
   onPress: () => void;
+  children?: React.ReactNode;
 }
 
-function ChildCard({ child, coParents, onPress }: ChildCardProps) {
+function ChildCard({ child, coParents, open, onPress, children }: ChildCardProps) {
   const { colors, spacing } = useTheme();
   const { t } = useLanguage();
   const { data: upcoming } = useUpcomingEvents(child.id);
@@ -63,93 +67,98 @@ function ChildCard({ child, coParents, onPress }: ChildCardProps) {
     : null;
 
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={[
-        t("child.open", { name: child.name }),
-        coParentNames && t("home.sharedWith", { names: coParentNames }),
-      ]
-        .filter(Boolean)
-        .join(". ")}
-      onPress={onPress}
-      style={({ pressed }) => ({
-        flexDirection: "row",
-        opacity: pressed ? 0.9 : 1,
-      })}
-    >
+    <View style={{ flexDirection: "row" }}>
       <View style={{ width: 5, backgroundColor: color }} />
-      <View style={{ flex: 1, padding: spacing.md }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
-          <Avatar uri={child.avatar_url} name={child.name} size={52} color={color} />
-          <View style={{ flex: 1 }}>
-            <AppText variant="subhead" numberOfLines={1}>
-              {child.name}
-            </AppText>
-            <AppText variant="footnote" tone="secondary">
-              {age}
-            </AppText>
-          </View>
-          {coParents.length > 0 ? (
-            <View style={{ alignItems: "center", maxWidth: 104, gap: 2 }}>
-              <View style={{ flexDirection: "row" }}>
-                {coParents.slice(0, 3).map((parent, index) => (
-                  <Avatar
-                    key={parent.userId}
-                    uri={parent.avatarUrl}
-                    name={parent.name}
-                    size={30}
-                    color={parent.color ?? undefined}
-                    ring={coParents.length > 1}
-                    style={{ marginLeft: index === 0 ? 0 : -10 }}
-                  />
-                ))}
-              </View>
-              <AppText variant="caption" tone="secondary" numberOfLines={1}>
-                {coParentNames}
+      <View style={{ flex: 1 }}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: open }}
+          accessibilityLabel={[
+            child.name,
+            coParentNames && t("home.sharedWith", { names: coParentNames }),
+          ]
+            .filter(Boolean)
+            .join(". ")}
+          onPress={onPress}
+          style={({ pressed }) => ({ padding: spacing.md, opacity: pressed ? 0.9 : 1 })}
+        >
+          <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
+            <Avatar uri={child.avatar_url} name={child.name} size={52} color={color} />
+            <View style={{ flex: 1 }}>
+              <AppText variant="subhead" numberOfLines={1}>
+                {child.name}
+              </AppText>
+              <AppText variant="footnote" tone="secondary">
+                {age}
               </AppText>
             </View>
-          ) : null}
-          <Ionicons name="chevron-forward" size={18} color={colors.inkTertiary} />
-        </View>
+            {coParents.length > 0 ? (
+              <View style={{ alignItems: "center", maxWidth: 104, gap: 2 }}>
+                <View style={{ flexDirection: "row" }}>
+                  {coParents.slice(0, 3).map((parent, index) => (
+                    <Avatar
+                      key={parent.userId}
+                      uri={parent.avatarUrl}
+                      name={parent.name}
+                      size={30}
+                      color={parent.color ?? undefined}
+                      ring={coParents.length > 1}
+                      style={{ marginLeft: index === 0 ? 0 : -10 }}
+                    />
+                  ))}
+                </View>
+                <AppText variant="caption" tone="secondary" numberOfLines={1}>
+                  {coParentNames}
+                </AppText>
+              </View>
+            ) : null}
+            <Ionicons
+              name={open ? "chevron-up" : "chevron-down"}
+              size={18}
+              color={colors.inkTertiary}
+            />
+          </View>
 
-        {!upcoming ? null : next ? (
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 8,
-              marginTop: spacing.xs,
-              // In line with the name: the lines are between the children.
-              marginLeft: 52 + spacing.md,
-            }}
-          >
-            <Ionicons name="time-outline" size={15} color={color} />
-            <AppText variant="footnote" style={{ flex: 1 }} numberOfLines={1}>
-              {next.activityName}
-            </AppText>
-            <AppText variant="caption" tone="secondary">
-              {nextLabel}
-            </AppText>
-          </View>
-        ) : (
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 8,
-              marginTop: spacing.xs,
-              // In line with the name: the lines are between the children.
-              marginLeft: 52 + spacing.md,
-            }}
-          >
-            <Ionicons name="calendar-outline" size={15} color={colors.inkTertiary} />
-            <AppText variant="footnote" tone="muted" style={{ flex: 1 }}>
-              {t("home.nothingScheduled")}
-            </AppText>
-          </View>
-        )}
+          {!upcoming ? null : next ? (
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 8,
+                marginTop: spacing.xs,
+                // In line with the name: the lines are between the children.
+                marginLeft: 52 + spacing.md,
+              }}
+            >
+              <Ionicons name="time-outline" size={15} color={color} />
+              <AppText variant="footnote" style={{ flex: 1 }} numberOfLines={1}>
+                {next.activityName}
+              </AppText>
+              <AppText variant="caption" tone="secondary">
+                {nextLabel}
+              </AppText>
+            </View>
+          ) : (
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 8,
+                marginTop: spacing.xs,
+                // In line with the name: the lines are between the children.
+                marginLeft: 52 + spacing.md,
+              }}
+            >
+              <Ionicons name="calendar-outline" size={15} color={colors.inkTertiary} />
+              <AppText variant="footnote" tone="muted" style={{ flex: 1 }}>
+                {t("home.nothingScheduled")}
+              </AppText>
+            </View>
+          )}
+        </Pressable>
+        {children}
       </View>
-    </Pressable>
+    </View>
   );
 }
 
@@ -200,8 +209,11 @@ function FamilyTile({
 export function MyChildren({
   userId,
   onlyWhenEmpty = false,
+  openChild,
 }: {
   userId: string | undefined;
+  /** A child found in the search, to fold out. A new object folds it out again. */
+  openChild?: { id: string };
   /** For Home: nothing once there is a child, but the way to add the first one. */
   onlyWhenEmpty?: boolean;
 }) {
@@ -219,6 +231,16 @@ export function MyChildren({
   const addChild = useAddChild(userId);
   const { data: invitesToMe = [] } = useMyChildInvites();
   const { data: guardians = {} } = useChildGuardians(children.map((child) => child.id));
+
+  const [openId, setOpenId] = useState<string | null>(null);
+  useEffect(() => {
+    if (openChild) setOpenId(openChild.id);
+  }, [openChild]);
+
+  const toggleChild = (id: string) => {
+    LayoutAnimation.configureNext(LayoutAnimation.create(220, "easeInEaseOut", "opacity"));
+    setOpenId((current) => (current === id ? null : id));
+  };
 
   const [sheetVisible, setSheetVisible] = useState(false);
   const [name, setName] = useState("");
@@ -344,18 +366,11 @@ export function MyChildren({
                   coParents={(guardians[child.id] ?? []).filter(
                     (parent) => parent.userId !== userId,
                   )}
-                  onPress={() =>
-                    router.push({
-                      pathname: "/child/menu",
-                      params: {
-                        childId: child.id,
-                        childName: child.name,
-                        childDob: child.date_of_birth ?? "",
-                        childAvatarUrl: child.avatar_url ?? "",
-                      },
-                    })
-                  }
-                />
+                  open={openId === child.id}
+                  onPress={() => toggleChild(child.id)}
+                >
+                  {openId === child.id ? <ChildActions child={child} userId={userId} /> : null}
+                </ChildCard>
               ))}
             </RowGroup>
 

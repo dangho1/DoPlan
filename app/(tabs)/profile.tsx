@@ -7,9 +7,9 @@ import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
 import { useUpdateUserProfile, useUserProfile } from "@/hooks/queries/useUserProfile";
 import { Ionicons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { useQueryClient } from "@tanstack/react-query";
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { ActivityIndicator, Alert, Pressable, View } from "react-native";
 import { KeyboardAwareScrollView, KeyboardToolbar } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -102,6 +102,13 @@ export default function ProfileScreen() {
   const userId = currentUser?.id;
   const { data: profile, isLoading } = useUserProfile(userId);
   const updateProfile = useUpdateUserProfile(userId);
+
+  // From the search on Home. `at` tells two searches for the same child apart.
+  const { childId, at } = useLocalSearchParams<{ childId?: string; at?: string }>();
+  const openChild = useMemo(
+    () => (childId ? { id: childId, at } : undefined),
+    [childId, at],
+  );
 
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [editMode, setEditMode] = useState(false);
@@ -490,7 +497,7 @@ export default function ProfileScreen() {
           </Card>
         ) : null}
 
-        <MyChildren userId={userId} />
+        <MyChildren userId={userId} openChild={openChild} />
       </KeyboardAwareScrollView>
 
       <Sheet

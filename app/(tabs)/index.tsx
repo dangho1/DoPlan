@@ -162,7 +162,7 @@ export default function HomeScreen() {
             accessibilityRole="button"
             onPress={() => {
               setSearchOpen(false);
-              router.push({ pathname: "/child/menu", params: { childId: child.id, childName: child.name } });
+              router.navigate({ pathname: "/profile", params: { childId: child.id, at: String(Date.now()) } });
             }}
             style={{ flexDirection: "row", alignItems: "center", gap: spacing.md, paddingVertical: spacing.md }}
           >

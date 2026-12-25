@@ -493,8 +493,6 @@ const en = {
   "child.activities": "Activities",
   "child.custody": "Custody schedule",
   "child.settings": "Settings",
-  "child.settingsCaption": "Parents, colour and child details",
-  "child.open": "Open {name}",
   "child.guardian": "Guardian",
   "start.welcome": "Let's get your family in place",
   "start.welcomeBody": "Three short questions, then the calendar is ready to use.",
@@ -850,7 +848,6 @@ const en = {
   "calendar.sendProposal": "Send proposal",
   "calendar.saveSchedule": "Save schedule",
 
-  "calendar.nextUp": "Next up",
   "common.error": "Error",
   "common.remove": "Remove",
   "common.add": "Add",
@@ -2133,8 +2130,6 @@ const sv: Record<TranslationKey, string> = {
   "child.activities": "Aktiviteter",
   "child.custody": "Vårdnadsschema",
   "child.settings": "Inställningar",
-  "child.settingsCaption": "Föräldrar, färg och barnuppgifter",
-  "child.open": "Öppna {name}",
   "child.guardian": "Vårdnadshavare",
   "start.welcome": "Nu gör vi i ordning för din familj",
   "start.welcomeBody": "Tre korta frågor, sedan är kalendern redo att använda.",
@@ -2490,7 +2485,6 @@ const sv: Record<TranslationKey, string> = {
   "calendar.sendProposal": "Skicka förslag",
   "calendar.saveSchedule": "Spara schema",
 
-  "calendar.nextUp": "Härnäst",
   "common.error": "Något gick fel",
   "common.remove": "Ta bort",
   "common.add": "Lägg till",
