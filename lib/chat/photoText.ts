@@ -1,4 +1,4 @@
-/** Text put on a picture before it is sent. Places and sizes follow the picture. */
+/** Text or a sticker put on a picture before it is sent. Places and sizes follow the picture. */
 export type PhotoText = {
   id: string;
   text: string;
@@ -8,6 +8,10 @@ export type PhotoText = {
   y: number;
   /** An index in PHOTO_TEXT_SIZES. */
   size: number;
+  /** Made larger or smaller than `size` says. */
+  scale?: number;
+  /** A smiley on its own. */
+  sticker?: boolean;
 };
 
 export type Size = { width: number; height: number };
@@ -39,6 +43,12 @@ export function fitInside(picture: Size, box: Size): Size {
     height: Math.round(picture.height * scale),
   };
 }
+
+/** A text or sticker made larger or smaller, within reason. */
+export const resize = (item: PhotoText, factor: number): PhotoText => ({
+  ...item,
+  scale: Math.min(5, Math.max(0.4, (item.scale ?? 1) * factor)),
+});
 
 const keepOn = (value: number) => Math.min(0.96, Math.max(0.04, value));
 

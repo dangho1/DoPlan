@@ -1,4 +1,4 @@
-import type { PhotoText } from "./photoText";
+import type { PhotoEdits } from "./photoEdits";
 
 /** A picture or file that waits in the message field until it is sent. */
 export type PendingMedia = {
@@ -9,9 +9,9 @@ export type PendingMedia = {
   assetId?: string;
   /** The phone's own picture. While `uri` is the same, a copy has to be sent instead. */
   original?: string;
-  /** The picture without the text written on it. */
+  /** The picture without what was put on it. */
   photo?: string;
-  texts?: PhotoText[];
+  edits?: PhotoEdits;
 };
 
 export const isPhoto = (media: Pick<PendingMedia, "type">) => media.type.startsWith("image/");

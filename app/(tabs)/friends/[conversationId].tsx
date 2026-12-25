@@ -55,6 +55,7 @@ import {
   summarizeReactions,
 } from "@/lib/chat/reactions";
 import { insertAt, THUMB, type TextSelection } from "@/lib/chat/composer";
+import { NO_EDITS } from "@/lib/chat/photoEdits";
 import {
   isPhoto,
   photoNumbers,
@@ -966,23 +967,22 @@ export default function ChatConversationScreen() {
       : []),
   ];
 
-  const sendContent = (content: string) => {
+  const sendContent = (content: string, media: PendingMedia[] = pendingMedia) => {
     if (sendMessage.isPending || uploadingAttachment || !effectiveFriendId || isAlone) {
       return;
     }
-    if (!content && pendingMedia.length === 0) return;
-    if (pendingMedia.length > 0 && !conversationId) {
+    if (!content && media.length === 0) return;
+    if (media.length > 0 && !conversationId) {
       Alert.alert(t("chat.attachmentsNeedChat"), t("chat.attachmentsNeedChatBody"));
       return;
     }
 
-    if (isOffline() && (pendingMedia.length > 0 || (conversationId && !conversation))) {
+    if (isOffline() && (media.length > 0 || (conversationId && !conversation))) {
       Alert.alert(t("offline.needsInternet"), t("offline.needsInternetBody"));
       return;
     }
 
     const replyTarget = replyingTo;
-    const media = pendingMedia;
     stickToBottomRef.current = true;
     setDraft("");
     setReplyingTo(null);
@@ -1803,28 +1803,46 @@ export default function ChatConversationScreen() {
         <PhotoEditor
           photos={pendingMedia.flatMap((media, index) =>
             isPhoto(media)
-              ? [{ index, uri: media.photo ?? media.uri, thumb: media.uri, texts: media.texts ?? [] }]
+              ? [
+                  {
+                    index,
+                    uri: media.photo ?? media.uri,
+                    thumb: media.uri,
+                    edits: media.edits ?? NO_EDITS,
+                  },
+                ]
               : [],
           )}
           index={editingPhoto}
+          count={pendingMedia.length}
+          caption={draft}
+          onCaption={(text) => {
+            setDraft(text);
+            notifyTyping();
+          }}
           onCancel={() => setEditingPhoto(null)}
-          onDone={(uri, texts, next) => {
-            setPendingMedia((current) =>
-              current.map((media, index) =>
-                index !== editingPhoto
-                  ? media
-                  : {
-                      ...media,
-                      uri,
-                      texts,
-                      ...(texts.length > 0
-                        ? { name: `photo-${Date.now()}.jpg`, type: "image/jpeg" }
-                        : {}),
-                    },
-              ),
+          onDone={({ uri, photo, edits }, next) => {
+            const edited = pendingMedia.map((media, index) =>
+              index === editingPhoto
+                ? {
+                    ...media,
+                    uri,
+                    photo,
+                    edits,
+                    // What the editor makes is always a JPEG.
+                    ...(uri !== media.uri && uri !== media.photo
+                      ? { name: `photo-${Date.now()}.jpg`, type: "image/jpeg" }
+                      : {}),
+                  }
+                : media,
             );
-            if (next === undefined) setEditingPhoto(null);
-            else void openEditor(next);
+            setPendingMedia(edited);
+            if (typeof next === "number") {
+              void openEditor(next);
+              return;
+            }
+            setEditingPhoto(null);
+            if (next === "send") sendContent(draft.trim(), edited);
           }}
         />
       ) : null}

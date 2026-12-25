@@ -7,7 +7,13 @@ import { Pressable, View } from "react-native";
 const COLUMNS = 8;
 
 /** Smileys in place of the keyboard. */
-export function EmojiPanel({ onPick }: { onPick: (emoji: string) => void }) {
+export function EmojiPanel({
+  onPick,
+  background,
+}: {
+  onPick: (emoji: string) => void;
+  background?: string;
+}) {
   const { colors, spacing } = useTheme();
   return (
     <View
@@ -20,7 +26,7 @@ export function EmojiPanel({ onPick }: { onPick: (emoji: string) => void }) {
         maxWidth: 760,
         width: "100%",
         alignSelf: "center",
-        backgroundColor: colors.canvas,
+        backgroundColor: background ?? colors.canvas,
       }}
     >
       {COMPOSER_EMOJIS.map((emoji) => (
