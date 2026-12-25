@@ -144,6 +144,26 @@ export type Database = {
           },
         ]
       }
+      care_requests: {
+        Row: {
+          accepted_by: string | null
+          answered_at: string | null
+          child_ids: string[]
+          child_names: string
+          conversation_id: string
+          created_at: string
+          days: Json
+          declined_by: string[]
+          id: string
+          note: string | null
+          requested_by: string
+          status: string
+        }
+        ComputedFields: never
+        Insert: never
+        Update: never
+        Relationships: []
+      }
       change_log: {
         Row: {
           action: string
@@ -1021,6 +1041,7 @@ export type Database = {
           attachment_name: string | null
           attachment_type: string | null
           attachment_url: string | null
+          care_request_id: string | null
           content: string
           conversation_id: string | null
           created_at: string | null
@@ -1041,6 +1062,7 @@ export type Database = {
           attachment_name?: string | null
           attachment_type?: string | null
           attachment_url?: string | null
+          care_request_id?: string | null
           content?: string
           conversation_id?: string | null
           created_at?: string | null
@@ -1060,6 +1082,7 @@ export type Database = {
           attachment_name?: string | null
           attachment_type?: string | null
           attachment_url?: string | null
+          care_request_id?: string | null
           content?: string
           conversation_id?: string | null
           created_at?: string | null
@@ -1979,6 +2002,37 @@ export type Database = {
       remove_conversation_participant: {
         Args: { p_conversation_id: string; p_user_id: string }
         Returns: undefined
+      }
+      request_care: {
+        Args: {
+          p_child_names: string
+          p_children: string[]
+          p_conversation: string
+          p_days: Json
+          p_message: string
+          p_note?: string
+        }
+        Returns: string
+      }
+      answer_care_request: {
+        Args: { p_answer: string; p_id: string }
+        Returns: string
+      }
+      get_care_requests: {
+        Args: { p_conversation: string }
+        Returns: {
+          accepted_by: string | null
+          approval: string | null
+          child_ids: string[]
+          child_names: string
+          created_at: string
+          days: Json
+          declined_by: string[]
+          id: string
+          note: string | null
+          requested_by: string
+          status: string
+        }[]
       }
       request_payment: {
         Args: {

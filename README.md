@@ -108,6 +108,7 @@ matters only where a file references another, e.g. invites depend on
 | 39 | `packing_list.sql` | What a child brings on every handover (`children.packing_list`) or on one day only (`packing_once`), shown in the calendar. The reminder the evening before is planned on each phone |
 | 40 | `chat_pins_deleted.sql` | A deleted chat message leaves a trace for everyone (`messages.deleted_at`), anyone in a chat can pin a message (`set_message_pinned()`), and nobody can change what someone else wrote. Run it again after re-running `chat_attachments.sql` |
 | 41 | `push_token_owner.sql` | A phone gets pushes only for whoever signed in on it last: saving its token removes it from every other account. After `push_notifications.sql` |
+| 42 | `care_requests.sql` | "Who can have the child these days?" asked in a chat (`request_care()`, `messages.care_request_id`): the first to say yes has the child, and it is saved in the calendar (`answer_care_request()`). Someone who does not share the child needs the other guardians' approval. After `custody_request_groups.sql`, `chat_pins_deleted.sql`, `push_language.sql` and `child_accounts.sql` |
 
 **Applied to production:** rows 1–17 were executed against the live project on
 2026-11-21 (RLS verified, data counts unchanged before/after). Any future change

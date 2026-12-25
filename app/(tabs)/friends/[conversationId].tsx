@@ -30,6 +30,10 @@ import { placeDepartures, readDepartures, type Departure } from "@/lib/chat/depa
 import { splitChats } from "@/lib/chat/mainChat";
 import { splitMatches } from "@/lib/chat/searchHighlight";
 import { useTypingIndicator } from "@/hooks/useTypingIndicator";
+import { CareRequestCard } from "@/components/chat/CareRequestCard";
+import { CareRequestSheet } from "@/components/chat/CareRequestSheet";
+import { useCareRequests } from "@/hooks/queries/useCareRequests";
+import { useKidChildIds } from "@/hooks/queries/useKids";
 import { GroupPaymentCard } from "@/components/payments/GroupPaymentCard";
 import { PaymentCard } from "@/components/payments/PaymentCard";
 import { ExpenseSheet } from "@/components/payments/ExpenseSheet";
@@ -337,6 +341,14 @@ export default function ChatConversationScreen() {
       childName: about.map(({ name }) => name.trim()).join(", "),
     };
   };
+  // So is a question about who can have the children.
+  const { data: careRequests = [] } = useCareRequests(
+    conversationId,
+    messages.some((message) => message.care_request_id),
+  );
+  const [careOpen, setCareOpen] = useState(false);
+  const kidOf = useKidChildIds();
+  const careChildren = myChildren.filter((child) => !kidOf.includes(child.id));
   const payerName = (id: string) => (memberNames.get(id) || t("chat.unknown")).trim();
   // What has taken the place of the keyboard.
   const [panel, setPanel] = useState<"more" | "emoji" | "photos" | null>(null);
@@ -650,6 +662,9 @@ export default function ChatConversationScreen() {
     const refreshPayments = () => {
       void queryClient.invalidateQueries({ queryKey: ["expenseSettlements"] });
     };
+    const refreshCare = () => {
+      void queryClient.invalidateQueries({ queryKey: ["careRequests", conversationId] });
+    };
     const instanceId = `${Date.now()}_${Math.random().toString(36).slice(2)}`;
 
     const channel = supabase
@@ -671,6 +686,7 @@ export default function ChatConversationScreen() {
             return [...old, newMsg];
           });
           if (newMsg.payment_id) refreshPayments();
+          if (newMsg.care_request_id) refreshCare();
           refreshSearch();
           markMessagesRead();
         },
@@ -705,6 +721,7 @@ export default function ChatConversationScreen() {
         (payload) => {
           const changed = payload.new as Message;
           if (changed.payment_id) refreshPayments();
+          if (changed.care_request_id) refreshCare();
           // Pinned, unpinned or deleted; being read changes none of the lists.
           refreshLists(changed);
           queryClient.setQueriesData<Message[]>(historyQueries, (old = []) =>
@@ -986,6 +1003,16 @@ export default function ChatConversationScreen() {
           },
         ]
       : []),
+    ...(conversationId && participantCount > 1 && careChildren.length > 0
+      ? [
+          {
+            label: t("care.title"),
+            icon: "calendar" as const,
+            color: "#C2577A",
+            onPress: choose(() => setCareOpen(true)),
+          },
+        ]
+      : []),
   ];
 
   const sendContent = (content: string, media: PendingMedia[] = pendingMedia) => {
@@ -1201,6 +1228,10 @@ export default function ChatConversationScreen() {
     const payments = paymentsIn(item);
     const payment = payments[0];
     const asked = payment?.to_user_id === currentUserId;
+    const care = item.care_request_id
+      ? careRequests.find(({ id }) => id === item.care_request_id)
+      : undefined;
+    const hasCard = !!payment || !!care;
     const waiting = waitingItem(item.id);
     if (item.deleted_at) {
       return (
@@ -1285,8 +1316,8 @@ export default function ChatConversationScreen() {
                     : undefined
             }
             style={{
-              backgroundColor: mine && !payment ? bubbleColor : colors.surface,
-              borderWidth: mine && !payment ? 0 : 1,
+              backgroundColor: mine && !hasCard ? bubbleColor : colors.surface,
+              borderWidth: mine && !hasCard ? 0 : 1,
               borderColor: colors.line,
               paddingHorizontal: spacing.md,
               paddingVertical: 10,
@@ -1323,6 +1354,13 @@ export default function ChatConversationScreen() {
                 {...describePayment(payment)}
                 otherName={payerName(asked ? payment.from_user_id : payment.to_user_id)}
                 hasProof={!!findPaymentProof(messages, item.id, payment.from_user_id)}
+              />
+            ) : care ? (
+              <CareRequestCard
+                care={care}
+                userId={currentUserId}
+                memberIds={(conversation?.members ?? []).map((member) => member.user_id)}
+                nameOf={payerName}
               />
             ) : item.content ? (
               <AppText
@@ -1562,7 +1600,7 @@ export default function ChatConversationScreen() {
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="interactive"
           showsVerticalScrollIndicator={false}
-          extraData={`${myPayments.map(({ id, status }) => id + status).join()}:${highlightedId ?? ""}:${search}:${currentMatch?.id ?? ""}:${matches.length}:${currentUserId ?? ""}:${waitingMessages.map(({ item }) => `${item.sent}${item.failed}`).join()}`}
+          extraData={`${careRequests.map(({ id, status, approval, declined_by }) => id + status + approval + declined_by.length).join()}:${myPayments.map(({ id, status }) => id + status).join()}:${highlightedId ?? ""}:${search}:${currentMatch?.id ?? ""}:${matches.length}:${currentUserId ?? ""}:${waitingMessages.map(({ item }) => `${item.sent}${item.failed}`).join()}`}
           onScroll={({ nativeEvent }) => {
             if (jumpInProgressRef.current) return;
             const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
@@ -1889,6 +1927,17 @@ export default function ChatConversationScreen() {
             onSendPhoto: (uri) =>
               void uploadAndSendAttachment(uri, `photo-${Date.now()}.jpg`, "image/jpeg"),
           }}
+        />
+      ) : null}
+
+      {conversationId && careOpen ? (
+        <CareRequestSheet
+          onClose={() => setCareOpen(false)}
+          conversationId={conversationId}
+          people={(conversation?.members ?? [])
+            .filter((member) => member.user_id !== currentUserId)
+            .map((member) => ({ userId: member.user_id, name: member.display_name.trim() }))}
+          childList={careChildren}
         />
       ) : null}
 
