@@ -107,6 +107,7 @@ matters only where a file references another, e.g. invites depend on
 | 38 | `child_accounts.sql` | Children with an account of their own (`user_children.role`, chosen in the invite with `invite_family_child()`): they see the calendar and what they are part of, suggest activities, and cannot change custody, contacts, the child or who has access. Only someone's own new child or an accepted invite gives access. Run last, after re-running `request_reminders.sql`; run it again after re-running `change_settings.sql`, `activity_decisions.sql` or `delete_child.sql` |
 | 39 | `packing_list.sql` | What a child brings on every handover (`children.packing_list`) or on one day only (`packing_once`), shown in the calendar. The reminder the evening before is planned on each phone |
 | 40 | `chat_pins_deleted.sql` | A deleted chat message leaves a trace for everyone (`messages.deleted_at`), anyone in a chat can pin a message (`set_message_pinned()`), and nobody can change what someone else wrote. Run it again after re-running `chat_attachments.sql` |
+| 41 | `push_token_owner.sql` | A phone gets pushes only for whoever signed in on it last: saving its token removes it from every other account. After `push_notifications.sql` |
 
 **Applied to production:** rows 1–17 were executed against the live project on
 2026-11-21 (RLS verified, data counts unchanged before/after). Any future change

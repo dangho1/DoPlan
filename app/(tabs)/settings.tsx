@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import { deleteCurrentUserAccount } from "@/lib/accountService";
+import { deleteCurrentUserAccount, signOut } from "@/lib/accountService";
 import { phoneCalendarSupported } from "@/hooks/queries/usePhoneCalendar";
 import { useChildren } from "@/hooks/queries/useChildren";
 import { useUpdateCurrency } from "@/hooks/queries/useExpenses";
@@ -50,7 +50,7 @@ export default function SettingsScreen() {
 
   const handleLogout = async () => {
     setLoading(true);
-    const { error: signOutError } = await supabase.auth.signOut();
+    const { error: signOutError } = await signOut();
     setLoading(false);
     if (signOutError) Alert.alert(t("settings.signOutError"), t("common.tryAgain"));
   };

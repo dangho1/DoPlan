@@ -16,6 +16,7 @@ import { AppText, LogoMark, ToastHost } from "../components/ui";
 import { Colors } from "../constants/Colors";
 import { useColorScheme } from "../hooks/useColorScheme";
 import { usePushNotifications } from "../hooks/usePushNotifications";
+import { silencePhone } from "../lib/pushNotifications";
 import { handleAuthLink } from "../lib/authLinkHandler";
 import { isRecoveryType, parseAuthLink } from "../lib/authLinking";
 import { initCrashReporting, setCrashReportingUser } from "../lib/crashReporting";
@@ -163,6 +164,8 @@ export default function RootLayout() {
           ) {
             if (!cancelled) {
               if (error) console.error("Error getting session:", error);
+              // Also for a phone signed out by a version that did not do this.
+              else if (!session) void silencePhone();
               setSession(session);
               setLoading(false);
             }
