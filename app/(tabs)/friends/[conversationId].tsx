@@ -1313,9 +1313,7 @@ export default function ChatConversationScreen() {
             {payments.length > 1 ? (
               <GroupPaymentCard
                 payments={payments}
-                userId={currentUserId}
                 {...describePayment(payment)}
-                nameOf={payerName}
                 onShowAll={() => setShownRequest({ message: item, open: true })}
               />
             ) : payment ? (

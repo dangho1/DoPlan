@@ -8,14 +8,15 @@ const started: StartedSwish = {
   at: Date.UTC(2026, 11, 25, 12),
   paid: { kind: "answer", paymentId: "p1" },
 };
-const DAY = 24 * 60 * 60 * 1000;
+const MINUTE = 60 * 1000;
 
-test("a payment opened in Swish is remembered when the app was closed", () => {
-  assert.deepEqual(readStartedSwish(JSON.stringify(started), started.at + 2 * DAY), started);
+test("whoever was in Swish long enough to pay has paid", () => {
+  assert.deepEqual(readStartedSwish(JSON.stringify(started), started.at + MINUTE), started);
 });
 
-test("nobody is asked about an old payment, or when there is none", () => {
-  assert.equal(readStartedSwish(JSON.stringify(started), started.at + 8 * DAY), null);
+test("coming right back, or much later, is not a payment", () => {
+  assert.equal(readStartedSwish(JSON.stringify(started), started.at + 2000), null);
+  assert.equal(readStartedSwish(JSON.stringify(started), started.at + 60 * MINUTE), null);
   assert.equal(readStartedSwish(null, started.at), null);
   assert.equal(readStartedSwish("null", started.at), null);
   assert.equal(readStartedSwish("{broken", started.at), null);

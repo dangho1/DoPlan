@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
-import { getFamilyDebts, getPeriodStart, sumByCurrency } from "../lib/familyExpenses";
+import { describe, test } from "node:test";
+import {
+  getFamilyDebts,
+  getLooseRequests,
+  getPeriodStart,
+  isOwnCost,
+  sumByCurrency,
+} from "../lib/familyExpenses";
 
 const person = (userId: string) => ({ userId, name: userId, amount: 0 });
 const debt = (from: string, to: string, amount: number) => ({
@@ -78,7 +84,7 @@ test("a payment for two children is there once, and other currencies stay apart"
     from_user_id: "me",
     to_user_id: "b",
     created_by: "me",
-    status: "pending",
+    status: "requested",
     amount: 60,
     child_ids: ["a", "b"],
   };
@@ -104,7 +110,7 @@ test("what is left can go the other way", () => {
     from_user_id: "me",
     to_user_id: "b",
     created_by: "me",
-    status: "pending",
+    status: "requested",
     amount: 50,
     child_id: "a",
   };
@@ -118,4 +124,38 @@ test("what is left can go the other way", () => {
   assert.deepEqual([one.from.userId, one.amount], ["me", 20]);
   assert.deepEqual([one.rest.from.userId, one.rest.amount], ["b", 30]);
   assert.deepEqual(one.rest.parts, [{ childId: "b", amount: 30 }]);
+});
+
+describe("requests in the overview of the family", () => {
+  const request = {
+    id: "p",
+    from_user_id: "b",
+    to_user_id: "me",
+    created_by: "me",
+    status: "requested",
+    amount: 60,
+  };
+
+  test("one without a child is a cost of its own, unless refused or taken back", () => {
+    assert.equal(isOwnCost(request), true);
+    assert.equal(isOwnCost({ ...request, status: "pending" }), true);
+    assert.equal(isOwnCost({ ...request, status: "refused" }), false);
+    assert.equal(isOwnCost({ ...request, status: "cancelled" }), false);
+    assert.equal(isOwnCost({ ...request, child_id: "a" }), false);
+  });
+
+  test("what is not paid is there once, with the debt or by itself", () => {
+    const loose = getLooseRequests(
+      [
+        { ...request, id: "with the debt", child_id: "a" },
+        { ...request, id: "alone" },
+        { ...request, id: "never came", status: "declined" },
+        { ...request, id: "never came, for a child", status: "declined", child_id: "a" },
+        { ...request, id: "paid", status: "pending" },
+        { ...request, id: "refused", status: "refused" },
+      ],
+      [{ open: [{ ...request, id: "with the debt" }] }],
+    );
+    assert.deepEqual(loose.map(({ id }) => id), ["alone", "never came"]);
+  });
 });

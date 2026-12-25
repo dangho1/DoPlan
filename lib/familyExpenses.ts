@@ -1,6 +1,8 @@
 import { formatLocalDateKey } from "@/lib/calendar/utils";
 import {
   getOpenPayments,
+  getPaymentChildren,
+  getPaymentStatus,
   getRest,
   type Balance,
   type ChildPart,
@@ -41,7 +43,7 @@ export type SplitDebt = Debt & { parts: ChildPart[] };
 
 export type FamilyDebt<P extends Payment = Payment> = SplitDebt & {
   currency: string;
-  /** Asked for, or paid but not confirmed. */
+  /** Asked for, and not paid yet. */
   open: P[];
   /** What is left to pay or ask for when those are taken off. */
   rest: SplitDebt;
@@ -103,4 +105,28 @@ export function getFamilyDebts<P extends Payment>(
       rest: addUp(from, to, rest),
     }))
     .sort((a, b) => Number(isMine(b)) - Number(isMine(a)) || b.amount - a.amount);
+}
+
+/**
+ * A request that is not about a child is nowhere among the expenses, so it is a
+ * cost of its own. One that was taken back or refused is not.
+ */
+export const isOwnCost = (payment: Payment) =>
+  getPaymentChildren(payment).length === 0 &&
+  !["cancelled", "refused"].includes(getPaymentStatus(payment));
+
+/** Requests to pay that are not already shown with a debt. */
+export function getLooseRequests<P extends Payment>(
+  payments: readonly P[],
+  debts: readonly { open: readonly P[] }[],
+): P[] {
+  const shown = new Set(debts.flatMap(({ open }) => open.map(({ id }) => id)));
+  return payments.filter((payment) => {
+    const status = getPaymentStatus(payment);
+    return (
+      !shown.has(payment.id) &&
+      // For a child, money that never came is part of the debt again.
+      (status === "requested" || (status === "declined" && isOwnCost(payment)))
+    );
+  });
 }

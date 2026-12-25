@@ -57,10 +57,23 @@ export function PaymentActions({
   if (payment.to_user_id === userId) {
     if (status === "pending") {
       return (
-        <View style={row}>
-          {button(t("payments.notReceived"), "not_received")}
-          {button(t("payments.received"), "received", true)}
-        </View>
+        <Button
+          label={t("payments.notReceived")}
+          size="sm"
+          variant="ghost"
+          style={{ alignSelf: "flex-start" }}
+          disabled={answerPayment.isPending}
+          onPress={() =>
+            Alert.alert(
+              t("payments.notReceivedTitle"),
+              t("payments.notReceivedBody", { name: otherName }),
+              [
+                { text: t("common.cancel"), style: "cancel" },
+                { text: t("payments.notReceived"), onPress: () => answer("not_received") },
+              ],
+            )
+          }
+        />
       );
     }
     return status === "requested" ? (
@@ -81,7 +94,7 @@ export function PaymentActions({
     void payWithSwish(
       payment.from_user_id,
       { number: to, amount: payment.amount, message: payment.note || "DoPlan", name: otherName, sum },
-      { kind: "answer", paymentId: payment.id, inChat: !!payment.conversation_id },
+      { kind: "answer", paymentId: payment.id },
     );
   return (
     <View style={{ gap: spacing.sm }}>

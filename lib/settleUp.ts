@@ -37,7 +37,7 @@ export function getChildPart(
   return payment.amount / Math.max(1, getPaymentChildren(payment).length);
 }
 
-/** Only the word of whoever was to get the money makes a payment certain. */
+/** Where a payment stands. "pending" is the payer's word, "confirmed" the receiver's. */
 export function getPaymentStatus(payment: {
   status?: string | null;
   created_by: string;
@@ -48,6 +48,13 @@ export function getPaymentStatus(payment: {
   // expense_payments.sql has not been run yet.
   return payment.created_by === payment.to_user_id ? "confirmed" : "pending";
 }
+
+/**
+ * Whether it counts as paid. It does as soon as the payer has paid: the receiver
+ * has nothing to confirm, but can say that the money never came.
+ */
+export const isPaid = (payment: Parameters<typeof getPaymentStatus>[0]) =>
+  ["pending", "confirmed"].includes(getPaymentStatus(payment));
 
 /** Whether whoever paid for it has said that the others have paid their part. */
 export const isExpenseSettled = (
@@ -256,7 +263,7 @@ export function getBalances(
   }
   return applyPayments(
     members.map((member) => ({ ...member, amount: amounts.get(member.userId) ?? 0 })),
-    payments.filter((payment) => getPaymentStatus(payment) === "confirmed"),
+    payments.filter(isPaid),
     childId,
   );
 }
@@ -293,16 +300,12 @@ export function parseAmount(text: string): number | null {
   return value > 0 ? value : null;
 }
 
-/** Whether a payment waits for this person: to pay, or to say the money has arrived. */
+/** Whether a payment waits for this person to pay it. */
 export function isPaymentToAnswer(
   payment: Parameters<typeof getPaymentStatus>[0] & { from_user_id: string },
   userId: string | undefined,
 ): boolean {
-  const status = getPaymentStatus(payment);
-  return (
-    (status === "requested" && payment.from_user_id === userId) ||
-    (status === "pending" && payment.to_user_id === userId)
-  );
+  return getPaymentStatus(payment) === "requested" && payment.from_user_id === userId;
 }
 
 type Transfer = AboutChildren & { amount: number; from_user_id: string; to_user_id: string };
@@ -315,13 +318,13 @@ function getCovered(payment: Transfer, debt: Debt, childId?: string): number {
   return payment.from_user_id === to && payment.to_user_id === from ? -part : 0;
 }
 
-/** Asked for, or paid but not confirmed: it must not be asked for or paid again. */
+/** Asked for already: it must not be asked for again. */
 export function getOpenPayments<
   Payment extends Parameters<typeof getPaymentStatus>[0] & Transfer,
 >(payments: readonly Payment[], debt: Debt, childId?: string): Payment[] {
   return payments.filter(
     (payment) =>
-      ["requested", "pending"].includes(getPaymentStatus(payment)) &&
+      getPaymentStatus(payment) === "requested" &&
       getCovered(payment, debt, childId) > 0,
   );
 }

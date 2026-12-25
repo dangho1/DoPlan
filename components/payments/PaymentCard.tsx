@@ -14,9 +14,9 @@ import { Alert, View } from "react-native";
 
 /** The icon and colour that go with where a payment stands. */
 export const paymentStatusLook = (status: PaymentStatus, colors: ThemeColors) =>
-  status === "confirmed"
+  status === "confirmed" || status === "pending"
     ? ({ icon: "checkmark-circle", color: colors.success } as const)
-    : status === "requested" || status === "pending"
+    : status === "requested"
       ? ({ icon: "time-outline", color: colors.inkSecondary } as const)
       : ({ icon: "close-circle", color: colors.danger } as const);
 
@@ -43,7 +43,7 @@ export function PaymentCard({
   const mine = payment.to_user_id === userId;
   const { icon, color } = paymentStatusLook(status, colors);
   const [sending, setSending] = useState(false);
-  // Until the receiver has got the money, a picture can help.
+  // A picture can help until the receiver has said that the money came.
   const offersProof =
     payment.from_user_id === userId &&
     !!payment.conversation_id &&
@@ -78,9 +78,7 @@ export function PaymentCard({
       <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
         <Ionicons name={icon} size={15} color={color} />
         <AppText variant="caption" style={{ color, flexShrink: 1 }}>
-          {status === "pending"
-            ? t(mine ? "payments.saysPaid" : "payments.waitingConfirm", { name: otherName })
-            : t(`payments.${status}`)}
+          {t(`payments.${status}`)}
         </AppText>
       </View>
       <PaymentActions

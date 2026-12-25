@@ -116,7 +116,7 @@ describe("settling up", () => {
   });
 });
 
-describe("only the one who is owed can say it is paid", () => {
+describe("who has said that it is paid", () => {
   test("a payment", () => {
     assert.equal(getPaymentStatus({ created_by: "payer", to_user_id: "receiver" }), "pending");
     assert.equal(getPaymentStatus({ created_by: "receiver", to_user_id: "receiver" }), "confirmed");
@@ -164,10 +164,11 @@ describe("who splits an expense", () => {
     assert.deepEqual(debts(["a", "b", "gone"]), ["Bo>Ada 150"]);
   });
 
-  test("a request is not money, a confirmed payment is", () => {
+  test("a request is not money, a payment is, until the money never came", () => {
     const payment = { from_user_id: "b", to_user_id: "a", created_by: "a", amount: 150 };
     assert.deepEqual(debts(["a", "b"], [{ ...payment, status: "requested" }]), ["Bo>Ada 150"]);
-    assert.deepEqual(debts(["a", "b"], [{ ...payment, status: "pending" }]), ["Bo>Ada 150"]);
+    assert.deepEqual(debts(["a", "b"], [{ ...payment, status: "pending" }]), []);
+    assert.deepEqual(debts(["a", "b"], [{ ...payment, status: "declined" }]), ["Bo>Ada 150"]);
     assert.deepEqual(debts(["a", "b"], [{ ...payment, status: "confirmed" }]), []);
   });
 
@@ -188,7 +189,7 @@ test("who a payment waits for", () => {
   const payment = { from_user_id: "payer", to_user_id: "receiver", created_by: "receiver" };
   assert.equal(isPaymentToAnswer({ ...payment, status: "requested" }, "payer"), true);
   assert.equal(isPaymentToAnswer({ ...payment, status: "requested" }, "receiver"), false);
-  assert.equal(isPaymentToAnswer({ ...payment, status: "pending" }, "receiver"), true);
+  assert.equal(isPaymentToAnswer({ ...payment, status: "pending" }, "receiver"), false);
   assert.equal(isPaymentToAnswer({ ...payment, status: "confirmed" }, "receiver"), false);
 });
 
@@ -305,11 +306,11 @@ test("a payment for several children clears the exact debt of each", () => {
   assert.deepEqual(getDebts(getBalances(people, [cost("b", 100)], [paid], "x")), []);
   assert.deepEqual(getDebts(getBalances(people, [cost("me", 60)], [paid], "y")), []);
 
-  // Before it is confirmed neither of them can be paid again.
-  const pending = { ...paid, created_by: "me", status: "pending" };
+  // While it is asked for, neither of them can be asked for again.
+  const asked = { ...paid, status: "requested" };
   for (const [child, payer, amount] of [["x", "b", 100], ["y", "me", 60]] as const) {
-    const [debt] = getDebts(getBalances(people, [cost(payer, amount)], [pending], child));
-    const open = getOpenPayments([pending], debt, child);
+    const [debt] = getDebts(getBalances(people, [cost(payer, amount)], [asked], child));
+    const open = getOpenPayments([asked], debt, child);
     assert.equal(open.length, 1);
     assert.equal(getRest(debt, open, child).amount, 0);
   }

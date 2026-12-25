@@ -15,7 +15,7 @@ import { getLocale, useLanguage } from "@/lib/i18n";
 import { payWithSwish } from "@/lib/payWithSwish";
 import { getCountry } from "@/lib/country";
 import { usesSwish } from "@/lib/paymentMethod";
-import { getPaymentChildren, getPaymentStatus, type Debt } from "@/lib/settleUp";
+import { getPaymentChildren, type Debt } from "@/lib/settleUp";
 import { isForeignNumber, swishNumber } from "@/lib/swish";
 import React, { useState } from "react";
 import { Alert, View } from "react-native";
@@ -87,7 +87,7 @@ export function DebtRow({
       },
       {
         onSuccess: () => {
-          if (iOwe) showToast(t("payments.asked", { name: restName }));
+          if (iOwe) showToast(t("payments.paidToast", { amount: money(rest.amount), name: restName }));
         },
         onError: () => Alert.alert(t("expenses.recordFailed"), t("common.tryAgain")),
       },
@@ -159,14 +159,10 @@ export function DebtRow({
           <View key={payment.id} style={{ gap: spacing.sm }}>
             <AppText variant="footnote" tone="secondary">
               {[
-                getPaymentStatus(payment) === "requested"
-                  ? t(iPay ? "payments.asksAmount" : "payments.waitingPay", {
-                      name: iPay ? receiver : payer,
-                      amount,
-                    })
-                  : payment.to_user_id === userId
-                    ? `${t("payments.gotTitle")} ${amount}`
-                    : t("payments.waitingFor", { name: receiver, amount }),
+                t(iPay ? "payments.asksAmount" : "payments.waitingPay", {
+                  name: iPay ? receiver : payer,
+                  amount,
+                }),
                 payment.note,
                 about.length > 1 ? childNames(about) : null,
               ]

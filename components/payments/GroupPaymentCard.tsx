@@ -1,5 +1,4 @@
 import { AppText } from "@/components/ui";
-import { PaymentActions } from "@/components/payments/PaymentActions";
 import { PaymentReceipt } from "@/components/payments/PaymentReceipt";
 import type { ExpenseSettlement } from "@/hooks/queries/useExpenses";
 import { useTheme } from "@/hooks/useTheme";
@@ -11,23 +10,16 @@ import { Ionicons } from "@expo/vector-icons";
 import React from "react";
 import { Pressable, View } from "react-native";
 
-/**
- * One request to several people, for whoever sent it: how many have paid, and
- * whoever waits for an answer. The rest is one tap away.
- */
+/** One request to several people, for whoever sent it. Who has paid is one tap away. */
 export function GroupPaymentCard({
   payments,
-  userId,
   currency,
   childName,
-  nameOf,
   onShowAll,
 }: {
   payments: ExpenseSettlement[];
-  userId: string | undefined;
   currency: string;
   childName: string;
-  nameOf: (userId: string) => string;
   onShowAll: () => void;
 }) {
   const { t } = useLanguage();
@@ -35,7 +27,6 @@ export function GroupPaymentCard({
   const money = (amount: number) => formatMoney(amount, currency, getLocale());
   const total = payments.reduce((sum, { amount }) => sum + Math.round(amount * 100), 0) / 100;
   const { paid } = splitByPaid(payments);
-  const toAnswer = payments.filter((payment) => getPaymentStatus(payment) === "pending");
   const cancelled = payments.every((payment) => getPaymentStatus(payment) === "cancelled");
   const allPaid = paid.length === payments.length;
   const about = [payments[0].note, childName].filter(Boolean).join(" · ");
@@ -73,39 +64,6 @@ export function GroupPaymentCard({
         </AppText>
         <Ionicons name="chevron-forward" size={16} color={colors.primary} />
       </Pressable>
-      {toAnswer.map((payment) => {
-        const name = nameOf(payment.from_user_id);
-        return (
-          <View
-            key={payment.id}
-            style={{
-              gap: spacing.sm,
-              paddingTop: spacing.sm,
-              borderTopWidth: 1,
-              borderTopColor: colors.line,
-            }}
-          >
-            <View>
-              <View style={{ flexDirection: "row", gap: spacing.sm }}>
-                <AppText variant="footnote" weight="600" numberOfLines={1} style={{ flex: 1 }}>
-                  {name}
-                </AppText>
-                <AppText variant="footnote" weight="600">
-                  {money(payment.amount)}
-                </AppText>
-              </View>
-              <AppText variant="caption">{t("payments.gotTitle")}</AppText>
-            </View>
-            <PaymentActions
-              payment={payment}
-              userId={userId}
-              currency={currency}
-              otherName={name}
-              show="received"
-            />
-          </View>
-        );
-      })}
     </View>
   );
 }

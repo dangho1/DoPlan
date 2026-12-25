@@ -451,6 +451,28 @@ export function useMyPayments(userId: string | undefined) {
   })
 }
 
+/** What everyone in these payments is called, also those who share no child. */
+export function usePaymentNames(payments: readonly ExpenseSettlement[]) {
+  const ids = [...new Set(payments.flatMap((row) => [row.from_user_id, row.to_user_id]))].sort()
+
+  return useQuery({
+    queryKey: ['paymentNames', ids],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('user_profiles')
+        .select('user_id, first_name, display_name')
+        .in('user_id', ids)
+      if (error) throw error
+      const names = shownNames(data ?? [])
+      return Object.fromEntries(
+        (data ?? []).map((row) => [row.user_id, names.get(row.user_id) || row.display_name]),
+      )
+    },
+    enabled: ids.length > 0,
+    staleTime: 5 * 60 * 1000,
+  })
+}
+
 export type PaymentAnswer = 'paid' | 'refused' | 'received' | 'not_received' | 'cancelled'
 
 /** What the payer or the receiver says about a payment. */

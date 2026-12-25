@@ -1,5 +1,5 @@
 import React, { useSyncExternalStore } from "react";
-import { AccessibilityInfo, View } from "react-native";
+import { AccessibilityInfo, Pressable, View } from "react-native";
 import Animated, { FadeInUp, FadeOutUp } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -7,8 +7,11 @@ import { useTheme } from "@/hooks/useTheme";
 import { AppText } from "./AppText";
 
 const VISIBLE_MS = 2500;
+/** Long enough to read it and reach the button. */
+const WITH_ACTION_MS = 6000;
 
-type Toast = { id: number; message: string };
+type ToastAction = { label: string; onPress: () => void };
+type Toast = { id: number; message: string; action?: ToastAction };
 
 let current: Toast | null = null;
 let nextId = 1;
@@ -28,11 +31,11 @@ const subscribe = (listener: () => void) => {
 };
 
 /** Short confirmation at the top of the screen that goes away by itself. */
-export function showToast(message: string) {
+export function showToast(message: string, action?: ToastAction) {
   clearTimeout(hideTimer);
-  publish({ id: nextId++, message });
+  publish({ id: nextId++, message, action });
   AccessibilityInfo.announceForAccessibility(message);
-  hideTimer = setTimeout(() => publish(null), VISIBLE_MS);
+  hideTimer = setTimeout(() => publish(null), action ? WITH_ACTION_MS : VISIBLE_MS);
 }
 
 /**
@@ -46,7 +49,7 @@ export function ToastHost() {
 
   return (
     <View
-      pointerEvents="none"
+      pointerEvents={toast?.action ? "box-none" : "none"}
       style={{
         position: "absolute",
         top: insets.top + spacing.sm,
@@ -81,6 +84,21 @@ export function ToastHost() {
           <AppText variant="callout" weight="600" style={{ flexShrink: 1 }}>
             {toast.message}
           </AppText>
+          {toast.action ? (
+            <Pressable
+              accessibilityRole="button"
+              hitSlop={14}
+              onPress={() => {
+                clearTimeout(hideTimer);
+                publish(null);
+                toast.action?.onPress();
+              }}
+            >
+              <AppText variant="callout" weight="600" tone="primary">
+                {toast.action.label}
+              </AppText>
+            </Pressable>
+          ) : null}
         </Animated.View>
       ) : null}
     </View>

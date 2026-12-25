@@ -1,16 +1,12 @@
-import { getPaymentStatus } from "@/lib/settleUp";
+import { isPaid } from "@/lib/settleUp";
 
-type Payment = Parameters<typeof getPaymentStatus>[0];
+type Payment = Parameters<typeof isPaid>[0];
 
-/**
- * Who has paid and who has not. Whoever says so counts as having paid; whether
- * the money has come is shown next to them until the receiver has answered.
- */
+/** Who has paid and who has not. */
 export function splitByPaid<T extends Payment>(payments: readonly T[]): { paid: T[]; unpaid: T[] } {
-  const hasPaid = (payment: T) => ["pending", "confirmed"].includes(getPaymentStatus(payment));
   return {
-    paid: payments.filter(hasPaid),
-    unpaid: payments.filter((payment) => !hasPaid(payment)),
+    paid: payments.filter(isPaid),
+    unpaid: payments.filter((payment) => !isPaid(payment)),
   };
 }
 
