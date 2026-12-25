@@ -42,10 +42,7 @@ export function ImageViewer({
       animationType="fade"
       onRequestClose={onClose}
     >
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={t("chat.closeImage")}
-        onPress={onClose}
+      <View
         style={{
           flex: 1,
           backgroundColor: "rgba(0,0,0,0.92)",
@@ -54,12 +51,16 @@ export function ImageViewer({
           paddingTop: (insets?.top ?? 0) + 8,
         }}
       >
+        {/* Behind the rest and not around it, so a screen reader finds the buttons. */}
+        <Pressable
+          accessible={false}
+          onPress={onClose}
+          style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}
+        />
         {url ? (
-          <Image
-            source={{ uri: url }}
-            style={{ width: "100%", height: "76%" }}
-            resizeMode="contain"
-          />
+          <View pointerEvents="none" style={{ width: "100%", height: "76%" }}>
+            <Image source={{ uri: url }} style={{ flex: 1 }} resizeMode="contain" />
+          </View>
         ) : null}
         {name ? (
           <AppText
@@ -92,7 +93,11 @@ export function ImageViewer({
             {t(saved ? "chat.photoSaved" : "chat.savePhoto")}
           </AppText>
         </Pressable>
-        <View
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t("chat.closeImage")}
+          onPress={onClose}
+          hitSlop={12}
           style={{
             position: "absolute",
             top: (insets?.top ?? 0) + 4,
@@ -100,8 +105,8 @@ export function ImageViewer({
           }}
         >
           <Ionicons name="close-circle" size={30} color="rgba(255,255,255,0.85)" />
-        </View>
-      </Pressable>
+        </Pressable>
+      </View>
     </Modal>
   );
 }

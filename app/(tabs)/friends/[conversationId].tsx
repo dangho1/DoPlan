@@ -39,6 +39,7 @@ import { DEFAULT_CURRENCY } from "@/lib/currency";
 import { getPaymentChildren } from "@/lib/settleUp";
 import { AttachmentPanel, type AttachmentChoice } from "@/components/chat/AttachmentPanel";
 import { ComposerBar } from "@/components/chat/ComposerBar";
+import { PhotoEditor } from "@/components/chat/PhotoEditor";
 import { PinnedMessages } from "@/components/chat/PinnedMessages";
 import { EmojiPanel } from "@/components/chat/EmojiPanel";
 import { AttachmentMessage } from "@/components/chat/AttachmentMessage";
@@ -52,6 +53,7 @@ import {
   summarizeReactions,
 } from "@/lib/chat/reactions";
 import { insertAt, THUMB, type TextSelection } from "@/lib/chat/composer";
+import type { PhotoText } from "@/lib/chat/photoText";
 import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
 import { ensurePhotoPermission } from "@/lib/photoPermission";
@@ -319,8 +321,12 @@ export default function ChatConversationScreen() {
   // Photos/files chosen but not yet sent (DOP-156): they wait in the composer
   // like Messenger, so picking an image never sends it by itself.
   const [pendingMedia, setPendingMedia] = useState<
-    { uri: string; name: string; type: string }[]
+    { uri: string; name: string; type: string; photo?: string; texts?: PhotoText[] }[]
   >([]);
+  // The place in `pendingMedia` of the picture being written on. `photo` there
+  // is the picture without the text, so the text can be changed again.
+  const [editingPhoto, setEditingPhoto] = useState<number | null>(null);
+  const photoToEdit = editingPhoto === null ? undefined : pendingMedia[editingPhoto];
   const [choosingPhoto, setChoosingPhoto] = useState(false);
   const voice = useVoiceRecorder();
   const [manageOpen, setManageOpen] = useState(false);
@@ -1596,22 +1602,54 @@ export default function ChatConversationScreen() {
               {pendingMedia.map((media, index) => (
                 <View key={`${media.uri}-${index}`} style={{ position: "relative" }}>
                   {media.type.startsWith("image/") ? (
-                    <Image
-                      source={{ uri: media.uri }}
+                    <Pressable
+                      accessibilityRole="button"
                       accessibilityLabel={t("chat.photoToSend", { name: media.name })}
-                      style={{
-                        width: 64,
-                        height: 64,
-                        borderRadius: radius.md,
-                        backgroundColor: colors.surfaceSunken,
+                      accessibilityHint={t("chat.photoAddText")}
+                      onPress={() => {
+                        setPanel(null);
+                        Keyboard.dismiss();
+                        setEditingPhoto(index);
                       }}
-                      resizeMode="cover"
-                    />
+                      disabled={uploadingAttachment}
+                    >
+                      <Image
+                        source={{ uri: media.uri }}
+                        style={{
+                          width: 96,
+                          height: 96,
+                          borderRadius: radius.md,
+                          backgroundColor: colors.surfaceSunken,
+                        }}
+                        resizeMode="cover"
+                      />
+                      <View
+                        style={{
+                          position: "absolute",
+                          left: 4,
+                          bottom: 4,
+                          flexDirection: "row",
+                          alignItems: "center",
+                          gap: 3,
+                          paddingHorizontal: 7,
+                          paddingVertical: 3,
+                          borderRadius: 999,
+                          backgroundColor: "rgba(0,0,0,0.65)",
+                        }}
+                      >
+                        <Ionicons name="pencil" size={11} color="#FFFFFF" />
+                        {media.texts?.length ? null : (
+                          <AppText variant="caption" maxFontSizeMultiplier={1} style={{ color: "#FFFFFF" }}>
+                            {t("chat.photoWrite")}
+                          </AppText>
+                        )}
+                      </View>
+                    </Pressable>
                   ) : (
                     <View
                       style={{
-                        width: 64,
-                        height: 64,
+                        width: 96,
+                        height: 96,
                         borderRadius: radius.md,
                         backgroundColor: colors.surface,
                         borderWidth: 1,
@@ -1681,7 +1719,8 @@ export default function ChatConversationScreen() {
             alignItems: "flex-end",
             paddingHorizontal: spacing.xs,
             paddingTop: spacing.sm,
-            paddingBottom: panel ? spacing.sm : Math.max(insets.bottom, spacing.sm),
+            // The tab bar below already keeps clear of the edge of the screen.
+            paddingBottom: spacing.sm,
             backgroundColor: chatCanvas,
             borderTopWidth: 1,
             borderTopColor: colors.line,
@@ -1783,6 +1822,32 @@ export default function ChatConversationScreen() {
           )
         ) : null}
       </KeyboardAvoidingView>
+
+      {photoToEdit ? (
+        <PhotoEditor
+          uri={photoToEdit.photo ?? photoToEdit.uri}
+          texts={photoToEdit.texts ?? []}
+          onCancel={() => setEditingPhoto(null)}
+          onDone={(uri, texts) => {
+            setPendingMedia((current) =>
+              current.map((media, index) =>
+                index !== editingPhoto
+                  ? media
+                  : {
+                      ...media,
+                      uri,
+                      texts,
+                      photo: media.photo ?? media.uri,
+                      ...(texts.length > 0
+                        ? { name: `photo-${Date.now()}.jpg`, type: "image/jpeg" }
+                        : {}),
+                    },
+              ),
+            );
+            setEditingPhoto(null);
+          }}
+        />
+      ) : null}
 
       {currentUserId && requestOpen ? (
         <PaymentRequestSheet
