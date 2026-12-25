@@ -39,6 +39,7 @@ import {
   canPay,
   withSharers,
   type SplitChoice,
+  getChildPayer,
   getDefaultSharers,
   getExpenseOwner,
   getOpenPayments,
@@ -160,6 +161,9 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
 
   // A child with an account of their own can pay too, when they are old enough.
   const people = parents.filter((parent) => canPay(parent, formatDateInput(new Date()))).map((parent) => ({ id: parent.user_id, name: getParentName(parent) }));
+
+  const childPayer =
+    parents.length > 0 ? getChildPayer(child ?? undefined, parents, formatDateInput(new Date())) : null;
 
   const getPayerId = (expense: Expense) => findPayerId(expense, parents);
   /** A tick nobody can vouch for does not count. */
@@ -349,7 +353,10 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
     setRecCount(
       COMMON_INTERVALS.some((usual) => sameInterval(usual, interval)) ? null : String(interval.count),
     );
-    setRecPayerId(template.payer_user_id);
+    setRecPayerId(
+      template.payer_user_id ??
+        (childPayer?.name === template.payer.trim() ? childPayer.id : null),
+    );
     setRecSplit(
       getSplitChoice(
         withSharers({ ...template, date: formatDateInput(new Date()) }, parents),
@@ -367,7 +374,9 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
     if (!Number.isInteger(count) || count < 1 || count > 99) {
       return setRecError(t("expenses.checkInterval"));
     }
-    const recPayer = people.find(({ id }) => id === recPayerId);
+    const recPayer = [...people, ...(childPayer ? [childPayer] : [])].find(
+      ({ id }) => id === recPayerId,
+    );
     if (!recPayer) return setRecError(t("expenses.needPayer"));
     const shares = getSplitFields(recSplit, amount, userId, defaultSharers, recEditing);
     if (!shares) return setRecError(t("expenses.needShares"));
@@ -379,7 +388,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
           description: recDescription.trim(),
           amount,
           payer: recPayer.name,
-          payer_user_id: recPayer.id,
+          payer_user_id: recPayer.id === childPayer?.id ? null : recPayer.id,
           day_of_month: Math.min(Number(recStart.slice(8)), 28),
           start_date: recStart,
           interval_unit: recInterval.unit,
@@ -916,6 +925,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
         <CostSplit
           people={people}
           userId={userId}
+          childPayer={childPayer}
           payerLabel={t("expenses.whoPays")}
           payerId={recPayerId}
           onPayer={setRecPayerId}

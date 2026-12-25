@@ -17,6 +17,8 @@ import {
   scaleParts,
   splitRequest,
   canPay,
+  getChildPayer,
+  isOwedToChild,
   onlyMyPart,
   getDefaultSharers,
   withSharers,
@@ -439,4 +441,29 @@ test("a child only sees their own part of what others have paid", () => {
   assert.equal(onlyMyPart({ ...cost, shared_with: ["dad"] }, "teen", members).amount, 0);
   const own = { ...cost, payerId: "teen" };
   assert.equal(onlyMyPart(own, "teen", members), own);
+});
+
+describe("a child who paid without an account", () => {
+  const morgan = { id: "morgan", name: "Morgan ", date_of_birth: "2013-12-25" };
+  const adults = [{ user_id: "thai" }, { user_id: "andy" }];
+
+  test("can be chosen from 13, or when the birthday is unknown", () => {
+    assert.deepEqual(getChildPayer(morgan, adults, "2026-12-25"), { id: "morgan", name: "Morgan" });
+    assert.equal(getChildPayer(morgan, adults, "2026-12-24"), null);
+    assert.ok(getChildPayer({ ...morgan, date_of_birth: null }, adults, "2026-12-24"));
+  });
+
+  test("is not there twice when they have an account", () => {
+    const kid = { user_id: "kid", isKid: true };
+    assert.equal(getChildPayer(morgan, [...adults, kid], "2026-12-25"), null);
+    assert.equal(getChildPayer(undefined, adults, "2026-12-25"), null);
+  });
+
+  test("is owed until it is ticked off", () => {
+    const expense = { payer: "Morgan", payer_user_id: null, paid: false };
+    assert.equal(isOwedToChild(expense, morgan), true);
+    assert.equal(isOwedToChild({ ...expense, paid: true }, morgan), false);
+    assert.equal(isOwedToChild({ ...expense, payer: "Farmor" }, morgan), false);
+    assert.equal(isOwedToChild({ ...expense, payer_user_id: "thai" }, morgan), false);
+  });
 });

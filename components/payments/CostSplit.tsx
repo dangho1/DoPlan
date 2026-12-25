@@ -9,6 +9,8 @@ import { View } from "react-native";
 type Props = {
   people: readonly { id: string; name: string }[];
   userId: string | undefined;
+  /** The child, when they can have paid without having an account. */
+  childPayer?: { id: string; name: string } | null;
   payerLabel: string;
   payerId: string | null;
   onPayer: (id: string) => void;
@@ -23,6 +25,7 @@ type Props = {
 export function CostSplit({
   people,
   userId,
+  childPayer,
   payerLabel,
   payerId,
   onPayer,
@@ -53,10 +56,15 @@ export function CostSplit({
     <>
       {label(payerLabel)}
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
-        {people.map(({ id, name }) => (
+        {[...people, ...(childPayer ? [childPayer] : [])].map(({ id, name }) => (
           <Chip key={id} label={name} selected={id === payerId} onPress={() => onPayer(id)} />
         ))}
       </View>
+      {childPayer && childPayer.id === payerId ? (
+        <AppText variant="footnote" tone="secondary" style={{ marginTop: spacing.sm }}>
+          {t("expenses.childPaid", { name: childPayer.name })}
+        </AppText>
+      ) : null}
       {people.length > 1 ? (
         <>
           {label(t("expenses.whoShares"))}

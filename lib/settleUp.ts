@@ -140,6 +140,27 @@ function isAged(member: Member, age: number, date: string): boolean {
 export const canPay = (member: Member, date: string) => isAged(member, PAYS_FROM_AGE, date);
 
 /**
+ * The child, when they are old enough to have paid themselves but have no account.
+ * It is saved by name, so nobody's debt to them is counted.
+ */
+export function getChildPayer(
+  child: { id: string; name: string; date_of_birth?: string | null } | undefined,
+  members: readonly Member[],
+  date: string,
+): { id: string; name: string } | null {
+  if (!child || members.some((member) => member.isKid)) return null;
+  return canPay({ user_id: child.id, birth_date: child.date_of_birth }, date)
+    ? { id: child.id, name: child.name.trim() }
+    : null;
+}
+
+/** Whether the child paid, without an account, and has not been marked as paid back. */
+export const isOwedToChild = (
+  expense: { payer: string; payer_user_id: string | null; paid: boolean | null },
+  child: { name: string },
+) => !expense.paid && !expense.payer_user_id && expense.payer.trim() === child.name.trim();
+
+/**
  * Who splits a cost when nobody is chosen: the adults. Goes by their age on the
  * day of the cost, so an 18th birthday does not change what is already split.
  */

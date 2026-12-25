@@ -1,4 +1,5 @@
 import { AppText, Button, Chip, DateField, Field, Sheet, showToast } from "@/components/ui";
+import { useChildGuardians } from "@/hooks/queries/useChildInvites";
 import { useChildren } from "@/hooks/queries/useChildren";
 import {
   childParentsQuery,
@@ -16,6 +17,7 @@ import { ensurePhotoPermission } from "@/lib/photoPermission";
 import { openReceipt, uploadReceipt } from "@/lib/receipts";
 import {
   canPay,
+  getChildPayer,
   getDefaultSharers,
   getSplitChoice,
   getSplitFields,
@@ -95,21 +97,48 @@ export function ExpenseSheet({
     .map((parent) => ({ id: parent.user_id, name: getParentName(parent) }));
   const isPerson = (id: string | null) => people.some((person) => person.id === id);
 
+  // One cost for several children is not what one of them has paid.
+  const childPayer = about.length === 1 && !loading ? getChildPayer(about[0], parents, today) : null;
+  const payers = childPayer ? [...people, childPayer] : people;
+  const isPayer = (id: string | null) => payers.some((person) => person.id === id);
+
   // Whoever adds it is most often who paid, and only the payer can change it later.
-  const payerId = isPerson(chosenPayer)
+  const payerId = isPayer(chosenPayer)
     ? chosenPayer
     : editing
-      ? findPayerId(editing, parents)
+      ? (findPayerId(editing, parents) ??
+        (childPayer?.name === editing.payer.trim() ? childPayer.id : null))
       : isPerson(userId)
         ? userId
         : (people[0]?.id ?? null);
-  const payer = people.find((person) => person.id === payerId)?.name ?? typedPayer;
+  const payer = payers.find((person) => person.id === payerId)?.name ?? typedPayer;
 
   const split: SplitChoice = chosenSplit?.sharers.every(isPerson)
     ? chosenSplit
     : editing
       ? getSplitChoice(withSharers(editing, parents), memberIds)
       : { sharers: getDefaultSharers(parents, today), parts: null };
+
+  // Someone who shares another of the children would otherwise just be gone.
+  const { data: guardians = {} } = useChildGuardians(children.map((child) => child.id));
+  const others = new Map(
+    Object.values(guardians)
+      .flat()
+      .filter((guardian) => !guardian.isKid && !memberIds.includes(guardian.userId))
+      .map((guardian) => [guardian.userId, guardian.name]),
+  );
+  const notLinked =
+    editing || loading || people.length === 0
+      ? []
+      : [...others].map(([id, name]) =>
+          t("expenses.notLinked", {
+            name,
+            child: about
+              .filter((child) => !guardians[child.id]?.some((guardian) => guardian.userId === id))
+              .map((child) => child.name.trim())
+              .join(", "),
+          }),
+        );
 
   const choose = (ids: string[]) => {
     setChosen(ids);
@@ -149,7 +178,7 @@ export function ExpenseSheet({
         amount: part.amount,
         date,
         payer: payer.trim(),
-        payer_user_id: payerId,
+        payer_user_id: payerId === childPayer?.id ? null : payerId,
         ...shares,
       });
     }
@@ -321,6 +350,7 @@ export function ExpenseSheet({
         <CostSplit
           people={people}
           userId={userId}
+          childPayer={childPayer}
           payerLabel={t("expenses.whoPaid")}
           payerId={payerId}
           onPayer={(id) => {
@@ -344,6 +374,12 @@ export function ExpenseSheet({
           autoCapitalize="words"
           containerStyle={{ marginBottom: 0 }}
         />
+      ) : null}
+
+      {notLinked.length > 0 ? (
+        <AppText variant="caption" tone="secondary" style={{ marginTop: spacing.sm }}>
+          {notLinked.join("\n")}
+        </AppText>
       ) : null}
 
       <View
