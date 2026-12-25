@@ -39,9 +39,9 @@ export const Field = forwardRef<TextInput, FieldProps>(function Field(
   const borderColor = error ? colors.danger : focused ? colors.primary : colors.line;
 
   return (
-    <View style={[{ marginBottom: spacing.lg }, containerStyle]}>
+    <View style={[{ marginBottom: spacing.sm }, containerStyle]}>
       {label ? (
-        <AppText variant="label" tone="secondary" style={{ marginBottom: 6 }}>
+        <AppText variant="label" tone="secondary" style={{ marginBottom: 4 }}>
           {label}
         </AppText>
       ) : null}

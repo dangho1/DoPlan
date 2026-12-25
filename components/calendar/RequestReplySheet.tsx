@@ -134,12 +134,12 @@ export function RequestReplySheet({
         />
       }
     >
-      <AppText variant="footnote" tone="secondary" style={{ marginBottom: spacing.lg }}>
+      <AppText variant="footnote" tone="secondary" style={{ marginBottom: spacing.sm }}>
         {t(mode === "time" ? "inbox.counterHint" : "inbox.askHint", { names: approvers })}
       </AppText>
 
       {mode === "person" ? (
-        <View style={{ marginBottom: spacing.lg }}>
+        <View style={{ marginBottom: spacing.sm }}>
           <AppText variant="label" tone="secondary">
             {t("inbox.whoToAsk")}
           </AppText>
@@ -186,7 +186,7 @@ export function RequestReplySheet({
         </View>
       ) : null}
 
-      <AppText variant="label" tone="secondary" style={{ marginBottom: 6 }}>
+      <AppText variant="label" tone="secondary" style={{ marginBottom: 4 }}>
         {t(severalDays ? "custody.whichTimes" : "custody.howLong")}
       </AppText>
       <Segmented

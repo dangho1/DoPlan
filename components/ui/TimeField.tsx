@@ -73,9 +73,9 @@ export function TimeField({
   const draftLabel = formatTimeLabel(`${pad(draftHour)}:${pad(draftMinute)}`);
 
   return (
-    <View style={[{ marginBottom: spacing.lg }, style]}>
+    <View style={[{ marginBottom: spacing.sm }, style]}>
       {label && !hideLabel ? (
-        <AppText variant="label" tone="secondary" style={{ marginBottom: 6 }}>
+        <AppText variant="label" tone="secondary" style={{ marginBottom: 4 }}>
           {label}
         </AppText>
       ) : null}

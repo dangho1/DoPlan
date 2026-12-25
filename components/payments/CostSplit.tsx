@@ -46,7 +46,7 @@ export function CostSplit({
     <AppText
       variant="label"
       tone="secondary"
-      style={{ marginTop: spacing.lg, marginBottom: 6 }}
+      style={{ marginTop: spacing.md, marginBottom: 4 }}
     >
       {text}
     </AppText>

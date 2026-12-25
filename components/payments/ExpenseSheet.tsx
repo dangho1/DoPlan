@@ -264,8 +264,8 @@ export function ExpenseSheet({
       }
     >
       {!editing && children.length > 1 ? (
-        <View style={{ marginBottom: spacing.lg }}>
-          <AppText variant="label" tone="secondary" style={{ marginBottom: 6 }}>
+        <View style={{ marginBottom: spacing.sm }}>
+          <AppText variant="label" tone="secondary" style={{ marginBottom: 4 }}>
             {t("payments.child")}
           </AppText>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>

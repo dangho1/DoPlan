@@ -17,6 +17,7 @@ import { askAboutWaitingRow } from "@/hooks/queries/useOutbox";
 import { getOutbox, saveOrQueue } from "@/lib/outboxStore";
 import { useColorScheme } from "@/hooks/useColorScheme";
 import { useTodoForm } from "@/components/todos/useTodoForm";
+import { useKeyboardState } from "react-native-keyboard-controller";
 import { useRouter } from "expo-router";
 import React, { useEffect, useMemo, useLayoutEffect, useRef, useState } from "react";
 import {
@@ -182,6 +183,12 @@ type RecurringActivityException = {
 /** What the add sheet shows for one of its forms. */
 export type AddFormKind = "event" | "responsibility" | "break" | "todo";
 type AddForm = Omit<React.ComponentProps<typeof Sheet>, "visible">;
+
+/** Out of the way while the keyboard is up, when there is little room. */
+function WhileNotTyping({ children }: { children: React.ReactNode }) {
+  const typing = useKeyboardState((state) => state.isVisible);
+  return typing ? null : <>{children}</>;
+}
 
 const BREAK_NAMES = [
   "break.winter",
@@ -506,8 +513,9 @@ export function ChildCalendarSheets({
     setTodoVisible(to === "todo");
   };
 
+  /** Down by the button: near the thumb, and in the same place in every form. */
   const renderAddChoice = (value: AddFormKind) => (
-    <View style={{ marginBottom: spacing.lg }}>
+    <WhileNotTyping>
       <Segmented
         fitLabels
         options={[
@@ -528,7 +536,7 @@ export function ChildCalendarSheets({
           if (next !== value) switchAddForm(next);
         }}
       />
-    </View>
+    </WhileNotTyping>
   );
 
   // The custody schedule needs the guardians, and the file picker must open only
@@ -3047,8 +3055,8 @@ export function ChildCalendarSheets({
         alignItems: "center",
         justifyContent: "space-between",
         gap: spacing.md,
-        paddingVertical: 10,
-        marginBottom: 8,
+        paddingVertical: 6,
+        marginBottom: 4,
       }}
     >
       <View style={{ flex: 1 }}>
@@ -3110,8 +3118,6 @@ export function ChildCalendarSheets({
         alignItems: "center",
         justifyContent: "space-between",
         paddingVertical: 10,
-        marginTop: 4,
-        marginBottom: 8,
       }}
     >
       <AppText variant="callout">{translate("common.moreOptions")}</AppText>
@@ -3553,8 +3559,8 @@ export function ChildCalendarSheets({
 
   const renderChildChoice = (withMe = false) =>
     childOptions.length > 1 || withMe ? (
-      <View style={{ marginBottom: spacing.lg }}>
-        <AppText variant="label" tone="secondary" style={{ marginBottom: 6 }}>
+      <View style={{ marginBottom: spacing.sm }}>
+        <AppText variant="label" tone="secondary" style={{ marginBottom: 4 }}>
           {translate(
             copying && addEventModalVisible
               ? "calendar.copyTo"
@@ -3701,7 +3707,7 @@ export function ChildCalendarSheets({
       (item) => item.holders.join() === holdersNow[0].holders.join(),
     );
     const renderResponsibility = () => (
-      <View style={{ gap: spacing.xs, marginBottom: spacing.lg }}>
+      <View style={{ gap: spacing.xs, marginBottom: spacing.sm }}>
         <AppText variant="label" tone="secondary">
           {translate("custody.responsibleNow")}
         </AppText>
@@ -3773,7 +3779,7 @@ export function ChildCalendarSheets({
         ? personOf(soleHolder)
         : { name: translate("custody.asUsual"), color: colors.inkSecondary };
       return (
-        <View style={{ marginTop: spacing.xl, gap: spacing.sm }}>
+        <View style={{ marginTop: spacing.md, gap: spacing.sm }}>
           <HandoverEditor
             rule={
               overrideDraft.allDay
@@ -3846,7 +3852,6 @@ export function ChildCalendarSheets({
       ),
       children: (
         <>
-        {overrideFromAdd ? renderAddChoice("responsibility") : null}
         {renderChildChoice()}
         <View
           pointerEvents={overrideReady ? "auto" : "none"}
@@ -3865,7 +3870,7 @@ export function ChildCalendarSheets({
           onChange={setOverrideRange}
         />
         {renderResponsibility()}
-        <AppText variant="label" tone="secondary" style={{ marginBottom: 6 }}>
+        <AppText variant="label" tone="secondary" style={{ marginBottom: 4 }}>
           {translate("custody.whoTakesOver")}
         </AppText>
         <View
@@ -3897,7 +3902,7 @@ export function ChildCalendarSheets({
           </AppText>
         ) : null}
         {ready && guardians.length === 0 ? renderSomeoneElse() : null}
-        <AppText variant="footnote" tone="secondary" style={{ marginTop: spacing.md }}>
+        <AppText variant="footnote" tone="secondary" style={{ marginTop: spacing.sm }}>
           {approval}
         </AppText>
 
@@ -3915,7 +3920,7 @@ export function ChildCalendarSheets({
         <AppText
           variant="label"
           tone="secondary"
-          style={{ marginTop: spacing.lg, marginBottom: 6 }}
+          style={{ marginTop: spacing.sm, marginBottom: 4 }}
         >
           {translate(severalDays ? "custody.whichTimes" : "custody.howLong")}
         </AppText>
@@ -3978,7 +3983,7 @@ export function ChildCalendarSheets({
 
         {renderHandover()}
 
-        <View style={{ marginTop: spacing.lg }}>
+        <View style={{ marginTop: spacing.md }}>
           <Field
             label={translate("custody.handoverNote")}
             value={overrideDraft.note}
@@ -4091,7 +4096,6 @@ export function ChildCalendarSheets({
       ),
       children: (
         <>
-        {copying ? null : renderAddChoice(addingBreak ? "break" : "event")}
         {renderChildChoice(offerPersonal)}
 
         <DateRangeField
@@ -4144,7 +4148,7 @@ export function ChildCalendarSheets({
           containerStyle={suggestions.length > 0 ? { marginBottom: spacing.sm } : undefined}
         />
         {suggestions.length > 0 ? (
-          <View style={{ marginBottom: spacing.lg }}>
+          <View style={{ marginBottom: spacing.sm }}>
             {suggestions.map((item) => (
               <Pressable
                 key={item.name}
@@ -4326,12 +4330,7 @@ export function ChildCalendarSheets({
     title: translate("todo.new"),
     subtitle: pickedDays,
     footer: todoForm.footer,
-    children: (
-      <>
-        {renderAddChoice("todo")}
-        {todoForm.body}
-      </>
-    ),
+    children: todoForm.body,
   });
 
   // While the sheet slides away it keeps showing the form that was closed.
@@ -4347,6 +4346,17 @@ export function ChildCalendarSheets({
         : lastForm.current === "todo"
           ? getTodoForm()
           : getEventForm();
+  /** The form that is open, when the others can be chosen instead. */
+  const addChoice: AddFormKind | null =
+    lastForm.current === "todo"
+      ? "todo"
+      : lastForm.current === "responsibility" && overrideFromAdd
+        ? "responsibility"
+        : lastForm.current === "event" && !copying
+          ? addingBreak
+            ? "break"
+            : "event"
+          : null;
 
   // iOS only presents a modal on top of another when it is nested inside it, so
   // the forms move into the day view while that one is open.
@@ -4356,14 +4366,18 @@ export function ChildCalendarSheets({
       <Sheet
         visible={formOpen || editEventModalVisible}
         scrollKey={lastForm.current === "edit" ? "edit" : "add"}
-        // The forms you can switch between are as tall, so that moves nothing,
-        // and neither does "More options".
-        tall={
-          lastForm.current === "todo" ||
-          (lastForm.current === "event" && !copying) ||
-          (lastForm.current === "responsibility" && overrideFromAdd)
-        }
         {...addForm}
+        // As low as what is in it, so everything is near the thumb.
+        footer={
+          addChoice ? (
+            <View style={{ gap: spacing.sm }}>
+              {renderAddChoice(addChoice)}
+              {addForm.footer}
+            </View>
+          ) : (
+            addForm.footer
+          )
+        }
       />
 
       {renderOccurrenceSheet()}

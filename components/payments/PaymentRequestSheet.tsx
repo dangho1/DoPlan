@@ -241,7 +241,7 @@ export function PaymentRequestSheet({
 
   const chips = { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm } as const;
   const label = (text: string) => (
-    <AppText variant="label" tone="secondary" style={{ marginBottom: 6 }}>
+    <AppText variant="label" tone="secondary" style={{ marginBottom: 4 }}>
       {text}
     </AppText>
   );
@@ -265,7 +265,7 @@ export function PaymentRequestSheet({
       }
     >
       {people.length > 1 ? (
-        <View style={{ marginBottom: spacing.lg }}>
+        <View style={{ marginBottom: spacing.sm }}>
           {label(t("payments.who"))}
           <View style={chips}>
             <Chip
@@ -296,7 +296,7 @@ export function PaymentRequestSheet({
       ) : null}
 
       {!debtParts && children.length > 0 ? (
-        <View style={{ marginBottom: spacing.lg }}>
+        <View style={{ marginBottom: spacing.sm }}>
           {label(t("payments.child"))}
           <View style={chips}>
             {children.length > 1 ? (
@@ -330,7 +330,7 @@ export function PaymentRequestSheet({
       ) : null}
 
       {!debtParts && debt ? (
-        <View style={{ marginBottom: spacing.lg }}>
+        <View style={{ marginBottom: spacing.sm }}>
           <Segmented
             options={[
               { value: "new", label: t("payments.newCost") },
@@ -372,7 +372,7 @@ export function PaymentRequestSheet({
       />
 
       {settling ? null : (
-        <View style={{ marginBottom: spacing.lg }}>
+        <View style={{ marginBottom: spacing.sm }}>
           {label(
             person ? t("payments.pays", { name: person.name }) : t("payments.howSplit"),
           )}
@@ -430,7 +430,7 @@ export function PaymentRequestSheet({
       )}
 
       {splitting || onSendPhoto ? (
-        <View style={{ marginBottom: spacing.lg }}>
+        <View style={{ marginBottom: spacing.sm }}>
           <ReceiptField value={receipt} onChange={setReceipt} />
         </View>
       ) : null}

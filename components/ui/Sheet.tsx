@@ -17,6 +17,9 @@ import { useTheme } from "@/hooks/useTheme";
 import { translate } from "@/lib/i18n";
 import { AppText } from "./AppText";
 
+/** One row of buttons and the space around it. */
+const FOOTER_ROOM = 96;
+
 interface SheetProps {
   visible: boolean;
   onClose: () => void;
@@ -55,6 +58,9 @@ export function Sheet({
   const { colors, radius, spacing } = useTheme();
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
+  const typing = useKeyboardState((state) => state.isVisible);
+  // The keyboard covers the home indicator, so its room is not needed then.
+  const bottomRoom = typing ? spacing.sm : Math.max(insets.bottom, spacing.md);
 
   return (
     <Modal
@@ -83,7 +89,7 @@ export function Sheet({
               backgroundColor: colors.canvas,
               borderTopLeftRadius: radius.xl,
               borderTopRightRadius: radius.xl,
-              paddingBottom: Math.max(insets.bottom, spacing.md),
+              paddingBottom: bottomRoom,
               maxHeight: "100%",
               // Keep forms readable on an iPad instead of stretching them the
               // full width of the screen.
@@ -116,7 +122,7 @@ export function Sheet({
                   alignItems: "flex-start",
                   paddingHorizontal: spacing.lg,
                   paddingTop: spacing.sm,
-                  paddingBottom: spacing.md,
+                  paddingBottom: spacing.sm,
                   gap: spacing.md,
                 }}
               >
@@ -156,13 +162,13 @@ export function Sheet({
                 keyboardShouldPersistTaps="handled"
                 keyboardDismissMode="interactive"
                 showsVerticalScrollIndicator={false}
-                bottomOffset={24}
+                // The footer stands on the keyboard, and the field must be above both. Always
+                // the same: changing it on the way scrolls once more.
+                bottomOffset={footer ? FOOTER_ROOM : 24}
                 contentContainerStyle={[
                   {
                     paddingHorizontal: spacing.lg,
-                    // Leave room for the sticky footer when the keyboard is up;
-                    // the last field used to sit underneath it.
-                    paddingBottom: spacing.xxxl,
+                    paddingBottom: spacing.md,
                   },
                   contentStyle,
                 ]}
@@ -177,7 +183,7 @@ export function Sheet({
               <View
                 style={{
                   paddingHorizontal: spacing.lg,
-                  paddingTop: spacing.md,
+                  paddingTop: spacing.sm,
                   borderTopWidth: 1,
                   borderTopColor: colors.line,
                   backgroundColor: colors.canvas,
