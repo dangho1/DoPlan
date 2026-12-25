@@ -49,7 +49,7 @@ export type AgendaEvent = {
 export type CustodyLine = {
   key: string;
   text: string;
-  /** Without the word handover, for beside its arrows. */
+  /** All of the day, without the word handover, which has its arrows. */
   shortText: string;
   mine: boolean;
   /** A handover without a time, which `text` says. */
@@ -334,7 +334,7 @@ export function DayAgenda({
                     weight="600"
                     tone={line.mine ? "primary" : "secondary"}
                   >
-                    {line.text}
+                    {line.shortText}
                   </AppText>
                 ))}
             </View>

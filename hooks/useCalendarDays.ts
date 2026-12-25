@@ -209,7 +209,7 @@ export function useCalendarDays(
       const agreed = getHandoverRule(child.id, day, custodySchedules, overrides);
       // One with a time is a handover of its own, further down.
       const rule = line.changedOvernight && agreed?.kind !== "custom" ? agreed : null;
-      const key = JSON.stringify([line, rule && getHandoverSummary(rule)]);
+      const key = JSON.stringify([info, rule && getHandoverSummary(rule)]);
       groups.set(key, {
         info,
         rule,
@@ -245,6 +245,16 @@ export function useCalendarDays(
               : info.from !== null
                 ? t("custody.from", { text: base, time: formatMinutes(info.from) })
                 : base;
+        // Everyone who has them that day, so that nobody is only found further down.
+        const wholeDay = [
+          text,
+          ...info.handovers.map(({ owners }, index) => {
+            const next = info.handovers[index + 1];
+            return next
+              ? t("custody.thenUntil", { who: ownerNames(owners), time: formatMinutes(next.minute) })
+              : t("custody.then", { who: ownerNames(owners) });
+          }),
+        ].join(", ");
         return {
           key,
           text: !info.changedOvernight
@@ -254,11 +264,13 @@ export function useCalendarDays(
               : t("calendar.handoverDay", { text }),
           shortText: info.changedOvernight
             ? t("calendar.handoverShort", {
-                text,
+                text: wholeDay,
                 when: rule ? lowerFirst(getHandoverSummary(rule)) : t("calendar.noTimeSet"),
               })
-            : text,
-          mine: !!userId && info.owners.includes(userId),
+            : wholeDay,
+          mine:
+            !!userId &&
+            [info, ...info.handovers].some(({ owners }) => owners.includes(userId)),
           changed: info.changedOvernight,
           childIds: ids,
         };
