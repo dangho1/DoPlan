@@ -36,6 +36,8 @@ import { useMyPayments } from "@/hooks/queries/useExpenses";
 import { DEFAULT_CURRENCY } from "@/lib/currency";
 import { getPaymentChildren } from "@/lib/settleUp";
 import { AttachmentPanel, type AttachmentChoice } from "@/components/chat/AttachmentPanel";
+import { ComposerBar } from "@/components/chat/ComposerBar";
+import { EmojiPanel } from "@/components/chat/EmojiPanel";
 import { AttachmentMessage } from "@/components/chat/AttachmentMessage";
 import { ChatAvatar } from "@/components/chat/ChatAvatar";
 import { ReportSheet, type ReportTarget } from "@/components/chat/ReportSheet";
@@ -46,6 +48,7 @@ import {
   reactionForUser,
   summarizeReactions,
 } from "@/lib/chat/reactions";
+import { insertAt, THUMB, type TextSelection } from "@/lib/chat/composer";
 import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
 import { ensurePhotoPermission } from "@/lib/photoPermission";
@@ -295,7 +298,8 @@ export default function ChatConversationScreen() {
   const { data: myPayments = [] } = useMyPayments(currentUserId);
   const { data: myChildren = [] } = useChildren(currentUserId);
   const [requestOpen, setRequestOpen] = useState(false);
-  const [attachOpen, setAttachOpen] = useState(false);
+  // What has taken the place of the keyboard.
+  const [panel, setPanel] = useState<"more" | "emoji" | null>(null);
 
   const [draft, setDraft] = useState("");
   const [uploadingAttachment, setUploadingAttachment] = useState(false);
@@ -321,6 +325,7 @@ export default function ChatConversationScreen() {
   const stickToBottomRef = useRef(true);
   const draggedRef = useRef(false);
   const composerRef = useRef<TextInput>(null);
+  const selectionRef = useRef<TextSelection | null>(null);
   const listRef = useRef<FlatList<Message>>(null);
 
   const messagesById = useMemo(
@@ -668,6 +673,17 @@ export default function ChatConversationScreen() {
     }
   };
 
+  // Stage for review: nothing leaves the device until Send (DOP-156).
+  const stagePhotos = (assets: ImagePicker.ImagePickerAsset[]) =>
+    setPendingMedia((current) => [
+      ...current,
+      ...assets.map((asset) => ({
+        uri: asset.uri,
+        name: asset.fileName || `photo-${Date.now()}.jpg`,
+        type: asset.mimeType || "image/jpeg",
+      })),
+    ]);
+
   const pickPhoto = async () => {
     if (!(await ensurePhotoPermission())) return;
 
@@ -678,15 +694,24 @@ export default function ChatConversationScreen() {
     });
     if (result.canceled || result.assets.length === 0) return;
 
-    // Stage for review: nothing leaves the device until Send (DOP-156).
-    setPendingMedia((current) => [
-      ...current,
-      ...result.assets.map((asset) => ({
-        uri: asset.uri,
-        name: asset.fileName || `photo-${Date.now()}.jpg`,
-        type: asset.mimeType || "image/jpeg",
-      })),
-    ]);
+    stagePhotos(result.assets);
+  };
+
+  const takePhoto = async () => {
+    const { granted } = await ImagePicker.requestCameraPermissionsAsync();
+    if (!granted) {
+      Alert.alert(t("chat.cameraOffTitle"), t("chat.cameraOffBody"), [
+        { text: t("chat.notNow"), style: "cancel" },
+        { text: t("chat.openSettings"), onPress: () => Linking.openSettings() },
+      ]);
+      return;
+    }
+    try {
+      const result = await ImagePicker.launchCameraAsync({ mediaTypes: ["images"], quality: 0.7 });
+      if (!result.canceled) stagePhotos(result.assets);
+    } catch {
+      Alert.alert(t("chat.cameraFailed"), t("common.tryAgain"));
+    }
   };
 
   const chooseChatPhoto = async () => {
@@ -774,18 +799,37 @@ export default function ChatConversationScreen() {
     );
   };
 
-  const toggleAttachments = () => {
+  const togglePanel = (next: "more" | "emoji") => {
+    // The smiley goes back to the keyboard it replaced.
+    if (panel === "emoji" && next === "emoji") {
+      composerRef.current?.focus();
+      return;
+    }
     Keyboard.dismiss();
-    setAttachOpen((open) => !open);
+    setPanel(panel === next ? null : next);
+  };
+
+  const addEmoji = (emoji: string) => {
+    const { text, cursor } = insertAt(draft, emoji, selectionRef.current);
+    if (text.length > 1000) return;
+    selectionRef.current = { start: cursor, end: cursor };
+    setDraft(text);
+    notifyTyping();
   };
 
   const choose = (action: () => void) => () => {
-    setAttachOpen(false);
+    setPanel(null);
     action();
   };
 
   const attachmentChoices: AttachmentChoice[] = [
-    { label: t("common.photo"), icon: "images", color: "#3F7FD9", onPress: choose(pickPhoto) },
+    // In the row beside the text, until the text needs the room.
+    ...(draft.trim()
+      ? [
+          { label: t("chat.camera"), icon: "camera" as const, color: "#7A5FC7", onPress: choose(takePhoto) },
+          { label: t("common.photo"), icon: "image" as const, color: "#3F7FD9", onPress: choose(pickPhoto) },
+        ]
+      : []),
     { label: t("common.file"), icon: "document-text", color: "#D9812F", onPress: choose(pickFile) },
     ...(conversationId && participantCount > 1
       ? [
@@ -799,8 +843,7 @@ export default function ChatConversationScreen() {
       : []),
   ];
 
-  const handleSend = () => {
-    const content = draft.trim();
+  const sendContent = (content: string) => {
     if (sendMessage.isPending || uploadingAttachment || !effectiveFriendId || isAlone) {
       return;
     }
@@ -1343,7 +1386,7 @@ export default function ChatConversationScreen() {
           }}
           onScrollBeginDrag={() => {
             draggedRef.current = true;
-            setAttachOpen(false);
+            setPanel(null);
           }}
           scrollEventThrottle={32}
           onContentSizeChange={followNewest}
@@ -1523,30 +1566,6 @@ export default function ChatConversationScreen() {
                 </View>
               ))}
             </ScrollView>
-            {!draft.trim() ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={t("chat.sendMessage")}
-                onPress={handleSend}
-                disabled={sendMessage.isPending || uploadingAttachment}
-                style={{
-                  width: 44,
-                  height: 44,
-                  borderRadius: 22,
-                  alignItems: "center",
-                  justifyContent: "center",
-                  backgroundColor: bubbleColor,
-                  opacity: sendMessage.isPending || uploadingAttachment ? 0.4 : 1,
-                  alignSelf: "flex-end",
-                }}
-              >
-                <Ionicons
-                  name={uploadingAttachment ? "hourglass-outline" : "arrow-up"}
-                  size={22}
-                  color={onBubbleColor}
-                />
-              </Pressable>
-            ) : null}
           </View>
         ) : null}
 
@@ -1569,10 +1588,9 @@ export default function ChatConversationScreen() {
           style={{
             flexDirection: "row",
             alignItems: "flex-end",
-            gap: spacing.sm,
-            paddingHorizontal: spacing.lg,
+            paddingHorizontal: spacing.xs,
             paddingTop: spacing.sm,
-            paddingBottom: attachOpen ? spacing.sm : Math.max(insets.bottom, spacing.sm),
+            paddingBottom: panel ? spacing.sm : Math.max(insets.bottom, spacing.sm),
             backgroundColor: chatCanvas,
             borderTopWidth: 1,
             borderTopColor: colors.line,
@@ -1639,104 +1657,39 @@ export default function ChatConversationScreen() {
               </Pressable>
             </>
           ) : (
-            <>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t(attachOpen ? "common.close" : "chat.attach")}
-            accessibilityState={{ expanded: attachOpen }}
-            onPress={toggleAttachments}
-            disabled={uploadingAttachment}
-            hitSlop={6}
-            style={{
-              width: 40,
-              height: 44,
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <Ionicons
-              name={
-                uploadingAttachment
-                  ? "hourglass-outline"
-                  : attachOpen
-                    ? "close-circle"
-                    : "add-circle"
-              }
-              size={30}
-              color={attachOpen ? colors.inkSecondary : colors.primary}
-            />
-          </Pressable>
-
-          <TextInput
-            ref={composerRef}
-            value={draft}
-            onFocus={() => setAttachOpen(false)}
-            onChangeText={(value) => {
-              setDraft(value);
-              if (value.trim()) notifyTyping();
-            }}
-            placeholder={t("chat.messagePlaceholder")}
-            placeholderTextColor={colors.inkTertiary}
-            multiline
-            maxLength={1000}
-            style={{
-              flex: 1,
-              minHeight: 44,
-              maxHeight: 120,
-              paddingHorizontal: spacing.lg,
-              paddingVertical: 10,
-              borderRadius: 22,
-              backgroundColor: colors.surface,
-              borderWidth: 1,
-              borderColor: colors.line,
-              color: colors.ink,
-              fontSize: 16,
-            }}
-          />
-          {draft.trim() ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t("chat.sendMessage")}
-            onPress={handleSend}
-            disabled={!draft.trim() || sendMessage.isPending || !effectiveFriendId}
-            style={{
-              width: 44,
-              height: 44,
-              borderRadius: 22,
-              alignItems: "center",
-              justifyContent: "center",
-              backgroundColor: bubbleColor,
-              opacity: !draft.trim() || sendMessage.isPending ? 0.4 : 1,
-            }}
-          >
-            <Ionicons name="arrow-up" size={22} color={onBubbleColor} />
-          </Pressable>
-          ) : null}
-          {draft.trim() ? null : (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={t("chat.recordVoice")}
-              onPress={startVoiceMessage}
-              disabled={uploadingAttachment}
-              style={{
-                width: 44,
-                height: 44,
-                borderRadius: 22,
-                alignItems: "center",
-                justifyContent: "center",
-                backgroundColor: bubbleColor,
-                opacity: uploadingAttachment ? 0.4 : 1,
+            <ComposerBar
+              inputRef={composerRef}
+              value={draft}
+              onChangeText={(value) => {
+                setDraft(value);
+                if (value.trim()) notifyTyping();
               }}
-            >
-              <Ionicons name="mic" size={22} color={onBubbleColor} />
-            </Pressable>
-          )}
-            </>
+              onSelectionChange={(selection) => {
+                selectionRef.current = selection;
+              }}
+              onFocus={() => setPanel(null)}
+              color={bubbleColor}
+              panel={panel}
+              onMore={() => togglePanel("more")}
+              onEmoji={() => togglePanel("emoji")}
+              onCamera={choose(takePhoto)}
+              onPhoto={choose(pickPhoto)}
+              onVoice={choose(startVoiceMessage)}
+              onThumb={() => sendContent(THUMB)}
+              onSend={() => sendContent(draft.trim())}
+              hasMedia={pendingMedia.length > 0}
+              uploading={uploadingAttachment}
+              sending={sendMessage.isPending || !effectiveFriendId}
+            />
           )}
         </View>
         )}
-        {attachOpen && !isAlone && !voice.isRecording && !voice.busy ? (
-          <AttachmentPanel choices={attachmentChoices} />
+        {panel && !isAlone && !voice.isRecording && !voice.busy ? (
+          panel === "emoji" ? (
+            <EmojiPanel onPick={addEmoji} />
+          ) : (
+            <AttachmentPanel choices={attachmentChoices} />
+          )
         ) : null}
       </KeyboardAvoidingView>
 
