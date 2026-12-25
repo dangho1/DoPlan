@@ -40,6 +40,10 @@ import React, { useCallback, useImperativeHandle, useRef, useState } from "react
 import { ActivityIndicator, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+// Narrow margins, so that the days get the width of the screen.
+const PAGE_EDGE = 8;
+const MONTH_EDGE = 4;
+
 interface CombinedCalendarProps {
   onBack?: () => void;
   childId?: string;
@@ -378,7 +382,7 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
       <ScrollView
         scrollEnabled={!draggingDays}
         style={{ flex: 1 }}
-        contentContainerStyle={{ paddingHorizontal: spacing.xl, paddingBottom: 96 }}
+        contentContainerStyle={{ paddingHorizontal: PAGE_EDGE, paddingBottom: 96 }}
         showsVerticalScrollIndicator={false}
       >
         <View
@@ -387,7 +391,8 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
             borderRadius: radius.lg,
             borderWidth: 1,
             borderColor: colors.line,
-            padding: spacing.md,
+            paddingVertical: spacing.md,
+            paddingHorizontal: MONTH_EDGE,
           }}
         >
           <View style={{ flexDirection: "row", marginBottom: 4 }}>
@@ -411,7 +416,7 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
             pickedRange={pickedRange}
             locale={locale}
             dragging={draggingDays}
-            daysFromLeft={spacing.xl + spacing.md + WEEK_NUMBER_WIDTH}
+            daysFromLeft={PAGE_EDGE + MONTH_EDGE + WEEK_NUMBER_WIDTH}
             onTapDay={tapDay}
             onDragStart={() => setDraggingDays(true)}
             onDragDays={pickDays}
@@ -430,6 +435,7 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
                 columnGap: spacing.md,
                 rowGap: spacing.xs,
                 marginTop: spacing.sm,
+                paddingHorizontal: spacing.sm,
               }}
             >
               {childrenWithYou.length > 0 ? (
@@ -541,7 +547,7 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
           horizontal
           showsHorizontalScrollIndicator={false}
           style={{ flexGrow: 0, marginBottom: spacing.md }}
-          contentContainerStyle={{ paddingHorizontal: spacing.xl, gap: spacing.sm }}
+          contentContainerStyle={{ paddingHorizontal: PAGE_EDGE, gap: spacing.sm }}
         >
           <Chip
             label={t("calendar.allChildren")}

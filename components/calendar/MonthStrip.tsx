@@ -35,7 +35,7 @@ const MAX_CUSTODY_LANES = 3;
 const ROW_HEIGHT = 48;
 /** Enough for the longest month, so a month is always seen whole. */
 const ROWS = 6;
-export const WEEK_NUMBER_WIDTH = 26;
+export const WEEK_NUMBER_WIDTH = 24;
 /** Closer than this the list rolls there; further away it is simply there. */
 const ROLL_WEEKS = 14;
 /** Months passed at speed are not worth loading. */
