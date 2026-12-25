@@ -26,6 +26,8 @@ export type AgendaEvent = {
   isRecurring: boolean;
   /** Days off, such as a school holiday. */
   isBreak?: boolean;
+  /** Nothing that repeats takes place on them. */
+  pausesActivities?: boolean;
   isPending: boolean;
   /** A co-parent declined it; it stays visible, marked (DOP-189). */
   isDeclined?: boolean;
@@ -122,6 +124,7 @@ export function DayAgenda({
       event.isPending && t("calendar.notApproved"),
       event.daysLabel,
       event.isRecurring && t("calendar.repeats"),
+      event.pausesActivities && t("calendar.activitiesPaused"),
       event.source.phone_event_id && t("phoneCalendar.title"),
       event.location?.trim(),
     ].filter(Boolean);

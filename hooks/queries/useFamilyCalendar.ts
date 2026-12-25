@@ -176,7 +176,7 @@ export const familyCalendarQuery = (
       if (recurringRes.error) throw recurringRes.error
 
       const exceptions = await fetchOccurrenceExceptions(
-        (recurringRes.data ?? []).map((activity) => activity.id),
+        recurringRes.data ?? [],
         formatLocalDateKey(firstDay),
         formatLocalDateKey(lastDay),
       )

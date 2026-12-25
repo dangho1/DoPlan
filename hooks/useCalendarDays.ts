@@ -11,7 +11,7 @@ import {
   NO_ONE_ID,
   OTHER_PREFIX,
 } from "@/lib/calendar/custodyDay";
-import { isBreak } from "@/lib/calendar/breaks";
+import { isBreak, pausesActivities } from "@/lib/calendar/breaks";
 import { eventsTogether } from "@/lib/calendar/eventsTogether";
 import { getEventOnDay, getEventRange } from "@/lib/calendar/eventDays";
 import { indexOccurrenceExceptions, resolveOccurrence } from "@/lib/calendar/exceptions";
@@ -117,6 +117,8 @@ export function useCalendarDays(
         location: event.location,
         isRecurring: false,
         isBreak: isBreak(event),
+        // Not until the other guardian has said yes.
+        pausesActivities: pausesActivities(event) && event.approval_status === "approved",
         isPending: event.approval_status === "pending",
         isDeclined: event.approval_status === "declined",
         isWaiting: event.waiting,

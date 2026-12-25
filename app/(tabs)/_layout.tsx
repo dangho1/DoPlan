@@ -5,6 +5,7 @@ import { usePhoneCalendarRefresh } from "@/hooks/queries/usePhoneCalendar";
 import { useConversations } from "@/hooks/queries/useConversations";
 import { useOutboxSync } from "@/hooks/queries/useOutbox";
 import { usePrepareOffline } from "@/hooks/usePrepareOffline";
+import { useActivityReminders } from "@/hooks/useActivityReminders";
 import { useCalendarRealtime } from "@/hooks/useCalendarRealtime";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { usePackingReminders } from "@/hooks/usePackingReminders";
@@ -47,6 +48,7 @@ export default function TabLayout() {
   usePrepareOffline(user?.id);
   useTodoReminders(user?.id);
   usePackingReminders(user?.id);
+  useActivityReminders(user?.id);
   useSwishQuestion(user?.id);
   const { data: children = [] } = useChildren(user?.id);
   const { data: conversations = [] } = useConversations(user?.id);
