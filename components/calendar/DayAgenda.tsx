@@ -79,9 +79,10 @@ interface DayAgendaProps {
   changeHandoverFor: (childIds: string[]) => (() => void) | undefined;
   /** Holiday and birthdays. */
   notes: string[];
-  onOpenDay: () => void;
-  onOpenEvent: (event: AgendaEvent) => void;
-  onAdd: () => void;
+  /** These are left out where the day is only to be read. */
+  onOpenDay?: () => void;
+  onOpenEvent?: (event: AgendaEvent) => void;
+  onAdd?: () => void;
   /** What has to be done by this day. */
   todos?: React.ReactNode;
 }
@@ -132,8 +133,9 @@ export function DayAgenda({
     return (
       <Pressable
         key={event.id}
-        accessibilityRole="button"
-        onPress={() => onOpenEvent(event)}
+        accessibilityRole={onOpenEvent ? "button" : undefined}
+        disabled={!onOpenEvent}
+        onPress={() => onOpenEvent?.(event)}
         style={({ pressed }) => ({
           flexDirection: "row",
           alignItems: "center",
@@ -284,8 +286,12 @@ export function DayAgenda({
     <View style={{ gap: spacing.sm, paddingVertical: spacing.md }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
         <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`${date.toLocaleDateString(locale, { dateStyle: "full" })}. ${t("calendar.openDay")}`}
+          accessibilityRole={onOpenDay ? "button" : undefined}
+          accessibilityLabel={[
+            date.toLocaleDateString(locale, { dateStyle: "full" }),
+            onOpenDay && t("calendar.openDay"),
+          ].filter(Boolean).join(". ")}
+          disabled={!onOpenDay}
           onPress={onOpenDay}
           hitSlop={6}
           style={({ pressed }) => ({
@@ -353,8 +359,11 @@ export function DayAgenda({
 
           {events.length === 0 && !todos ? (
             <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`${t("home.nothingPlanned")}. ${t("calendar.addOrChange")}`}
+              accessibilityRole={onAdd ? "button" : undefined}
+              accessibilityLabel={[t("home.nothingPlanned"), onAdd && t("calendar.addOrChange")]
+                .filter(Boolean)
+                .join(". ")}
+              disabled={!onAdd}
               onPress={onAdd}
               style={({ pressed }) => ({
                 minHeight: 32,

@@ -1,3 +1,4 @@
+import { CalendarSheet } from "@/components/calendar/CalendarSheet";
 import { describeRequestDays } from "@/components/calendar/requestText";
 import { AppText, Button } from "@/components/ui";
 import {
@@ -12,8 +13,8 @@ import { getCareSpan, getCareView, type CareRequest } from "@/lib/careRequests";
 import { useLanguage } from "@/lib/i18n";
 import { isOffline } from "@/lib/network";
 import { Ionicons } from "@expo/vector-icons";
-import React from "react";
-import { Alert, View } from "react-native";
+import React, { useState } from "react";
+import { Alert, Pressable, View } from "react-native";
 
 const PROBLEMS: Partial<Record<CareResult, "care.taken" | "care.alreadyAsked" | "care.gone">> = {
   taken: "care.taken",
@@ -41,7 +42,9 @@ export function CareRequestCard({
   const kidOf = useKidChildIds();
   const mine = care.requested_by === userId;
   const others = memberIds.filter((id) => id !== care.requested_by);
-  const { days, times } = describeRequestDays(getCareSpan(care.days));
+  const span = getCareSpan(care.days);
+  const { days, times } = describeRequestDays(span);
+  const [calendarOpen, setCalendarOpen] = useState(false);
   const view = getCareView(care, {
     userId,
     memberIds,
@@ -105,6 +108,31 @@ export function CareRequestCard({
           </AppText>
         ) : null}
       </View>
+      {view.state === "open" || view.state === "accepted" ? (
+        <Pressable
+          accessibilityRole="button"
+          hitSlop={8}
+          onPress={() => setCalendarOpen(true)}
+          style={({ pressed }) => ({
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 4,
+            opacity: pressed ? 0.6 : 1,
+          })}
+        >
+          <Ionicons name="calendar-outline" size={16} color={colors.primary} />
+          <AppText variant="footnote" weight="600" tone="primary">
+            {t("care.seeCalendar")}
+          </AppText>
+        </Pressable>
+      ) : null}
+      <CalendarSheet
+        visible={calendarOpen}
+        onClose={() => setCalendarOpen(false)}
+        title={t("tab.calendar")}
+        subtitle={`${care.child_names} · ${[days, times].filter(Boolean).join(" · ")}`}
+        range={span.range}
+      />
       {canAnswer && !saidNo ? null : (
         <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
           <Ionicons

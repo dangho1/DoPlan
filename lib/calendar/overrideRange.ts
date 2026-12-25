@@ -23,16 +23,6 @@ export const isInRange = (range: OverrideRange, date: string) => {
   return day >= range.from && day <= range.to;
 };
 
-/** The day of the month under a finger on a Monday-first month grid, kept inside the month. */
-export function dayAtPoint(
-  point: { x: number; y: number },
-  grid: { width: number; rowHeight: number; leading: number; dayCount: number },
-): number {
-  const column = Math.min(6, Math.max(0, Math.floor((point.x / grid.width) * 7)));
-  const row = Math.max(0, Math.floor(point.y / grid.rowHeight));
-  return Math.min(grid.dayCount, Math.max(1, row * 7 + column - grid.leading + 1));
-}
-
 /** Every day of the range; long ones are cut at a year. */
 export function getRangeDates(range: OverrideRange): Date[] {
   const from = parseLocalDateInput(range.from);

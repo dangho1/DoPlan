@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
   countRangeDays,
-  dayAtPoint,
   getRangeDates,
   isInRange,
   rangeBetween,
@@ -36,17 +35,6 @@ describe("temporary change over several days", () => {
   test("two days make a range in either order", () => {
     assert.deepEqual(rangeBetween("2026-12-28", "2027-01-03"), range);
     assert.deepEqual(rangeBetween("2027-01-03", "2026-12-28"), range);
-  });
-
-  test("finds the day under the finger, also outside the month", () => {
-    // December 2026 starts on a Tuesday.
-    const grid = { width: 700, rowHeight: 48, leading: 1, dayCount: 31 };
-    assert.equal(dayAtPoint({ x: 150, y: 10 }, grid), 1);
-    assert.equal(dayAtPoint({ x: 650, y: 60 }, grid), 13);
-    assert.equal(dayAtPoint({ x: 10, y: 10 }, grid), 1);
-    assert.equal(dayAtPoint({ x: 690, y: 230 }, grid), 31);
-    assert.equal(dayAtPoint({ x: -20, y: -20 }, grid), 1);
-    assert.equal(dayAtPoint({ x: 900, y: 900 }, grid), 31);
   });
 
   test("finds what is already waiting inside the range", () => {

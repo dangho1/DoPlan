@@ -69,7 +69,6 @@ import {
   AppText,
   Button,
   Chip,
-  DateRangeField,
   Field,
   formatDateRange,
   IconButton,
@@ -81,6 +80,7 @@ import {
   ToastHost,
 } from "@/components/ui";
 import { spacing } from "@/constants/theme";
+import { DateRangeField } from "@/components/calendar/DateRangeField";
 import { ScheduleComparison } from "@/components/calendar/ScheduleComparison";
 import { WhoToChange } from "@/components/calendar/EventPeople";
 import { useFamilyDays } from "@/hooks/useFamilyDays";

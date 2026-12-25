@@ -4,7 +4,7 @@ export { Button } from "./Button";
 export { Card } from "./Card";
 export { ChoiceRow } from "./ChoiceRow";
 export { DateField, formatDateInput, formatDateLong, parseDateInput } from "./DateField";
-export { DateRangeField, formatDateRange } from "./DateRangeField";
+export { formatDateRange } from "./formatDateRange";
 export { EmptyState } from "./EmptyState";
 export { ErrorState } from "./ErrorState";
 export { Field } from "./Field";
