@@ -6,7 +6,7 @@ import {
 import { useFamilyCalendar } from "@/hooks/queries/useFamilyCalendar";
 import { useTheme } from "@/hooks/useTheme";
 import { NO_ONE_ID, OTHER_PREFIX } from "@/lib/calendar/custodyDay";
-import { getCustodyShares, getDayOwners, type ScheduleRow } from "@/lib/calendar/custodyMonth";
+import { getCustodyShares, getDayParts, type ScheduleRow } from "@/lib/calendar/custodyMonth";
 import { readableOn } from "@/lib/calendar/guardianColors";
 import type { CustodyOverride } from "@/lib/calendar/types";
 import { formatLocalDateKey, getDaysInMonth, parseLocalDateInput } from "@/lib/calendar/utils";
@@ -57,7 +57,7 @@ export function CustodyMonth({
   const weeks = useMemo(() => {
     const days = getDaysInMonth(month).map(({ date, isCurrentMonth }) =>
       isCurrentMonth
-        ? { date, owners: getDayOwners(childId, date, schedules, overrides) }
+        ? { date, parts: getDayParts(childId, date, schedules, overrides) }
         : null,
     );
     return Array.from({ length: 6 }, (_, week) => days.slice(week * 7, week * 7 + 7)).filter(
@@ -88,7 +88,7 @@ export function CustodyMonth({
   const shown = [
     ...new Set([
       ...guardians.map(({ id }) => id).filter((id) => percentOf(id)),
-      ...weeks.flat().flatMap((day) => day?.owners ?? []),
+      ...weeks.flat().flatMap((day) => day?.parts.flat() ?? []),
     ]),
   ];
   const today = formatLocalDateKey(new Date());
@@ -134,7 +134,8 @@ export function CustodyMonth({
           <View key={index} style={{ flexDirection: "row", gap: 4 }}>
             {week.map((day, column) => {
               if (!day) return <View key={column} style={{ flex: 1 }} />;
-              const people = day.owners.map(personFor);
+              const parts = day.parts.map((ids) => ids.map(personFor));
+              const people = parts.flat();
               const key = formatLocalDateKey(day.date);
               return (
                 <Pressable
@@ -144,7 +145,10 @@ export function CustodyMonth({
                     weekday: "long",
                     day: "numeric",
                     month: "long",
-                  })}: ${people.map(({ name }) => name).join(", ") || t("custody.noOneScheduled")}`}
+                  })}: ${
+                    parts.map((part) => part.map(({ name }) => name).join(", ")).join(" → ") ||
+                    t("custody.noOneScheduled")
+                  }`}
                   accessibilityHint={t("custody.tapDayToChange")}
                   onPress={() =>
                     onPressDay(
@@ -165,7 +169,7 @@ export function CustodyMonth({
                     opacity: pressed ? 0.7 : 1,
                   })}
                 >
-                  {/* Two halves when the child changes hands that day. */}
+                  {/* Side by side when the child changes hands, on top of each other when shared. */}
                   <View
                     style={{
                       position: "absolute",
@@ -176,8 +180,12 @@ export function CustodyMonth({
                       flexDirection: "row",
                     }}
                   >
-                    {people.map(({ color }, part) => (
-                      <View key={part} style={{ flex: 1, backgroundColor: color }} />
+                    {parts.map((part, column) => (
+                      <View key={column} style={{ flex: 1 }}>
+                        {part.map(({ color }, row) => (
+                          <View key={row} style={{ flex: 1, backgroundColor: color }} />
+                        ))}
+                      </View>
                     ))}
                   </View>
                   <View
@@ -225,7 +233,12 @@ export function CustodyMonth({
         ))}
       </View>
       <AppText variant="caption" tone="secondary" align="center">
-        {t("custody.tapDayToChange")}
+        {[
+          weeks.flat().some((day) => day && day.parts.length > 1) && t("custody.handoverColors"),
+          t("custody.tapDayToChange"),
+        ]
+          .filter(Boolean)
+          .join("\n")}
       </AppText>
 
       {shown.length > 0 ? (

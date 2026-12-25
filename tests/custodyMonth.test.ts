@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { draftRows, getCustodyShares, getDayOwners } from "../lib/calendar/custodyMonth";
+import { draftRows, getCustodyShares, getDayParts } from "../lib/calendar/custodyMonth";
 import { rollingToDrafts, withHandover, type CustodyDrafts } from "../lib/calendar/custodyPlan";
 import { everyOtherWeek, type RollingPlan } from "../lib/calendar/custodyRolling";
 import { readableOn, withDistinctColors } from "../lib/calendar/guardianColors";
@@ -56,14 +56,28 @@ describe("who has the child a day", () => {
   const drafts = { mum: days([0, 1]), dad: days([2, 3, 4, 5, 6]) };
   const wednesday = new Date(2026, 11, 30);
 
-  test("one person, or both when the child changes hands", () => {
-    assert.deepEqual(getDayOwners("kid", wednesday, draftRows(drafts, "kid"), []), ["dad"]);
-    const agreed = draftRows(
-      withHandover(drafts, { kind: "schoolEnd", time: "15:00", note: "" }),
-      "kid",
-    );
-    assert.deepEqual(getDayOwners("kid", wednesday, agreed, []), ["mum", "dad"]);
-    assert.deepEqual(getDayOwners("kid", new Date(2026, 11, 31), agreed, []), ["dad"]);
+  const parts = (date: Date, from: CustodyDrafts) =>
+    getDayParts("kid", date, draftRows(from, "kid"), []);
+
+  test("both on the day the child changes hands, also without an agreed time", () => {
+    assert.deepEqual(parts(wednesday, drafts), [["mum"], ["dad"]]);
+    assert.deepEqual(parts(new Date(2026, 11, 31), drafts), [["dad"]]);
+    for (const kind of ["schoolEnd", "custom"] as const) {
+      const agreed = withHandover(drafts, { kind, time: "15:00", note: "" });
+      assert.deepEqual(parts(wednesday, agreed), [["mum"], ["dad"]]);
+      assert.deepEqual(parts(new Date(2026, 11, 31), agreed), [["dad"]]);
+    }
+  });
+
+  test("having the child together is no handover", () => {
+    const shared = { mum: days(ALL), dad: days([2, 3]) };
+    assert.deepEqual(parts(new Date(2026, 11, 31), shared), [["dad", "mum"]]);
+    // Dad's days are over, but mum had the child all along.
+    assert.deepEqual(parts(new Date(2027, 0, 1), shared), [["mum"]]);
+  });
+
+  test("nobody the day before", () => {
+    assert.deepEqual(parts(wednesday, { dad: days([2]) }), [["dad"]]);
   });
 
   test("a change for one day wins, and only for that child", () => {
@@ -78,10 +92,10 @@ describe("who has the child a day", () => {
       note: null,
     };
     const rows = draftRows(drafts, "kid");
-    assert.deepEqual(getDayOwners("kid", wednesday, rows, [change]), ["mum"]);
+    assert.deepEqual(getDayParts("kid", wednesday, rows, [change]), [["mum"]]);
     assert.deepEqual(
-      getDayOwners("kid", wednesday, rows, [{ ...change, child_id: "other" }]),
-      ["dad"],
+      getDayParts("kid", wednesday, rows, [{ ...change, child_id: "other" }]),
+      [["mum"], ["dad"]],
     );
   });
 });

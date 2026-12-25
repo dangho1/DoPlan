@@ -1,4 +1,4 @@
-import { getCustodySlots, getHandoverRule, type CustodySlot } from "./custodyDay";
+import { getCustodySlots, type CustodySlot } from "./custodyDay";
 import type { CustodyDrafts } from "./custodyPlan";
 import type { CustodyOverride, DayTimeRanges, WeekPattern } from "./types";
 import { getShiftedDate, parseDayTimeRanges } from "./utils";
@@ -30,17 +30,31 @@ export const ownersOf = (slots: readonly CustodySlot[]) => [
   ...new Set(slots.flatMap(({ owners }) => owners)),
 ];
 
-/** Who has the child during a day, in order. Both of them when it changes hands. */
-export function getDayOwners(
+/**
+ * Who has the child during a day, one group after the other. More than one group
+ * means the child changes hands that day, whether or not a time is agreed. More
+ * than one person in a group means they have the child at the same time.
+ */
+export function getDayParts(
   childId: string,
   date: Date,
   schedules: readonly ScheduleRow[],
   overrides: readonly CustodyOverride[],
-): string[] {
-  const owners = ownersOf(getCustodySlots(childId, date, schedules, overrides));
-  if (!getHandoverRule(childId, date, schedules, overrides)) return owners;
-  const before = getCustodySlots(childId, getShiftedDate(date, "prev"), schedules, overrides);
-  return [...new Set([...(before[before.length - 1]?.owners ?? []), ...owners])];
+): string[][] {
+  const yesterday = getCustodySlots(childId, getShiftedDate(date, "prev"), schedules, overrides);
+  let before = yesterday[yesterday.length - 1]?.owners;
+  const parts: string[][] = [];
+  for (const { owners } of getCustodySlots(childId, date, schedules, overrides)) {
+    // One of two guardians dropping out is no handover.
+    if (before && owners.some((owner) => !before?.includes(owner))) {
+      if (parts.length === 0) parts.push(before);
+      parts.push(owners);
+    } else if (parts.length === 0) {
+      parts.push(owners);
+    }
+    before = owners;
+  }
+  return parts;
 }
 
 /**
