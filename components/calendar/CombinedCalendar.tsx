@@ -4,6 +4,7 @@ import {
   type AddFormKind,
   type ChildCalendarMode,
 } from "@/components/calendar/ChildCalendarSheets";
+import { CalendarTip } from "./CalendarTip";
 import { PickedDaysBar } from "@/components/calendar/PickedDaysBar";
 import { useOpenOutsideEvent } from "@/components/calendar/useDayActions";
 import { PackingSheet } from "@/components/calendar/PackingSheet";
@@ -479,6 +480,7 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
             </View>
           ) : null}
         </View>
+        <CalendarTip userId={user?.id} color={childColorMap[children[0]?.id]?.color} />
         {daysByMonth.map((days) => (
           <DaysOfMonth
             key={`${days[0].getFullYear()}-${days[0].getMonth()}`}
