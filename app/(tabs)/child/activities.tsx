@@ -38,6 +38,7 @@ import {
   EmptyState,
   ErrorState,
   Field,
+  RowGroup,
   IconButton, Chip, DateField,
   ScreenHeader,
   Sheet,
@@ -325,15 +326,32 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
     performSave();
   };
 
+  const decision = (activity: RecurringActivity) => (
+    <ActivityDecision
+      id={activity.id}
+      table="recurring_activities"
+      authorId={activity.user_id}
+      status={activity.approval_status}
+      decidedBy={activity.decided_by}
+      decidedAt={activity.decided_at}
+      currentUserId={userId}
+      canDecide={!isKid}
+    />
+  );
+
   const confirmDelete = (activity: RecurringActivity) => {
     const people = getPeople(activity);
+    const remove = (rowIds: string[]) => {
+      setOpen(false);
+      deleteActivity.mutate(rowIds);
+    };
     Alert.alert(t("activities.deleteTitle"), t("activities.deleteBody", { name: activity.activity_name }), [
       { text: t("common.cancel"), style: "cancel" },
       ...(people.length > 1
         ? [
             {
               text: t("activities.deleteForOne", { name: resolvedChildName }),
-              onPress: () => deleteActivity.mutate([activity.id]),
+              onPress: () => remove([activity.id]),
             },
           ]
         : []),
@@ -343,7 +361,7 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
             ? t("activities.deleteForAll", { names: people.map(({ name }) => name).join(", ") })
             : t("common.delete"),
         style: "destructive" as const,
-        onPress: () => deleteActivity.mutate(people.map(({ rowId }) => rowId)),
+        onPress: () => remove(people.map(({ rowId }) => rowId)),
       },
     ]);
   };
@@ -433,132 +451,78 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
               message={t("activities.noMatchesMessage")}
             />
           ) : (
-            visibleActivities.map((activity) => {
-              const color = activity.color ?? ACTIVITY_COLORS[0];
-              return (
-                <View
-                  key={activity.id}
-                  style={{
-                    backgroundColor: colors.surface,
-                    borderRadius: radius.lg,
-                    borderWidth: 1,
-                    borderColor: colors.line,
-                    padding: spacing.lg,
-                    marginBottom: spacing.md,
-                    opacity: activity.is_active ? 1 : 0.55,
-                  }}
-                >
-                  <View style={{ marginBottom: spacing.md }}>
-                    <ActivityDecision
-                      id={activity.id}
-                      table="recurring_activities"
-                      authorId={activity.user_id}
-                      status={activity.approval_status}
-                      decidedBy={activity.decided_by}
-                      decidedAt={activity.decided_at}
-                      currentUserId={userId}
-                      canDecide={!isKid}
-                    />
-                  </View>
-                  <View style={{ flexDirection: "row", alignItems: "flex-start", gap: spacing.md }}>
-                    <View
-                      style={{
-                        width: 10,
-                        height: 10,
-                        borderRadius: 5,
-                        backgroundColor: color,
-                        marginTop: 6,
-                      }}
-                    />
-                    <View style={{ flex: 1 }}>
-                      <AppText variant="subhead" numberOfLines={1}>
-                        {activity.activity_name}
-                      </AppText>
-                      <AppText variant="footnote" tone="secondary">
-                        {activity.activity_type ? `${activity.activity_type} · ` : ""}
-                        {activity.recurrence === "monthly"
-                          ? t("calendar.monthly") + " · " + activity.recurrence_start
-                          : daysLabel(activity.days_of_week) + (activity.recurrence === "biweekly" ? " · " + t("calendar.biweekly") : "")}
-                      </AppText>
-                    </View>
-                    {/* A child can take back what they suggested until it is approved. */}
-                    {!isKid ||
-                    (activity.user_id === userId && activity.approval_status !== "approved") ? (
-                      <>
-                        <IconButton
-                          icon={activity.is_active ? "pause-circle-outline" : "play-circle-outline"}
-                          label={activity.is_active ? t("activities.pause") : t("activities.resume")}
-                          onPress={() =>
-                            toggleActivity.mutate({
-                              activityId: activity.id,
-                              isActive: activity.is_active ?? true,
-                            })
-                          }
-                          size={20}
-                        />
-                        <IconButton
-                          icon="pencil"
-                          label={t("activities.edit", { name: activity.activity_name })}
-                          onPress={() => openEdit(activity)}
-                          size={18}
-                        />
-                        <IconButton
-                          icon="trash-outline"
-                          label={t("activities.delete", { name: activity.activity_name })}
-                          onPress={() => confirmDelete(activity)}
-                          size={18}
-                          tint={colors.danger}
-                        />
-                      </>
-                    ) : null}
-                  </View>
-
-                  <View
-                    style={{
-                      marginTop: spacing.md,
-                      paddingTop: spacing.md,
-                      borderTopWidth: 1,
-                      borderTopColor: colors.line,
-                      gap: 6,
-                    }}
-                  >
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
-                      <Ionicons name="time-outline" size={15} color={colors.inkTertiary} />
-                      <AppText variant="footnote">
-                        {formatTimeLabel(activity.start_time)} – {formatTimeLabel(activity.end_time)}
-                      </AppText>
-                    </View>
-                    {activity.location ? (
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
-                        <Ionicons name="location-outline" size={15} color={colors.inkTertiary} />
-                        <AppText variant="footnote" tone="secondary" numberOfLines={1}>
-                          {activity.location}
+            <RowGroup>
+              {visibleActivities.map((activity) => {
+                // A child can take back what they suggested until it is approved.
+                const mayEdit =
+                  !isKid ||
+                  (activity.user_id === userId && activity.approval_status !== "approved");
+                const needsAttention =
+                  activity.approval_status === "pending" || activity.approval_status === "declined";
+                return (
+                  <View key={activity.id} style={{ opacity: activity.is_active ? 1 : 0.55 }}>
+                    <Pressable
+                      accessibilityRole={mayEdit ? "button" : undefined}
+                      disabled={!mayEdit}
+                      onPress={() => openEdit(activity)}
+                      style={({ pressed }) => ({
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: spacing.md,
+                        minHeight: 56,
+                        padding: spacing.md,
+                        opacity: pressed ? 0.6 : 1,
+                      })}
+                    >
+                      <View
+                        style={{
+                          width: 10,
+                          height: 10,
+                          borderRadius: 5,
+                          backgroundColor: activity.color ?? ACTIVITY_COLORS[0],
+                        }}
+                      />
+                      <View style={{ flex: 1 }}>
+                        <AppText variant="callout" weight="600" numberOfLines={1}>
+                          {activity.activity_name}
                         </AppText>
+                        <AppText variant="footnote" tone="secondary">
+                          {[
+                            !activity.is_active && t("activities.paused"),
+                            activity.recurrence === "monthly"
+                              ? `${t("calendar.monthly")} ${activity.recurrence_start}`
+                              : daysLabel(activity.days_of_week),
+                            activity.recurrence === "biweekly" && t("calendar.biweekly"),
+                            `${formatTimeLabel(activity.start_time)}–${formatTimeLabel(activity.end_time)}`,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </AppText>
+                        {activity.activity_type || activity.location ? (
+                          <AppText variant="caption" tone="secondary" numberOfLines={1}>
+                            {[activity.activity_type, activity.location].filter(Boolean).join(" · ")}
+                          </AppText>
+                        ) : null}
+                        {activity.notes ? (
+                          <AppText variant="caption" tone="secondary" numberOfLines={2}>
+                            {activity.notes}
+                          </AppText>
+                        ) : null}
                       </View>
-                    ) : null}
-                    {activity.notes ? (
-                      <View style={{ flexDirection: "row", gap: spacing.sm }}>
-                        <Ionicons
-                          name="document-text-outline"
-                          size={15}
-                          color={colors.inkTertiary}
-                          style={{ marginTop: 2 }}
-                        />
-                        <AppText variant="footnote" tone="secondary" style={{ flex: 1 }}>
-                          {activity.notes}
-                        </AppText>
+                      {mayEdit ? (
+                        <Ionicons name="chevron-forward" size={18} color={colors.inkTertiary} />
+                      ) : null}
+                    </Pressable>
+                    {/* Once it is settled, who approved it is said where it is opened. */}
+                    {needsAttention || !mayEdit ? (
+                      <View style={{ paddingHorizontal: spacing.md, paddingBottom: spacing.md }}>
+                        {decision(activity)}
                       </View>
                     ) : null}
                   </View>
-
-                  {!activity.is_active ? (
-                    <AppText variant="caption" tone="muted" style={{ marginTop: spacing.sm }}>
-                      {t("activities.paused")}
-                    </AppText>
-                  ) : null}
-                </View>
-              );
-            })
+                );
+              })}
+            </RowGroup>
           )}
         </ScrollView>
       )}
@@ -808,6 +772,31 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
           <AppText variant="footnote" tone="danger" style={{ marginTop: spacing.md }}>
             {error}
           </AppText>
+        ) : null}
+        {editing ? (
+          <View style={{ gap: spacing.sm, marginTop: spacing.xl }}>
+            {editing.approval_status === "approved" || !editing.approval_status
+              ? decision(editing)
+              : null}
+            <Button
+              label={t(editing.is_active ? "activities.pause" : "activities.resume")}
+              icon={editing.is_active ? "pause-circle-outline" : "play-circle-outline"}
+              variant="secondary"
+              onPress={() => {
+                setOpen(false);
+                toggleActivity.mutate({
+                  activityId: editing.id,
+                  isActive: editing.is_active ?? true,
+                });
+              }}
+            />
+            <Button
+              label={t("common.delete")}
+              icon="trash-outline"
+              variant="ghost"
+              onPress={() => confirmDelete(editing)}
+            />
+          </View>
         ) : null}
       </Sheet>
     </View>
