@@ -41,6 +41,22 @@ export function useConversations(userId: string | undefined) {
           !!overviewById.get(conversation.id)?.last_message_time,
       )
 
+      // A last message without text is a picture or file, or was deleted.
+      const wordlessIds = (overview ?? [])
+        .filter((row) => row.last_message_id && !row.last_message?.trim())
+        .map((row) => row.last_message_id)
+      const deletedIds = new Set<string>()
+      if (wordlessIds.length > 0) {
+        const { data: wordless, error: wordlessError } = await supabase
+          .from('messages')
+          .select('*')
+          .in('id', wordlessIds)
+        if (wordlessError) throw wordlessError
+        for (const message of wordless ?? []) {
+          if (message.deleted_at) deletedIds.add(message.id)
+        }
+      }
+
       const otherParticipantIds = Array.from(
         new Set(
           visibleConversations.flatMap((conversation) =>
@@ -91,6 +107,7 @@ export function useConversations(userId: string | undefined) {
           created_at: conversation.created_at,
           last_message_id: summary?.last_message_id ?? null,
           last_message: summary?.last_message ?? null,
+          last_message_deleted: !!summary && deletedIds.has(summary.last_message_id),
           last_message_sender_id: summary?.last_message_sender_id ?? null,
           last_message_time: summary?.last_message_time ?? null,
           last_message_read: summary?.last_message_read ?? null,

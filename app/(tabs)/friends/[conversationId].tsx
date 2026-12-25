@@ -344,6 +344,7 @@ export default function ChatConversationScreen() {
     });
 
   const messagePreview = (message: Message) => {
+    if (message.deleted_at) return t("chat.deletedPreview");
     const content = message.content.trim();
     if (content) return content;
 
@@ -430,7 +431,7 @@ export default function ChatConversationScreen() {
         style: "destructive",
         onPress: () => {
           setActionMessage(null);
-          deleteMessage.mutate(message.id, {
+          deleteMessage.mutate(message, {
             onError: () => Alert.alert(t("chat.deleteFailed")),
           });
           if (replyingTo?.id === message.id) setReplyingTo(null);
@@ -1039,6 +1040,21 @@ export default function ChatConversationScreen() {
       ? myChildren.filter((child) => getPaymentChildren(payment).includes(child.id))
       : [];
     const waiting = waitingItem(item.id);
+    if (item.deleted_at) {
+      return (
+        <>
+          {renderDepartures(placedDepartures.before.get(item.id))}
+          <AppText
+            variant="caption"
+            tone="secondary"
+            align="center"
+            style={{ paddingVertical: spacing.sm, paddingHorizontal: spacing.lg }}
+          >
+            {`${mine ? t("chat.youDeleted") : t("chat.hasDeleted", { name: sender })} · ${sentAt}`}
+          </AppText>
+        </>
+      );
+    }
     const highlighted =
       highlightedId === item.id || (searchOpen && currentMatch?.id === item.id);
 

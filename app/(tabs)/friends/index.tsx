@@ -781,7 +781,13 @@ function ChatRow({
           name: departure.name ?? t("chat.unknown"),
         })
       : chat.last_message?.trim() ||
-        t(chat.last_message_id ? "chat.attachment" : "chat.noMessages");
+        t(
+          chat.last_message_deleted
+            ? "chat.deletedPreview"
+            : chat.last_message_id 
+              ? "chat.attachment"
+              : "chat.noMessages",
+        );
 
   return (
     <Pressable

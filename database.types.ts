@@ -1024,8 +1024,11 @@ export type Database = {
           content: string
           conversation_id: string | null
           created_at: string | null
+          deleted_at: string | null
           id: string
           payment_id: string | null
+          pinned_at: string | null
+          pinned_by: string | null
           reactions: NonNullable<Json>
           read: boolean | null
           receiver_id: string | null
@@ -1041,8 +1044,11 @@ export type Database = {
           content?: string
           conversation_id?: string | null
           created_at?: string | null
+          deleted_at?: string | null
           id?: string
           payment_id?: string | null
+          pinned_at?: string | null
+          pinned_by?: string | null
           reactions?: NonNullable<Json>
           read?: boolean | null
           receiver_id?: string | null
@@ -1057,8 +1063,11 @@ export type Database = {
           content?: string
           conversation_id?: string | null
           created_at?: string | null
+          deleted_at?: string | null
           id?: string
           payment_id?: string | null
+          pinned_at?: string | null
+          pinned_by?: string | null
           reactions?: NonNullable<Json>
           read?: boolean | null
           receiver_id?: string | null
@@ -2021,6 +2030,10 @@ export type Database = {
           p_is_admin: boolean
           p_user_id: string
         }
+        Returns: undefined
+      }
+      set_message_pinned: {
+        Args: { p_message_id: string; p_pinned: boolean }
         Returns: undefined
       }
       set_message_reaction: {
