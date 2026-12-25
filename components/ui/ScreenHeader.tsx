@@ -5,6 +5,7 @@ import { useNavigation } from "@react-navigation/native";
 import { useRouter } from "expo-router";
 import { useTheme } from "@/hooks/useTheme";
 import { OfflineBar } from "@/components/OfflineBar";
+import { CountBadge } from "@/components/CountBadge";
 import { NotificationBell } from "@/components/NotificationBell";
 import { AppText } from "./AppText";
 import { useLanguage } from "@/lib/i18n";
@@ -153,6 +154,8 @@ interface IconButtonProps {
   filled?: boolean;
   size?: number;
   disabled?: boolean;
+  /** How many wait for an answer; none shows nothing. */
+  badge?: number;
 }
 
 export function IconButton({
@@ -163,6 +166,7 @@ export function IconButton({
   filled = false,
   size = 20,
   disabled = false,
+  badge = 0,
 }: IconButtonProps) {
   const { colors } = useTheme();
   const color = tint ?? (filled ? colors.onPrimary : colors.ink);
@@ -185,6 +189,7 @@ export function IconButton({
       })}
     >
       <Ionicons name={icon} size={size} color={color} />
+      {badge > 0 ? <CountBadge count={badge} /> : null}
     </Pressable>
   );
 }
