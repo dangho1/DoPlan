@@ -33,8 +33,9 @@ import { useTypingIndicator } from "@/hooks/useTypingIndicator";
 import { GroupPaymentCard } from "@/components/payments/GroupPaymentCard";
 import { PaymentCard } from "@/components/payments/PaymentCard";
 import { PaymentRequestSheet } from "@/components/payments/PaymentRequestSheet";
+import { PaymentStatusSheet } from "@/components/payments/PaymentStatusSheet";
 import { useChildren } from "@/hooks/queries/useChildren";
-import { isNotInstalled, useMyPayments } from "@/hooks/queries/useExpenses";
+import { isNotInstalled, useMyPayments, type ExpenseSettlement } from "@/hooks/queries/useExpenses";
 import { DEFAULT_CURRENCY } from "@/lib/currency";
 import { getPaymentChildren } from "@/lib/settleUp";
 import { AttachmentPanel, type AttachmentChoice } from "@/components/chat/AttachmentPanel";
@@ -64,6 +65,7 @@ import {
   type PendingMedia,
 } from "@/lib/chat/pendingMedia";
 import * as DocumentPicker from "expo-document-picker";
+import { findPaymentProof } from "@/lib/paymentProof";
 import * as ImagePicker from "expo-image-picker";
 import * as MediaLibrary from "expo-media-library";
 import { ensurePhotoPermission } from "@/lib/photoPermission";
@@ -322,6 +324,20 @@ export default function ChatConversationScreen() {
   const { data: myPayments = [] } = useMyPayments(currentUserId);
   const { data: myChildren = [] } = useChildren(currentUserId);
   const [requestOpen, setRequestOpen] = useState(false);
+  /** The request whose payers are shown, by its message. */
+  const [shownRequest, setShownRequest] = useState<{ message: Message; open: boolean } | null>(null);
+  const paymentsIn = (message: Message) =>
+    message.payment_id
+      ? myPayments.filter((row) => (row.request_id ?? row.id) === message.payment_id)
+      : [];
+  const describePayment = (payment: ExpenseSettlement) => {
+    const about = myChildren.filter((child) => getPaymentChildren(payment).includes(child.id));
+    return {
+      currency: payment.currency ?? about[0]?.currency ?? DEFAULT_CURRENCY,
+      childName: about.map(({ name }) => name.trim()).join(", "),
+    };
+  };
+  const payerName = (id: string) => (memberNames.get(id) || t("chat.unknown")).trim();
   // What has taken the place of the keyboard.
   const [panel, setPanel] = useState<"more" | "emoji" | "photos" | null>(null);
 
@@ -1150,6 +1166,24 @@ export default function ChatConversationScreen() {
       </AppText>
     ));
 
+  const renderPayers = ({ message, open }: { message: Message; open: boolean }) => {
+    const payments = paymentsIn(message);
+    if (payments.length === 0) return null;
+    const { currency, childName } = describePayment(payments[0]);
+    return (
+      <PaymentStatusSheet
+        visible={open}
+        onClose={() => setShownRequest({ message, open: false })}
+        payments={payments}
+        userId={currentUserId}
+        currency={currency}
+        about={[payments[0].note, childName].filter(Boolean).join(" · ")}
+        nameOf={payerName}
+        proofOf={(id) => findPaymentProof(messages, message.id, id)}
+      />
+    );
+  };
+
   const renderMessage = ({ item }: { item: Message }) => {
     const mine = item.sender_id === currentUserId;
     const sender = senderLabel(item);
@@ -1164,13 +1198,9 @@ export default function ChatConversationScreen() {
     const reactionSummary = summarizeReactions(item.reactions);
     const isMatch = matchIds.has(item.id);
     // Others in a group only see the text.
-    const payments = item.payment_id
-      ? myPayments.filter((row) => (row.request_id ?? row.id) === item.payment_id)
-      : [];
+    const payments = paymentsIn(item);
     const payment = payments[0];
-    const paymentChildren = payment
-      ? myChildren.filter((child) => getPaymentChildren(payment).includes(child.id))
-      : [];
+    const asked = payment?.to_user_id === currentUserId;
     const waiting = waitingItem(item.id);
     if (item.deleted_at) {
       return (
@@ -1250,7 +1280,9 @@ export default function ChatConversationScreen() {
                 ? () => setSelectedMatchId(item.id)
                 : waiting && !waiting.sent
                   ? () => askAboutWaitingRow(item.id, messagePreview(item))
-                  : undefined
+                  : asked
+                    ? () => setShownRequest({ message: item, open: true })
+                    : undefined
             }
             style={{
               backgroundColor: mine && !payment ? bubbleColor : colors.surface,
@@ -1282,23 +1314,17 @@ export default function ChatConversationScreen() {
               <GroupPaymentCard
                 payments={payments}
                 userId={currentUserId}
-                currency={payment.currency ?? paymentChildren[0]?.currency ?? DEFAULT_CURRENCY}
-                childName={paymentChildren.map(({ name }) => name.trim()).join(", ")}
-                nameOf={(id) => (memberNames.get(id) || t("chat.unknown")).trim()}
+                {...describePayment(payment)}
+                nameOf={payerName}
+                onShowAll={() => setShownRequest({ message: item, open: true })}
               />
             ) : payment ? (
               <PaymentCard
                 payment={payment}
                 userId={currentUserId}
-                currency={payment.currency ?? paymentChildren[0]?.currency ?? DEFAULT_CURRENCY}
-                childName={paymentChildren.map(({ name }) => name.trim()).join(", ")}
-                otherName={(
-                  memberNames.get(
-                    payment.to_user_id === currentUserId
-                      ? payment.from_user_id
-                      : payment.to_user_id,
-                  ) || t("chat.unknown")
-                ).trim()}
+                {...describePayment(payment)}
+                otherName={payerName(asked ? payment.from_user_id : payment.to_user_id)}
+                hasProof={!!findPaymentProof(messages, item.id, payment.from_user_id)}
               />
             ) : item.content ? (
               <AppText
@@ -1866,6 +1892,8 @@ export default function ChatConversationScreen() {
           }
         />
       ) : null}
+
+      {shownRequest ? renderPayers(shownRequest) : null}
 
       <Sheet
         visible={Boolean(actionMessage)}

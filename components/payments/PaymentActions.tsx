@@ -81,7 +81,7 @@ export function PaymentActions({
     void payWithSwish(
       payment.from_user_id,
       { number: to, amount: payment.amount, message: payment.note || "DoPlan", name: otherName, sum },
-      { kind: "answer", paymentId: payment.id },
+      { kind: "answer", paymentId: payment.id, inChat: !!payment.conversation_id },
     );
   return (
     <View style={{ gap: spacing.sm }}>

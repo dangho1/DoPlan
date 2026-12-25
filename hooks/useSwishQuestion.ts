@@ -6,6 +6,7 @@ import {
 } from "@/hooks/queries/useExpenses";
 import { translate } from "@/lib/i18n";
 import { forgetStartedSwish, getStartedSwish } from "@/lib/payWithSwish";
+import { sendPaymentProof } from "@/lib/sendPaymentProof";
 import type { StartedSwish } from "@/lib/startedSwish";
 import { useEffect } from "react";
 import { Alert, AppState } from "react-native";
@@ -25,7 +26,7 @@ export function useSwishQuestion(userId: string | undefined) {
     /** One question at a time, and none while the answer is being saved. */
     let busy = false;
 
-    const save = async ({ name, at, paid }: StartedSwish) => {
+    const save = async ({ name, at, paid }: StartedSwish, withPicture = false) => {
       try {
         if (paid.kind === "answer") {
           await answer({ id: paid.paymentId, answer: "paid" });
@@ -37,6 +38,14 @@ export function useSwishQuestion(userId: string | undefined) {
       } catch {
         // Still kept, so it is asked again.
         Alert.alert(translate("expenses.recordFailed"), translate("common.tryAgain"));
+        return;
+      }
+      if (!withPicture || paid.kind !== "answer") return;
+      try {
+        if (await sendPaymentProof(userId, paid.paymentId)) showToast(translate("payments.proofSent"));
+      } catch {
+        // The payment is saved, and the request in the chat still offers it.
+        Alert.alert(translate("payments.proofFailed"), translate("common.tryAgain"));
       }
     };
 
@@ -55,12 +64,28 @@ export function useSwishQuestion(userId: string | undefined) {
         translate("expenses.swishDoneTitle"),
         translate("expenses.swishDoneBody", { amount: started.sum, name: started.name }),
         [
+          ...(started.paid.kind === "answer" && started.paid.inChat
+            ? [
+                {
+                  text: translate("expenses.swishPaidPicture"),
+                  onPress: () => void save(started, true).finally(done),
+                },
+                {
+                  text: translate("expenses.swishPaidOnly"),
+                  onPress: () => void save(started).finally(done),
+                },
+              ]
+            : [
+                {
+                  text: translate("expenses.swishPaid"),
+                  onPress: () => void save(started).finally(done),
+                },
+              ]),
           {
             text: translate("expenses.swishNotPaid"),
             style: "cancel",
             onPress: () => void forgetStartedSwish(userId).catch(() => undefined).finally(done),
           },
-          { text: translate("expenses.swishPaid"), onPress: () => void save(started).finally(done) },
         ],
       );
     };

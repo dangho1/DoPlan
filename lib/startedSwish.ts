@@ -2,7 +2,8 @@ import type { ChildPart } from "@/lib/settleUp";
 
 /** What to save once the payer says that the payment went through. */
 export type SwishPaid =
-  | { kind: "answer"; paymentId: string }
+  /** `inChat` when there is a request in a chat, to answer with a picture. */
+  | { kind: "answer"; paymentId: string; inChat?: boolean }
   | {
       kind: "record";
       fromUserId: string;
