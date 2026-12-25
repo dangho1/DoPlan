@@ -99,7 +99,12 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
   const insets = useSafeAreaInsets();
   const tabBarHeight = useBottomTabBarHeight();
 
-  const params = useLocalSearchParams<{ childName?: string; childId?: string }>();
+  const params = useLocalSearchParams<{
+    childName?: string;
+    childId?: string;
+    /** Opens the form for a new one; another value opens it again. */
+    add?: string;
+  }>();
   const resolvedChildName =
     childName ?? (typeof params.childName === "string" ? params.childName : "");
   const resolvedChildId = childId ?? (typeof params.childId === "string" ? params.childId : "");
@@ -238,6 +243,15 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
     setFormError(null);
     setSheetOpen(true);
   };
+
+  const openedFor = useRef<string | null>(null);
+  const readyToAdd = parents.length > 0 && !!userId && !checkingPro;
+  useEffect(() => {
+    if (!params.add || !readyToAdd || openedFor.current === params.add) return;
+    openedFor.current = params.add;
+    openAdd();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [params.add, readyToAdd]);
 
   /** Says who decides, and returns false, when it is someone else. */
   const ensureMine = (expense: Expense) => {

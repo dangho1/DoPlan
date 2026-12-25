@@ -2,6 +2,7 @@ export { AppText } from "./AppText";
 export { Avatar } from "./Avatar";
 export { Button } from "./Button";
 export { Card } from "./Card";
+export { ChoiceRow } from "./ChoiceRow";
 export { DateField, formatDateInput, formatDateLong, parseDateInput } from "./DateField";
 export { DateRangeField, formatDateRange } from "./DateRangeField";
 export { EmptyState } from "./EmptyState";

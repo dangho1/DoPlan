@@ -87,6 +87,16 @@ export function useDayActions(userId: string | undefined) {
       setDay({ date, visible: true });
     },
     openEvent,
+    /** Straight to one of the forms, for today until another day is picked in it. */
+    add: (form: AddFormKind) => {
+      setDay(null);
+      open({
+        date: new Date(),
+        mode: "add",
+        form,
+        child: children.length === 1 ? children[0] : null,
+      });
+    },
     sheets: (
       <>
         {day ? (

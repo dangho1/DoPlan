@@ -1,6 +1,7 @@
 import { EventPeople } from "@/components/calendar/EventPeople";
 import type { AgendaEvent, HandoverLine } from "@/components/calendar/DayAgenda";
 import { useDayActions } from "@/components/calendar/useDayActions";
+import { QuickActions } from "@/components/QuickActions";
 import { openTodos } from "@/components/TodoSwipe";
 import { TodoCard } from "@/components/todos/TodoCard";
 import { TodoRows } from "@/components/todos/TodoRows";
@@ -46,6 +47,7 @@ export function TodaySummary({ userId }: { userId: string | undefined }) {
 
   return (
     <>
+      {children ? <QuickActions userId={userId} onAdd={actions.add} /> : null}
       <DaySummary
         title={t("home.today")}
         date={days[0]}
