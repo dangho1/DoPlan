@@ -24,6 +24,8 @@ export type AgendaEvent = {
   daysLabel?: string;
   location?: string | null;
   isRecurring: boolean;
+  /** Days off, such as a school holiday. */
+  isBreak?: boolean;
   isPending: boolean;
   /** A co-parent declined it; it stays visible, marked (DOP-189). */
   isDeclined?: boolean;

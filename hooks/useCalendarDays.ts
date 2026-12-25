@@ -11,6 +11,7 @@ import {
   NO_ONE_ID,
   OTHER_PREFIX,
 } from "@/lib/calendar/custodyDay";
+import { isBreak } from "@/lib/calendar/breaks";
 import { eventsTogether } from "@/lib/calendar/eventsTogether";
 import { getEventOnDay, getEventRange } from "@/lib/calendar/eventDays";
 import { indexOccurrenceExceptions, resolveOccurrence } from "@/lib/calendar/exceptions";
@@ -115,6 +116,7 @@ export function useCalendarDays(
         daysLabel: range.from === range.to ? undefined : formatDateRange(range),
         location: event.location,
         isRecurring: false,
+        isBreak: isBreak(event),
         isPending: event.approval_status === "pending",
         isDeclined: event.approval_status === "declined",
         isWaiting: event.waiting,

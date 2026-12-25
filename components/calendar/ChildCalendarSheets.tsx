@@ -56,6 +56,7 @@ import {
 import { shownNames } from "@/lib/names";
 import { rpcUntyped, supabase } from "@/lib/supabase";
 import { eventLink } from "@/lib/appLinks";
+import { BREAK_TYPE, isBreak } from "@/lib/calendar/breaks";
 import { getHolidayForDate } from "@/lib/holidays";
 import { parseIcs } from "@/lib/icsImport";
 import * as DocumentPicker from "expo-document-picker";
@@ -176,8 +177,17 @@ type RecurringActivityException = {
 };
 
 /** What the add sheet shows for one of its forms. */
-export type AddFormKind = "event" | "responsibility" | "todo";
+export type AddFormKind = "event" | "responsibility" | "break" | "todo";
 type AddForm = Omit<React.ComponentProps<typeof Sheet>, "visible">;
+
+const BREAK_NAMES = [
+  "break.winter",
+  "break.easter",
+  "break.summer",
+  "break.autumn",
+  "break.christmas",
+  "break.off",
+] as const;
 
 /** How long the answer to a schedule proposal stays at the top of the schedule. */
 const PROPOSAL_ANSWER_DAYS = 14;
@@ -289,7 +299,7 @@ export function ChildCalendarSheets({
   const [loadedChildId, setLoadedChildId] = useState<string | null>(null);
   const overrideReady = !!target && loadedChildId === target.id;
   const [addEventModalVisible, setAddEventModalVisible] = useState(
-    mode === "add" && initialForm === "event",
+    mode === "add" && (initialForm === "event" || initialForm === "break"),
   );
   const [dayVisible, setDayVisible] = useState(mode === "day");
   const [editEventModalVisible, setEditEventModalVisible] = useState(false);
@@ -325,6 +335,8 @@ export function ChildCalendarSheets({
   const [endTime, setEndTime] = useState("10:00");
   const [showMore, setShowMore] = useState(false);
   const [suggestionUsed, setSuggestionUsed] = useState(false);
+  /** The event form adds days off: whole days, and nothing more to fill in than a name. */
+  const [addingBreak, setAddingBreak] = useState(mode === "add" && initialForm === "break");
   const [editMore, setEditMore] = useState(false);
   /** Rows of an event for several people that this change is not for. */
   const [leftOut, setLeftOut] = useState<string[]>([]);
@@ -481,7 +493,8 @@ export function ChildCalendarSheets({
   const formOpen = addEventModalVisible || overrideModalVisible || todoVisible;
   const switchAddForm = (to: AddFormKind) => {
     setOverrideFromAdd(true);
-    setAddEventModalVisible(to === "event");
+    setAddEventModalVisible(to === "event" || to === "break");
+    if (to === "event" || to === "break") setAddingBreak(to === "break");
     setOverrideModalVisible(to === "responsibility");
     setTodoVisible(to === "todo");
   };
@@ -489,6 +502,7 @@ export function ChildCalendarSheets({
   const renderAddChoice = (value: AddFormKind) => (
     <View style={{ marginBottom: spacing.lg }}>
       <Segmented
+        fitLabels
         options={[
           { value: "event", label: translate("calendar.event") },
           ...(isKid
@@ -499,6 +513,7 @@ export function ChildCalendarSheets({
                   label: translate("custody.changeResponsibility"),
                 },
               ]),
+          { value: "break", label: translate("calendar.break") },
           { value: "todo", label: translate("todo.title") },
         ]}
         value={value}
@@ -2482,6 +2497,7 @@ export function ChildCalendarSheets({
 
   const openAddForm = (date: Date) => {
     resetAddEventForm();
+    setAddingBreak(false);
     setCopying(false);
     setCopiedDays(null);
     const day = formatLocalDateInput(date);
@@ -2501,10 +2517,12 @@ export function ChildCalendarSheets({
       start: string;
       end: string;
       range: OverrideRange;
+      isBreak?: boolean;
     },
     series?: RecurringActivity,
   ) => {
     resetAddEventForm();
+    setAddingBreak(!!from.isBreak);
     setCopying(true);
     setNewEventName(from.name);
     setNewEventLocation(from.location ?? "");
@@ -2535,6 +2553,7 @@ export function ChildCalendarSheets({
       start: getTimeFromEventValue(event.start_time) ?? "09:00",
       end: getTimeFromEventValue(event.end_time) ?? "10:00",
       range: getEventRange(event),
+      isBreak: isBreak(event),
     });
 
   const copySeries = async (activityId: string, dateKey: string) => {
@@ -2703,12 +2722,15 @@ export function ChildCalendarSheets({
     }
     const firstDay = parseLocalDateInput(overrideRange.from);
     const lastDay = parseLocalDateInput(overrideRange.to);
-    if (!firstDay || !lastDay || !newEventName.trim()) {
+    const eventName = newEventName.trim() || (addingBreak ? translate("calendar.break") : "");
+    const allDay = addingBreak || newEventAllDay;
+    const repeat = addingBreak ? "none" : newEventRepeat;
+    if (!firstDay || !lastDay || !eventName) {
       Alert.alert(translate("common.error"), translate("calendar.enterName"));
       return;
     }
     const repeatDays = chosenRepeatDays;
-    if (newEventRepeat !== "none" && !repeatDays) {
+    if (repeat !== "none" && !repeatDays) {
       Alert.alert(translate("calendar.repeatRangeTitle"), translate("calendar.repeatRangeLimit"));
       return;
     }
@@ -2734,27 +2756,27 @@ export function ChildCalendarSheets({
         .map(Number);
       const [parsedEndHour, parsedEndMinute] = endTime.split(":").map(Number);
 
-      const startHour = newEventAllDay ? 0 : parsedStartHour;
-      const startMinute = newEventAllDay ? 0 : parsedStartMinute;
-      const endHour = newEventAllDay ? 23 : parsedEndHour;
-      const endMinute = newEventAllDay ? 59 : parsedEndMinute;
+      const startHour = allDay ? 0 : parsedStartHour;
+      const startMinute = allDay ? 0 : parsedStartMinute;
+      const endHour = allDay ? 23 : parsedEndHour;
+      const endMinute = allDay ? 59 : parsedEndMinute;
 
       // Several days that do not repeat are one long event, ending on the last.
-      const sameDay = newEventRepeat !== "none" || overrideRange.from === overrideRange.to;
-      if (!newEventAllDay && sameDay && endTime <= startTime) {
+      const sameDay = repeat !== "none" || overrideRange.from === overrideRange.to;
+      if (!allDay && sameDay && endTime <= startTime) {
         Alert.alert(translate("activities.endAfterStart"));
         return;
       }
 
       // Warn before double-booking the child (DOP-194).
-      if (!newEventAllDay && chosen.length > 0) {
+      if (!allDay && chosen.length > 0) {
         const candidate: ClashCandidate =
-          newEventRepeat !== "none"
+          repeat !== "none"
             ? {
                 kind: "series",
                 schedule: {
                   days_of_week: repeatDays ?? [],
-                  recurrence: newEventRepeat,
+                  recurrence: repeat,
                   recurrence_start: overrideRange.from,
                 },
                 startTime,
@@ -2789,8 +2811,8 @@ export function ChildCalendarSheets({
           user_id: userData.user.id,
           start_time: at(firstDay, startHour, startMinute),
           end_time: at(until, endHour, endMinute),
-          event_type: "scheduled",
-          activity_name: newEventName,
+          event_type: addingBreak ? BREAK_TYPE : "scheduled",
+          activity_name: eventName,
           location: newEventLocation.trim(),
           notes: newEventNotes.trim(),
         }));
@@ -2798,7 +2820,7 @@ export function ChildCalendarSheets({
           userData.user.id,
           "calendar_events",
           rows,
-          newEventName.trim(),
+          eventName,
         );
         if (result === "queued") queued = true;
 
@@ -2811,17 +2833,17 @@ export function ChildCalendarSheets({
               row.child_id === null
                 ? translate("custody.you")
                 : chosen.find((item) => item.id === row.child_id)?.name ?? "",
-            minutesBefore: newEventAlertMinutes,
+            minutesBefore: addingBreak ? null : newEventAlertMinutes,
           });
         }
       };
 
-      if (newEventRepeat !== "none") {
+      if (repeat !== "none") {
         const recurringStartTime = `${String(startHour).padStart(2, "0")}:${String(startMinute).padStart(2, "0")}:00`;
         const recurringEndTime = `${String(endHour).padStart(2, "0")}:${String(endMinute).padStart(2, "0")}:00`;
         const schedule = {
           days_of_week: repeatDays ?? [],
-          recurrence: newEventRepeat,
+          recurrence: repeat,
           recurrence_start: overrideRange.from,
         };
 
@@ -2843,7 +2865,7 @@ export function ChildCalendarSheets({
             userData.user.id,
             "recurring_activities",
             rows,
-            newEventName.trim(),
+            eventName,
           )) === "queued";
         // Your own events do not repeat: you get the first one.
         if (forMe) await saveEvents([null], firstDay);
@@ -2870,7 +2892,7 @@ export function ChildCalendarSheets({
 
       setAddEventModalVisible(false);
       resetAddEventForm();
-      showToast(translate(queued ? "offline.saved" : "calendar.eventAdded"));
+      showToast(translate(queued ? "offline.saved" : addingBreak ? "calendar.breakAdded" : "calendar.eventAdded"));
       refreshFamilyViews();
       // The day view loads its own child again when the form was for another.
       if (mode === "day" && resolvedChildId !== initialChild?.id) return;
@@ -3025,6 +3047,7 @@ export function ChildCalendarSheets({
     </Pressable>
   );
 
+  const editingBreak = !!selectedEvent && isBreak(selectedEvent);
   const getEditForm = (): AddForm => ({
     onClose: closeEditEvent,
     // For several, the names are the first thing in the form.
@@ -3096,7 +3119,7 @@ export function ChildCalendarSheets({
         />
       ) : null}
       <Field
-        label={translate("calendar.event")}
+        label={translate(editingBreak ? "calendar.breakName" : "calendar.event")}
         value={selectedEvent?.activity_name ?? ""}
         onChangeText={(text) =>
           setSelectedEvent((previous: CalendarEvent | null) =>
@@ -3127,6 +3150,7 @@ export function ChildCalendarSheets({
         multiline
         style={{ minHeight: 72, textAlignVertical: "top" }}
       />
+      {editingBreak ? null : (
       <View style={{ flexDirection: "row", gap: spacing.md }}>
         <View style={{ flex: 1 }}>
           <TimeField
@@ -3143,6 +3167,7 @@ export function ChildCalendarSheets({
           />
         </View>
       </View>
+      )}
 
       {renderMoreToggle(editMore, () => setEditMore((previous) => !previous))}
       {editMore ? (
@@ -3961,17 +3986,21 @@ export function ChildCalendarSheets({
         resetAddEventForm();
       },
       doneLabel: translate("common.done"),
-      title: translate(copying ? "calendar.copyEvent" : "calendar.newEvent"),
+      title: translate(
+        copying ? "calendar.copyEvent" : addingBreak ? "calendar.newBreak" : "calendar.newEvent",
+      ),
       subtitle: pickedDays,
       footer: (
         <Button
-          label={translate(copying ? "copy.save" : "calendar.add")}
+          label={translate(
+            copying ? "copy.save" : addingBreak ? "calendar.addBreak" : "calendar.add",
+          )}
           onPress={handleAddEvent}
         />
       ),
       children: (
         <>
-        {copying ? null : renderAddChoice("event")}
+        {copying ? null : renderAddChoice(addingBreak ? "break" : "event")}
         {renderChildChoice(offerPersonal)}
 
         <DateRangeField
@@ -3983,6 +4012,32 @@ export function ChildCalendarSheets({
           }}
         />
 
+        {addingBreak ? (
+          <>
+            <Field
+              label={translate("calendar.breakName")}
+              value={newEventName}
+              onChangeText={setNewEventName}
+              placeholder={translate("calendar.break")}
+              autoCapitalize="sentences"
+              containerStyle={{ marginBottom: spacing.sm }}
+            />
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
+              {BREAK_NAMES.map((key) => {
+                const name = translate(key);
+                return (
+                  <Chip
+                    key={key}
+                    label={name}
+                    selected={newEventName.trim() === name}
+                    onPress={() => setNewEventName(name)}
+                  />
+                );
+              })}
+            </View>
+          </>
+        ) : (
+          <>
         <Field
           label={translate("calendar.event")}
           value={newEventName}
@@ -4195,6 +4250,8 @@ export function ChildCalendarSheets({
             </ScrollView>
           </>
         ) : null}
+          </>
+        )}
 
         </>
       ),

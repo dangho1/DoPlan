@@ -6,6 +6,8 @@ export interface CalendarEvent {
   start_time: string;
   end_time: string;
   user_id?: string | null;
+  /** Days off have a kind of their own, see `breaks`. */
+  event_type?: string | null;
   approval_status?: string;
   /** Who approved or declined it, when someone has (DOP-189). */
   decided_by?: string | null;

@@ -9,6 +9,7 @@ import { isInRange, type OverrideRange } from "@/lib/calendar/overrideRange";
 import { PERSONAL_ID } from "@/lib/calendar/personal";
 import { formatLocalDateKey, getIsoWeekNumber } from "@/lib/calendar/utils";
 import { dayInStrip, dayInWeek, monthOfWeek, WEEK_COUNT, weekOf } from "@/lib/calendar/weekStrip";
+import { isDayOff } from "@/lib/calendar/breaks";
 import { getHolidayForDate } from "@/lib/holidays";
 import { useLanguage } from "@/lib/i18n";
 import { Ionicons } from "@expo/vector-icons";
@@ -316,9 +317,14 @@ const Week = memo(function Week({
       ({ spans }) =>
         spans.reduce((sum, slot) => sum + slot.end - slot.start, 0) >= MINUTES_PER_DAY,
     );
+    const events = days.getEventsForDate(day);
+    const dayOff = isDayOff(events);
     const dotChildIds = [
       ...new Set([
-        ...days.getEventsForDate(day).flatMap((event) => event.people.map((person) => person.childId)),
+        ...events
+          // The red number says that already.
+          .filter((event) => !event.isBreak)
+          .flatMap((event) => event.people.map((person) => person.childId)),
         ...days
           .getTodosDueOn(dateKey)
           .filter((todo) => todo.status !== "done")
@@ -342,6 +348,7 @@ const Week = memo(function Week({
           accessibilityLabel={[
             day.toLocaleDateString(locale, { dateStyle: "full" }),
             holiday,
+            dayOff ? t("calendar.break") : null,
             isHandover ? t("calendar.handover") : null,
             ...custodyText.custody.map((line) => line.text),
           ].filter(Boolean).join(", ")}
@@ -417,7 +424,7 @@ const Week = memo(function Week({
             style={{
               color: isSelected
                 ? colors.onPrimary
-                : day.getDay() === 0 || holiday
+                : day.getDay() === 0 || holiday || dayOff
                   ? colors.danger
                   : colors.ink,
             }}

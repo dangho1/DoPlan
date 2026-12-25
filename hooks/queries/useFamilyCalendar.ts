@@ -20,6 +20,8 @@ export type FamilyCalendarEvent = {
   child_id: string
   user_id: string | null
   approval_status: string
+  /** Days off have a kind of their own, see `lib/calendar/breaks`. */
+  event_type?: string | null
   activity_name: string
   start_time: string
   end_time: string
