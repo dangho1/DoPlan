@@ -1,5 +1,6 @@
 import { AppText } from "@/components/ui";
 import { PaymentActions } from "@/components/payments/PaymentActions";
+import { PaymentReceipt } from "@/components/payments/PaymentReceipt";
 import type { ExpenseSettlement } from "@/hooks/queries/useExpenses";
 import { useTheme } from "@/hooks/useTheme";
 import type { ThemeColors } from "@/constants/theme";
@@ -51,6 +52,7 @@ export function PaymentCard({
           </AppText>
         ) : null}
       </View>
+      <PaymentReceipt payment={payment} />
       <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
         <Ionicons name={icon} size={15} color={color} />
         <AppText variant="caption" style={{ color, flexShrink: 1 }}>

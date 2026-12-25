@@ -1,5 +1,6 @@
 import { AppText } from "@/components/ui";
 import { PaymentActions } from "@/components/payments/PaymentActions";
+import { PaymentReceipt } from "@/components/payments/PaymentReceipt";
 import { paymentStatusLook } from "@/components/payments/PaymentCard";
 import type { ExpenseSettlement } from "@/hooks/queries/useExpenses";
 import { useTheme } from "@/hooks/useTheme";
@@ -42,6 +43,7 @@ export function GroupPaymentCard({
         <AppText variant="title">{money(total)}</AppText>
         {about ? <AppText variant="footnote">{about}</AppText> : null}
       </View>
+      <PaymentReceipt payment={payments[0]} />
       {payments.map((payment) => {
         const status = getPaymentStatus(payment);
         const { icon, color } = paymentStatusLook(status, colors);

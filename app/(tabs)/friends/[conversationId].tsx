@@ -1861,6 +1861,9 @@ export default function ChatConversationScreen() {
             .filter((member) => member.user_id !== currentUserId)
             .map((member) => ({ userId: member.user_id, name: member.display_name.trim() }))}
           conversationId={conversationId}
+          onSendPhoto={(uri) =>
+            void uploadAndSendAttachment(uri, `photo-${Date.now()}.jpg`, "image/jpeg")
+          }
         />
       ) : null}
 

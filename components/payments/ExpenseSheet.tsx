@@ -13,8 +13,7 @@ import { useTheme } from "@/hooks/useTheme";
 import { formatLocalDateKey } from "@/lib/calendar/utils";
 import { commonCurrency, DEFAULT_CURRENCY } from "@/lib/currency";
 import { useLanguage } from "@/lib/i18n";
-import { ensurePhotoPermission } from "@/lib/photoPermission";
-import { openReceipt, uploadReceipt } from "@/lib/receipts";
+import { uploadReceipt } from "@/lib/receipts";
 import {
   canPay,
   getChildPayer,
@@ -28,10 +27,10 @@ import {
 } from "@/lib/settleUp";
 import type { Expense } from "@/lib/types";
 import { useQueries } from "@tanstack/react-query";
-import * as ImagePicker from "expo-image-picker";
 import React, { useState } from "react";
-import { Alert, Image, View } from "react-native";
+import { Alert, View } from "react-native";
 import { CostSplit } from "./CostSplit";
+import { ReceiptField, type Receipt } from "./ReceiptField";
 
 /**
  * A new cost for one or several children, or one that is there. Give it a new
@@ -52,7 +51,7 @@ export function ExpenseSheet({
   editing?: Expense | null;
 }) {
   const { t } = useLanguage();
-  const { radius, spacing } = useTheme();
+  const { spacing } = useTheme();
   const { data: allChildren = [] } = useChildren(userId);
   const kidOf = useKidChildIds();
   // A child's own account does not add costs.
@@ -65,8 +64,7 @@ export function ExpenseSheet({
   const [chosenPayer, setChosenPayer] = useState<string | null>(null);
   const [typedPayer, setTypedPayer] = useState(editing?.payer ?? "");
   const [chosenSplit, setChosenSplit] = useState<SplitChoice | null>(null);
-  /** Where it is saved, or a photo on the phone until then. */
-  const [receipt, setReceipt] = useState<{ path: string } | { uri: string } | null>(
+  const [receipt, setReceipt] = useState<Receipt | null>(
     editing?.receipt_url ? { path: editing.receipt_url } : null,
   );
   const [uploading, setUploading] = useState(false);
@@ -234,15 +232,6 @@ export function ExpenseSheet({
     ]);
   };
 
-  const pickReceipt = async () => {
-    if (!(await ensurePhotoPermission())) return;
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ["images"],
-      quality: 0.6,
-    });
-    if (!result.canceled && result.assets[0]) setReceipt({ uri: result.assets[0].uri });
-  };
-
   const saving = uploading || saveExpense.isPending;
 
   return (
@@ -382,43 +371,8 @@ export function ExpenseSheet({
         </AppText>
       ) : null}
 
-      <View
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          gap: spacing.sm,
-          marginTop: spacing.lg,
-        }}
-      >
-        <Button
-          label={t(receipt ? "expenses.replaceReceipt" : "expenses.attachReceipt")}
-          variant="secondary"
-          size="sm"
-          icon="camera-outline"
-          onPress={() => void pickReceipt()}
-        />
-        {receipt && "uri" in receipt ? (
-          <Image
-            source={{ uri: receipt.uri }}
-            style={{ width: 40, height: 40, borderRadius: radius.sm }}
-          />
-        ) : null}
-        {receipt && "path" in receipt ? (
-          <Button
-            label={t("expenses.view")}
-            variant="ghost"
-            size="sm"
-            onPress={() => void openReceipt(receipt.path)}
-          />
-        ) : null}
-        {receipt ? (
-          <Button
-            label={t("common.remove")}
-            variant="ghost"
-            size="sm"
-            onPress={() => setReceipt(null)}
-          />
-        ) : null}
+      <View style={{ marginTop: spacing.lg }}>
+        <ReceiptField value={receipt} onChange={setReceipt} />
       </View>
 
       {error ? (

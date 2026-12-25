@@ -20,11 +20,13 @@ import {
   type ChildPart,
   type RequestSplit,
 } from "@/lib/settleUp";
+import { uploadReceipt } from "@/lib/receipts";
 import { useSubscription } from "@/lib/subscription";
 import { swishNumber } from "@/lib/swish";
 import { useRouter } from "expo-router";
 import React, { useState } from "react";
 import { Alert, View } from "react-native";
+import { ReceiptField, type Receipt } from "./ReceiptField";
 
 type Person = { userId: string; name: string };
 
@@ -40,6 +42,7 @@ export function PaymentRequestSheet({
   people,
   conversationId,
   debtParts,
+  onSendPhoto,
 }: {
   visible: boolean;
   onClose: () => void;
@@ -49,6 +52,8 @@ export function PaymentRequestSheet({
   conversationId?: string;
   /** What they owe for each child, when that is what it is about. */
   debtParts?: ChildPart[];
+  /** Sends a receipt as a picture in the chat, when there is no expense to save it on. */
+  onSendPhoto?: (uri: string) => void;
 }) {
   const { t } = useLanguage();
   const { spacing } = useTheme();
@@ -68,6 +73,8 @@ export function PaymentRequestSheet({
   const [amount, setAmount] = useState<string | null>(null);
   const [split, setSplit] = useState<RequestSplit>("half");
   const [parts, setParts] = useState<Record<string, string>>({});
+  const [receipt, setReceipt] = useState<Receipt | null>(null);
+  const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const asked = people.filter((item) => personIds.includes(item.userId));
@@ -134,7 +141,7 @@ export function PaymentRequestSheet({
     setError(null);
   };
 
-  const send = () => {
+  const send = async () => {
     if (asked.length === 0) return setError(t("payments.needPerson"));
     if (!settling && !what.trim()) return setError(t("expenses.needDescription"));
     if (!total) return setError(t("expenses.needAmount"));
@@ -158,50 +165,71 @@ export function PaymentRequestSheet({
       return;
     }
     setError(null);
+    const photo = receipt && "uri" in receipt ? receipt.uri : null;
+    let receipts: string[] = [];
+    if (photo && splitting) {
+      try {
+        setUploading(true);
+        // Before anything is sent, so that it can be tried again.
+        receipts = await Promise.all(childIds.map((id) => uploadReceipt(id, photo)));
+      } catch {
+        Alert.alert(t("expenses.receiptFailed"), t("common.tryAgain"));
+        return;
+      } finally {
+        setUploading(false);
+      }
+    }
     const note = settling
       ? null
       : [what.trim(), isExpense ? null : childNames].filter(Boolean).join(" · ");
     request.mutate(
       {
-        p_from: ids[0],
-        ...(several ? { p_people: result.amounts } : {}),
-        p_amount: share,
-        p_currency: currency,
-        p_message: [
-          t("payments.message", {
-            name: asked.map(({ name }) => name).join(", "),
-            amount: money(share),
-          }),
-          note,
-          isExpense ? childNames : null,
-        ]
-          .filter(Boolean)
-          .join(" · "),
-        p_note: note ?? undefined,
-        p_children:
-          debtParts?.map((part) => part.childId) ?? (isExpense ? childIds : undefined),
-        ...(debtParts && debtParts.length > 1
-          ? { p_child_parts: toPartsColumn(scaleParts(debtParts, share)) }
-          : {}),
-        p_conversation: conversationId,
-        p_swish_number: number ?? undefined,
-        ...(splitting
-          ? {
-              p_expense_amount: total,
-              p_shared_with: result.mine ? [userId, ...ids] : ids,
-              p_share_weights:
-                split === "other" && (result.mine || several)
-                  ? { ...(result.mine ? { [userId]: result.mine } : {}), ...result.amounts }
-                  : undefined,
-              p_payer_name: profile?.display_name || t("child.guardian"),
-              p_date: formatLocalDateKey(new Date()),
-            }
-          : {}),
+        receipts,
+        args: {
+          p_from: ids[0],
+          ...(several ? { p_people: result.amounts } : {}),
+          p_amount: share,
+          p_currency: currency,
+          p_message: [
+            t("payments.message", {
+              name: asked.map(({ name }) => name).join(", "),
+              amount: money(share),
+            }),
+            note,
+            isExpense ? childNames : null,
+          ]
+            .filter(Boolean)
+            .join(" · "),
+          p_note: note ?? undefined,
+          p_children:
+            debtParts?.map((part) => part.childId) ?? (isExpense ? childIds : undefined),
+          ...(debtParts && debtParts.length > 1
+            ? { p_child_parts: toPartsColumn(scaleParts(debtParts, share)) }
+            : {}),
+          p_conversation: conversationId,
+          p_swish_number: number ?? undefined,
+          ...(splitting
+            ? {
+                p_expense_amount: total,
+                p_shared_with: result.mine ? [userId, ...ids] : ids,
+                p_share_weights:
+                  split === "other" && (result.mine || several)
+                    ? { ...(result.mine ? { [userId]: result.mine } : {}), ...result.amounts }
+                    : undefined,
+                p_payer_name: profile?.display_name || t("child.guardian"),
+                p_date: formatLocalDateKey(new Date()),
+              }
+            : {}),
+        },
       },
       {
-        onSuccess: () => {
+        onSuccess: (receiptsSaved) => {
           showToast(t("payments.requestSent", { name: askedName }));
           onClose();
+          if (photo && !splitting) onSendPhoto?.(photo);
+          if (!receiptsSaved) {
+            Alert.alert(t("expenses.receiptFailed"), t("payments.receiptLater"));
+          }
         },
         onError: (cause) =>
           isNotInstalled(cause)
@@ -231,8 +259,8 @@ export function PaymentRequestSheet({
               ? t("payments.askFor", { name: askedName, amount: money(share) })
               : t("payments.send")
           }
-          loading={request.isPending}
-          onPress={send}
+          loading={uploading || request.isPending}
+          onPress={() => void send()}
         />
       }
     >
@@ -400,6 +428,12 @@ export function PaymentRequestSheet({
           ) : null}
         </View>
       )}
+
+      {splitting || onSendPhoto ? (
+        <View style={{ marginBottom: spacing.lg }}>
+          <ReceiptField value={receipt} onChange={setReceipt} />
+        </View>
+      ) : null}
 
       {differ || (swish && currency !== "SEK") ? (
         <AppText

@@ -478,15 +478,67 @@ export function useRequestPayment() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: async (args: Database['public']['Functions']['request_payment']['Args']) => {
-      const { error } = await supabase.rpc('request_payment', args)
+    /** Resolves to whether the receipts were saved too. The request is sent either way. */
+    mutationFn: async ({
+      args,
+      receipts = [],
+    }: {
+      args: Database['public']['Functions']['request_payment']['Args']
+      /** Where the receipt is for each of `p_children`, when it is a new expense. */
+      receipts?: string[]
+    }) => {
+      const { data: id, error } = await supabase.rpc('request_payment', args)
       if (error) throw error
+      if (receipts.length === 0) return true
+
+      // One expense for each child, in the same order.
+      const { data: payment } = await supabase
+        .from('expense_settlements')
+        .select('expense_ids')
+        .eq('id', id)
+        .maybeSingle()
+      const expenseIds = payment?.expense_ids ?? []
+      const saved = await Promise.all(
+        expenseIds.map((expenseId, index) =>
+          supabase
+            .from('expenses')
+            .update({ receipt_url: receipts[index] })
+            .eq('id', expenseId),
+        ),
+      )
+      return saved.length === receipts.length && saved.every((result) => !result.error)
     },
     onSuccess: () => {
       for (const key of ['expenses', 'expenseSettlements', 'messages', 'conversations']) {
         void queryClient.invalidateQueries({ queryKey: [key] })
       }
     },
+  })
+}
+
+/** The receipt of what a payment is for. */
+export function usePaymentReceipt(payment: ExpenseSettlement) {
+  const ids = payment.expense_ids ?? []
+
+  return useQuery({
+    queryKey: ['expenses', 'receipt', ids],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('expenses')
+        .select('receipt_url')
+        .in('id', ids)
+        .not('receipt_url', 'is', null)
+        .limit(1)
+      if (error) throw error
+      return data[0]?.receipt_url ?? null
+    },
+    enabled: ids.length > 0,
+    staleTime: 2 * 60 * 1000,
+    // It is saved a moment after the request, which may already be on the screen.
+    refetchInterval: ({ state }) =>
+      state.data === null && Date.now() - new Date(payment.created_at).getTime() < 30 * 1000
+        ? 4000
+        : false,
   })
 }
 
