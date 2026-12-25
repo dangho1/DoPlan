@@ -8,6 +8,7 @@ import { usePrepareOffline } from "@/hooks/usePrepareOffline";
 import { useCalendarRealtime } from "@/hooks/useCalendarRealtime";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { usePackingReminders } from "@/hooks/usePackingReminders";
+import { useSwishQuestion } from "@/hooks/useSwishQuestion";
 import { useTodoReminders } from "@/hooks/useTodoReminders";
 import { useTheme } from "@/hooks/useTheme";
 import { useLanguage } from "@/lib/i18n";
@@ -24,6 +25,7 @@ export default function TabLayout() {
   usePrepareOffline(user?.id);
   useTodoReminders(user?.id);
   usePackingReminders(user?.id);
+  useSwishQuestion(user?.id);
   const { data: children = [] } = useChildren(user?.id);
   const { data: conversations = [] } = useConversations(user?.id);
   const unread = conversations.reduce((sum, chat) => sum + (chat.unread_count ?? 0), 0);

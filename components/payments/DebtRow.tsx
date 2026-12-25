@@ -107,8 +107,10 @@ export function DebtRow({
     );
   };
 
-  const openSwish = (number: string) =>
+  const openSwish = (number: string) => {
+    if (!userId) return;
     void payWithSwish(
+      userId,
       {
         number,
         amount: rest.amount,
@@ -116,8 +118,16 @@ export function DebtRow({
         name: restName,
         sum: money(rest.amount),
       },
-      record,
+      {
+        kind: "record",
+        fromUserId: rest.from.userId,
+        toUserId: rest.to.userId,
+        amount: rest.amount,
+        currency,
+        parts: rest.parts,
+      },
     );
+  };
 
   return (
     <View

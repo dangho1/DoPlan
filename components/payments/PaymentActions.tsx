@@ -79,8 +79,9 @@ export function PaymentActions({
   const sum = formatMoney(payment.amount, currency, getLocale());
   const openSwish = (to: string) =>
     void payWithSwish(
+      payment.from_user_id,
       { number: to, amount: payment.amount, message: payment.note || "DoPlan", name: otherName, sum },
-      () => answer("paid"),
+      { kind: "answer", paymentId: payment.id },
     );
   return (
     <View style={{ gap: spacing.sm }}>

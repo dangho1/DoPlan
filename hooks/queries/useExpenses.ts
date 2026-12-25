@@ -403,6 +403,23 @@ export function useRecordSettlement() {
   })
 }
 
+/** Whether the same payment has been recorded since then, by either of the two. */
+export async function isAlreadyRecorded(
+  payment: { fromUserId: string; toUserId: string; amount: number },
+  since: number,
+): Promise<boolean> {
+  const { data, error } = await supabase
+    .from('expense_settlements')
+    .select('id')
+    .eq('from_user_id', payment.fromUserId)
+    .eq('to_user_id', payment.toUserId)
+    .eq('amount', payment.amount)
+    .gte('created_at', new Date(since).toISOString())
+    .limit(1)
+  if (error) throw error
+  return data.length > 0
+}
+
 export const toPartsColumn = (parts: readonly ChildPart[]) =>
   Object.fromEntries(parts.map(({ childId, amount }) => [childId, amount]))
 
