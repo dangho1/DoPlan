@@ -42,6 +42,7 @@ import { ExpenseSheet } from "@/components/payments/ExpenseSheet";
 import { openReceipt } from "@/lib/receipts";
 import { isInHistory, PaymentHistory } from "@/components/payments/PaymentHistory";
 import { findPayerId, getParentName, getPayerName, getReasons, useChildBalances } from "@/hooks/useChildBalances";
+import { useFreshExpenses } from "@/hooks/useFreshExpenses";
 import type { Expense } from "@/lib/types";
 import { useSubscription } from "@/lib/subscription";
 import { ProUpsellCard } from "@/components/billing/ProUpsellCard";
@@ -108,6 +109,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
     debts,
     openExpenses,
   } = useChildBalances(resolvedChildId);
+  useFreshExpenses();
   const memberIds = parents.map((parent) => parent.user_id);
   const defaultSharers = getDefaultSharers(parents, formatDateInput(new Date()));
   const { data: child } = useChild(resolvedChildId);

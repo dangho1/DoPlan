@@ -16,6 +16,7 @@ import { useMyPayments, usePaymentNames, type ExpenseSettlement } from "@/hooks/
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { getPayerName } from "@/hooks/useChildBalances";
 import { useFamilyExpenses } from "@/hooks/useFamilyExpenses";
+import { useFreshExpenses } from "@/hooks/useFreshExpenses";
 import { usePullToRefresh } from "@/hooks/usePullToRefresh";
 import { useTheme } from "@/hooks/useTheme";
 import { DEFAULT_CURRENCY, formatMoney } from "@/lib/currency";
@@ -61,6 +62,7 @@ export default function FamilyExpensesScreen() {
   });
   // Also what is asked for in a chat without being about a child.
   const { data: myPayments = NO_PAYMENTS, refetch: refetchMine } = useMyPayments(userId);
+  useFreshExpenses();
   const pull = usePullToRefresh(refetching, () => Promise.all([refetch(), refetchMine()]));
   const [period, setPeriod] = useState<Period>("month");
 
