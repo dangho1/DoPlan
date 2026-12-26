@@ -70,7 +70,7 @@ export default function ChatMediaScreen() {
     [files, photos, tab],
   );
 
-  const contentWidth = Math.min(width, MAX_WIDTH) - spacing.xl * 2;
+  const contentWidth = Math.min(width, MAX_WIDTH) - spacing.page * 2;
   const tile = Math.floor((contentWidth - GAP * (COLUMNS - 1)) / COLUMNS);
 
   const describe = (item: ChatMedia) => {
@@ -107,7 +107,7 @@ export default function ChatMediaScreen() {
       />
       <View
         style={{
-          paddingHorizontal: spacing.xl,
+          paddingHorizontal: spacing.page,
           paddingBottom: spacing.md,
           maxWidth: MAX_WIDTH,
           width: "100%",
@@ -131,7 +131,7 @@ export default function ChatMediaScreen() {
       ) : (
         <ScrollView
           contentContainerStyle={{
-            paddingHorizontal: spacing.xl,
+            paddingHorizontal: spacing.page,
             paddingBottom: tabBarHeight + spacing.xl,
             maxWidth: MAX_WIDTH,
             width: "100%",
@@ -148,7 +148,7 @@ export default function ChatMediaScreen() {
           ) : null}
           {groups.map((group) => (
             <View key={group.key} style={{ marginBottom: spacing.xl }}>
-              <AppText variant="label" tone="secondary" style={{ marginBottom: spacing.sm }}>
+              <AppText variant="label" tone="secondary" style={{ paddingHorizontal: spacing.sm, marginBottom: spacing.sm }}>
                 {group.date.toLocaleDateString(getLocale(), { month: "long", year: "numeric" })}
               </AppText>
               {tab === "photos" ? (

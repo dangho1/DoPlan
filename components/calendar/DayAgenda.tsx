@@ -1,7 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import React from "react";
 import { Pressable, View } from "react-native";
-import { AppText } from "@/components/ui";
+import { AppText, RowGroup } from "@/components/ui";
 import { useTheme } from "@/hooks/useTheme";
 import type { EventPerson } from "@/lib/calendar/eventsTogether";
 import { isAllDay } from "@/lib/calendar/eventDays";
@@ -24,6 +24,10 @@ export type AgendaEvent = {
   daysLabel?: string;
   location?: string | null;
   isRecurring: boolean;
+  /** Days off, such as a school holiday. */
+  isBreak?: boolean;
+  /** Nothing that repeats takes place on them. */
+  pausesActivities?: boolean;
   isPending: boolean;
   /** A co-parent declined it; it stays visible, marked (DOP-189). */
   isDeclined?: boolean;
@@ -49,6 +53,8 @@ export type AgendaEvent = {
 export type CustodyLine = {
   key: string;
   text: string;
+  /** All of the day, without the word handover, which has its arrows. */
+  shortText: string;
   mine: boolean;
   /** A handover without a time, which `text` says. */
   changed: boolean;
@@ -73,9 +79,10 @@ interface DayAgendaProps {
   changeHandoverFor: (childIds: string[]) => (() => void) | undefined;
   /** Holiday and birthdays. */
   notes: string[];
-  onOpenDay: () => void;
-  onOpenEvent: (event: AgendaEvent) => void;
-  onAdd: () => void;
+  /** These are left out where the day is only to be read. */
+  onOpenDay?: () => void;
+  onOpenEvent?: (event: AgendaEvent) => void;
+  onAdd?: () => void;
   /** What has to be done by this day. */
   todos?: React.ReactNode;
 }
@@ -118,6 +125,7 @@ export function DayAgenda({
       event.isPending && t("calendar.notApproved"),
       event.daysLabel,
       event.isRecurring && t("calendar.repeats"),
+      event.pausesActivities && t("calendar.activitiesPaused"),
       event.source.phone_event_id && t("phoneCalendar.title"),
       event.location?.trim(),
     ].filter(Boolean);
@@ -125,8 +133,9 @@ export function DayAgenda({
     return (
       <Pressable
         key={event.id}
-        accessibilityRole="button"
-        onPress={() => onOpenEvent(event)}
+        accessibilityRole={onOpenEvent ? "button" : undefined}
+        disabled={!onOpenEvent}
+        onPress={() => onOpenEvent?.(event)}
         style={({ pressed }) => ({
           flexDirection: "row",
           alignItems: "center",
@@ -134,18 +143,10 @@ export function DayAgenda({
           minHeight: 48,
           paddingHorizontal: spacing.md,
           paddingVertical: spacing.sm,
-          borderRadius: radius.md,
-          borderWidth: 1,
-          borderStyle: event.isPending || event.isDeclined || event.isWaiting ? "dashed" : "solid",
-          borderColor: event.isDeclined
-            ? colors.danger
-            : event.isPending
-              ? colors.lineStrong
-              : colors.line,
           backgroundColor: event.isDeclined
             ? colors.dangerSoft
-            : event.isPending
-              ? "transparent"
+            : event.isPending || event.isWaiting
+              ? colors.canvas
               : colors.surface,
           opacity: pressed ? 0.7 : 1,
         })}
@@ -207,29 +208,35 @@ export function DayAgenda({
     key,
     timeLabel,
     text,
+    spoken = text,
     childIds,
-  }: Omit<HandoverLine, "timeLabel"> & { timeLabel?: string }) {
+  }: Omit<HandoverLine, "timeLabel"> & { timeLabel?: string; spoken?: string }) {
     const packing = packingFor(childIds);
     const change = changeHandoverFor(childIds);
     const inset = timeLabel ? spacing.md : spacing.sm;
     return (
       <View
         key={key}
-        style={{ borderRadius: radius.md, backgroundColor: colors.primarySoft, overflow: "hidden" }}
+        style={{ flexDirection: "row", alignItems: "center", backgroundColor: colors.primarySoft }}
       >
         <Pressable
           accessible
+          accessibilityLabel={[timeLabel, spoken, packing?.text && t("packing.bring", { items: packing.text })]
+            .filter(Boolean)
+            .join(". ")}
           accessibilityRole={change ? "button" : undefined}
           accessibilityHint={change ? t("custody.changeResponsibility") : undefined}
           disabled={!change}
           onPress={change}
           style={({ pressed }) => ({
+            flex: 1,
             flexDirection: "row",
             alignItems: "center",
             gap: spacing.sm,
-            minHeight: 40,
-            paddingHorizontal: inset,
-            paddingVertical: spacing.sm,
+            minHeight: 44,
+            paddingLeft: inset,
+            paddingRight: packing?.onPress ? 0 : inset,
+            paddingVertical: 6,
             opacity: pressed ? 0.6 : 1,
           })}
         >
@@ -239,35 +246,36 @@ export function DayAgenda({
             </AppText>
           ) : null}
           <Ionicons name="swap-horizontal" size={16} color={colors.primary} />
-          <AppText variant="footnote" weight="600" tone="primary" style={{ flex: 1 }}>
-            {text}
-          </AppText>
+          <View style={{ flex: 1 }}>
+            <AppText variant="footnote" weight="600" tone="primary">
+              {text}
+            </AppText>
+            {packing?.text ? (
+              <AppText variant="caption" tone="secondary" numberOfLines={2}>
+                {t("packing.bring", { items: packing.text })}
+              </AppText>
+            ) : null}
+          </View>
           {change ? <Ionicons name="create-outline" size={16} color={colors.primary} /> : null}
         </Pressable>
-        {packing ? (
+        {packing?.onPress ? (
           <Pressable
-            accessible
-            accessibilityRole={packing.onPress ? "button" : undefined}
-            disabled={!packing.onPress}
+            accessibilityRole="button"
+            accessibilityLabel={t(packing.text ? "packing.title" : "packing.add")}
             onPress={packing.onPress}
             style={({ pressed }) => ({
-              flexDirection: "row",
+              width: 44,
+              minHeight: 44,
               alignItems: "center",
-              gap: spacing.sm,
-              minHeight: 40,
-              paddingHorizontal: inset,
-              paddingVertical: spacing.sm,
-              borderTopWidth: 1,
-              borderTopColor: colors.line,
+              justifyContent: "center",
               opacity: pressed ? 0.6 : 1,
             })}
           >
-            {/* In line with the arrows above. */}
-            {timeLabel ? <View style={{ minWidth: 40 }} /> : null}
-            <Ionicons name="bag-handle-outline" size={16} color={colors.primary} />
-            <AppText variant="caption" tone="secondary" style={{ flex: 1 }}>
-              {packing.text ? t("packing.bring", { items: packing.text }) : t("packing.add")}
-            </AppText>
+            <Ionicons
+              name={packing.text ? "bag-handle" : "bag-handle-outline"}
+              size={18}
+              color={colors.primary}
+            />
           </Pressable>
         ) : null}
       </View>
@@ -278,8 +286,12 @@ export function DayAgenda({
     <View style={{ gap: spacing.sm, paddingVertical: spacing.md }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
         <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`${date.toLocaleDateString(locale, { dateStyle: "full" })}. ${t("calendar.openDay")}`}
+          accessibilityRole={onOpenDay ? "button" : undefined}
+          accessibilityLabel={[
+            date.toLocaleDateString(locale, { dateStyle: "full" }),
+            onOpenDay && t("calendar.openDay"),
+          ].filter(Boolean).join(". ")}
+          disabled={!onOpenDay}
           onPress={onOpenDay}
           hitSlop={6}
           style={({ pressed }) => ({
@@ -317,20 +329,25 @@ export function DayAgenda({
         <View style={{ flex: 1, gap: 2 }}>
           {custody.length > 0 ? (
             <View style={{ gap: 2 }}>
-              {custody.map((line) =>
-                line.changed ? (
-                  renderHandover(line)
-                ) : (
+              <RowGroup>
+                {custody
+                  .filter((line) => line.changed)
+                  .map((line) =>
+                    renderHandover({ ...line, text: line.shortText, spoken: line.text }),
+                  )}
+              </RowGroup>
+              {custody
+                .filter((line) => !line.changed)
+                .map((line) => (
                   <AppText
                     key={line.key}
                     variant="footnote"
                     weight="600"
                     tone={line.mine ? "primary" : "secondary"}
                   >
-                    {line.text}
+                    {line.shortText}
                   </AppText>
-                ),
-              )}
+                ))}
             </View>
           ) : null}
 
@@ -342,8 +359,11 @@ export function DayAgenda({
 
           {events.length === 0 && !todos ? (
             <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`${t("home.nothingPlanned")}. ${t("calendar.addOrChange")}`}
+              accessibilityRole={onAdd ? "button" : undefined}
+              accessibilityLabel={[t("home.nothingPlanned"), onAdd && t("calendar.addOrChange")]
+                .filter(Boolean)
+                .join(". ")}
+              disabled={!onAdd}
               onPress={onAdd}
               style={({ pressed }) => ({
                 minHeight: 32,
@@ -361,7 +381,7 @@ export function DayAgenda({
 
       {/* Below the date and not beside it, so they get the whole width. */}
       {todos}
-      {rows.map((row) => row.node)}
+      <RowGroup>{rows.map((row) => row.node)}</RowGroup>
     </View>
   );
 }

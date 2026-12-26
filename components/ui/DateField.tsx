@@ -144,9 +144,9 @@ export function DateField({
   };
 
   return (
-    <View style={{ marginBottom: spacing.lg }}>
+    <View style={{ marginBottom: spacing.sm }}>
       {label ? (
-        <AppText variant="label" tone="secondary" style={{ marginBottom: 6 }}>
+        <AppText variant="label" tone="secondary" style={{ marginBottom: 4 }}>
           {label}
         </AppText>
       ) : null}

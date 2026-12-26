@@ -18,7 +18,7 @@ import {
   type Todo,
 } from "@/lib/todos";
 import React, { useRef, useState } from "react";
-import { Alert, useWindowDimensions, View } from "react-native";
+import { Alert, View } from "react-native";
 
 type ChildOption = { id: string; name: string };
 
@@ -50,7 +50,6 @@ export function useTodoForm({
 }): { body: React.ReactNode; footer: React.ReactNode } {
   const { t } = useLanguage();
   const { spacing } = useTheme();
-  const { height: windowHeight } = useWindowDimensions();
   const { data: user } = useCurrentUser();
   const { unavailable } = useTodos(user?.id);
   const { add, change, move, remove } = useTodoActions(user?.id);
@@ -220,11 +219,10 @@ export function useTodoForm({
   return {
     footer: <Button label={t(todo ? "common.save" : "todo.add")} loading={busy} onPress={save} />,
     body: (
-      // Tall enough that the sheet stays put when a choice adds or removes rows.
-      <View style={{ minHeight: Math.min(windowHeight * 0.72, 640) }}>
+      <View>
         {options.length > 1 ? (
-          <View style={{ marginBottom: spacing.lg }}>
-            <AppText variant="label" tone="secondary" style={{ marginBottom: 6 }}>
+          <View style={{ marginBottom: spacing.sm }}>
+            <AppText variant="label" tone="secondary" style={{ marginBottom: 4 }}>
               {t("todo.forWhom")}
             </AppText>
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
@@ -262,8 +260,8 @@ export function useTodoForm({
         ) : null}
 
         {others.length > 0 ? (
-          <View style={{ marginBottom: spacing.lg }}>
-            <AppText variant="label" tone="secondary" style={{ marginBottom: 6 }}>
+          <View style={{ marginBottom: spacing.sm }}>
+            <AppText variant="label" tone="secondary" style={{ marginBottom: 4 }}>
               {t("todo.whoSees")}
             </AppText>
             <View
@@ -318,7 +316,7 @@ export function useTodoForm({
           minimumDate={todo ? undefined : new Date()}
         />
 
-        <AppText variant="footnote" tone="secondary" style={{ marginBottom: spacing.lg }}>
+        <AppText variant="footnote" tone="secondary" style={{ marginBottom: spacing.sm }}>
           {reminderDays.length > 0
             ? `${t("todo.reminders", { days: reminderDays.join(" · ") })}${onlyMine ? "" : `\n${t(someHidden ? "todo.whoIsRemindedSome" : "todo.whoIsReminded")}`}`
             : t("todo.noReminders")}

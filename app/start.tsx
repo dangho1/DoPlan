@@ -173,7 +173,7 @@ export default function StartScreen() {
           else setStep(0);
         }}
       />
-      <View style={{ flexDirection: "row", gap: spacing.xs, paddingHorizontal: spacing.xl }}>
+      <View style={{ flexDirection: "row", gap: spacing.xs, paddingHorizontal: spacing.lg }}>
         {Array.from({ length: STEPS }, (_, index) => (
           <View
             key={index}
@@ -193,7 +193,7 @@ export default function StartScreen() {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{
-          paddingHorizontal: spacing.xl,
+          paddingHorizontal: spacing.lg,
           paddingTop: spacing.xl,
           paddingBottom: spacing.xxl,
           maxWidth: 640,
@@ -393,7 +393,7 @@ export default function StartScreen() {
 
       <View
         style={{
-          paddingHorizontal: spacing.xl,
+          paddingHorizontal: spacing.lg,
           paddingTop: spacing.md,
           paddingBottom: Math.max(insets.bottom, spacing.md),
           borderTopWidth: 1,

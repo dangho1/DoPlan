@@ -1,6 +1,8 @@
 import { formatLocalDateKey } from "@/lib/calendar/utils";
 import {
   getOpenPayments,
+  getPaymentChildren,
+  getPaymentStatus,
   getRest,
   type Balance,
   type ChildPart,
@@ -41,7 +43,7 @@ export type SplitDebt = Debt & { parts: ChildPart[] };
 
 export type FamilyDebt<P extends Payment = Payment> = SplitDebt & {
   currency: string;
-  /** Asked for, or paid but not confirmed. */
+  /** Asked for, and not paid yet. */
   open: P[];
   /** What is left to pay or ask for when those are taken off. */
   rest: SplitDebt;
@@ -103,4 +105,115 @@ export function getFamilyDebts<P extends Payment>(
       rest: addUp(from, to, rest),
     }))
     .sort((a, b) => Number(isMine(b)) - Number(isMine(a)) || b.amount - a.amount);
+}
+
+/**
+ * A request that is not about a child is nowhere among the expenses, so it is a
+ * cost of its own. One that was taken back or refused is not.
+ */
+export const isOwnCost = (payment: Payment) =>
+  getPaymentChildren(payment).length === 0 &&
+  !["cancelled", "refused"].includes(getPaymentStatus(payment));
+
+/** A cost that a debt comes from, and the part of it that is owed. */
+export type DebtReason = {
+  id: string;
+  childId: string;
+  description: string;
+  date: string;
+  /** Below zero when it goes the other way and has been taken off. */
+  amount: number;
+};
+
+/** "Shoes, Football and 2 more", short enough for a message in Swish. */
+export function describeReasons(reasons: readonly { description: string }[]): string {
+  const all = [...new Set(reasons.map(({ description }) => description.trim()).filter(Boolean))];
+  let text = "";
+  for (const [index, name] of all.entries()) {
+    const next = text ? `${text}, ${name}` : name;
+    if (next.length > 44) {
+      return text ? `${text} +${all.length - index}` : next.slice(0, 44);
+    }
+    text = next;
+  }
+  return text;
+}
+
+/**
+ * What a debt is besides the costs it comes from. Below zero for what has been
+ * paid already, above when they owe it by way of someone else.
+ */
+export function getUnexplained(
+  debt: { amount: number },
+  reasons: readonly { amount: number }[],
+): number {
+  const left = Math.round((debt.amount - reasons.reduce((sum, r) => sum + r.amount, 0)) * 100);
+  // Shares of a cent that were rounded.
+  return Math.abs(left) <= 2 ? 0 : left / 100;
+}
+
+export const getPersonTotal = (
+  debt: { amount: number },
+  loose: readonly { amount: number }[],
+): number =>
+  loose.reduce((sum, { amount }) => sum + Math.round(amount * 100), Math.round(debt.amount * 100)) /
+  100;
+
+/** Everything between two people in one place: their debt, and requests that are not part of it. */
+export function groupByPerson<P extends Payment & { currency?: string | null }, D extends FamilyDebt<P>>(
+  debts: readonly D[],
+  requests: readonly P[],
+  currencyOf: (payment: P) => string,
+  userId: string | undefined,
+): (FamilyDebt<P> & { reasons: DebtReason[]; loose: P[] })[] {
+  type Row = FamilyDebt<P> & { reasons: DebtReason[]; loose: P[] };
+  const rows: Row[] = debts.map((debt) => ({
+    ...debt,
+    reasons: (debt as { reasons?: DebtReason[] }).reasons ?? [],
+    loose: [],
+  }));
+  for (const payment of requests) {
+    const currency = currencyOf(payment);
+    let row = rows.find(
+      (other) =>
+        other.currency === currency &&
+        other.from.userId === payment.from_user_id &&
+        other.to.userId === payment.to_user_id,
+    );
+    if (!row) {
+      const person = (id: string): Balance => ({ userId: id, name: "", amount: 0 });
+      const nothing = {
+        from: person(payment.from_user_id),
+        to: person(payment.to_user_id),
+        amount: 0,
+        parts: [],
+      };
+      row = { ...nothing, currency, open: [], rest: nothing, reasons: [], loose: [] };
+      rows.push(row);
+    }
+    row.loose.push(payment);
+  }
+  // What you are to pay comes first, then what you are to get.
+  const rank = ({ from, to }: Row) =>
+    from.userId === userId ? 0 : to.userId === userId ? 1 : 2;
+  return rows.sort(
+    (a, b) =>
+      rank(a) - rank(b) || getPersonTotal(b, b.loose) - getPersonTotal(a, a.loose),
+  );
+}
+
+/** Requests to pay that are not already shown with a debt. */
+export function getLooseRequests<P extends Payment>(
+  payments: readonly P[],
+  debts: readonly { open: readonly P[] }[],
+): P[] {
+  const shown = new Set(debts.flatMap(({ open }) => open.map(({ id }) => id)));
+  return payments.filter((payment) => {
+    const status = getPaymentStatus(payment);
+    return (
+      !shown.has(payment.id) &&
+      // For a child, money that never came is part of the debt again.
+      (status === "requested" || (status === "declined" && isOwnCost(payment)))
+    );
+  });
 }

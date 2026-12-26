@@ -19,6 +19,8 @@ interface FieldProps extends TextInputProps {
   error?: string | null;
   icon?: keyof typeof Ionicons.glyphMap;
   secure?: boolean;
+  /** A cross that empties the field, for searches. */
+  clearable?: boolean;
   containerStyle?: StyleProp<ViewStyle>;
 }
 
@@ -27,7 +29,7 @@ interface FieldProps extends TextInputProps {
  * in a system alert the person has to dismiss before fixing the value.
  */
 export const Field = forwardRef<TextInput, FieldProps>(function Field(
-  { label, hint, error, icon, secure = false, containerStyle, style, onFocus, onBlur, ...rest },
+  { label, hint, error, icon, secure = false, clearable = false, containerStyle, style, onFocus, onBlur, ...rest },
   ref,
 ) {
   const { colors, radius, spacing } = useTheme();
@@ -37,9 +39,9 @@ export const Field = forwardRef<TextInput, FieldProps>(function Field(
   const borderColor = error ? colors.danger : focused ? colors.primary : colors.line;
 
   return (
-    <View style={[{ marginBottom: spacing.lg }, containerStyle]}>
+    <View style={[{ marginBottom: spacing.sm }, containerStyle]}>
       {label ? (
-        <AppText variant="label" tone="secondary" style={{ marginBottom: 6 }}>
+        <AppText variant="label" tone="secondary" style={{ marginBottom: 4 }}>
           {label}
         </AppText>
       ) : null}
@@ -88,6 +90,17 @@ export const Field = forwardRef<TextInput, FieldProps>(function Field(
             style,
           ]}
         />
+        {clearable && rest.value ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={translate("common.clear")}
+            onPress={() => rest.onChangeText?.("")}
+            hitSlop={12}
+            style={{ padding: 4, marginLeft: spacing.xs }}
+          >
+            <Ionicons name="close-circle" size={19} color={colors.inkTertiary} />
+          </Pressable>
+        ) : null}
         {secure ? (
           <Pressable
             accessibilityRole="button"

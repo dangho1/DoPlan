@@ -1,17 +1,20 @@
+import { PaymentActions } from "@/components/payments/PaymentActions";
+import { paymentStatusLook } from "@/components/payments/PaymentCard";
 import { AppText, Card } from "@/components/ui";
 import { useDeleteSettlement, type ExpenseSettlement } from "@/hooks/queries/useExpenses";
 import { getParentName, type Parent } from "@/hooks/useChildBalances";
 import { useTheme } from "@/hooks/useTheme";
-import { formatMoney } from "@/lib/currency";
+import { DEFAULT_CURRENCY, formatMoney } from "@/lib/currency";
+import { describeReasons } from "@/lib/familyExpenses";
 import { getLocale, useLanguage } from "@/lib/i18n";
-import { getPaymentChildren, getPaymentStatus } from "@/lib/settleUp";
+import { getPaymentChildren, getPaymentStatus, isPaid } from "@/lib/settleUp";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useState } from "react";
 import { Alert, Pressable, View } from "react-native";
 
 const SHOWN = 5;
 
-/** What has been paid between them, and whether it has been confirmed. */
+/** What has been paid between them, or was said to be. */
 export const isInHistory = (payment: ExpenseSettlement) =>
   ["pending", "confirmed", "declined"].includes(getPaymentStatus(payment));
 
@@ -21,6 +24,8 @@ export function PaymentHistory({
   childList,
   userId,
   alwaysNameChild = false,
+  names,
+  costNames,
 }: {
   payments: readonly ExpenseSettlement[];
   parents: readonly Parent[];
@@ -28,6 +33,10 @@ export function PaymentHistory({
   userId: string | undefined;
   /** When the page is about more than one child. */
   alwaysNameChild?: boolean;
+  /** For those who share no child. */
+  names?: Record<string, string>;
+  /** What the expenses are called, for payments that do not say what they are for. */
+  costNames?: Record<string, string>;
 }) {
   const { t } = useLanguage();
   const { colors, spacing } = useTheme();
@@ -37,7 +46,7 @@ export function PaymentHistory({
 
   const nameOf = (id: string) => {
     const parent = parents.find((entry) => entry.user_id === id);
-    return parent ? getParentName(parent) : t("child.guardian");
+    return parent ? getParentName(parent) : (names?.[id] ?? t("child.guardian"));
   };
 
   const confirmDelete = (id: string) =>
@@ -58,58 +67,79 @@ export function PaymentHistory({
       <AppText variant="subhead">{t("expenses.settledUp")}</AppText>
       {payments.slice(0, showAll ? undefined : SHOWN).map((payment) => {
         const status = getPaymentStatus(payment);
-        // Once confirmed, only who paid can take it back.
-        const remover = status === "confirmed" ? payment.from_user_id : payment.created_by;
+        const paid = isPaid(payment);
+        // Only who paid can take it back, and what they were asked for once it is confirmed.
+        const removable =
+          payment.from_user_id === userId &&
+          (status === "confirmed" || (isInHistory(payment) && payment.created_by === userId));
+        const asked = payment.to_user_id === userId;
         const ids = getPaymentChildren(payment);
         const about = childList.filter(({ id }) => ids.includes(id));
+        const currency = payment.currency ?? about[0]?.currency ?? DEFAULT_CURRENCY;
         return (
           <View
             key={payment.id}
             style={{
-              flexDirection: "row",
-              alignItems: "center",
-              justifyContent: "space-between",
               gap: spacing.sm,
               paddingVertical: 8,
               borderBottomWidth: 1,
               borderBottomColor: colors.line,
             }}
           >
-            <View style={{ flex: 1 }}>
-              <AppText variant="callout">
-                {t("expenses.paidTo", {
-                  from: nameOf(payment.from_user_id),
-                  to: nameOf(payment.to_user_id),
-                })}
+            <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
+              <View style={{ flex: 1 }}>
+                <AppText variant="callout">
+                  {t(paid ? "expenses.paidTo" : "expenses.toPayTo", {
+                    from: nameOf(payment.from_user_id),
+                    to: nameOf(payment.to_user_id),
+                  })}
+                </AppText>
+                <AppText variant="caption" tone="secondary">
+                  <AppText variant="caption" style={{ color: paymentStatusLook(status, colors).color }}>
+                    {t(`payments.${status}`)}
+                  </AppText>
+                  {[
+                    "",
+                    payment.note ||
+                      describeReasons(
+                        (payment.expense_ids ?? []).map((id) => ({
+                          description: costNames?.[id] ?? "",
+                        })),
+                      ),
+                    new Date(`${payment.date}T00:00:00`).toLocaleDateString(getLocale(), {
+                      year: "numeric",
+                      month: "short",
+                      day: "numeric",
+                    }),
+                    alwaysNameChild || ids.length > 1
+                      ? about.map(({ name }) => name.trim()).join(", ")
+                      : null,
+                  ]
+                    .filter((part, index) => index === 0 || !!part)
+                    .join(" · ")}
+                </AppText>
+              </View>
+              <AppText variant="callout" weight="600">
+                {formatMoney(payment.amount, currency, getLocale())}
               </AppText>
-              <AppText variant="caption" tone="secondary">
-                {[
-                  new Date(`${payment.date}T00:00:00`).toLocaleDateString(getLocale(), {
-                    year: "numeric",
-                    month: "short",
-                    day: "numeric",
-                  }),
-                  status === "confirmed" ? null : t(`payments.${status}`),
-                  alwaysNameChild || ids.length > 1
-                    ? about.map(({ name }) => name.trim()).join(", ")
-                    : null,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </AppText>
+              {removable ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={t("expenses.undoPaymentTitle")}
+                  hitSlop={12}
+                  onPress={() => confirmDelete(payment.id)}
+                >
+                  <Ionicons name="trash-outline" size={17} color={colors.inkTertiary} />
+                </Pressable>
+              ) : null}
             </View>
-            <AppText variant="callout" weight="600">
-              {formatMoney(payment.amount, payment.currency ?? about[0]?.currency, getLocale())}
-            </AppText>
-            {remover === userId ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={t("expenses.undoPaymentTitle")}
-                hitSlop={12}
-                onPress={() => confirmDelete(payment.id)}
-              >
-                <Ionicons name="trash-outline" size={17} color={colors.inkTertiary} />
-              </Pressable>
+            {asked && status === "pending" ? (
+              <PaymentActions
+                payment={payment}
+                userId={userId}
+                currency={currency}
+                otherName={nameOf(payment.from_user_id)}
+              />
             ) : null}
           </View>
         );

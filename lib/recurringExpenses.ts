@@ -4,7 +4,7 @@ export const INTERVAL_UNITS = ["day", "week", "month", "year"] as const;
 export type IntervalUnit = (typeof INTERVAL_UNITS)[number];
 export type Interval = { unit: IntervalUnit; count: number };
 
-/** The usual ones, one tap each. */
+/** The ones to choose from, one tap each. */
 export const COMMON_INTERVALS: readonly Interval[] = [
   { unit: "week", count: 1 },
   { unit: "week", count: 2 },

@@ -17,6 +17,8 @@ import {
   scaleParts,
   splitRequest,
   canPay,
+  getChildPayer,
+  isOwedToChild,
   onlyMyPart,
   getDefaultSharers,
   withSharers,
@@ -114,7 +116,7 @@ describe("settling up", () => {
   });
 });
 
-describe("only the one who is owed can say it is paid", () => {
+describe("who has said that it is paid", () => {
   test("a payment", () => {
     assert.equal(getPaymentStatus({ created_by: "payer", to_user_id: "receiver" }), "pending");
     assert.equal(getPaymentStatus({ created_by: "receiver", to_user_id: "receiver" }), "confirmed");
@@ -162,10 +164,11 @@ describe("who splits an expense", () => {
     assert.deepEqual(debts(["a", "b", "gone"]), ["Bo>Ada 150"]);
   });
 
-  test("a request is not money, a confirmed payment is", () => {
+  test("a request is not money, a payment is, until the money never came", () => {
     const payment = { from_user_id: "b", to_user_id: "a", created_by: "a", amount: 150 };
     assert.deepEqual(debts(["a", "b"], [{ ...payment, status: "requested" }]), ["Bo>Ada 150"]);
-    assert.deepEqual(debts(["a", "b"], [{ ...payment, status: "pending" }]), ["Bo>Ada 150"]);
+    assert.deepEqual(debts(["a", "b"], [{ ...payment, status: "pending" }]), []);
+    assert.deepEqual(debts(["a", "b"], [{ ...payment, status: "declined" }]), ["Bo>Ada 150"]);
     assert.deepEqual(debts(["a", "b"], [{ ...payment, status: "confirmed" }]), []);
   });
 
@@ -186,7 +189,7 @@ test("who a payment waits for", () => {
   const payment = { from_user_id: "payer", to_user_id: "receiver", created_by: "receiver" };
   assert.equal(isPaymentToAnswer({ ...payment, status: "requested" }, "payer"), true);
   assert.equal(isPaymentToAnswer({ ...payment, status: "requested" }, "receiver"), false);
-  assert.equal(isPaymentToAnswer({ ...payment, status: "pending" }, "receiver"), true);
+  assert.equal(isPaymentToAnswer({ ...payment, status: "pending" }, "receiver"), false);
   assert.equal(isPaymentToAnswer({ ...payment, status: "confirmed" }, "receiver"), false);
 });
 
@@ -303,11 +306,11 @@ test("a payment for several children clears the exact debt of each", () => {
   assert.deepEqual(getDebts(getBalances(people, [cost("b", 100)], [paid], "x")), []);
   assert.deepEqual(getDebts(getBalances(people, [cost("me", 60)], [paid], "y")), []);
 
-  // Before it is confirmed neither of them can be paid again.
-  const pending = { ...paid, created_by: "me", status: "pending" };
+  // While it is asked for, neither of them can be asked for again.
+  const asked = { ...paid, status: "requested" };
   for (const [child, payer, amount] of [["x", "b", 100], ["y", "me", 60]] as const) {
-    const [debt] = getDebts(getBalances(people, [cost(payer, amount)], [pending], child));
-    const open = getOpenPayments([pending], debt, child);
+    const [debt] = getDebts(getBalances(people, [cost(payer, amount)], [asked], child));
+    const open = getOpenPayments([asked], debt, child);
     assert.equal(open.length, 1);
     assert.equal(getRest(debt, open, child).amount, 0);
   }
@@ -439,4 +442,29 @@ test("a child only sees their own part of what others have paid", () => {
   assert.equal(onlyMyPart({ ...cost, shared_with: ["dad"] }, "teen", members).amount, 0);
   const own = { ...cost, payerId: "teen" };
   assert.equal(onlyMyPart(own, "teen", members), own);
+});
+
+describe("a child who paid without an account", () => {
+  const morgan = { id: "morgan", name: "Morgan ", date_of_birth: "2013-12-25" };
+  const adults = [{ user_id: "thai" }, { user_id: "andy" }];
+
+  test("can be chosen from 13, or when the birthday is unknown", () => {
+    assert.deepEqual(getChildPayer(morgan, adults, "2026-12-25"), { id: "morgan", name: "Morgan" });
+    assert.equal(getChildPayer(morgan, adults, "2026-12-24"), null);
+    assert.ok(getChildPayer({ ...morgan, date_of_birth: null }, adults, "2026-12-24"));
+  });
+
+  test("is not there twice when they have an account", () => {
+    const kid = { user_id: "kid", isKid: true };
+    assert.equal(getChildPayer(morgan, [...adults, kid], "2026-12-25"), null);
+    assert.equal(getChildPayer(undefined, adults, "2026-12-25"), null);
+  });
+
+  test("is owed until it is ticked off", () => {
+    const expense = { payer: "Morgan", payer_user_id: null, paid: false };
+    assert.equal(isOwedToChild(expense, morgan), true);
+    assert.equal(isOwedToChild({ ...expense, paid: true }, morgan), false);
+    assert.equal(isOwedToChild({ ...expense, payer: "Farmor" }, morgan), false);
+    assert.equal(isOwedToChild({ ...expense, payer_user_id: "thai" }, morgan), false);
+  });
 });

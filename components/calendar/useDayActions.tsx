@@ -7,7 +7,8 @@ import { useLanguage } from "@/lib/i18n";
 import React, { useState } from "react";
 import { Alert } from "react-native";
 import { DaySheet } from "../DaySheet";
-import { ChildCalendarSheets, type AddFormKind } from "./ChildCalendarSheets";
+import type { AddFormKind } from "./AddChoices";
+import { ChildCalendarSheets } from "./ChildCalendarSheets";
 
 /**
  * Opens what the app's own forms cannot change: something not sent yet, or an
@@ -87,6 +88,16 @@ export function useDayActions(userId: string | undefined) {
       setDay({ date, visible: true });
     },
     openEvent,
+    /** Straight to one of the forms, for today until another day is picked in it. */
+    add: (form: AddFormKind) => {
+      setDay(null);
+      open({
+        date: new Date(),
+        mode: "add",
+        form,
+        child: children.length === 1 ? children[0] : null,
+      });
+    },
     sheets: (
       <>
         {day ? (

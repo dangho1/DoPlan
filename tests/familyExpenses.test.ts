@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
-import { getFamilyDebts, getPeriodStart, sumByCurrency } from "../lib/familyExpenses";
+import { describe, test } from "node:test";
+import {
+  describeReasons,
+  getFamilyDebts,
+  getLooseRequests,
+  getPeriodStart,
+  getPersonTotal,
+  getUnexplained,
+  groupByPerson,
+  isOwnCost,
+  sumByCurrency,
+} from "../lib/familyExpenses";
 
 const person = (userId: string) => ({ userId, name: userId, amount: 0 });
 const debt = (from: string, to: string, amount: number) => ({
@@ -78,7 +88,7 @@ test("a payment for two children is there once, and other currencies stay apart"
     from_user_id: "me",
     to_user_id: "b",
     created_by: "me",
-    status: "pending",
+    status: "requested",
     amount: 60,
     child_ids: ["a", "b"],
   };
@@ -104,7 +114,7 @@ test("what is left can go the other way", () => {
     from_user_id: "me",
     to_user_id: "b",
     created_by: "me",
-    status: "pending",
+    status: "requested",
     amount: 50,
     child_id: "a",
   };
@@ -118,4 +128,86 @@ test("what is left can go the other way", () => {
   assert.deepEqual([one.from.userId, one.amount], ["me", 20]);
   assert.deepEqual([one.rest.from.userId, one.rest.amount], ["b", 30]);
   assert.deepEqual(one.rest.parts, [{ childId: "b", amount: 30 }]);
+});
+
+describe("requests in the overview of the family", () => {
+  const request = {
+    id: "p",
+    from_user_id: "b",
+    to_user_id: "me",
+    created_by: "me",
+    status: "requested",
+    amount: 60,
+  };
+
+  test("one without a child is a cost of its own, unless refused or taken back", () => {
+    assert.equal(isOwnCost(request), true);
+    assert.equal(isOwnCost({ ...request, status: "pending" }), true);
+    assert.equal(isOwnCost({ ...request, status: "refused" }), false);
+    assert.equal(isOwnCost({ ...request, status: "cancelled" }), false);
+    assert.equal(isOwnCost({ ...request, child_id: "a" }), false);
+  });
+
+  test("what is not paid is there once, with the debt or by itself", () => {
+    const loose = getLooseRequests(
+      [
+        { ...request, id: "with the debt", child_id: "a" },
+        { ...request, id: "alone" },
+        { ...request, id: "never came", status: "declined" },
+        { ...request, id: "never came, for a child", status: "declined", child_id: "a" },
+        { ...request, id: "paid", status: "pending" },
+        { ...request, id: "refused", status: "refused" },
+      ],
+      [{ open: [{ ...request, id: "with the debt" }] }],
+    );
+    assert.deepEqual(loose.map(({ id }) => id), ["alone", "never came"]);
+  });
+});
+
+test("what a debt is for is named once each, and kept short", () => {
+  const costs = (...names: string[]) => names.map((description) => ({ description }));
+  assert.equal(describeReasons(costs("Skor", " Skor ", "", "Fotboll")), "Skor, Fotboll");
+  const long = describeReasons(costs("Vinterjacka och skor", "Fotbollsläger i juli", "Glasögon"));
+  assert.equal(long, "Vinterjacka och skor, Fotbollsläger i juli +1");
+  assert.equal(describeReasons(costs("a".repeat(80))).length, 44);
+});
+
+test("what has been paid already is taken off, and rounding is not shown", () => {
+  assert.equal(getUnexplained({ amount: 70 }, [{ amount: 50 }, { amount: 50 }]), -30);
+  assert.equal(getUnexplained({ amount: 120 }, [{ amount: 100 }]), 20);
+  assert.equal(getUnexplained({ amount: 33.33 }, [{ amount: 100 / 3 }]), 0);
+});
+
+test("all that is to be paid to one person is in one place, yours first", () => {
+  const request = (id: string, from: string, to: string, amount: number, currency = "SEK") => ({
+    id,
+    from_user_id: from,
+    to_user_id: to,
+    amount,
+    currency,
+    child_id: null,
+    child_ids: null,
+    child_parts: null,
+    status: "requested",
+  });
+  const debts = getFamilyDebts([child("a", [debt("b", "me", 500), debt("me", "c", 100)])], "me");
+  const rows = groupByPerson(
+    debts,
+    [
+      request("1", "me", "c", 20.1),
+      request("2", "me", "d", 5),
+      request("3", "me", "c", 7, "EUR"),
+    ] as unknown as Parameters<typeof groupByPerson>[1],
+    (payment) => payment.currency ?? "SEK",
+    "me",
+  );
+  assert.deepEqual(
+    rows.map((row) => [row.from.userId, row.to.userId, row.currency, getPersonTotal(row, row.loose)]),
+    [
+      ["me", "c", "SEK", 120.1],
+      ["me", "c", "EUR", 7],
+      ["me", "d", "SEK", 5],
+      ["b", "me", "SEK", 500],
+    ],
+  );
 });

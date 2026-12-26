@@ -45,7 +45,7 @@ export default function InviteScreen() {
     <Screen>
       <ScreenHeader title={t("invite.title")} showBack onBack={() => router.back()} />
 
-      <View style={{ flex: 1, justifyContent: "center", paddingHorizontal: spacing.xl }}>
+      <View style={{ flex: 1, justifyContent: "center", paddingHorizontal: spacing.lg }}>
         {isLoading ? (
           <ActivityIndicator color={colors.primary} />
         ) : invite ? (

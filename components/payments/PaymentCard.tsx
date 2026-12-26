@@ -1,20 +1,22 @@
-import { AppText } from "@/components/ui";
+import { AppText, Button } from "@/components/ui";
 import { PaymentActions } from "@/components/payments/PaymentActions";
+import { PaymentReceipt } from "@/components/payments/PaymentReceipt";
 import type { ExpenseSettlement } from "@/hooks/queries/useExpenses";
 import { useTheme } from "@/hooks/useTheme";
 import type { ThemeColors } from "@/constants/theme";
 import { formatMoney } from "@/lib/currency";
 import { getLocale, useLanguage } from "@/lib/i18n";
+import { sendPaymentProof } from "@/lib/sendPaymentProof";
 import { getPaymentStatus, type PaymentStatus } from "@/lib/settleUp";
 import { Ionicons } from "@expo/vector-icons";
-import React from "react";
-import { View } from "react-native";
+import React, { useState } from "react";
+import { Alert, View } from "react-native";
 
 /** The icon and colour that go with where a payment stands. */
 export const paymentStatusLook = (status: PaymentStatus, colors: ThemeColors) =>
-  status === "confirmed"
+  status === "confirmed" || status === "pending"
     ? ({ icon: "checkmark-circle", color: colors.success } as const)
-    : status === "requested" || status === "pending"
+    : status === "requested"
       ? ({ icon: "time-outline", color: colors.inkSecondary } as const)
       : ({ icon: "close-circle", color: colors.danger } as const);
 
@@ -25,18 +27,39 @@ export function PaymentCard({
   currency,
   childName,
   otherName,
+  hasProof,
 }: {
   payment: ExpenseSettlement;
   userId: string | undefined;
   currency: string;
   childName: string;
   otherName: string;
+  /** The payer has already answered with a picture of the payment. */
+  hasProof: boolean;
 }) {
   const { t } = useLanguage();
   const { colors, spacing } = useTheme();
   const status = getPaymentStatus(payment);
   const mine = payment.to_user_id === userId;
   const { icon, color } = paymentStatusLook(status, colors);
+  const [sending, setSending] = useState(false);
+  // A picture can help until the receiver has said that the money came.
+  const offersProof =
+    payment.from_user_id === userId &&
+    !!payment.conversation_id &&
+    !hasProof &&
+    (status === "pending" || status === "declined");
+  const addProof = async () => {
+    if (!userId) return;
+    setSending(true);
+    try {
+      await sendPaymentProof(userId, payment.id);
+    } catch {
+      Alert.alert(t("payments.proofFailed"), t("common.tryAgain"));
+    } finally {
+      setSending(false);
+    }
+  };
 
   return (
     <View style={{ gap: spacing.sm, minWidth: 220 }}>
@@ -51,12 +74,11 @@ export function PaymentCard({
           </AppText>
         ) : null}
       </View>
+      <PaymentReceipt payment={payment} />
       <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
         <Ionicons name={icon} size={15} color={color} />
         <AppText variant="caption" style={{ color, flexShrink: 1 }}>
-          {status === "pending"
-            ? t(mine ? "payments.saysPaid" : "payments.waitingConfirm", { name: otherName })
-            : t(`payments.${status}`)}
+          {t(`payments.${status}`)}
         </AppText>
       </View>
       <PaymentActions
@@ -65,6 +87,16 @@ export function PaymentCard({
         currency={currency}
         otherName={otherName}
       />
+      {offersProof ? (
+        <Button
+          label={t("payments.addProof")}
+          icon="image-outline"
+          size="sm"
+          variant="secondary"
+          loading={sending}
+          onPress={() => void addProof()}
+        />
+      ) : null}
     </View>
   );
 }

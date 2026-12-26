@@ -100,7 +100,7 @@ export default function PackingScreen() {
       <OfflineBar />
       <ScrollView
         contentContainerStyle={{
-          paddingHorizontal: spacing.xl,
+          paddingHorizontal: spacing.page,
           paddingBottom: insets.bottom + spacing.xxl,
           gap: spacing.md,
           maxWidth: 760,
@@ -134,7 +134,7 @@ export default function PackingScreen() {
         ) : (
           <>
             {children.some((child) => !kidOf.includes(child.id)) ? (
-              <AppText variant="footnote" tone="secondary">
+              <AppText variant="footnote" tone="secondary" style={{ paddingHorizontal: spacing.sm }}>
                 {t("packing.allHint")}
               </AppText>
             ) : null}

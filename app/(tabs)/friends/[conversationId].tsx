@@ -30,11 +30,16 @@ import { placeDepartures, readDepartures, type Departure } from "@/lib/chat/depa
 import { splitChats } from "@/lib/chat/mainChat";
 import { splitMatches } from "@/lib/chat/searchHighlight";
 import { useTypingIndicator } from "@/hooks/useTypingIndicator";
+import { CareRequestCard } from "@/components/chat/CareRequestCard";
+import { CareRequestSheet } from "@/components/chat/CareRequestSheet";
+import { useCareRequests } from "@/hooks/queries/useCareRequests";
+import { useKidChildIds } from "@/hooks/queries/useKids";
 import { GroupPaymentCard } from "@/components/payments/GroupPaymentCard";
 import { PaymentCard } from "@/components/payments/PaymentCard";
-import { PaymentRequestSheet } from "@/components/payments/PaymentRequestSheet";
+import { ExpenseSheet } from "@/components/payments/ExpenseSheet";
+import { PaymentStatusSheet } from "@/components/payments/PaymentStatusSheet";
 import { useChildren } from "@/hooks/queries/useChildren";
-import { isNotInstalled, useMyPayments } from "@/hooks/queries/useExpenses";
+import { isNotInstalled, useMyPayments, type ExpenseSettlement } from "@/hooks/queries/useExpenses";
 import { DEFAULT_CURRENCY } from "@/lib/currency";
 import { getPaymentChildren } from "@/lib/settleUp";
 import { AttachmentPanel, type AttachmentChoice } from "@/components/chat/AttachmentPanel";
@@ -42,6 +47,7 @@ import { ComposerBar } from "@/components/chat/ComposerBar";
 import { PendingMediaStrip } from "@/components/chat/PendingMediaStrip";
 import { PhotoPanel } from "@/components/chat/PhotoPanel";
 import { PhotoEditor } from "@/components/chat/PhotoEditor";
+import { usePinnedChats, useSetChatPinned } from "@/hooks/queries/usePinnedChats";
 import { PinnedMessages } from "@/components/chat/PinnedMessages";
 import { EmojiPanel } from "@/components/chat/EmojiPanel";
 import { AttachmentMessage } from "@/components/chat/AttachmentMessage";
@@ -63,6 +69,7 @@ import {
   type PendingMedia,
 } from "@/lib/chat/pendingMedia";
 import * as DocumentPicker from "expo-document-picker";
+import { findPaymentProof } from "@/lib/paymentProof";
 import * as ImagePicker from "expo-image-picker";
 import * as MediaLibrary from "expo-media-library";
 import { ensurePhotoPermission } from "@/lib/photoPermission";
@@ -321,6 +328,28 @@ export default function ChatConversationScreen() {
   const { data: myPayments = [] } = useMyPayments(currentUserId);
   const { data: myChildren = [] } = useChildren(currentUserId);
   const [requestOpen, setRequestOpen] = useState(false);
+  /** The request whose payers are shown, by its message. */
+  const [shownRequest, setShownRequest] = useState<{ message: Message; open: boolean } | null>(null);
+  const paymentsIn = (message: Message) =>
+    message.payment_id
+      ? myPayments.filter((row) => (row.request_id ?? row.id) === message.payment_id)
+      : [];
+  const describePayment = (payment: ExpenseSettlement) => {
+    const about = myChildren.filter((child) => getPaymentChildren(payment).includes(child.id));
+    return {
+      currency: payment.currency ?? about[0]?.currency ?? DEFAULT_CURRENCY,
+      childName: about.map(({ name }) => name.trim()).join(", "),
+    };
+  };
+  // So is a question about who can have the children.
+  const { data: careRequests = [] } = useCareRequests(
+    conversationId,
+    messages.some((message) => message.care_request_id),
+  );
+  const [careOpen, setCareOpen] = useState(false);
+  const kidOf = useKidChildIds();
+  const careChildren = myChildren.filter((child) => !kidOf.includes(child.id));
+  const payerName = (id: string) => (memberNames.get(id) || t("chat.unknown")).trim();
   // What has taken the place of the keyboard.
   const [panel, setPanel] = useState<"more" | "emoji" | "photos" | null>(null);
 
@@ -447,6 +476,10 @@ export default function ChatConversationScreen() {
       { text: t("common.cancel"), style: "cancel" },
     ]);
   };
+
+  const { data: pinnedChats } = usePinnedChats(currentUserId);
+  const setChatPinned = useSetChatPinned(currentUserId);
+  const chatPinned = !!conversationId && !!pinnedChats?.includes(conversationId);
 
   const togglePinned = (message: Message, pinned: boolean) => {
     setActionMessage(null);
@@ -629,6 +662,9 @@ export default function ChatConversationScreen() {
     const refreshPayments = () => {
       void queryClient.invalidateQueries({ queryKey: ["expenseSettlements"] });
     };
+    const refreshCare = () => {
+      void queryClient.invalidateQueries({ queryKey: ["careRequests", conversationId] });
+    };
     const instanceId = `${Date.now()}_${Math.random().toString(36).slice(2)}`;
 
     const channel = supabase
@@ -650,6 +686,7 @@ export default function ChatConversationScreen() {
             return [...old, newMsg];
           });
           if (newMsg.payment_id) refreshPayments();
+          if (newMsg.care_request_id) refreshCare();
           refreshSearch();
           markMessagesRead();
         },
@@ -684,6 +721,7 @@ export default function ChatConversationScreen() {
         (payload) => {
           const changed = payload.new as Message;
           if (changed.payment_id) refreshPayments();
+          if (changed.care_request_id) refreshCare();
           // Pinned, unpinned or deleted; being read changes none of the lists.
           refreshLists(changed);
           queryClient.setQueriesData<Message[]>(historyQueries, (old = []) =>
@@ -965,6 +1003,16 @@ export default function ChatConversationScreen() {
           },
         ]
       : []),
+    ...(conversationId && participantCount > 1 && careChildren.length > 0
+      ? [
+          {
+            label: t("care.title"),
+            icon: "calendar" as const,
+            color: "#C2577A",
+            onPress: choose(() => setCareOpen(true)),
+          },
+        ]
+      : []),
   ];
 
   const sendContent = (content: string, media: PendingMedia[] = pendingMedia) => {
@@ -1145,6 +1193,24 @@ export default function ChatConversationScreen() {
       </AppText>
     ));
 
+  const renderPayers = ({ message, open }: { message: Message; open: boolean }) => {
+    const payments = paymentsIn(message);
+    if (payments.length === 0) return null;
+    const { currency, childName } = describePayment(payments[0]);
+    return (
+      <PaymentStatusSheet
+        visible={open}
+        onClose={() => setShownRequest({ message, open: false })}
+        payments={payments}
+        userId={currentUserId}
+        currency={currency}
+        about={[payments[0].note, childName].filter(Boolean).join(" · ")}
+        nameOf={payerName}
+        proofOf={(id) => findPaymentProof(messages, message.id, id)}
+      />
+    );
+  };
+
   const renderMessage = ({ item }: { item: Message }) => {
     const mine = item.sender_id === currentUserId;
     const sender = senderLabel(item);
@@ -1159,13 +1225,13 @@ export default function ChatConversationScreen() {
     const reactionSummary = summarizeReactions(item.reactions);
     const isMatch = matchIds.has(item.id);
     // Others in a group only see the text.
-    const payments = item.payment_id
-      ? myPayments.filter((row) => (row.request_id ?? row.id) === item.payment_id)
-      : [];
+    const payments = paymentsIn(item);
     const payment = payments[0];
-    const paymentChildren = payment
-      ? myChildren.filter((child) => getPaymentChildren(payment).includes(child.id))
-      : [];
+    const asked = payment?.to_user_id === currentUserId;
+    const care = item.care_request_id
+      ? careRequests.find(({ id }) => id === item.care_request_id)
+      : undefined;
+    const hasCard = !!payment || !!care;
     const waiting = waitingItem(item.id);
     if (item.deleted_at) {
       return (
@@ -1245,11 +1311,13 @@ export default function ChatConversationScreen() {
                 ? () => setSelectedMatchId(item.id)
                 : waiting && !waiting.sent
                   ? () => askAboutWaitingRow(item.id, messagePreview(item))
-                  : undefined
+                  : asked
+                    ? () => setShownRequest({ message: item, open: true })
+                    : undefined
             }
             style={{
-              backgroundColor: mine && !payment ? bubbleColor : colors.surface,
-              borderWidth: mine && !payment ? 0 : 1,
+              backgroundColor: mine && !hasCard ? bubbleColor : colors.surface,
+              borderWidth: mine && !hasCard ? 0 : 1,
               borderColor: colors.line,
               paddingHorizontal: spacing.md,
               paddingVertical: 10,
@@ -1276,24 +1344,23 @@ export default function ChatConversationScreen() {
             {payments.length > 1 ? (
               <GroupPaymentCard
                 payments={payments}
-                userId={currentUserId}
-                currency={payment.currency ?? paymentChildren[0]?.currency ?? DEFAULT_CURRENCY}
-                childName={paymentChildren.map(({ name }) => name.trim()).join(", ")}
-                nameOf={(id) => (memberNames.get(id) || t("chat.unknown")).trim()}
+                {...describePayment(payment)}
+                onShowAll={() => setShownRequest({ message: item, open: true })}
               />
             ) : payment ? (
               <PaymentCard
                 payment={payment}
                 userId={currentUserId}
-                currency={payment.currency ?? paymentChildren[0]?.currency ?? DEFAULT_CURRENCY}
-                childName={paymentChildren.map(({ name }) => name.trim()).join(", ")}
-                otherName={(
-                  memberNames.get(
-                    payment.to_user_id === currentUserId
-                      ? payment.from_user_id
-                      : payment.to_user_id,
-                  ) || t("chat.unknown")
-                ).trim()}
+                {...describePayment(payment)}
+                otherName={payerName(asked ? payment.from_user_id : payment.to_user_id)}
+                hasProof={!!findPaymentProof(messages, item.id, payment.from_user_id)}
+              />
+            ) : care ? (
+              <CareRequestCard
+                care={care}
+                userId={currentUserId}
+                memberIds={(conversation?.members ?? []).map((member) => member.user_id)}
+                nameOf={payerName}
               />
             ) : item.content ? (
               <AppText
@@ -1521,7 +1588,7 @@ export default function ChatConversationScreen() {
           renderItem={renderMessage}
           keyExtractor={(item) => item.id}
           contentContainerStyle={{
-            paddingHorizontal: spacing.xl,
+            paddingHorizontal: spacing.page,
             paddingTop: spacing.sm,
             paddingBottom: spacing.md,
             flexGrow: 1,
@@ -1533,7 +1600,7 @@ export default function ChatConversationScreen() {
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="interactive"
           showsVerticalScrollIndicator={false}
-          extraData={`${myPayments.map(({ id, status }) => id + status).join()}:${highlightedId ?? ""}:${search}:${currentMatch?.id ?? ""}:${matches.length}:${currentUserId ?? ""}:${waitingMessages.map(({ item }) => `${item.sent}${item.failed}`).join()}`}
+          extraData={`${careRequests.map(({ id, status, approval, declined_by }) => id + status + approval + declined_by.length).join()}:${myPayments.map(({ id, status }) => id + status).join()}:${highlightedId ?? ""}:${search}:${currentMatch?.id ?? ""}:${matches.length}:${currentUserId ?? ""}:${waitingMessages.map(({ item }) => `${item.sent}${item.failed}`).join()}`}
           onScroll={({ nativeEvent }) => {
             if (jumpInProgressRef.current) return;
             const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
@@ -1848,16 +1915,33 @@ export default function ChatConversationScreen() {
       ) : null}
 
       {currentUserId && requestOpen ? (
-        <PaymentRequestSheet
+        <ExpenseSheet
           visible
           onClose={() => setRequestOpen(false)}
           userId={currentUserId}
+          chat={{
+            conversationId,
+            people: (conversation?.members ?? [])
+              .filter((member) => member.user_id !== currentUserId)
+              .map((member) => ({ userId: member.user_id, name: member.display_name.trim() })),
+            onSendPhoto: (uri) =>
+              void uploadAndSendAttachment(uri, `photo-${Date.now()}.jpg`, "image/jpeg"),
+          }}
+        />
+      ) : null}
+
+      {conversationId && careOpen ? (
+        <CareRequestSheet
+          onClose={() => setCareOpen(false)}
+          conversationId={conversationId}
           people={(conversation?.members ?? [])
             .filter((member) => member.user_id !== currentUserId)
             .map((member) => ({ userId: member.user_id, name: member.display_name.trim() }))}
-          conversationId={conversationId}
+          childList={careChildren}
         />
       ) : null}
+
+      {shownRequest ? renderPayers(shownRequest) : null}
 
       <Sheet
         visible={Boolean(actionMessage)}
@@ -1994,6 +2078,44 @@ export default function ChatConversationScreen() {
           </View>
         }
       >
+        {conversationId ? (
+          <Pressable
+            accessibilityRole="switch"
+            accessibilityState={{ checked: chatPinned }}
+            onPress={() =>
+              setChatPinned.mutate(
+                { conversationId, pinned: !chatPinned },
+                { onError: () => Alert.alert(t("chat.pinFailed"), t("common.tryAgain")) },
+              )
+            }
+            style={({ pressed }) => ({
+              flexDirection: "row",
+              alignItems: "center",
+              gap: spacing.md,
+              padding: spacing.md,
+              marginBottom: spacing.sm,
+              borderRadius: radius.md,
+              borderWidth: 1,
+              borderColor: colors.line,
+              backgroundColor: colors.surface,
+              opacity: pressed ? 0.6 : 1,
+            })}
+          >
+            <Ionicons
+              name={chatPinned ? "pin" : "pin-outline"}
+              size={22}
+              color={colors.primary}
+            />
+            <AppText variant="callout" style={{ flex: 1 }}>
+              {t("chat.pinChat")}
+            </AppText>
+            <Ionicons
+              name={chatPinned ? "checkmark-circle" : "ellipse-outline"}
+              size={22}
+              color={chatPinned ? colors.primary : colors.inkTertiary}
+            />
+          </Pressable>
+        ) : null}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t("chat.media")}

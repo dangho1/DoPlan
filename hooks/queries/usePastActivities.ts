@@ -1,3 +1,4 @@
+import { BREAK_TYPES } from "@/lib/calendar/breaks";
 import { pastFromEvent, type PastActivity } from "@/lib/calendar/pastActivities";
 import { supabase } from "@/lib/supabase";
 import { useQuery } from "@tanstack/react-query";
@@ -21,6 +22,8 @@ export function usePastActivities(userId: string | undefined, enabled: boolean) 
           .select("activity_name, child_id, start_time, end_time, location")
           .gte("start_time", since.toISOString())
           .neq("approval_status", "declined")
+          // Days off are added in a form of their own.
+          .or(`event_type.is.null,event_type.not.in.(${BREAK_TYPES.join(",")})`)
           .order("start_time", { ascending: false })
           .limit(MAX_EVENTS),
         supabase

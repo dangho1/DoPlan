@@ -41,7 +41,7 @@ export default function OutboxScreen() {
       <ScreenHeader title={t("offline.title")} showBack backFallback="/(tabs)" hideBell />
       <ScrollView
         contentContainerStyle={{
-          paddingHorizontal: spacing.xl,
+          paddingHorizontal: spacing.page,
           paddingBottom: insets.bottom + spacing.xxl,
           gap: spacing.md,
           maxWidth: 760,
@@ -53,7 +53,7 @@ export default function OutboxScreen() {
         {items.length === 0 ? (
           <EmptyState icon="checkmark-circle-outline" title={t("offline.empty")} />
         ) : (
-          <AppText variant="footnote" tone="secondary">
+          <AppText variant="footnote" tone="secondary" style={{ paddingHorizontal: spacing.sm }}>
             {t("offline.hint")}
           </AppText>
         )}

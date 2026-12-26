@@ -57,6 +57,9 @@ export const parseAuthLink = (url: string): ParsedAuthLink => {
   return result;
 };
 
+/** The person said no on the provider's own page and was sent back. */
+export const isLinkCancelled = (url: string) => /[?#&]error=access_denied(?:&|$)/.test(url);
+
 export const isRecoveryType = (type: string | null) =>
   type === "recovery" || type === "password_recovery";
 

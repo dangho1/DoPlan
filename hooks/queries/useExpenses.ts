@@ -1,4 +1,5 @@
 import { formatLocalDateKey } from '@/lib/calendar/utils'
+import { shownNames } from '@/lib/names'
 import { supabase } from '@/lib/supabase'
 import type { Expense, ExpenseInsert, UserProfile } from '@/lib/types'
 import type { Database, Tables } from '@/database.types'
@@ -52,8 +53,10 @@ export const childParentsQuery = (childId: string | undefined) =>
       const kids = new Set(
         userChildrenData.filter(({ role }) => role === 'child').map(({ user_id }) => user_id),
       )
+      const names = shownNames(data ?? [])
       return (data ?? []).map((profile) => ({
         ...profile,
+        shownName: names.get(profile.user_id),
         isKid: kids.has(profile.user_id),
       })) as (Pick<
         UserProfile,
@@ -64,7 +67,7 @@ export const childParentsQuery = (childId: string | undefined) =>
         | 'last_name'
         | 'phone_number'
         | 'birth_date'
-      > & { isKid?: boolean })[]
+      > & { isKid?: boolean; shownName?: string })[]
     },
     enabled: !!childId,
     staleTime: 5 * 60 * 1000,
@@ -74,38 +77,44 @@ export function useChildParents(childId: string | undefined) {
   return useQuery(childParentsQuery(childId))
 }
 
-export function useSaveExpense(childId: string | undefined) {
+type NewExpense = Omit<ExpenseInsert, 'user_id' | 'id' | 'created_at' | 'updated_at'>
+
+/** Adds one for each child it is about, all or none, or changes one that is there. */
+export function useSaveExpense() {
   const queryClient = useQueryClient()
 
   return useMutation({
     mutationFn: async ({
-      expense,
+      expenses,
+      label,
       userId,
       editingId,
     }: {
-      expense: Omit<ExpenseInsert, 'child_id' | 'user_id' | 'id' | 'created_at' | 'updated_at'>
+      expenses: NewExpense[]
+      /** What it is called while it waits for internet. */
+      label: string
       userId: string
       editingId?: string
     }) => {
       if (editingId) {
-        const { error } = await supabase
-          .from('expenses')
-          .update(expense)
-          .eq('id', editingId)
+        const { child_id: _, ...changes } = expenses[0]
+        const { error } = await supabase.from('expenses').update(changes).eq('id', editingId)
 
         if (error) throw error
       } else {
         await saveOrQueue(
           userId,
           'expenses',
-          [{ ...expense, id: newId(), child_id: childId!, user_id: userId }],
-          `${expense.description} · ${expense.amount}`,
+          expenses.map((expense) => ({ ...expense, id: newId(), user_id: userId })),
+          label,
         )
         track('expense_created')
       }
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['expenses', childId] })
+    onSuccess: (_, { expenses }) => {
+      for (const { child_id } of expenses) {
+        queryClient.invalidateQueries({ queryKey: ['expenses', child_id] })
+      }
     },
   })
 }
@@ -196,20 +205,20 @@ export function useRecurringExpenses(childId: string | undefined) {
   return useQuery(recurringExpensesQuery(childId))
 }
 
-export function useSaveRecurringExpense(childId: string | undefined) {
+/** Adds one for each child it is about, or changes one that is there. */
+export function useSaveRecurringExpense() {
   const queryClient = useQueryClient()
 
   return useMutation({
     mutationFn: async ({
-      template,
+      templates,
       userId,
       editingId,
     }: {
-      template: Omit<
+      templates: (Omit<
         RecurringExpense,
         | 'id'
         | 'created_at'
-        | 'child_id'
         | 'user_id'
         | 'is_active'
         | 'category'
@@ -217,31 +226,45 @@ export function useSaveRecurringExpense(childId: string | undefined) {
         | 'shared_with'
         | 'share_weights'
       > &
-        Partial<Pick<RecurringExpense, 'shared_with' | 'share_weights'>>
+        Partial<Pick<RecurringExpense, 'shared_with' | 'share_weights'>>)[]
       userId: string
       editingId?: string
     }) => {
-      const { interval_unit, interval_count, ...rest } = template
-      const row = { ...rest, child_id: childId!, user_id: userId, is_active: true }
-      const save = (values: Database['public']['Tables']['recurring_expenses']['Insert']) =>
+      type Insert = Database['public']['Tables']['recurring_expenses']['Insert']
+      const save = (values: Insert[]) =>
         editingId
-          ? supabase.from('recurring_expenses').update(values).eq('id', editingId)
-          : supabase.from('recurring_expenses').insert([values])
-      let { error } = await save({ ...row, interval_unit, interval_count })
+          ? supabase.from('recurring_expenses').update(values[0]).eq('id', editingId)
+          : supabase.from('recurring_expenses').insert(values)
+      const rows = templates.map((template) => ({ ...template, user_id: userId, is_active: true }))
+      let { error } = await save(rows)
       // Once a month also works before recurring_expense_intervals.sql has been run.
       if (
         isNotInstalled(error) &&
-        interval_unit === 'month' &&
-        interval_count === 1 &&
-        !rest.shared_with
+        rows.every(
+          (row) => row.interval_unit === 'month' && row.interval_count === 1 && !row.shared_with,
+        )
       ) {
-        ;({ error } = await save(row))
+        ;({ error } = await save(
+          rows.map(({ interval_unit: _unit, interval_count: _count, ...row }) => row),
+        ))
       }
       if (error) throw error
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['recurringExpenses', childId] })
-      queryClient.invalidateQueries({ queryKey: ['expenses', childId] })
+    // The first time may already be here.
+    onSuccess: async (_, { templates }) => {
+      const now = formatLocalDateKey(new Date())
+      const due = templates
+        .filter((template) => template.start_date <= now)
+        .map((template) => template.child_id)
+      await Promise.all(
+        [...new Set(due)].map((id) =>
+          supabase.rpc('add_due_recurring_expenses', { p_child: id, p_today: now }),
+        ),
+      )
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['recurringExpenses'] }),
+        queryClient.invalidateQueries({ queryKey: ['expenses'] }),
+      ])
     },
   })
 }
@@ -377,6 +400,8 @@ export function useRecordSettlement() {
       currency: string
       /** The children it is for, and how much for each. */
       parts: ChildPart[]
+      /** What it is for. */
+      note?: string
       userId: string
     }) => {
       const { parts } = settlement
@@ -392,6 +417,7 @@ export function useRecordSettlement() {
         from_user_id: settlement.fromUserId,
         to_user_id: settlement.toUserId,
         amount: settlement.amount,
+        note: settlement.note,
         date: formatLocalDateKey(new Date()),
       })
 
@@ -442,6 +468,28 @@ export function useMyPayments(userId: string | undefined) {
   })
 }
 
+/** What everyone in these payments is called, also those who share no child. */
+export function usePaymentNames(payments: readonly ExpenseSettlement[]) {
+  const ids = [...new Set(payments.flatMap((row) => [row.from_user_id, row.to_user_id]))].sort()
+
+  return useQuery({
+    queryKey: ['paymentNames', ids],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('user_profiles')
+        .select('user_id, first_name, display_name')
+        .in('user_id', ids)
+      if (error) throw error
+      const names = shownNames(data ?? [])
+      return Object.fromEntries(
+        (data ?? []).map((row) => [row.user_id, names.get(row.user_id) || row.display_name]),
+      )
+    },
+    enabled: ids.length > 0,
+    staleTime: 5 * 60 * 1000,
+  })
+}
+
 export type PaymentAnswer = 'paid' | 'refused' | 'received' | 'not_received' | 'cancelled'
 
 /** What the payer or the receiver says about a payment. */
@@ -469,15 +517,67 @@ export function useRequestPayment() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: async (args: Database['public']['Functions']['request_payment']['Args']) => {
-      const { error } = await supabase.rpc('request_payment', args)
+    /** Resolves to whether the receipts were saved too. The request is sent either way. */
+    mutationFn: async ({
+      args,
+      receipts = [],
+    }: {
+      args: Database['public']['Functions']['request_payment']['Args']
+      /** Where the receipt is for each of `p_children`, when it is a new expense. */
+      receipts?: string[]
+    }) => {
+      const { data: id, error } = await supabase.rpc('request_payment', args)
       if (error) throw error
+      if (receipts.length === 0) return true
+
+      // One expense for each child, in the same order.
+      const { data: payment } = await supabase
+        .from('expense_settlements')
+        .select('expense_ids')
+        .eq('id', id)
+        .maybeSingle()
+      const expenseIds = payment?.expense_ids ?? []
+      const saved = await Promise.all(
+        expenseIds.map((expenseId, index) =>
+          supabase
+            .from('expenses')
+            .update({ receipt_url: receipts[index] })
+            .eq('id', expenseId),
+        ),
+      )
+      return saved.length === receipts.length && saved.every((result) => !result.error)
     },
     onSuccess: () => {
       for (const key of ['expenses', 'expenseSettlements', 'messages', 'conversations']) {
         void queryClient.invalidateQueries({ queryKey: [key] })
       }
     },
+  })
+}
+
+/** The receipt of what a payment is for. */
+export function usePaymentReceipt(payment: ExpenseSettlement) {
+  const ids = payment.expense_ids ?? []
+
+  return useQuery({
+    queryKey: ['expenses', 'receipt', ids],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('expenses')
+        .select('receipt_url')
+        .in('id', ids)
+        .not('receipt_url', 'is', null)
+        .limit(1)
+      if (error) throw error
+      return data[0]?.receipt_url ?? null
+    },
+    enabled: ids.length > 0,
+    staleTime: 2 * 60 * 1000,
+    // It is saved a moment after the request, which may already be on the screen.
+    refetchInterval: ({ state }) =>
+      state.data === null && Date.now() - new Date(payment.created_at).getTime() < 30 * 1000
+        ? 4000
+        : false,
   })
 }
 

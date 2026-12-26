@@ -48,6 +48,7 @@ loudly at startup instead of silently pointing at the wrong project.
 | `EXPO_PUBLIC_APP_LINK_HOST` | no | Public host for universal/share links |
 | `EXPO_PUBLIC_TERMS_URL` / `EXPO_PUBLIC_PRIVACY_URL` | no | Legal pages |
 | `EXPO_PUBLIC_REVENUECAT_IOS_KEY` | no | Apple SDK key for DoPlan Pro; empty = billing disabled |
+| `EXPO_PUBLIC_GOOGLE_SIGN_IN` | no | `true` shows "Continue with Google" |
 | `EXPO_PUBLIC_REVENUECAT_ANDROID_KEY` | no | Google SDK key for DoPlan Pro |
 | `EXPO_PUBLIC_BILLING_DEV_UNLOCK` | no | `__DEV__`-only Pro unlock for local UI work |
 | `APP_LINK_HOST` | no | Build-time only: adds the iOS/Android universal-link config |
@@ -106,6 +107,9 @@ matters only where a file references another, e.g. invites depend on
 | 38 | `child_accounts.sql` | Children with an account of their own (`user_children.role`, chosen in the invite with `invite_family_child()`): they see the calendar and what they are part of, suggest activities, and cannot change custody, contacts, the child or who has access. Only someone's own new child or an accepted invite gives access. Run last, after re-running `request_reminders.sql`; run it again after re-running `change_settings.sql`, `activity_decisions.sql` or `delete_child.sql` |
 | 39 | `packing_list.sql` | What a child brings on every handover (`children.packing_list`) or on one day only (`packing_once`), shown in the calendar. The reminder the evening before is planned on each phone |
 | 40 | `chat_pins_deleted.sql` | A deleted chat message leaves a trace for everyone (`messages.deleted_at`), anyone in a chat can pin a message (`set_message_pinned()`), and nobody can change what someone else wrote. Run it again after re-running `chat_attachments.sql` |
+| 41 | `push_token_owner.sql` | A phone gets pushes only for whoever signed in on it last: saving its token removes it from every other account. After `push_notifications.sql` |
+| 42 | `care_requests.sql` | "Who can have the child these days?" asked in a chat (`request_care()`, `messages.care_request_id`): the first to say yes has the child, and it is saved in the calendar (`answer_care_request()`). Someone who does not share the child needs the other guardians' approval. After `custody_request_groups.sql`, `chat_pins_deleted.sql`, `push_language.sql` and `child_accounts.sql` |
+| 43 | `calendar_links.sql` | DoPlan in Google Calendar, Outlook and Apple's calendar, with a private link for each person (`set_calendar_link()`). Then deploy the function that answers it: `supabase functions deploy calendar-feed --no-verify-jwt`. After a change to `lib/calendar/calendarFeed.ts` or what it imports, run `npm run build:calendar-feed` and deploy again |
 
 **Applied to production:** rows 1–17 were executed against the live project on
 2026-11-21 (RLS verified, data counts unchanged before/after). Any future change
@@ -140,7 +144,8 @@ Other dashboard steps:
 
 - **Auth → URL Configuration**: allow `doplan://auth/callback` and the
   production HTTPS callback. See [docs/auth-redirects.md](./docs/auth-redirects.md).
-- **Auth → Providers**: email/password; Apple enabled for iOS.
+- **Auth → Providers**: email/password; Apple enabled for iOS; Google is
+  optional, see [docs/google-sign-in.md](./docs/google-sign-in.md).
 - **Auth → Users**: create the review account; see
   [docs/app-store-review.md](./docs/app-store-review.md).
 - **Storage**: buckets above; upload limits are enforced in the app (8 MB).

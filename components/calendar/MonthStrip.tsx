@@ -4,11 +4,12 @@ import { familyCalendarQuery } from "@/hooks/queries/useFamilyCalendar";
 import { useDayDrag } from "@/hooks/useDayDrag";
 import { useShownDays, type ShownDays } from "@/hooks/useShownDays";
 import { useTheme } from "@/hooks/useTheme";
-import type { CustodySlot } from "@/lib/calendar/custodyDay";
+import { MINUTES_PER_DAY, type CustodySlot } from "@/lib/calendar/custodyDay";
 import { isInRange, type OverrideRange } from "@/lib/calendar/overrideRange";
 import { PERSONAL_ID } from "@/lib/calendar/personal";
 import { formatLocalDateKey, getIsoWeekNumber } from "@/lib/calendar/utils";
 import { dayInStrip, dayInWeek, monthOfWeek, WEEK_COUNT, weekOf } from "@/lib/calendar/weekStrip";
+import { isDayOff } from "@/lib/calendar/breaks";
 import { getHolidayForDate } from "@/lib/holidays";
 import { useLanguage } from "@/lib/i18n";
 import { Ionicons } from "@expo/vector-icons";
@@ -35,7 +36,7 @@ const MAX_CUSTODY_LANES = 3;
 const ROW_HEIGHT = 48;
 /** Enough for the longest month, so a month is always seen whole. */
 const ROWS = 6;
-export const WEEK_NUMBER_WIDTH = 26;
+export const WEEK_NUMBER_WIDTH = 24;
 /** Closer than this the list rolls there; further away it is simply there. */
 const ROLL_WEEKS = 14;
 /** Months passed at speed are not worth loading. */
@@ -60,8 +61,8 @@ export type MonthStripHandle = {
 };
 
 /**
- * The stripes of one day: one per child, drawn only for the hours that child is
- * with you, in the child's colour. Other guardians' days are left out, which
+ * The stripes of one day: one per child that is with you for any of it, in the
+ * child's colour. Other guardians' days are left out, which
  * keeps the month readable with several children (DOP-190).
  */
 export const getMyCustodyLanes = (
@@ -311,9 +312,19 @@ const Week = memo(function Week({
     const custodyText = days.getCustodyText(day);
     const isHandover = days.hasHandover(custodyText);
     const lanes = getMyCustodyLanes(days, userId, day);
+    // Part of a day has the whole line too, as a short one is hard to see, but no green.
+    const hasWholeDay = lanes.some(
+      ({ spans }) =>
+        spans.reduce((sum, slot) => sum + slot.end - slot.start, 0) >= MINUTES_PER_DAY,
+    );
+    const events = days.getEventsForDate(day);
+    const dayOff = isDayOff(events);
     const dotChildIds = [
       ...new Set([
-        ...days.getEventsForDate(day).flatMap((event) => event.people.map((person) => person.childId)),
+        ...events
+          // The red number says that already.
+          .filter((event) => !event.isBreak)
+          .flatMap((event) => event.people.map((person) => person.childId)),
         ...days
           .getTodosDueOn(dateKey)
           .filter((todo) => todo.status !== "done")
@@ -337,6 +348,7 @@ const Week = memo(function Week({
           accessibilityLabel={[
             day.toLocaleDateString(locale, { dateStyle: "full" }),
             holiday,
+            dayOff ? t("calendar.break") : null,
             isHandover ? t("calendar.handover") : null,
             ...custodyText.custody.map((line) => line.text),
           ].filter(Boolean).join(", ")}
@@ -352,54 +364,23 @@ const Week = memo(function Week({
               ? colors.primary
               : inRange
                 ? `${colors.primary}40`
-                : "transparent",
+                : hasWholeDay
+                  ? colors.primarySoft
+                  : "transparent",
             borderWidth: isToday && !isSelected ? 1.5 : 0,
             borderColor: colors.primary,
             overflow: "hidden",
           }}
         >
-          {/* Around the number, so it cannot be read as the end of the week above. */}
-          {isSelected || inRange
-            ? null
-            : lanes
-                .flatMap(({ spans }) => spans)
-                .filter(
-                  (slot, index, all) =>
-                    all.findIndex(
-                      (other) => other.start <= slot.start && other.end >= slot.end,
-                    ) === index,
-                )
-                .map((slot) => (
-                  <View
-                    key={`${slot.start}-${slot.end}`}
-                    pointerEvents="none"
-                    style={{
-                      position: "absolute",
-                      top: 0,
-                      bottom: 0,
-                      left: `${slot.start / 14.4}%`,
-                      width: `${(slot.end - slot.start) / 14.4}%`,
-                      backgroundColor: colors.primarySoft,
-                    }}
-                  />
-                ))}
           <View pointerEvents="none" style={{ position: "absolute", top: 0, left: 0, right: 0, gap: 1 }}>
-            {lanes.map(({ childId: laneChildId, spans }) => (
-              <View key={laneChildId} style={{ height: 3 }}>
-                {spans.map((slot) => (
-                  <View
-                    key={slot.start}
-                    style={{
-                      position: "absolute",
-                      top: 0,
-                      bottom: 0,
-                      left: `${slot.start / 14.4}%`,
-                      width: `${(slot.end - slot.start) / 14.4}%`,
-                      backgroundColor: childColorMap[laneChildId]?.color || colors.primary,
-                    }}
-                  />
-                ))}
-              </View>
+            {lanes.map(({ childId: laneChildId }) => (
+              <View
+                key={laneChildId}
+                style={{
+                  height: 3,
+                  backgroundColor: childColorMap[laneChildId]?.color || colors.primary,
+                }}
+              />
             ))}
           </View>
 
@@ -443,7 +424,7 @@ const Week = memo(function Week({
             style={{
               color: isSelected
                 ? colors.onPrimary
-                : day.getDay() === 0 || holiday
+                : day.getDay() === 0 || holiday || dayOff
                   ? colors.danger
                   : colors.ink,
             }}

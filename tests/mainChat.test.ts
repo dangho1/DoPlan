@@ -44,3 +44,15 @@ test("splits into one main chat per person and the rest, in the same order", () 
   assert.deepEqual(main.map(({ id }) => id), ["daisy", "andy"]);
   assert.deepEqual(others.map(({ id }) => id), ["topic", "extra", "group", "alone"]);
 });
+
+test("a pinned chat is only listed as pinned, and no other chat becomes the main one", () => {
+  const chats = [
+    chat("extra", ["me", "andy"], null, "2026-12-05T10:00:00Z"),
+    chat("andy", ["me", "andy"]),
+    chat("daisy", ["me", "daisy"]),
+  ];
+  const { pinned, main, others } = splitChats(chats, "me", ["andy", "gone"]);
+  assert.deepEqual(pinned.map(({ id }) => id), ["andy"]);
+  assert.deepEqual(main.map(({ id }) => id), ["daisy"]);
+  assert.deepEqual(others.map(({ id }) => id), ["extra"]);
+});

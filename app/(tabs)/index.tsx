@@ -77,7 +77,7 @@ export default function HomeScreen() {
     <Screen>
       <View
         style={{
-          paddingHorizontal: spacing.xl,
+          paddingHorizontal: spacing.lg,
           paddingTop: spacing.sm,
           paddingBottom: spacing.lg,
           flexDirection: "row",
@@ -114,7 +114,7 @@ export default function HomeScreen() {
       <ScrollView
         style={{ flex: 1 }}
         contentContainerStyle={{
-          paddingHorizontal: spacing.xl,
+          paddingHorizontal: spacing.page,
           paddingBottom: tabBarHeight + 24,
           maxWidth: 760,
           width: "100%",
@@ -162,7 +162,7 @@ export default function HomeScreen() {
             accessibilityRole="button"
             onPress={() => {
               setSearchOpen(false);
-              router.push({ pathname: "/child/menu", params: { childId: child.id, childName: child.name } });
+              router.navigate({ pathname: "/profile", params: { childId: child.id, at: String(Date.now()) } });
             }}
             style={{ flexDirection: "row", alignItems: "center", gap: spacing.md, paddingVertical: spacing.md }}
           >
