@@ -157,6 +157,43 @@ export type Database = {
         Update: never
         Relationships: []
       }
+      invite_codes: {
+        Row: {
+          child_ids: string[]
+          code: string
+          created_at: string
+          created_by: string
+          expires_at: string
+          revoked_at: string | null
+          role: string
+          used_at: string | null
+          used_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          child_ids: string[]
+          code: string
+          created_at?: string
+          created_by: string
+          expires_at?: string
+          revoked_at?: string | null
+          role?: string
+          used_at?: string | null
+          used_by?: string | null
+        }
+        Update: {
+          child_ids?: string[]
+          code?: string
+          created_at?: string
+          created_by?: string
+          expires_at?: string
+          revoked_at?: string | null
+          role?: string
+          used_at?: string | null
+          used_by?: string | null
+        }
+        Relationships: []
+      }
       care_requests: {
         Row: {
           accepted_by: string | null
@@ -1964,6 +2001,12 @@ export type Database = {
         Args: { p_child: string; p_email: string }
         Returns: Json
       }
+      create_invite_code: {
+        Args: { p_children: string[]; p_role?: string }
+        Returns: Json
+      }
+      revoke_invite_code: { Args: { p_code: string }; Returns: undefined }
+      use_invite_code: { Args: { p_code: string }; Returns: Json }
       invite_child_guardian_by_user: {
         Args: { p_child: string; p_user: string }
         Returns: Json

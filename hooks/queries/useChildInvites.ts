@@ -10,6 +10,7 @@ export type CoParentInvite = {
   child_name: string;
   inviter_name: string;
   created_at: string;
+  invited_by?: string;
   /** Asked to join as a child, who sees and changes less. */
   asKid?: boolean;
 };
@@ -54,8 +55,12 @@ export function useMyChildInvites() {
         .select("*")
         .in("id", invites.map((invite) => invite.invite_id));
       if (rowsError) throw rowsError;
-      const kids = new Set(rows.filter(({ role }) => role === "child").map(({ id }) => id));
-      return invites.map((invite) => ({ ...invite, asKid: kids.has(invite.invite_id) }));
+      const byId = new Map(rows.map((row) => [row.id, row]));
+      return invites.map((invite) => ({
+        ...invite,
+        invited_by: byId.get(invite.invite_id)?.invited_by,
+        asKid: byId.get(invite.invite_id)?.role === "child",
+      }));
     },
     staleTime: 30 * 1000,
   });

@@ -113,6 +113,8 @@ export default function HomeScreen() {
 
       <ScrollView
         style={{ flex: 1 }}
+        // The sheets below sit in it: without this, the first tap in them only hides the keyboard.
+        keyboardShouldPersistTaps="handled"
         contentContainerStyle={{
           paddingHorizontal: spacing.page,
           paddingBottom: tabBarHeight + 24,

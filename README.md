@@ -112,6 +112,7 @@ matters only where a file references another, e.g. invites depend on
 | 43 | `calendar_links.sql` | DoPlan in Google Calendar, Outlook and Apple's calendar, with a private link for each person (`set_calendar_link()`). Then deploy the function that answers it: `supabase functions deploy calendar-feed --no-verify-jwt`. After a change to `lib/calendar/calendarFeed.ts` or what it imports, run `npm run build:calendar-feed` and deploy again |
 | 44 | `cancelled_events.sql` | An event that is called off, or takes place after all, is listed under what has changed. After `change_settings.sql` |
 | 45 | `expense_outside_people.sql` | A cost that is asked for in a chat counts for the child also when someone there does not share the child (`expenses.outside_amount`). After `expense_payments.sql`; run it again after re-running that one |
+| 46 | `invite_codes.sql` | A code that lets the other parent in, also before they have an account (`create_invite_code()`, `use_invite_code()`): typed in, it becomes an ordinary invite to accept. After `child_guardian_invites.sql`, `username_uniqueness.sql` and `child_accounts.sql` |
 
 **Applied to production:** rows 1–17 were executed against the live project on
 2026-11-21 (RLS verified, data counts unchanged before/after). Any future change

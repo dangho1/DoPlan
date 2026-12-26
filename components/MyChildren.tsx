@@ -1,4 +1,5 @@
 import { ChildActions } from "@/components/ChildActions";
+import { CodeSheet } from "@/components/CodeSheet";
 import { CoParentInviteForm } from "@/components/CoParentInviteForm";
 import { CopyFromChildSheet } from "@/components/CopyFromChildSheet";
 import { getChildCalendarColor } from "@/constants/ChildColors";
@@ -242,6 +243,7 @@ export function MyChildren({
     setOpenId((current) => (current === id ? null : id));
   };
 
+  const [codeOpen, setCodeOpen] = useState(false);
   const [sheetVisible, setSheetVisible] = useState(false);
   const [name, setName] = useState("");
   const [birthDate, setBirthDate] = useState("");
@@ -348,6 +350,8 @@ export function MyChildren({
             message={t("start.welcomeBody")}
             actionLabel={t("start.begin")}
             onAction={() => router.push("/start")}
+            otherLabel={t("invite.haveCode")}
+            onOther={() => setCodeOpen(true)}
           />
         ) : onlyWhenEmpty ? null : (
           <>
@@ -479,12 +483,25 @@ export function MyChildren({
           hint={t("home.birthHint")}
         />
 
+        <Button
+          label={t("invite.haveCode")}
+          icon="ticket-outline"
+          variant="ghost"
+          onPress={() => {
+            setSheetVisible(false);
+            // iOS shows one sheet at a time, so let this one slide away first.
+            setTimeout(() => setCodeOpen(true), 450);
+          }}
+        />
+
         {formError ? (
           <AppText variant="footnote" tone="danger">
             {formError}
           </AppText>
         ) : null}
       </Sheet>
+
+      <CodeSheet visible={codeOpen} onClose={() => setCodeOpen(false)} />
 
       <Sheet
         visible={!!inviteChild}

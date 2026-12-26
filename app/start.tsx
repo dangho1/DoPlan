@@ -12,7 +12,7 @@ import { addName, doubledWeek, isAnswered, livingDraft, type Living } from "@/li
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import React, { useState } from "react";
-import { KeyboardAvoidingView, Platform, Pressable, Share, View } from "react-native";
+import { KeyboardAvoidingView, Platform, Pressable, View } from "react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -42,6 +42,7 @@ export default function StartScreen() {
   // Name to id. Kept when saving stops halfway, so trying again makes no doubles.
   const [created, setCreated] = useState<Record<string, string>>({});
   const [invited, setInvited] = useState<string[]>([]);
+  const [codeSent, setCodeSent] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -110,6 +111,7 @@ export default function StartScreen() {
   };
 
   const who = names.length === 1 ? names[0] : t("start.theChildren");
+  const hasInvited = codeSent || invited.length > 0;
   const childIds = names.map((name) => created[name]).filter(Boolean);
   const doubled = living?.kind === "alternating" ? doubledWeek(new Date(), 4) : null;
 
@@ -378,14 +380,8 @@ export default function StartScreen() {
               userId={user?.id}
               childId={childIds[0]}
               moreChildIds={childIds.slice(1)}
+              onCodeSent={() => setCodeSent(true)}
               onInvited={(name) => setInvited((current) => [...new Set([...current, name])])}
-            />
-            <Button
-              label={t("start.notOnDoPlan")}
-              icon="share-outline"
-              variant="ghost"
-              style={{ marginTop: spacing.md }}
-              onPress={() => void Share.share({ message: t("start.shareMessage") })}
             />
           </>
         ) : null}
@@ -414,11 +410,11 @@ export default function StartScreen() {
               ? "start.next"
               : step === 1
                 ? "start.save"
-                : invited.length > 0
+                : hasInvited
                   ? "common.done"
                   : "start.skipInvite",
           )}
-          variant={step === 2 && invited.length === 0 ? "secondary" : "primary"}
+          variant={step === 2 && !hasInvited ? "secondary" : "primary"}
           size="lg"
           loading={saving}
           disabled={

@@ -8,38 +8,52 @@ import {
   useInviteChildGuardian,
   useInviteChildGuardianById,
 } from "@/hooks/queries/useChildInvites";
+import { useChildren } from "@/hooks/queries/useChildren";
+import { useKidChildIds } from "@/hooks/queries/useKids";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useEffect, useMemo, useState } from "react";
 import { Pressable, View } from "react-native";
 import { useLanguage } from "@/lib/i18n";
 import { looksLikeEmail, searchProfiles } from "@/lib/profileSearch";
 import type { UserSearchResult } from "@/lib/types";
-import { AppText, Avatar, Button, Field, Segmented } from "./ui";
+import { InviteCode } from "./InviteCode";
+import { AppText, Avatar, Button, Chip, Field, Segmented } from "./ui";
 
 /**
- * Tappable list of people who are obvious co-parent invites: guardians of
- * your other children and people you already know on DoPlan (DOP-161).
- * Picking one invites them by user id — no e-mail needed.
+ * A code for whoever is not on DoPlan yet, and under it the ways to reach those
+ * who are: e-mail, @username, or a tap on someone you already know (DOP-161).
  */
 export function CoParentInviteForm({
   userId,
   childId,
   moreChildIds,
   onInvited,
+  onCodeSent,
 }: {
   userId: string | undefined;
   childId: string | undefined;
-  /** Invited to these as well, in one go. */
+  /** Invited to these as well, in one go. Without it, they can be chosen here. */
   moreChildIds?: string[];
   onInvited?: (displayName: string) => void;
+  onCodeSent?: () => void;
 }) {
   const { t } = useLanguage();
   const { colors, spacing, radius } = useTheme();
   const { data: suggestions = [] } = useCoParentSuggestions(userId);
   const { data: pending = [] } = useChildGuardianInvites(childId);
   const [role, setRole] = useState<InviteRole>("guardian");
-  const inviteByEmail = useInviteChildGuardian(childId, moreChildIds, role);
-  const inviteById = useInviteChildGuardianById(childId, moreChildIds, role);
+  const { data: allChildren = [] } = useChildren(userId);
+  const kidOf = useKidChildIds();
+  // A child has one account of their own, but parents often share several.
+  const choices =
+    moreChildIds || role === "child" ? [] : allChildren.filter(({ id }) => !kidOf.includes(id));
+  // The child is not always known on the first render.
+  const [picked, setChosen] = useState<string[] | null>(null);
+  const chosen = picked ?? (childId ? [childId] : []);
+  const childIds =
+    choices.length > 1 ? chosen : [childId, ...(moreChildIds ?? [])].filter((id) => id !== undefined);
+  const inviteByEmail = useInviteChildGuardian(childIds[0], childIds.slice(1), role);
+  const inviteById = useInviteChildGuardianById(childIds[0], childIds.slice(1), role);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -47,7 +61,7 @@ export function CoParentInviteForm({
   const [matches, setMatches] = useState<UserSearchResult[]>([]);
 
   const send = async (person?: Pick<UserSearchResult, "user_id" | "display_name">) => {
-    if (busy || !childId) return;
+    if (busy || childIds.length === 0) return;
     const value = input.trim();
     if (!person && !value) return;
     setBusy(true);
@@ -139,11 +153,37 @@ export function CoParentInviteForm({
           { value: "child", label: t("invite.asChild") },
         ]}
       />
+      {choices.length > 1 ? (
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
+          <Chip
+            label={t("calendar.allChildren")}
+            selected={choices.every(({ id }) => chosen.includes(id))}
+            onPress={() =>
+              setChosen(
+                choices.every(({ id }) => chosen.includes(id)) ? [] : choices.map(({ id }) => id),
+              )
+            }
+          />
+          {choices.map(({ id, name }) => (
+            <Chip
+              key={id}
+              label={name.trim()}
+              selected={chosen.includes(id)}
+              onPress={() =>
+                setChosen(
+                  chosen.includes(id) ? chosen.filter((other) => other !== id) : [...chosen, id],
+                )
+              }
+            />
+          ))}
+        </View>
+      ) : null}
       <AppText variant="footnote" tone="secondary">
-        {t(role === "child" ? "invite.childHint" : "childSettings.inviteHint")}
+        {t(role === "child" ? "invite.childHint" : "invite.sendCodeHint")}
       </AppText>
+      <InviteCode userId={userId} childIds={childIds} role={role} onSent={onCodeSent} />
       <Field
-        label={t("home.inviteField")}
+        label={t("invite.orOnDoPlan")}
         placeholder={t("childSettings.invitePlaceholder")}
         value={input}
         editable={!busy}
@@ -157,14 +197,17 @@ export function CoParentInviteForm({
         autoCorrect={false}
         returnKeyType="send"
         onSubmitEditing={() => void send()}
-        containerStyle={{ marginBottom: 0 }}
+        containerStyle={{ marginBottom: 0, marginTop: spacing.sm }}
       />
-      <Button
-        label={t("childSettings.sendInvite")}
-        disabled={!input.trim() || !childId}
-        loading={busy}
-        onPress={() => void send()}
-      />
+      {input.trim() ? (
+        <Button
+          label={t("childSettings.sendInvite")}
+          variant="secondary"
+          disabled={childIds.length === 0}
+          loading={busy}
+          onPress={() => void send()}
+        />
+      ) : null}
       {sent ? (
         <AppText variant="footnote" tone="primary">
           {t("childSettings.inviteNotice", { name: sent })}
@@ -181,7 +224,7 @@ export function CoParentInviteForm({
             key={suggestion.user_id}
             accessibilityRole="button"
             accessibilityLabel={invited ? `${suggestion.display_name}: ${t("childSettings.invitePending")}` : t("childSettings.inviteName", { name: suggestion.display_name })}
-            disabled={busy || invited || !childId}
+            disabled={busy || invited || childIds.length === 0}
             onPress={() => void send(suggestion)}
             style={({ pressed }) => ({
               flexDirection: "row",
