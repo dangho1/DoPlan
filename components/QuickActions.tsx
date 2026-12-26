@@ -10,7 +10,7 @@ export function QuickActions({ onAdd }: { onAdd: (form: AddFormKind) => void }) 
   const today = formatLocalDateKey(new Date());
   return (
     <View style={{ marginBottom: spacing.md }}>
-      <DayChoices range={{ from: today, to: today }} onChoose={onAdd} />
+      <DayChoices range={{ from: today, to: today }} leaveOut="cost" onChoose={onAdd} />
     </View>
   );
 }

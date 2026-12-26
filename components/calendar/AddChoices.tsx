@@ -5,8 +5,8 @@ import { useLanguage } from "@/lib/i18n";
 import React from "react";
 
 /**
- * What can be added, in the one order it has everywhere: on Home, for the days
- * picked in the calendar, on a day, and at the top of the form itself.
+ * What can be added, in the one order it has everywhere: on Home (without
+ * costs), for the days picked in the calendar, on a day, and at the top of the form.
  */
 const ADD_CHOICES = [
   { kind: "event", icon: "calendar-outline", label: "calendar.event" },
@@ -30,22 +30,26 @@ export const getAddChoices = (isKid: boolean) =>
 /** What can be added to a day or several. */
 export function DayChoices({
   range,
+  leaveOut,
   onChoose,
 }: {
   range: OverrideRange;
+  leaveOut?: AddFormKind;
   onChoose: (kind: AddFormKind) => void;
 }) {
   const { t } = useLanguage();
   const isKid = useIsKid();
   return (
     <ChoiceRow
-      choices={getAddChoices(isKid).map(({ kind, icon, label }) => ({
-        key: kind,
-        icon,
-        label: t(label),
-        hint: formatDateRange(range),
-        onPress: () => onChoose(kind),
-      }))}
+      choices={getAddChoices(isKid)
+        .filter(({ kind }) => kind !== leaveOut)
+        .map(({ kind, icon, label }) => ({
+          key: kind,
+          icon,
+          label: t(label),
+          hint: formatDateRange(range),
+          onPress: () => onChoose(kind),
+        }))}
     />
   );
 }
