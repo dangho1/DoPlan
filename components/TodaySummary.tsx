@@ -396,6 +396,8 @@ function EventLine({
   const showAll = showName && event.people.length > 1;
   const status = event.isWaiting
     ? t("offline.waitingShort")
+    : event.isCancelled
+    ? t("calendar.cancelled")
     : event.isDeclined
     ? t("calendar.declined")
     : event.isPending
@@ -421,14 +423,14 @@ function EventLine({
         <AppText
           variant="footnote"
           numberOfLines={1}
-          style={event.isDeclined ? { textDecorationLine: "line-through" } : undefined}
+          style={event.isDeclined || event.isCancelled ? { textDecorationLine: "line-through" } : undefined}
         >
           {event.title}
         </AppText>
         {showAll ? <EventPeople people={event.people} /> : null}
       </View>
       {status ? (
-        <AppText variant="caption" tone={event.isDeclined ? "danger" : "muted"}>
+        <AppText variant="caption" tone={event.isDeclined || event.isCancelled ? "danger" : "muted"}>
           {status}
         </AppText>
       ) : null}

@@ -1,5 +1,6 @@
 import { shownNames } from "../names";
 import { pausedOccurrences, pausesActivities } from "./breaks";
+import { isCancelled } from "./cancelled";
 import {
   getCustodySlots,
   MINUTES_PER_DAY,
@@ -199,7 +200,7 @@ function getItems(data: FeedData, now: Date): Item[] {
   };
 
   // The rest of the calendar counts in the clock of the computer it runs on.
-  const events = data.events.map((event) => ({
+  const events = data.events.filter((event) => !isCancelled(event)).map((event) => ({
     ...event,
     start_time: clock.toWall(event.start_time).toISOString(),
     end_time: clock.toWall(event.end_time).toISOString(),

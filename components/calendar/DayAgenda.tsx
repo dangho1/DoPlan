@@ -31,6 +31,8 @@ export type AgendaEvent = {
   isPending: boolean;
   /** A co-parent declined it; it stays visible, marked (DOP-189). */
   isDeclined?: boolean;
+  /** Called off, but still shown so that everyone knows. */
+  isCancelled?: boolean;
   /** Added without internet; nobody else sees it yet. */
   isWaiting?: boolean;
   /** What the edit form needs, in the shape it already understands. */
@@ -121,6 +123,7 @@ export function DayAgenda({
   function renderEvent(event: AgendaEvent) {
     const details = [
       event.isWaiting && t("offline.waiting"),
+      event.isCancelled && t("calendar.cancelled"),
       event.isDeclined && t("calendar.declined"),
       event.isPending && t("calendar.notApproved"),
       event.daysLabel,
@@ -143,7 +146,7 @@ export function DayAgenda({
           minHeight: 48,
           paddingHorizontal: spacing.md,
           paddingVertical: spacing.sm,
-          backgroundColor: event.isDeclined
+          backgroundColor: event.isDeclined || event.isCancelled
             ? colors.dangerSoft
             : event.isPending || event.isWaiting
               ? colors.canvas
@@ -172,7 +175,7 @@ export function DayAgenda({
             variant="callout"
             weight="600"
             numberOfLines={2}
-            style={event.isDeclined ? { textDecorationLine: "line-through" } : undefined}
+            style={event.isDeclined || event.isCancelled ? { textDecorationLine: "line-through" } : undefined}
           >
             {event.title}
           </AppText>

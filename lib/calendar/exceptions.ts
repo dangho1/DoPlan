@@ -16,6 +16,8 @@ export interface OccurrenceExceptionRow {
   /** `HH:MM` or `HH:MM:SS` */
   start_time: string | null;
   end_time: string | null;
+  /** By a break, and not called off by hand. */
+  paused?: boolean;
 }
 
 export interface OccurrenceTimes {
@@ -41,6 +43,12 @@ export const indexOccurrenceExceptions = (
     ]),
   );
 
+const withChanges = (base: OccurrenceTimes, exception: OccurrenceExceptionRow) => ({
+  name: exception.activity_name?.trim() || base.name,
+  start: exception.start_time?.slice(0, 5) || base.start,
+  end: exception.end_time?.slice(0, 5) || base.end,
+});
+
 /**
  * The occurrence as it should be shown on `dateKey`, or `null` when it was
  * cancelled for that date.
@@ -53,11 +61,16 @@ export const resolveOccurrence = (
 ): OccurrenceTimes | null => {
   const exception = exceptions.get(occurrenceKey(activityId, dateKey));
   if (!exception) return base;
-  if (exception.is_cancelled) return null;
+  return exception.is_cancelled ? null : withChanges(base, exception);
+};
 
-  return {
-    name: exception.activity_name?.trim() || base.name,
-    start: exception.start_time?.slice(0, 5) || base.start,
-    end: exception.end_time?.slice(0, 5) || base.end,
-  };
+/** What was called off by hand on `dateKey`, to show it crossed out. */
+export const resolveCancelled = (
+  activityId: string,
+  dateKey: string,
+  base: OccurrenceTimes,
+  exceptions: OccurrenceExceptions,
+): OccurrenceTimes | null => {
+  const exception = exceptions.get(occurrenceKey(activityId, dateKey));
+  return exception?.is_cancelled && !exception.paused ? withChanges(base, exception) : null;
 };

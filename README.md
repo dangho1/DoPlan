@@ -110,6 +110,7 @@ matters only where a file references another, e.g. invites depend on
 | 41 | `push_token_owner.sql` | A phone gets pushes only for whoever signed in on it last: saving its token removes it from every other account. After `push_notifications.sql` |
 | 42 | `care_requests.sql` | "Who can have the child these days?" asked in a chat (`request_care()`, `messages.care_request_id`): the first to say yes has the child, and it is saved in the calendar (`answer_care_request()`). Someone who does not share the child needs the other guardians' approval. After `custody_request_groups.sql`, `chat_pins_deleted.sql`, `push_language.sql` and `child_accounts.sql` |
 | 43 | `calendar_links.sql` | DoPlan in Google Calendar, Outlook and Apple's calendar, with a private link for each person (`set_calendar_link()`). Then deploy the function that answers it: `supabase functions deploy calendar-feed --no-verify-jwt`. After a change to `lib/calendar/calendarFeed.ts` or what it imports, run `npm run build:calendar-feed` and deploy again |
+| 44 | `cancelled_events.sql` | An event that is called off, or takes place after all, is listed under what has changed. After `change_settings.sql` |
 
 **Applied to production:** rows 1–17 were executed against the live project on
 2026-11-21 (RLS verified, data counts unchanged before/after). Any future change

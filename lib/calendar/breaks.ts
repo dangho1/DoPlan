@@ -36,6 +36,7 @@ export const pausedOccurrences = (
           activity_id: activity.id,
           occurrence_date: day,
           is_cancelled: true,
+          paused: true,
           activity_name: null,
           start_time: null,
           end_time: null,

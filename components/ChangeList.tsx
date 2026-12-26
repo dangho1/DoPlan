@@ -81,6 +81,9 @@ export function ChangeList({
       return details.is_cancelled ? t("changes.cancelledDay", { date }) : date;
     }
     // An event has a moment, a repeating activity only a time of day.
+    if (details.is_cancelled && details.start_time?.includes("T")) {
+      return t("changes.cancelledDay", { date: day(new Date(details.start_time)) });
+    }
     return details.start_time?.includes("T")
       ? `${day(new Date(details.start_time))} ${time(new Date(details.start_time))}`
       : details.start_time?.slice(0, 5);

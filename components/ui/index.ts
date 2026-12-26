@@ -8,6 +8,7 @@ export { formatDateRange } from "./formatDateRange";
 export { EmptyState } from "./EmptyState";
 export { ErrorState } from "./ErrorState";
 export { Field } from "./Field";
+export { HoldButton } from "./HoldButton";
 export { IconButton, ScreenHeader } from "./ScreenHeader";
 export { Logo, LogoMark } from "./Logo";
 export { RowGroup } from "./RowGroup";

@@ -12,9 +12,14 @@ import {
   OTHER_PREFIX,
 } from "@/lib/calendar/custodyDay";
 import { isBreak, pausesActivities } from "@/lib/calendar/breaks";
+import { isCancelled } from "@/lib/calendar/cancelled";
 import { eventsTogether } from "@/lib/calendar/eventsTogether";
 import { getEventOnDay, getEventRange } from "@/lib/calendar/eventDays";
-import { indexOccurrenceExceptions, resolveOccurrence } from "@/lib/calendar/exceptions";
+import {
+  indexOccurrenceExceptions,
+  resolveCancelled,
+  resolveOccurrence,
+} from "@/lib/calendar/exceptions";
 import { PERSONAL_ID } from "@/lib/calendar/personal";
 import type { HandoverRule } from "@/lib/calendar/handover";
 import {
@@ -121,6 +126,7 @@ export function useCalendarDays(
         pausesActivities: pausesActivities(event) && event.approval_status === "approved",
         isPending: event.approval_status === "pending",
         isDeclined: event.approval_status === "declined",
+        isCancelled: isCancelled(event),
         isWaiting: event.waiting,
         source: {
           ...event,
@@ -133,16 +139,14 @@ export function useCalendarDays(
       .filter((activity) => isVisible(activity.child_id) && activityOccursOnDate(activity, day))
       .flatMap((activity): AgendaEvent[] => {
         // A repeating activity cancelled (or changed) for this date only.
-        const occurrence = resolveOccurrence(
-          activity.id,
-          dateKey,
-          {
-            name: activity.activity_name,
-            start: activity.start_time.slice(0, 5),
-            end: activity.end_time.slice(0, 5),
-          },
-          exceptions,
-        );
+        const base = {
+          name: activity.activity_name,
+          start: activity.start_time.slice(0, 5),
+          end: activity.end_time.slice(0, 5),
+        };
+        const calledOff = resolveCancelled(activity.id, dateKey, base, exceptions);
+        const occurrence =
+          calledOff ?? resolveOccurrence(activity.id, dateKey, base, exceptions);
         if (!occurrence) return [];
 
         const id = `recurring-${activity.id}-${dateKey}`;
@@ -157,6 +161,7 @@ export function useCalendarDays(
             isRecurring: true,
             isPending: activity.approval_status === "pending",
             isDeclined: activity.approval_status === "declined",
+            isCancelled: !!calledOff,
             isWaiting: activity.waiting,
             source: {
               id,

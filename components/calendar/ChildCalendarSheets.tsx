@@ -71,6 +71,7 @@ import {
   Chip,
   Field,
   formatDateRange,
+  HoldButton,
   IconButton,
   ScreenHeader,
   Segmented,
@@ -105,6 +106,7 @@ import {
   needsOverrideApproval,
   splitOverDays,
 } from "@/lib/calendar/custodyRequests";
+import { cancelledType, isCancelled, restoredType } from "@/lib/calendar/cancelled";
 import { fetchPausedOccurrences } from "@/lib/calendar/exceptionsApi";
 import {
   AlreadyDecidedError,
@@ -180,6 +182,8 @@ type RecurringActivityException = {
   end_time: string | null;
   location: string | null;
   notes: string | null;
+  /** By a break, and not called off by hand. */
+  paused?: boolean;
 };
 
 /** What the add sheet shows for one of its forms. */
@@ -325,6 +329,7 @@ export function ChildCalendarSheets({
     name: string;
     start: string;
     end: string;
+    cancelled: boolean;
   } | null>(null);
   const [newEventName, setNewEventName] = useState("");
   const [newEventLocation, setNewEventLocation] = useState("");
@@ -1190,7 +1195,7 @@ export function ChildCalendarSheets({
             item.occurrence_date === dateStr,
         );
 
-        if (exception?.is_cancelled) return [];
+        if (exception?.paused) return [];
 
         return [
           {
@@ -1204,6 +1209,7 @@ export function ChildCalendarSheets({
             color: activity.color,
             recurringActivityId: activity.id,
             recurrenceDate: dateStr,
+            isCancelled: !!exception?.is_cancelled,
             location: exception?.location ?? activity.location ?? undefined,
             notes: exception?.notes ?? activity.notes ?? undefined,
           },
@@ -2373,41 +2379,23 @@ export function ChildCalendarSheets({
 
       if (!activityId || !dateKey) return;
 
-      Alert.alert(
-        event.activity_name || translate("calendar.recurringActivity"),
-        translate("calendar.repeatsBody"),
-        [
-          { text: translate("common.cancel"), style: "cancel" },
-          {
-            text: translate("calendar.editSeries"),
-            onPress: () => {
-              // The modal would otherwise stay on top of the activities.
-              setDayVisible(false);
-              onLeave?.();
-              router.push({
-                pathname: "/child/activities",
-                params: {
-                  childId: resolvedChildId,
-                  childName: resolvedChildName,
-                },
-              });
-            },
-          },
-          {
-            text: translate("calendar.thisDate"),
-            onPress: () => openOccurrenceEditor(event, activityId, dateKey),
-          },
-          {
-            text: translate("calendar.copyEvent"),
-            onPress: () => void copySeries(activityId, dateKey),
-          },
-        ],
-      );
+      openOccurrenceEditor(event, activityId, dateKey);
       return;
     }
 
     setSelectedEvent(event);
     setEditEventModalVisible(true);
+  };
+
+  const openSeries = () => {
+    // The modal would otherwise stay on top of the activities.
+    setOccurrenceDraft(null);
+    setDayVisible(false);
+    onLeave?.();
+    router.push({
+      pathname: "/child/activities",
+      params: { childId: resolvedChildId, childName: resolvedChildName },
+    });
   };
 
   const openOccurrenceEditor = (
@@ -2422,10 +2410,60 @@ export function ChildCalendarSheets({
       name: event.activity_name,
       start: event.start_time.slice(0, 5),
       end: event.end_time.slice(0, 5),
+      cancelled: recurringExceptions.some(
+        (item) =>
+          item.activity_id === activityId &&
+          item.occurrence_date === dateKey &&
+          item.is_cancelled &&
+          !item.paused,
+      ),
     });
   };
 
-  const saveOccurrence = async (skip: boolean) => {
+  /** Calls off an event or one day of what repeats, or lets it take place again. */
+  const setCancelled = async (
+    what: { name: string; ids: string[]; date?: string; type?: string | null },
+    cancelled: boolean,
+  ) => {
+    const { data: userData } = await supabase.auth.getSession();
+    const userId = userData.session?.user.id;
+    if (!userId) return;
+
+    const { error } = what.date
+      ? await supabase.from("recurring_activity_exceptions").upsert(
+          // A name or time changed for the day is left as it is.
+          what.ids.map((activity_id) => ({
+            activity_id,
+            occurrence_date: what.date!,
+            user_id: userId,
+            is_cancelled: cancelled,
+          })),
+          { onConflict: "activity_id,occurrence_date" },
+        )
+      : await supabase
+          .from("calendar_events")
+          .update({ event_type: cancelled ? cancelledType(what.type) : restoredType(what.type) })
+          .in("id", what.ids);
+    if (error) {
+      console.error("Error calling off:", error);
+      Alert.alert(translate("common.saveFailed"), translate("common.tryAgain"));
+      return;
+    }
+
+    setOccurrenceDraft(null);
+    closeEditEvent();
+    refreshFamilyViews();
+    void fetchEvents();
+    void fetchRecurringActivities();
+    showToast(
+      translate(cancelled ? "calendar.nowCancelled" : "calendar.nowOn", { name: what.name }),
+      cancelled
+        ? { label: translate("common.undo"), onPress: () => void setCancelled(what, false) }
+        : undefined,
+    );
+  };
+
+  const saveOccurrence = async () => {
     if (!occurrenceDraft) return;
 
     const { data: userData } = await supabase.auth.getUser();
@@ -2439,10 +2477,10 @@ export function ChildCalendarSheets({
           activity_id: rowId,
           occurrence_date: occurrenceDraft.date,
           user_id: userId,
-          is_cancelled: skip,
-          activity_name: skip ? null : occurrenceDraft.name.trim(),
-          start_time: skip ? null : `${occurrenceDraft.start}:00`,
-          end_time: skip ? null : `${occurrenceDraft.end}:00`,
+          is_cancelled: false,
+          activity_name: occurrenceDraft.name.trim(),
+          start_time: `${occurrenceDraft.start}:00`,
+          end_time: `${occurrenceDraft.end}:00`,
           location: null,
           notes: null,
         })),
@@ -3134,6 +3172,44 @@ export function ChildCalendarSheets({
   );
 
   const editingBreak = !!selectedEvent && isBreak(selectedEvent);
+  const selectedCancelled = !!selectedEvent && isCancelled(selectedEvent);
+  // A break is deleted instead, and what nobody has said yes to is not on yet.
+  const canCancel =
+    !!selectedEvent && !editingBreak && (selectedEvent.approval_status ?? "approved") === "approved";
+  const cancelSelected = (cancelled: boolean) =>
+    void setCancelled(
+      {
+        name: selectedEvent.activity_name,
+        ids: getChosenPeople(selectedEvent.id).map(({ rowId }) => rowId),
+        type: storedEvent(selectedEvent).event_type,
+      },
+      cancelled,
+    );
+  const renderTakeBack = (onChange: (cancelled: boolean) => void) => (
+    <Button
+      label={translate("calendar.takeBack")}
+      icon="refresh-outline"
+      onPress={() => onChange(false)}
+    />
+  );
+  const renderCancelledNote = () => (
+    <View
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: spacing.sm,
+        padding: spacing.md,
+        marginBottom: spacing.md,
+        borderRadius: 12,
+        backgroundColor: theme.dangerSoft,
+      }}
+    >
+      <Ionicons name="ban-outline" size={19} color={theme.danger} />
+      <AppText variant="callout" weight="600" tone="danger">
+        {translate("calendar.cancelled")}
+      </AppText>
+    </View>
+  );
   const getEditForm = (): AddForm => ({
     onClose: closeEditEvent,
     // For several, the names are the first thing in the form.
@@ -3142,14 +3218,25 @@ export function ChildCalendarSheets({
         ? translate("calendar.editEvent")
         : `${translate("calendar.editEvent")} · ${personal ? translate("personal.me") : resolvedChildName}`,
     subtitle: translate(personal ? "personal.hint" : "calendar.editEventSubtitle"),
-    footer: (
+    footer: selectedCancelled ? (
+        renderTakeBack(cancelSelected)
+    ) : (
         <View style={{ flexDirection: "row", gap: spacing.md }}>
-          <Button
-            label={translate("common.delete")}
-            variant="danger"
-            style={{ flex: 1 }}
-            onPress={handleDeleteEvent}
-          />
+          {canCancel ? (
+            <HoldButton
+              label={translate("calendar.holdToCancel")}
+              icon="ban-outline"
+              style={{ flex: 3 }}
+              onHeld={() => cancelSelected(true)}
+            />
+          ) : (
+            <Button
+              label={translate("common.delete")}
+              variant="danger"
+              style={{ flex: 1 }}
+              onPress={handleDeleteEvent}
+            />
+          )}
           <Button
             label={translate("common.save")}
             style={{ flex: 2 }}
@@ -3159,6 +3246,7 @@ export function ChildCalendarSheets({
     ),
     children: (
       <>
+      {selectedCancelled ? renderCancelledNote() : null}
       {selectedEvent?.id ? (
         <WhoToChange
           people={getPeople(selectedEvent.id)}
@@ -3287,6 +3375,15 @@ export function ChildCalendarSheets({
           >
             {translate("calendar.copyEventHint")}
           </AppText>
+          {canCancel ? (
+            <Button
+              label={translate("common.delete")}
+              variant="ghost"
+              icon="trash-outline"
+              style={{ marginBottom: spacing.sm }}
+              onPress={handleDeleteEvent}
+            />
+          ) : null}
           {selectedEvent?.id && !String(selectedEvent.id).startsWith("recurring-") ? (
             <Button
               label={translate("calendar.shareLink")}
@@ -3431,8 +3528,19 @@ export function ChildCalendarSheets({
     const hasException = recurringExceptions.some(
       (item) =>
         item.activity_id === occurrenceDraft.activityId &&
-        item.occurrence_date === occurrenceDraft.date,
+        item.occurrence_date === occurrenceDraft.date &&
+        !!(item.activity_name || item.start_time || item.end_time),
     );
+    const { activityId, date, cancelled } = occurrenceDraft;
+    const cancelDay = (next: boolean) =>
+      void setCancelled(
+        {
+          name: occurrenceDraft.name,
+          ids: getChosenPeople(activityId).map(({ rowId }) => rowId),
+          date,
+        },
+        next,
+      );
 
     return (
       <Sheet
@@ -3453,21 +3561,26 @@ export function ChildCalendarSheets({
           }),
         })}
         footer={
+          cancelled ? (
+            renderTakeBack(cancelDay)
+          ) : (
           <View style={{ flexDirection: "row", gap: spacing.md }}>
-            <Button
-              label={translate("calendar.skipDay")}
-              variant="secondary"
+            <HoldButton
+              label={translate("calendar.holdToCancel")}
+              icon="ban-outline"
               style={{ flex: 3 }}
-              onPress={() => saveOccurrence(true)}
+              onHeld={() => cancelDay(true)}
             />
             <Button
               label={translate("common.save")}
               style={{ flex: 2 }}
-              onPress={() => saveOccurrence(false)}
+              onPress={saveOccurrence}
             />
           </View>
+          )
         }
       >
+        {cancelled ? renderCancelledNote() : null}
         <WhoToChange
           people={getPeople(occurrenceDraft.activityId)}
           leftOut={leftOut}
@@ -3509,8 +3622,30 @@ export function ChildCalendarSheets({
             label={translate("calendar.resetSeries")}
             variant="ghost"
             onPress={resetOccurrence}
+            style={{ marginBottom: spacing.sm }}
           />
         ) : null}
+        <View style={{ flexDirection: "row", gap: spacing.md }}>
+          <Button
+            label={translate("calendar.editSeries")}
+            variant="ghost"
+            size="sm"
+            icon="repeat-outline"
+            style={{ flex: 1 }}
+            onPress={openSeries}
+          />
+          <Button
+            label={translate("common.copy")}
+            variant="ghost"
+            size="sm"
+            icon="copy-outline"
+            style={{ flex: 1 }}
+            onPress={() => {
+              setOccurrenceDraft(null);
+              void copySeries(activityId, date);
+            }}
+          />
+        </View>
       </Sheet>
     );
   };

@@ -17,6 +17,7 @@ import {
     type PanGestureHandlerGestureEvent,
 } from "react-native-gesture-handler";
 
+import { isCancelled } from "@/lib/calendar/cancelled";
 import type { CalendarEvent } from "@/lib/calendar/types";
 import { isAllDayEvent, layoutDayEvents } from "@/lib/calendar/utils";
 import { useLanguage } from "@/lib/i18n";
@@ -44,6 +45,8 @@ interface DayTimelineProps {
 }
 
 const SNAP_MINUTES = 15;
+const isOff = (event: CalendarEvent) => !!event.isCancelled || isCancelled(event);
+const crossedOut = { textDecorationLine: "line-through" as const };
 
 export function DayTimeline({
   colorScheme,
@@ -114,7 +117,10 @@ export function DayTimeline({
                 ]}
                 onPress={() => onEventPress(event)}
               >
-                <Text style={styles.allDayChipText} numberOfLines={1}>
+                <Text
+                  style={[styles.allDayChipText, isOff(event) && crossedOut]}
+                  numberOfLines={1}
+                >
                   {event.activity_name}
                 </Text>
               </TouchableOpacity>
@@ -193,6 +199,7 @@ export function DayTimeline({
 
               const draggable =
                 !!onEventMove &&
+                !isOff(item.event) &&
                 !("isRecurring" in item.event && item.event.isRecurring) &&
                 !String(item.event.id).startsWith("recurring-");
 
@@ -290,20 +297,25 @@ function TimelineEventBlock({
       top,
       left,
       width,
+      opacity: isOff(event) ? 0.5 : 1,
     },
   ];
 
   const content = (
     <>
       <Text
-        style={[styles.dayEventName, isCompact && styles.dayEventNameCompact]}
+        style={[
+          styles.dayEventName,
+          isCompact && styles.dayEventNameCompact,
+          isOff(event) && crossedOut,
+        ]}
         numberOfLines={1}
       >
         {event.activity_name}
       </Text>
       {isCompact ? null : (
         <Text style={styles.dayEventTime} numberOfLines={1}>
-          {startLabel} - {endLabel}
+          {isOff(event) ? t("calendar.cancelled") : `${startLabel} - ${endLabel}`}
         </Text>
       )}
     </>

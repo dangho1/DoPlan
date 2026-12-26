@@ -18,6 +18,8 @@ export interface CalendarEvent {
   location?: string;
   color?: string;
   isRecurring?: boolean;
+  /** One day of what repeats, called off. */
+  isCancelled?: boolean;
 }
 
 export interface DayTimeRange {

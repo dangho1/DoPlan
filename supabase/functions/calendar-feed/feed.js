@@ -182,12 +182,18 @@ var pausedOccurrences = (activities, breaks) => breaks.flatMap((item) => {
       activity_id: activity.id,
       occurrence_date: day,
       is_cancelled: true,
+      paused: true,
       activity_name: null,
       start_time: null,
       end_time: null
     }))
   );
 });
+
+// lib/calendar/cancelled.ts
+var PREFIX = "cancelled_";
+var NOT_CANCELLED = `event_type.is.null,event_type.not.like.${PREFIX}*`;
+var isCancelled = (event) => !!event.event_type?.startsWith(PREFIX);
 
 // lib/calendar/custodyRequests.ts
 var MINUTES_PER_DAY = 24 * 60;
@@ -360,15 +366,15 @@ var indexOccurrenceExceptions = (rows) => new Map(
     row
   ])
 );
+var withChanges = (base, exception) => ({
+  name: exception.activity_name?.trim() || base.name,
+  start: exception.start_time?.slice(0, 5) || base.start,
+  end: exception.end_time?.slice(0, 5) || base.end
+});
 var resolveOccurrence = (activityId, dateKey, base, exceptions) => {
   const exception = exceptions.get(occurrenceKey(activityId, dateKey));
   if (!exception) return base;
-  if (exception.is_cancelled) return null;
-  return {
-    name: exception.activity_name?.trim() || base.name,
-    start: exception.start_time?.slice(0, 5) || base.start,
-    end: exception.end_time?.slice(0, 5) || base.end
-  };
+  return exception.is_cancelled ? null : withChanges(base, exception);
 };
 
 // lib/calendar/calendarFeed.ts
@@ -466,7 +472,7 @@ function getItems(data, now) {
       same.ids.push(row.id);
     } else together.set(key, { childIds: [row.child_id], ids: [row.id], item });
   };
-  const events = data.events.map((event) => ({
+  const events = data.events.filter((event) => !isCancelled(event)).map((event) => ({
     ...event,
     start_time: clock.toWall(event.start_time).toISOString(),
     end_time: clock.toWall(event.end_time).toISOString()

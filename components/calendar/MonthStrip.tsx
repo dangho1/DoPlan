@@ -323,7 +323,7 @@ const Week = memo(function Week({
       ...new Set([
         ...events
           // The red number says that already.
-          .filter((event) => !event.isBreak)
+          .filter((event) => !event.isBreak && !event.isCancelled)
           .flatMap((event) => event.people.map((person) => person.childId)),
         ...days
           .getTodosDueOn(dateKey)

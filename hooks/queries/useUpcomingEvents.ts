@@ -4,6 +4,7 @@ import {
   resolveOccurrence,
   type OccurrenceExceptions,
 } from '@/lib/calendar/exceptions'
+import { isCancelled } from '@/lib/calendar/cancelled'
 import { fetchOccurrenceExceptions } from '@/lib/calendar/exceptionsApi'
 import { activityOccursOnDate, formatLocalDateKey } from '@/lib/calendar/utils'
 import { queryOptions, useQuery } from '@tanstack/react-query'
@@ -34,6 +35,7 @@ interface RawCalendarEvent {
   child_id: string | null
   notes: string | null
   location: string | null
+  event_type: string | null
 }
 
 interface RawRecurringActivity {
@@ -158,7 +160,7 @@ export const upcomingEventsQuery = (childId: string | undefined) =>
 
       const dedicatedEvents: UpcomingEventItem[] = (
         (eventsResult.data ?? []) as RawCalendarEvent[]
-      ).map((event) => ({
+      ).filter((event) => !isCancelled(event)).map((event) => ({
         id: event.id,
         activityName: event.activity_name || translate("event.untitled"),
         startTime: new Date(event.start_time),

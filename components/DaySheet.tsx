@@ -96,11 +96,12 @@ export function DaySheet({
             key={event.id}
             color={event.childColor}
             title={event.title}
-            struck={event.isDeclined}
+            struck={event.isDeclined || event.isCancelled}
             detail={[
               isAllDay(event) ? t("calendar.allDay") : `${event.startLabel}–${event.endLabel}`,
               event.childName,
               event.isWaiting && t("offline.waitingShort"),
+              event.isCancelled && t("calendar.cancelled"),
               event.isDeclined && t("calendar.declined"),
               event.isPending && t("calendar.notApproved"),
             ]
