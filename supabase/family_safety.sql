@@ -7,7 +7,8 @@
 --   with an account of their own can be removed by the guardians.
 -- * Deleting an account leaves what was added for shared children: events,
 --   costs and payments. It used to take them along, or stop at the events. Chats
---   stay for the others too, without what the deleted account wrote.
+--   stay for the others too, also what the deleted account wrote, but no longer
+--   who it was: `conversations.departures` gets kind 'deleted' and no name.
 -- * A chat can be deleted only by the last one in it. Others leave it.
 -- * Asking to be somebody's friend no longer shows their e-mail, phone number
 --   and birthday before they have said yes. Nobody can be put in a chat, made a
@@ -193,6 +194,22 @@ begin
 end;
 $$;
 
+-- What somebody wrote stays when their account goes. The id then points at nobody.
+do $$
+declare
+    fk text;
+begin
+    for fk in
+        select con.conname from pg_constraint con
+          join pg_attribute att on att.attrelid = con.conrelid and att.attnum = any (con.conkey)
+         where con.conrelid = 'public.messages'::regclass and con.contype = 'f'
+           and att.attname in ('sender_id', 'receiver_id')
+    loop
+        execute format('alter table public.messages drop constraint %I', fk);
+    end loop;
+end;
+$$;
+
 -- An activity never changes who added it, except when they delete their account.
 -- The setting can only be made in the database.
 do $$
@@ -289,6 +306,17 @@ begin
     loop
         perform public.leave_conversation(chat_id);
     end loop;
+    -- Also in chats they had left before.
+    update public.conversations chat
+       set departures = (
+           select jsonb_agg(case when item ->> 'user_id' = account_id::text
+                                 then item || '{"name": null, "kind": "deleted"}'
+                                 else item end order by place)
+             from jsonb_array_elements(chat.departures) with ordinality gone(item, place))
+     where chat.departures @> jsonb_build_array(jsonb_build_object('user_id', account_id));
+    -- From before there were chats: nobody can open these when one of the two is gone.
+    delete from public.messages
+     where conversation_id is null and account_id in (sender_id, receiver_id);
     -- Nobody can answer these any more.
     delete from public.expense_settlements
      where account_id in (from_user_id, to_user_id) and status = 'requested';

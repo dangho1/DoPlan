@@ -1,3 +1,4 @@
+import { translate } from '@/lib/i18n'
 import { formatLocalDateKey } from '@/lib/calendar/utils'
 import { shownNames } from '@/lib/names'
 import { supabase } from '@/lib/supabase'
@@ -507,9 +508,12 @@ export function usePaymentNames(payments: readonly ExpenseSettlement[]) {
         .in('user_id', ids)
       if (error) throw error
       const names = shownNames(data ?? [])
-      return Object.fromEntries(
-        (data ?? []).map((row) => [row.user_id, names.get(row.user_id) || row.display_name]),
-      )
+      return {
+        '': translate('chat.deletedAccount'),
+        ...Object.fromEntries(
+          (data ?? []).map((row) => [row.user_id, names.get(row.user_id) || row.display_name]),
+        ),
+      }
     },
     enabled: ids.length > 0,
     staleTime: 5 * 60 * 1000,

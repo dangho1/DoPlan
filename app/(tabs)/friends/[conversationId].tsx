@@ -25,7 +25,7 @@ import {
   useSendMessage,
   useSetMessageReaction,
 } from "@/hooks/queries/useMessages";
-import { placeDepartures, readDepartures, type Departure } from "@/lib/chat/departures";
+import { DEPARTURE_TEXT, placeDepartures, readDepartures, type Departure } from "@/lib/chat/departures";
 import { splitChats } from "@/lib/chat/mainChat";
 import { splitMatches } from "@/lib/chat/searchHighlight";
 import { useTypingIndicator } from "@/hooks/useTypingIndicator";
@@ -347,7 +347,7 @@ export default function ChatConversationScreen() {
   const [careOpen, setCareOpen] = useState(false);
   const kidOf = useKidChildIds();
   const careChildren = myChildren.filter((child) => !kidOf.includes(child.id));
-  const payerName = (id: string) => (memberNames.get(id) || t("chat.unknown")).trim();
+  const payerName = (id: string) => (memberNames.get(id) || t(id ? "chat.unknown" : "chat.deletedAccount")).trim();
   // What has taken the place of the keyboard.
   const [panel, setPanel] = useState<"more" | "emoji" | "photos" | null>(null);
 
@@ -390,10 +390,11 @@ export default function ChatConversationScreen() {
       ? t("chat.you")
       : memberNames.get(message.sender_id) || friendName || t("chat.unknown");
 
+  const isDeletedAccount = (id: string) =>
+    departures.some((item) => item.user_id === id && item.kind === "deleted");
+
   const departureText = (item: Departure) =>
-    t(item.kind === "removed" ? "chat.wasRemoved" : "chat.hasLeft", {
-      name: item.name || t("chat.unknown"),
-    });
+    t(DEPARTURE_TEXT[item.kind], { name: item.name || t("chat.unknown") });
 
   const messagePreview = (message: Message) => {
     if (message.deleted_at) return t("chat.deletedPreview");
@@ -2020,7 +2021,7 @@ export default function ChatConversationScreen() {
               handleDeleteMessage(actionMessage);
             }}
           />
-        ) : actionMessage ? (
+        ) : actionMessage && !isDeletedAccount(actionMessage.sender_id) ? (
           <>
             <MessageActionRow
               icon="flag-outline"

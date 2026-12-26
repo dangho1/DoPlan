@@ -421,7 +421,7 @@ const en = {
   "settings.signOut": "Sign out",
   "settings.deleteAccount": "Delete account",
   "settings.deleteDescription":
-    "This permanently removes your login, your profile and what you have written in chats. It cannot be undone.",
+    "This permanently removes your login and your profile. What you have written in chats stays with the others, without your name. It cannot be undone.",
   "settings.deleteCta": "Delete my account",
   "settings.deleteSheetTitle": "Delete account?",
   "settings.deleteSheetBody":
@@ -621,6 +621,8 @@ const en = {
   "chat.cameraOffBody": "Allow the camera for DoPlan in Settings to take pictures.",
   "chat.cameraFailed": "Couldn't open the camera",
   "chat.unknown": "Unknown",
+  "chat.deletedAccount": "Deleted account",
+  "chat.accountDeleted": "The account has been deleted",
   "chat.photoAccessTitle": "Photo access is off",
   "chat.photoAccessBody":
     "Allow DoPlan to open your photos in the system settings, then come back and try again.",
@@ -2142,7 +2144,7 @@ const sv: Record<TranslationKey, string> = {
   "settings.signOut": "Logga ut",
   "settings.deleteAccount": "Radera konto",
   "settings.deleteDescription":
-    "Detta tar bort din inloggning, din profil och det du har skrivit i chattar. Det går inte att ångra.",
+    "Detta tar bort din inloggning och din profil. Det du har skrivit i chattar finns kvar hos de andra, men utan ditt namn. Det går inte att ångra.",
   "settings.deleteCta": "Radera mitt konto",
   "settings.deleteSheetTitle": "Radera konto?",
   "settings.deleteSheetBody":
@@ -2342,6 +2344,8 @@ const sv: Record<TranslationKey, string> = {
   "chat.cameraOffBody": "Tillåt kameran för DoPlan i Inställningar för att ta bilder.",
   "chat.cameraFailed": "Kameran kunde inte öppnas",
   "chat.unknown": "Okänd",
+  "chat.deletedAccount": "Raderat konto",
+  "chat.accountDeleted": "Kontot är raderat",
   "chat.photoAccessTitle": "Bildåtkomst är avstängd",
   "chat.photoAccessBody":
     "Tillåt DoPlan att öppna dina bilder i systeminställningarna och kom tillbaka och försök igen.",

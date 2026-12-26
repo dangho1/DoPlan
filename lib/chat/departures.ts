@@ -1,10 +1,16 @@
-/** Someone who left a chat, or was removed from it. */
+/** Someone who left a chat, was removed from it, or has deleted their account. */
 export type Departure = {
   user_id: string;
   name: string | null;
   at: string;
-  kind: "left" | "removed";
+  kind: "left" | "removed" | "deleted";
 };
+
+export const DEPARTURE_TEXT = {
+  left: "chat.hasLeft",
+  removed: "chat.wasRemoved",
+  deleted: "chat.accountDeleted",
+} as const;
 
 /**
  * `conversations.departures` from the database. Null when the database does not
@@ -26,7 +32,7 @@ export function readDepartures(value: unknown): Departure[] | null {
       user_id: item.user_id,
       name: typeof item.name === "string" && item.name.trim() ? item.name.trim() : null,
       at: item.at,
-      kind: item.kind === "removed" ? "removed" : "left",
+      kind: item.kind === "removed" || item.kind === "deleted" ? item.kind : "left",
     }))
     .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 }

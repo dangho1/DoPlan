@@ -1,3 +1,4 @@
+import { DEPARTURE_TEXT } from "@/lib/chat/departures";
 import { ChatAvatar } from "@/components/chat/ChatAvatar";
 import { AppText } from "@/components/ui";
 import { resolveChatTheme } from "@/constants/ChatThemes";
@@ -50,7 +51,7 @@ export function ChatRow({
   const preview = !chat
     ? t("messages.writeFirst")
     : departure
-      ? t(departure.kind === "removed" ? "chat.wasRemoved" : "chat.hasLeft", {
+      ? t(DEPARTURE_TEXT[departure.kind], {
           name: departure.name ?? t("chat.unknown"),
         })
       : chat.last_message?.trim() ||
