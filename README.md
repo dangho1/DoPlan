@@ -111,6 +111,7 @@ matters only where a file references another, e.g. invites depend on
 | 42 | `care_requests.sql` | "Who can have the child these days?" asked in a chat (`request_care()`, `messages.care_request_id`): the first to say yes has the child, and it is saved in the calendar (`answer_care_request()`). Someone who does not share the child needs the other guardians' approval. After `custody_request_groups.sql`, `chat_pins_deleted.sql`, `push_language.sql` and `child_accounts.sql` |
 | 43 | `calendar_links.sql` | DoPlan in Google Calendar, Outlook and Apple's calendar, with a private link for each person (`set_calendar_link()`). Then deploy the function that answers it: `supabase functions deploy calendar-feed --no-verify-jwt`. After a change to `lib/calendar/calendarFeed.ts` or what it imports, run `npm run build:calendar-feed` and deploy again |
 | 44 | `cancelled_events.sql` | An event that is called off, or takes place after all, is listed under what has changed. After `change_settings.sql` |
+| 45 | `expense_outside_people.sql` | A cost that is asked for in a chat counts for the child also when someone there does not share the child (`expenses.outside_amount`). After `expense_payments.sql`; run it again after re-running that one |
 
 **Applied to production:** rows 1–17 were executed against the live project on
 2026-11-21 (RLS verified, data counts unchanged before/after). Any future change

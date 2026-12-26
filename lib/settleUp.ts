@@ -211,6 +211,13 @@ export function getSharers(
   return sharers.length > 0 ? sharers : memberIds;
 }
 
+/**
+ * The part of an expense that those who share the child stand for. Someone else in
+ * a chat can have been asked for the rest, and nobody here owes that.
+ */
+export const getAmountInside = (expense: { amount: number; outside_amount?: number | null }): number =>
+  Math.max(0, Math.round((expense.amount - (expense.outside_amount ?? 0)) * 100) / 100);
+
 /** How much of an expense each of them stands for, as parts of 1. */
 export function getShares(
   expense: Pick<SharedExpense, "shared_with" | "share_weights">,

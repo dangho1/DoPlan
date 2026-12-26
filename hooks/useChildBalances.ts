@@ -6,6 +6,7 @@ import {
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import type { DebtReason } from "@/lib/familyExpenses";
 import {
+  getAmountInside,
   getBalances,
   getDebts,
   getOpenExpenses,
@@ -54,6 +55,7 @@ export function calculateChildBalances(
   const paidBy = expenses.map((expense) => {
     const shared = {
       ...withSharers(expense, parents),
+      amount: getAmountInside(expense),
       payerId: findPayerId(expense, parents),
     };
     return kid ? onlyMyPart(shared, kid.user_id, memberIds) : shared;
@@ -89,7 +91,7 @@ export function getReasons(
       description: expense.description,
       date: expense.date,
       amount:
-        expense.amount *
+        getAmountInside(expense) *
         (getShares(withSharers(expense, parents), memberIds).find(({ id }) => id === from.userId)
           ?.part ?? 0),
     }))

@@ -11,6 +11,7 @@ import {
   getChildPart,
   getOpenExpenses,
   getOpenPayments,
+  getAmountInside,
   getPaymentChildren,
   getRemainder,
   getRest,
@@ -467,4 +468,17 @@ describe("a child who paid without an account", () => {
     assert.equal(isOwedToChild({ ...expense, payer: "Farmor" }, morgan), false);
     assert.equal(isOwedToChild({ ...expense, payer_user_id: "thai" }, morgan), false);
   });
+});
+
+test("nobody who shares the child owes what someone else was asked for", () => {
+  assert.equal(getAmountInside({ amount: 100 }), 100);
+  const amount = getAmountInside({ amount: 100, outside_amount: 33.33 });
+  assert.equal(amount, 66.67);
+  assert.equal(getAmountInside({ amount: 20, outside_amount: 33.33 }), 0);
+  const balances = getBalances(
+    [{ userId: "me", name: "Me" }, { userId: "andy", name: "Andy" }],
+    [{ amount, paid: false, payerId: "me", share_weights: { me: 33.34, andy: 33.33 } }],
+    [],
+  );
+  assert.equal(getDebts(balances)[0].amount, 33.33);
 });

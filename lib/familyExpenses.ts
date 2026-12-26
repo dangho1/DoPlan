@@ -107,13 +107,29 @@ export function getFamilyDebts<P extends Payment>(
     .sort((a, b) => Number(isMine(b)) - Number(isMine(a)) || b.amount - a.amount);
 }
 
+type Asked = Payment & { expense_ids?: string[] | null };
+
 /**
  * A request that is not about a child is nowhere among the expenses, so it is a
- * cost of its own. One that was taken back or refused is not.
+ * cost of its own. One that was taken back or refused is not, nor one for an
+ * expense that is listed already.
  */
-export const isOwnCost = (payment: Payment) =>
+export const isOwnCost = (payment: Asked, listed?: ReadonlySet<string>) =>
   getPaymentChildren(payment).length === 0 &&
+  !payment.expense_ids?.some((id) => listed?.has(id)) &&
   !["cancelled", "refused"].includes(getPaymentStatus(payment));
+
+/** The expenses that someone who does not share the child has not paid their part of. */
+export const getWaitingExpenses = (payments: readonly Asked[]): Set<string> =>
+  new Set(
+    payments
+      .filter(
+        (payment) =>
+          getPaymentChildren(payment).length === 0 &&
+          ["requested", "declined"].includes(getPaymentStatus(payment)),
+      )
+      .flatMap(({ expense_ids }) => expense_ids ?? []),
+  );
 
 /** A cost that a debt comes from, and the part of it that is owed. */
 export type DebtReason = {

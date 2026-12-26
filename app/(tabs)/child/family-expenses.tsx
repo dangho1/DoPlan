@@ -24,6 +24,7 @@ import {
   getLooseRequests,
   getPersonTotal,
   getPeriodStart,
+  getWaitingExpenses,
   groupByPerson,
   isOwnCost,
   sumByCurrency,
@@ -95,10 +96,13 @@ export default function FamilyExpensesScreen() {
   const { visible, listed, payments } = useMemo(() => {
     const start = getPeriodStart(period, new Date());
     const all = family?.expenses ?? [];
+    const waiting = getWaitingExpenses(allPayments);
     const explained = new Set(
       family?.debts.flatMap(({ reasons }) => reasons.map(({ id }) => id)) ?? [],
     );
-    const visible = all.filter(({ expense }) => expense.date >= start);
+    const visible = all
+      .filter(({ expense }) => expense.date >= start)
+      .map((item) => ({ ...item, paid: item.paid && !waiting.has(item.expense.id) }));
     return {
       visible,
       // What is not paid is there until it is, however old.
@@ -115,7 +119,8 @@ export default function FamilyExpensesScreen() {
     };
   }, [allPayments, family, period, view]);
   const paidPayments = payments.filter(isPaid);
-  const ownCosts = payments.filter(isOwnCost);
+  const listedIds = new Set(family?.expenses.map(({ expense }) => expense.id));
+  const ownCosts = payments.filter((payment) => isOwnCost(payment, listedIds));
 
   const ensurePro = () => {
     if (isPro) return true;

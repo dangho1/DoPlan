@@ -874,6 +874,7 @@ export type Database = {
           date: string
           description: string
           id: string
+          outside_amount: number
           paid: boolean | null
           paid_confirmed_by: string | null
           payer: string
@@ -895,6 +896,7 @@ export type Database = {
           date: string
           description: string
           id?: string
+          outside_amount?: number
           paid?: boolean | null
           paid_confirmed_by?: string | null
           payer: string
@@ -915,6 +917,7 @@ export type Database = {
           date?: string
           description?: string
           id?: string
+          outside_amount?: number
           paid?: boolean | null
           paid_confirmed_by?: string | null
           payer?: string

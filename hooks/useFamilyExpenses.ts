@@ -8,7 +8,7 @@ import {
 import { calculateChildBalances, getReasons } from "@/hooks/useChildBalances";
 import { DEFAULT_CURRENCY, isCurrencyCode } from "@/lib/currency";
 import { getFamilyDebts } from "@/lib/familyExpenses";
-import { getShares, isOwedToChild, withSharers } from "@/lib/settleUp";
+import { getAmountInside, getShares, isOwedToChild, withSharers } from "@/lib/settleUp";
 import type { Child } from "@/lib/types";
 import { useQueries, type UseQueryResult } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef } from "react";
@@ -99,7 +99,7 @@ export function useFamilyExpenses(
               expense,
               child,
               currency: perChild[index].currency,
-              myPart: expense.amount * (mine?.part ?? 0),
+              myPart: getAmountInside(expense) * (mine?.part ?? 0),
               /** Nobody owes anybody for it any more. */
               paid:
                 !perChild[index].openExpenses.has(expense.id) && !isOwedToChild(expense, child),

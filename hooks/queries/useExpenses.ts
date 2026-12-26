@@ -389,6 +389,20 @@ export function useCanPayForSeveral(enabled: boolean) {
   })
 }
 
+/** Whether a cost can be added to a child that not everyone who is asked shares. */
+export function useCanAskOutside(enabled: boolean) {
+  return useQuery({
+    queryKey: ['canAskOutside'],
+    queryFn: async () => {
+      const { error } = await supabase.from('expenses').select('outside_amount').limit(1)
+      if (error && !isNotInstalled(error)) throw error
+      return !error
+    },
+    enabled,
+    staleTime: 60 * 1000,
+  })
+}
+
 export function useRecordSettlement() {
   const queryClient = useQueryClient()
 
