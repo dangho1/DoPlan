@@ -1,54 +1,39 @@
 import { Ionicons } from "@expo/vector-icons";
-import * as Haptics from "expo-haptics";
-import React, { useRef, useState } from "react";
-import {
-  AccessibilityInfo,
-  Alert,
-  Animated,
-  Easing,
-  Pressable,
-  type StyleProp,
-  type ViewStyle,
-} from "react-native";
+import React, { useState } from "react";
+import { AccessibilityInfo, Alert, Pressable, type StyleProp, type ViewStyle } from "react-native";
 import { useTheme } from "@/hooks/useTheme";
 import { useLanguage } from "@/lib/i18n";
 import { AppText } from "./AppText";
-
-const HOLD_MS = 900;
+import { useHold } from "./useHold";
 
 /**
- * For what should be close at hand but never happen by mistake: it fills up while
- * it is held, and a tap only says to hold it.
+ * For what should be close at hand but never happen by mistake: a tap only says
+ * to hold it.
  */
 export function HoldButton({
   label,
   icon,
+  tone,
   onHeld,
   style,
 }: {
   label: string;
   icon: keyof typeof Ionicons.glyphMap;
+  tone: "danger" | "primary";
   onHeld: () => void;
   style?: StyleProp<ViewStyle>;
 }) {
   const { colors, radius, spacing } = useTheme();
   const { t } = useLanguage();
   const [tapped, setTapped] = useState(false);
-  const filled = useRef(new Animated.Value(0)).current;
-  const fillTo = (toValue: number, duration: number) =>
-    Animated.timing(filled, {
-      toValue,
-      duration,
-      easing: Easing.linear,
-      useNativeDriver: false,
-    }).start();
+  const color = colors[tone];
+  const { pressProps, fill } = useHold({ label, color, onHeld });
 
   const onTap = async () => {
-    // A screen reader cannot hold, so it is asked instead.
     if (await AccessibilityInfo.isScreenReaderEnabled()) {
       Alert.alert(label, undefined, [
         { text: t("common.cancel"), style: "cancel" },
-        { text: label, style: "destructive", onPress: onHeld },
+        { text: label, onPress: onHeld },
       ]);
     } else setTapped(true);
   };
@@ -57,20 +42,14 @@ export function HoldButton({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
-      delayLongPress={HOLD_MS}
-      onPressIn={() => fillTo(1, HOLD_MS)}
-      onPressOut={() => fillTo(0, 150)}
+      {...pressProps}
       onPress={() => void onTap()}
-      onLongPress={() => {
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-        onHeld();
-      }}
       style={[
         {
           minHeight: 48,
           borderRadius: radius.md,
           paddingHorizontal: spacing.sm,
-          backgroundColor: colors.dangerSoft,
+          backgroundColor: tone === "danger" ? colors.dangerSoft : colors.primarySoft,
           flexDirection: "row",
           alignItems: "center",
           justifyContent: "center",
@@ -80,19 +59,9 @@ export function HoldButton({
         style,
       ]}
     >
-      <Animated.View
-        style={{
-          position: "absolute",
-          left: 0,
-          top: 0,
-          bottom: 0,
-          width: filled.interpolate({ inputRange: [0, 1], outputRange: ["0%", "100%"] }),
-          backgroundColor: colors.danger,
-          opacity: 0.3,
-        }}
-      />
-      <Ionicons name={icon} size={19} color={colors.danger} />
-      <AppText variant="callout" weight="600" tone="danger" style={{ flexShrink: 1 }}>
+      {fill}
+      <Ionicons name={icon} size={19} color={color} />
+      <AppText variant="callout" weight="600" tone={tone} style={{ flexShrink: 1 }}>
         {tapped ? t("common.holdIt") : label}
       </AppText>
     </Pressable>

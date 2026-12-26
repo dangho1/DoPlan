@@ -1,6 +1,7 @@
 import { Colors } from "@/constants/Colors";
 import { getLocale, translate } from "@/lib/i18n";
 import { getChildCalendarColor } from "@/constants/ChildColors";
+import { useSetCancelled } from "@/hooks/useCancelEvent";
 import { useChildrenCustody } from "@/hooks/queries/useChildrenCustody";
 import { useChildrenGuardians } from "@/hooks/queries/useChildrenGuardians";
 import { useChild } from "@/hooks/queries/useChildren";
@@ -106,7 +107,7 @@ import {
   needsOverrideApproval,
   splitOverDays,
 } from "@/lib/calendar/custodyRequests";
-import { cancelledType, isCancelled, restoredType } from "@/lib/calendar/cancelled";
+import { isCancelled } from "@/lib/calendar/cancelled";
 import { fetchPausedOccurrences } from "@/lib/calendar/exceptionsApi";
 import {
   AlreadyDecidedError,
@@ -2410,58 +2411,18 @@ export function ChildCalendarSheets({
       name: event.activity_name,
       start: event.start_time.slice(0, 5),
       end: event.end_time.slice(0, 5),
-      cancelled: recurringExceptions.some(
-        (item) =>
-          item.activity_id === activityId &&
-          item.occurrence_date === dateKey &&
-          item.is_cancelled &&
-          !item.paused,
-      ),
+      cancelled: !!event.isCancelled,
     });
   };
 
-  /** Calls off an event or one day of what repeats, or lets it take place again. */
-  const setCancelled = async (
-    what: { name: string; ids: string[]; date?: string; type?: string | null },
-    cancelled: boolean,
-  ) => {
-    const { data: userData } = await supabase.auth.getSession();
-    const userId = userData.session?.user.id;
-    if (!userId) return;
-
-    const { error } = what.date
-      ? await supabase.from("recurring_activity_exceptions").upsert(
-          // A name or time changed for the day is left as it is.
-          what.ids.map((activity_id) => ({
-            activity_id,
-            occurrence_date: what.date!,
-            user_id: userId,
-            is_cancelled: cancelled,
-          })),
-          { onConflict: "activity_id,occurrence_date" },
-        )
-      : await supabase
-          .from("calendar_events")
-          .update({ event_type: cancelled ? cancelledType(what.type) : restoredType(what.type) })
-          .in("id", what.ids);
-    if (error) {
-      console.error("Error calling off:", error);
-      Alert.alert(translate("common.saveFailed"), translate("common.tryAgain"));
-      return;
-    }
-
-    setOccurrenceDraft(null);
-    closeEditEvent();
-    refreshFamilyViews();
-    void fetchEvents();
-    void fetchRecurringActivities();
-    showToast(
-      translate(cancelled ? "calendar.nowCancelled" : "calendar.nowOn", { name: what.name }),
-      cancelled
-        ? { label: translate("common.undo"), onPress: () => void setCancelled(what, false) }
-        : undefined,
-    );
-  };
+  const saveCancelled = useSetCancelled();
+  const setCancelled = (what: Parameters<typeof saveCancelled>[0], cancelled: boolean) =>
+    saveCancelled(what, cancelled, () => {
+      setOccurrenceDraft(null);
+      closeEditEvent();
+      void fetchEvents();
+      void fetchRecurringActivities();
+    });
 
   const saveOccurrence = async () => {
     if (!occurrenceDraft) return;
@@ -3186,10 +3147,11 @@ export function ChildCalendarSheets({
       cancelled,
     );
   const renderTakeBack = (onChange: (cancelled: boolean) => void) => (
-    <Button
-      label={translate("calendar.takeBack")}
+    <HoldButton
+      label={translate("calendar.holdToResume")}
       icon="refresh-outline"
-      onPress={() => onChange(false)}
+      tone="primary"
+      onHeld={() => onChange(false)}
     />
   );
   const renderCancelledNote = () => (
@@ -3225,7 +3187,7 @@ export function ChildCalendarSheets({
           {canCancel ? (
             <HoldButton
               label={translate("calendar.holdToCancel")}
-              icon="ban-outline"
+              icon="ban-outline" tone="danger"
               style={{ flex: 3 }}
               onHeld={() => cancelSelected(true)}
             />
@@ -3567,7 +3529,7 @@ export function ChildCalendarSheets({
           <View style={{ flexDirection: "row", gap: spacing.md }}>
             <HoldButton
               label={translate("calendar.holdToCancel")}
-              icon="ban-outline"
+              icon="ban-outline" tone="danger"
               style={{ flex: 3 }}
               onHeld={() => cancelDay(true)}
             />

@@ -5,6 +5,7 @@ import type { FamilyChild } from "@/hooks/queries/useFamilyCalendar";
 import { useKidChildIds } from "@/hooks/queries/useKids";
 import { useTodos } from "@/hooks/queries/useTodos";
 import { useFamilyDays } from "@/hooks/useFamilyDays";
+import { useHoldToCancel } from "@/hooks/useCancelEvent";
 import { useTheme } from "@/hooks/useTheme";
 import { isAllDay } from "@/lib/calendar/eventDays";
 import { formatLocalDateKey } from "@/lib/calendar/utils";
@@ -12,7 +13,7 @@ import { getLocale, useLanguage } from "@/lib/i18n";
 import { Ionicons } from "@expo/vector-icons";
 import React from "react";
 import { Pressable, View } from "react-native";
-import { AppText, Sheet } from "./ui";
+import { AppText, Sheet, useHold } from "./ui";
 
 /** One day with everything on it; a tap on a row changes that very thing. */
 export function DaySheet({
@@ -41,6 +42,7 @@ export function DaySheet({
     useFamilyDays(userId, date);
   const { todos } = useTodos(userId);
   const kidOf = useKidChildIds();
+  const holdToCancel = useHoldToCancel();
   const dateKey = formatLocalDateKey(date);
   const dueTodos = todos.filter((todo) => todo.due_date === dateKey);
   const events = getEventsForDate(date);
@@ -107,6 +109,7 @@ export function DaySheet({
             ]
               .filter(Boolean)
               .join(" · ")}
+            hold={holdToCancel(event)}
             onPress={() => onOpenEvent(event)}
           />
         ))}
@@ -128,19 +131,23 @@ function Row({
   title,
   detail,
   struck = false,
+  hold,
   onPress,
 }: {
   color?: string;
   title: string;
   detail: string;
   struck?: boolean;
+  hold?: Parameters<typeof useHold>[0];
   /** Left out when there is nothing to change. */
   onPress?: () => void;
 }) {
   const { colors, radius, spacing } = useTheme();
   const { t } = useLanguage();
+  const { pressProps, fill } = useHold(hold);
   return (
     <Pressable
+      {...pressProps}
       disabled={!onPress}
       accessibilityRole="button"
       accessibilityLabel={`${t("common.edit")}: ${title}, ${detail}`}
@@ -156,9 +163,11 @@ function Row({
         borderWidth: 1,
         borderColor: colors.line,
         backgroundColor: colors.surface,
+        overflow: "hidden",
         opacity: pressed ? 0.7 : 1,
       })}
     >
+      {fill}
       <View
         style={{
           width: 8,

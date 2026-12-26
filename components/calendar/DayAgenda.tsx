@@ -1,7 +1,8 @@
 import { Ionicons } from "@expo/vector-icons";
 import React from "react";
 import { Pressable, View } from "react-native";
-import { AppText, RowGroup } from "@/components/ui";
+import { AppText, RowGroup, useHold } from "@/components/ui";
+import { useHoldToCancel } from "@/hooks/useCancelEvent";
 import { useTheme } from "@/hooks/useTheme";
 import type { EventPerson } from "@/lib/calendar/eventsTogether";
 import { isAllDay } from "@/lib/calendar/eventDays";
@@ -49,6 +50,9 @@ export type AgendaEvent = {
     isRecurring?: boolean;
     recurringActivityId?: string;
     recurrenceDate?: string;
+    /** That day of it is called off. */
+    isCancelled?: boolean;
+    event_type?: string | null;
   };
 };
 
@@ -121,89 +125,13 @@ export function DayAgenda({
   ].sort((a, b) => a.sort.localeCompare(b.sort));
 
   function renderEvent(event: AgendaEvent) {
-    const details = [
-      event.isWaiting && t("offline.waiting"),
-      event.isCancelled && t("calendar.cancelled"),
-      event.isDeclined && t("calendar.declined"),
-      event.isPending && t("calendar.notApproved"),
-      event.daysLabel,
-      event.isRecurring && t("calendar.repeats"),
-      event.pausesActivities && t("calendar.activitiesPaused"),
-      event.source.phone_event_id && t("phoneCalendar.title"),
-      event.location?.trim(),
-    ].filter(Boolean);
-
     return (
-      <Pressable
+      <EventRow
         key={event.id}
-        accessibilityRole={onOpenEvent ? "button" : undefined}
-        disabled={!onOpenEvent}
-        onPress={() => onOpenEvent?.(event)}
-        style={({ pressed }) => ({
-          flexDirection: "row",
-          alignItems: "center",
-          gap: spacing.md,
-          minHeight: 48,
-          paddingHorizontal: spacing.md,
-          paddingVertical: spacing.sm,
-          backgroundColor: event.isDeclined || event.isCancelled
-            ? colors.dangerSoft
-            : event.isPending || event.isWaiting
-              ? colors.canvas
-              : colors.surface,
-          opacity: pressed ? 0.7 : 1,
-        })}
-      >
-        <View style={{ minWidth: 40 }}>
-          {isAllDay(event) ? (
-            <AppText variant="caption" tone="secondary">
-              {t("calendar.allDay")}
-            </AppText>
-          ) : (
-            <>
-              <AppText variant="caption" weight="600">
-                {event.startLabel}
-              </AppText>
-              <AppText variant="caption" tone="muted">
-                {event.endLabel}
-              </AppText>
-            </>
-          )}
-        </View>
-        <View style={{ flex: 1 }}>
-          <AppText
-            variant="callout"
-            weight="600"
-            numberOfLines={2}
-            style={event.isDeclined || event.isCancelled ? { textDecorationLine: "line-through" } : undefined}
-          >
-            {event.title}
-          </AppText>
-          {details.length > 0 ? (
-            <AppText variant="caption" tone="secondary" numberOfLines={1}>
-              {details.join(" · ")}
-            </AppText>
-          ) : null}
-          {event.people.length > 1 ? <EventPeople people={event.people} /> : null}
-        </View>
-        {event.people.length > 1 ? null : (
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 5, maxWidth: "35%" }}>
-            <View
-              style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: event.childColor }}
-            />
-            {showChildNames ? (
-              <AppText
-                variant="caption"
-                tone="secondary"
-                numberOfLines={1}
-                style={{ flexShrink: 1 }}
-              >
-                {event.childName}
-              </AppText>
-            ) : null}
-          </View>
-        )}
-      </Pressable>
+        event={event}
+        showChildNames={showChildNames}
+        onPress={onOpenEvent && (() => onOpenEvent(event))}
+      />
     );
   }
 
@@ -386,5 +314,106 @@ export function DayAgenda({
       {todos}
       <RowGroup>{rows.map((row) => row.node)}</RowGroup>
     </View>
+  );
+}
+
+function EventRow({
+  event,
+  showChildNames,
+  onPress,
+}: {
+  event: AgendaEvent;
+  showChildNames: boolean;
+  onPress?: () => void;
+}) {
+  const { colors, spacing } = useTheme();
+  const { t } = useLanguage();
+  const holdToCancel = useHoldToCancel();
+  const { pressProps, fill } = useHold(onPress && holdToCancel(event));
+  const details = [
+    event.isWaiting && t("offline.waiting"),
+    event.isCancelled && t("calendar.cancelled"),
+    event.isDeclined && t("calendar.declined"),
+    event.isPending && t("calendar.notApproved"),
+    event.daysLabel,
+    event.isRecurring && t("calendar.repeats"),
+    event.pausesActivities && t("calendar.activitiesPaused"),
+    event.source.phone_event_id && t("phoneCalendar.title"),
+    event.location?.trim(),
+  ].filter(Boolean);
+
+  return (
+    <Pressable
+      {...pressProps}
+      accessibilityRole={onPress ? "button" : undefined}
+      disabled={!onPress}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        flexDirection: "row",
+        alignItems: "center",
+        gap: spacing.md,
+        minHeight: 48,
+        paddingHorizontal: spacing.md,
+        paddingVertical: spacing.sm,
+        backgroundColor: event.isDeclined || event.isCancelled
+          ? colors.dangerSoft
+          : event.isPending || event.isWaiting
+            ? colors.canvas
+            : colors.surface,
+        overflow: "hidden",
+        opacity: pressed ? 0.7 : 1,
+      })}
+    >
+      {fill}
+      <View style={{ minWidth: 40 }}>
+        {isAllDay(event) ? (
+          <AppText variant="caption" tone="secondary">
+            {t("calendar.allDay")}
+          </AppText>
+        ) : (
+          <>
+            <AppText variant="caption" weight="600">
+              {event.startLabel}
+            </AppText>
+            <AppText variant="caption" tone="muted">
+              {event.endLabel}
+            </AppText>
+          </>
+        )}
+      </View>
+      <View style={{ flex: 1 }}>
+        <AppText
+          variant="callout"
+          weight="600"
+          numberOfLines={2}
+          style={event.isDeclined || event.isCancelled ? { textDecorationLine: "line-through" } : undefined}
+        >
+          {event.title}
+        </AppText>
+        {details.length > 0 ? (
+          <AppText variant="caption" tone="secondary" numberOfLines={1}>
+            {details.join(" · ")}
+          </AppText>
+        ) : null}
+        {event.people.length > 1 ? <EventPeople people={event.people} /> : null}
+      </View>
+      {event.people.length > 1 ? null : (
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 5, maxWidth: "35%" }}>
+          <View
+            style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: event.childColor }}
+          />
+          {showChildNames ? (
+            <AppText
+              variant="caption"
+              tone="secondary"
+              numberOfLines={1}
+              style={{ flexShrink: 1 }}
+            >
+              {event.childName}
+            </AppText>
+          ) : null}
+        </View>
+      )}
+    </Pressable>
   );
 }

@@ -172,6 +172,7 @@ export function useCalendarDays(
               isRecurring: true,
               recurringActivityId: activity.id,
               recurrenceDate: dateKey,
+              isCancelled: !!calledOff,
             },
           },
         ];

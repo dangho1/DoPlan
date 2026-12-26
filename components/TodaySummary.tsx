@@ -8,6 +8,7 @@ import { TodoRows } from "@/components/todos/TodoRows";
 import { useChildren } from "@/hooks/queries/useChildren";
 import { useTodos } from "@/hooks/queries/useTodos";
 import { useFamilyDays } from "@/hooks/useFamilyDays";
+import { useHoldToCancel } from "@/hooks/useCancelEvent";
 import { useTheme } from "@/hooks/useTheme";
 import { isAllDay } from "@/lib/calendar/eventDays";
 import { PERSONAL_ID } from "@/lib/calendar/personal";
@@ -17,7 +18,7 @@ import { todosForDay, todosTogether, type Todo } from "@/lib/todos";
 import { Ionicons } from "@expo/vector-icons";
 import React from "react";
 import { Pressable, View } from "react-native";
-import { AppText, Card } from "./ui";
+import { AppText, Card, useHold } from "./ui";
 
 /** Today, tomorrow and then up to a week from today. */
 const DAYS_AHEAD = 7;
@@ -393,6 +394,8 @@ function EventLine({
   showName?: boolean;
 }) {
   const { t } = useLanguage();
+  const holdToCancel = useHoldToCancel();
+  const { pressProps, fill } = useHold(holdToCancel(event));
   const showAll = showName && event.people.length > 1;
   const status = event.isWaiting
     ? t("offline.waitingShort")
@@ -406,6 +409,7 @@ function EventLine({
 
   return (
     <Pressable
+      {...pressProps}
       accessibilityRole="button"
       onPress={onPress}
       hitSlop={{ top: 2, bottom: 2 }}
@@ -413,9 +417,12 @@ function EventLine({
         flexDirection: "row",
         alignItems: showAll ? "flex-start" : "center",
         gap: 6,
+        borderRadius: 4,
+        overflow: "hidden",
         opacity: pressed ? 0.5 : 1,
       })}
     >
+      {fill}
       <AppText variant="footnote" tone="secondary">
         {isAllDay(event) ? t("calendar.allDay") : `${event.startLabel}–${event.endLabel}`}
       </AppText>
