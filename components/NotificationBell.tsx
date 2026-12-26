@@ -1,4 +1,4 @@
-import { AppText } from "@/components/ui/AppText";
+import { CountBadge } from "@/components/CountBadge";
 import { useInboxCount } from "@/hooks/queries/useInbox";
 import { useTheme } from "@/hooks/useTheme";
 import { useLanguage } from "@/lib/i18n";
@@ -50,24 +50,7 @@ export function NotificationBell() {
         color={count > 0 ? colors.primary : colors.ink}
       />
       {count > 0 ? (
-        <View
-          style={{
-            position: "absolute",
-            top: 1,
-            right: 0,
-            minWidth: 18,
-            height: 18,
-            paddingHorizontal: 4,
-            borderRadius: 9,
-            alignItems: "center",
-            justifyContent: "center",
-            backgroundColor: colors.danger,
-          }}
-        >
-          <AppText style={{ fontSize: 11, lineHeight: 14, fontWeight: "700", color: "#FFFFFF" }}>
-            {count > 99 ? "99+" : count}
-          </AppText>
-        </View>
+        <CountBadge count={count} />
       ) : newChanges > 0 ? (
         // Nothing to answer: a quiet dot, no number.
         <View

@@ -3,6 +3,7 @@ import { describe, test } from "node:test";
 import {
   isRecoveryType,
   isRecoveryUrl,
+  isLinkCancelled,
   parseAuthLink,
 } from "../lib/authLinking";
 
@@ -69,4 +70,11 @@ describe("recovery detection", () => {
     assert.equal(isRecoveryUrl("DOPLAN://AUTH/CALLBACK?TYPE=RECOVERY"), true);
     assert.equal(isRecoveryUrl("doplan://auth/callback?type=signup"), false);
   });
+});
+
+test("knows when the person said no on the provider's page", () => {
+  assert.equal(isLinkCancelled("doplan://auth/callback?error=access_denied&error_code=x"), true);
+  assert.equal(isLinkCancelled("doplan://auth/callback#error=access_denied"), true);
+  assert.equal(isLinkCancelled("doplan://auth/callback#error=server_error"), false);
+  assert.equal(isLinkCancelled("doplan://auth/callback#access_token=a&refresh_token=b"), false);
 });

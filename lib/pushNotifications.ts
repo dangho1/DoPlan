@@ -1,3 +1,4 @@
+import { cancelAllEventAlerts } from "@/lib/eventNotifications";
 import { formatLocalDateKey, parseLocalDateInput } from "@/lib/calendar/utils";
 import Constants from "expo-constants";
 import * as Device from "expo-device";
@@ -19,6 +20,14 @@ const projectId = (
 )?.eas?.projectId;
 
 let currentToken: string | null = null;
+/** Switching the phone off, which must be over before it is switched on again. */
+let silencing: Promise<void> = Promise.resolve();
+
+/** Signing out does not wait longer than this for a slow connection. */
+const UNREGISTER_WAIT_MS = 4000;
+
+const getToken = async () =>
+  (await Notifications.getExpoPushTokenAsync(projectId ? { projectId } : undefined)).data;
 
 // Foreground notifications should still be visible; tapping one is handled in
 // usePushNotifications.
@@ -40,6 +49,7 @@ export async function registerPushNotifications(
     // Expo Go no longer supports remote push on Android, and simulators have no
     // push token. Fail quietly — the app works fine without notifications.
     if (!Device.isDevice) return;
+    await silencing;
 
     if (Platform.OS === "android") {
       await Notifications.setNotificationChannelAsync("default", {
@@ -63,10 +73,7 @@ export async function registerPushNotifications(
     }
     if (status !== "granted") return;
 
-    const tokenResponse = await Notifications.getExpoPushTokenAsync(
-      projectId ? { projectId } : undefined,
-    );
-    const token = tokenResponse.data;
+    const token = await getToken();
     if (!token) return;
 
     const { error } = await supabase.from("push_tokens").upsert(
@@ -111,22 +118,62 @@ export async function updatePushLanguage(
   if (error) console.warn("[push] could not save language:", error.message);
 }
 
-/** Remove this device's token so a signed-out phone stops receiving pushes. */
+/**
+ * Remove this device's token, so that it stops receiving pushes. Only works
+ * while still signed in: the database refuses it afterwards.
+ */
 export async function unregisterPushNotifications(
   userId: string,
 ): Promise<void> {
-  if (!currentToken) return;
   try {
-    await supabase
+    // Saved at an earlier start, when this one had no internet.
+    const token =
+      currentToken ??
+      (Device.isDevice && (await Notifications.getPermissionsAsync()).granted
+        ? await getToken()
+        : null);
+    if (!token) return;
+    const { error } = await supabase
       .from("push_tokens")
       .delete()
       .eq("user_id", userId)
-      .eq("token", currentToken);
+      .eq("token", token);
+    if (error) console.warn("[push] unregister failed:", error.message);
   } catch (error) {
     console.warn("[push] unregister failed:", error);
   } finally {
     currentToken = null;
   }
+}
+
+/** The same before signing out, which goes on even if this takes too long. */
+export const unregisterBeforeSignOut = (userId: string): Promise<void> =>
+  Promise.race([
+    unregisterPushNotifications(userId),
+    new Promise<void>((resolve) => setTimeout(resolve, UNREGISTER_WAIT_MS)),
+  ]);
+
+/**
+ * Nobody is signed in on this phone: it takes no more pushes, whatever the
+ * database still has, and forgets the reminders planned on it. Signing in
+ * registers it again.
+ */
+export function silencePhone(): Promise<void> {
+  currentToken = null;
+  silencing = (async () => {
+    if (Platform.OS === "web") return;
+    await cancelAllEventAlerts();
+    for (const step of [
+      () => Notifications.dismissAllNotificationsAsync(),
+      () => Notifications.setBadgeCountAsync(0),
+      async () => {
+        if (Device.isDevice) await Notifications.unregisterForNotificationsAsync();
+      },
+    ]) {
+      await step().catch((error: unknown) => console.warn("[push] could not silence:", error));
+    }
+  })().catch((error) => console.warn("[push] could not silence:", error));
+  return silencing;
 }
 
 export type PushTarget =

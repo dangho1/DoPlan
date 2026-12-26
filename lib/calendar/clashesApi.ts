@@ -2,6 +2,7 @@ import { Alert } from "react-native";
 import { getLocale, translate } from "@/lib/i18n";
 import { supabase } from "@/lib/supabase";
 import { clashWindow, findClashes, type Clash, type ClashCandidate } from "./clashes";
+import { fetchOccurrenceExceptions } from "./exceptionsApi";
 import { formatLocalDateKey } from "./utils";
 
 /**
@@ -37,20 +38,16 @@ export async function fetchClashes(
     const [events, series] = await Promise.all([eventsQuery, seriesQuery]);
     if (events.error || series.error) return [];
 
-    const seriesIds = (series.data ?? []).map((item) => item.id);
-    const exceptions = seriesIds.length
-      ? await supabase
-          .from("recurring_activity_exceptions")
-          .select("activity_id, occurrence_date, is_cancelled, start_time, end_time, activity_name")
-          .in("activity_id", seriesIds)
-          .gte("occurrence_date", formatLocalDateKey(from))
-          .lt("occurrence_date", formatLocalDateKey(to))
-      : { data: [] };
+    const exceptions = await fetchOccurrenceExceptions(
+      (series.data ?? []).map(({ id }) => ({ id, child_id: childId })),
+      formatLocalDateKey(from),
+      formatLocalDateKey(to),
+    );
 
     return findClashes(candidate, {
       events: events.data ?? [],
       series: series.data ?? [],
-      exceptions: exceptions.data ?? [],
+      exceptions,
     });
   } catch {
     return [];

@@ -59,7 +59,7 @@ export default function ResetPassword({ onBack }: ResetPasswordProps) {
           flexGrow: 1,
           paddingTop: insets.top + spacing.sm,
           paddingBottom: insets.bottom + spacing.xxl,
-          paddingHorizontal: spacing.xxl,
+          paddingHorizontal: spacing.lg,
         }}
       >
         <Pressable

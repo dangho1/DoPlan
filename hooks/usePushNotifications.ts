@@ -7,7 +7,7 @@ import {
   readPushTarget,
   registerPushNotifications,
   retryPushRegistration,
-  unregisterPushNotifications,
+  silencePhone,
   updatePushLanguage,
   type PushTarget,
 } from "@/lib/pushNotifications";
@@ -64,8 +64,7 @@ function openTarget(target: PushTarget) {
 }
 
 /**
- * Registers this device for push while signed in, removes the token on sign
- * out, and routes a tapped notification to the relevant screen.
+ * Registers this device for push while signed in, silences it on sign out, and routes a tapped notification to the relevant screen.
  *
  * Routing waits for two things on a cold start: the restored session (the
  * auth screen has no tabs to navigate to) and the root navigator. Calling
@@ -95,7 +94,7 @@ export function usePushNotifications(userId: string | undefined) {
     return () => {
       appState.remove();
       stopListening();
-      unregisterPushNotifications(userId);
+      void silencePhone();
     };
   }, [userId]);
 

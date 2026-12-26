@@ -5,6 +5,7 @@ import { AppText, Button } from "@/components/ui";
 import { fetchPendingTogether, useApproveActivity } from "@/hooks/queries/useActivities";
 import { useTheme } from "@/hooks/useTheme";
 import { getLocale, useLanguage } from "@/lib/i18n";
+import { shownNames } from "@/lib/names";
 import { supabase } from "@/lib/supabase";
 import { confirmClashes, describeClashes, fetchClashesForActivities } from "@/lib/calendar/clashesApi";
 import { useQuery } from "@tanstack/react-query";
@@ -52,14 +53,12 @@ export function ActivityDecision({
     queryFn: async () => {
       const { data, error } = await supabase
         .from("user_profiles")
-        .select("user_id, display_name")
+        .select("user_id, first_name, last_name, display_name")
         .in("user_id", people);
       if (error) throw error;
       // A plain object, not a Map: the query cache is saved to disk as JSON
       // and a Map comes back from it as an empty object.
-      return Object.fromEntries(
-        (data ?? []).map((row) => [row.user_id, row.display_name?.trim() || ""]),
-      ) as Record<string, string>;
+      return Object.fromEntries(shownNames(data ?? []));
     },
     enabled: people.length > 0,
     staleTime: 5 * 60 * 1000,

@@ -42,7 +42,7 @@ export function OfflineBar() {
         flexDirection: "row",
         alignItems: "center",
         gap: spacing.sm,
-        marginHorizontal: spacing.xl,
+        marginHorizontal: spacing.page,
         marginBottom: spacing.md,
         paddingHorizontal: spacing.md,
         paddingVertical: spacing.sm,

@@ -43,7 +43,7 @@ import { DEFAULT_CURRENCY, formatMoney } from "@/lib/currency";
 import { getLocale, useLanguage } from "@/lib/i18n";
 import { activityKey, groupSentTogether, isNewAnswer } from "@/lib/sentTogether";
 import { getReminderStatus } from "@/lib/reminders";
-import { getPaymentChildren, getPaymentStatus, isPaymentToAnswer } from "@/lib/settleUp";
+import { getPaymentChildren, isPaymentToAnswer } from "@/lib/settleUp";
 import { Ionicons } from "@expo/vector-icons";
 import { useQueryClient } from "@tanstack/react-query";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
@@ -296,14 +296,13 @@ export default function InboxScreen() {
   const paymentItem = (payment: ExpenseSettlement): Item => {
     const mine = payment.from_user_id === user?.id;
     const who = personName(mine ? payment.to_user_id : payment.from_user_id);
-    const requested = getPaymentStatus(payment) === "requested";
     return {
       kind: "payment",
       id: payment.id,
       title: paymentTitle(payment),
       detail: isPaymentToAnswer(payment, user?.id)
-        ? t(requested ? "payments.asksYou" : "payments.askReceived", { name: who })
-        : t(requested ? "payments.requested" : "payments.pending"),
+        ? t("payments.asksYou", { name: who })
+        : t("payments.requested"),
       createdAt: payment.created_at,
       who,
       actions: (
@@ -657,7 +656,7 @@ export default function InboxScreen() {
         }
       />
       <OfflineBar />
-      <View style={{ paddingHorizontal: spacing.xl, marginBottom: spacing.md }}>
+      <View style={{ paddingHorizontal: spacing.page, marginBottom: spacing.md }}>
         <Segmented
           value={tab}
           onChange={setChosenTab}
@@ -675,7 +674,7 @@ export default function InboxScreen() {
       </View>
       <ScrollView
         contentContainerStyle={{
-          paddingHorizontal: spacing.xl,
+          paddingHorizontal: spacing.page,
           paddingBottom: insets.bottom + spacing.xxl,
           gap: spacing.md,
           maxWidth: 760,
@@ -693,7 +692,7 @@ export default function InboxScreen() {
           />
         }
       >
-        <AppText variant="footnote" tone="secondary">
+        <AppText variant="footnote" tone="secondary" style={{ paddingHorizontal: spacing.sm }}>
           {t(`inbox.${tab}Hint`)}
         </AppText>
         {tab === "changes" ? (
@@ -732,11 +731,14 @@ export default function InboxScreen() {
                           ? dayText(group).detail
                           : item.payment
                             ? t(
-                                item.approved
-                                  ? "payments.arrived"
-                                  : item.payment.status === "refused"
-                                    ? "payments.refusedDetail"
-                                    : "payments.notArrived",
+                                item.payment.status === "pending"
+                                  ? "payments.hasPaid"
+                                  : item.approved
+                                    ? "payments.arrived"
+                                    : item.payment.status === "refused"
+                                      ? "payments.refusedDetail"
+                                      : "payments.notArrived",
+                                { name: personName(item.payment.from_user_id) },
                               )
                             : undefined
                       }

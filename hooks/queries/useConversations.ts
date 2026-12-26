@@ -1,5 +1,6 @@
 import { readDepartures } from '@/lib/chat/departures'
 import { findMainChat } from '@/lib/chat/mainChat'
+import { shownNames } from '@/lib/names'
 import { supabase } from '@/lib/supabase'
 import type { ConversationDetails, ConversationWithDetails } from '@/lib/types'
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -65,22 +66,28 @@ export function useConversations(userId: string | undefined) {
         ),
       )
 
+      // Whoever has left is still named in the list.
+      const departedIds = visibleConversations.flatMap((conversation) =>
+        (readDepartures(conversation.departures) ?? []).map((item) => item.user_id),
+      )
+      const shownIds = [...new Set([...otherParticipantIds, ...departedIds])]
       const profilesById = new Map<
         string,
         { display_name: string; avatar_url: string | null }
       >()
 
-      if (otherParticipantIds.length > 0) {
+      if (shownIds.length > 0) {
         const { data: profiles, error: profilesError } = await supabase
           .from('user_profiles')
-          .select('user_id, display_name, avatar_url')
-          .in('user_id', otherParticipantIds)
+          .select('user_id, first_name, display_name, avatar_url')
+          .in('user_id', shownIds)
 
         if (profilesError) throw profilesError
 
+        const names = shownNames(profiles ?? [])
         for (const profile of profiles ?? []) {
           profilesById.set(profile.user_id, {
-            display_name: profile.display_name,
+            display_name: names.get(profile.user_id) || profile.display_name,
             avatar_url: profile.avatar_url,
           })
         }
@@ -94,7 +101,10 @@ export function useConversations(userId: string | undefined) {
           ? profilesById.get(otherParticipantId)
           : undefined
         const summary = overviewById.get(conversation.id)
-        const lastDeparture = readDepartures(conversation.departures)?.at(-1) ?? null
+        const departed = readDepartures(conversation.departures)?.at(-1)
+        const lastDeparture = departed
+          ? { ...departed, name: profilesById.get(departed.user_id)?.display_name ?? departed.name }
+          : null
         const lastTime = summary?.last_message_time
 
         return {
@@ -244,12 +254,20 @@ export const conversationQuery = (
 
       if (error) throw error
 
+      const departures = readDepartures(conversation.departures)
       const { data: profiles, error: profilesError } = await supabase
         .from('user_profiles')
-        .select('user_id, display_name, username, avatar_url')
-        .in('user_id', conversation.participant_ids)
+        .select('user_id, first_name, display_name, username, avatar_url')
+        .in('user_id', [
+          ...new Set([
+            ...conversation.participant_ids,
+            ...(departures ?? []).map((item) => item.user_id),
+          ]),
+        ])
 
       if (profilesError) throw profilesError
+
+      const names = shownNames(profiles ?? [])
 
       const { data: ownRow } = await supabase
         .from('conversation_participants')
@@ -260,7 +278,18 @@ export const conversationQuery = (
 
       return {
         ...conversation,
-        members: profiles ?? [],
+        ...(departures && {
+          departures: departures.map((item) => ({
+            ...item,
+            name: names.get(item.user_id) || item.name,
+          })),
+        }),
+        members: (profiles ?? [])
+          .filter((profile) => conversation.participant_ids.includes(profile.user_id))
+          .map((profile) => ({
+            ...profile,
+            display_name: names.get(profile.user_id) || profile.display_name,
+          })),
         cleared_at: ownRow?.cleared_at ?? null,
       } as ConversationDetails
     },

@@ -1,7 +1,8 @@
 import { getCustodySlots, type CustodySlot } from "./custodyDay";
+import { draftRows, ownersOf } from "./custodyMonth";
 import type { CustodyDrafts } from "./custodyPlan";
 import type { DayTimeRanges, WeekPattern } from "./types";
-import { parseDayTimeRanges, startOfWeek } from "./utils";
+import { startOfWeek } from "./utils";
 
 /** Far enough ahead for a schedule that starts after the next school year. */
 const DAYS_AHEAD = 730;
@@ -24,23 +25,8 @@ export type ComparedDay = {
   times: { now: number[]; proposed: number[] } | null;
 };
 
-/** A proposal in the shape the calendar reads schedules in. */
-const draftRows = (drafts: CustodyDrafts): ScheduleRow[] =>
-  Object.entries(drafts)
-    .filter(([, draft]) => Array.isArray(draft?.days) && draft.days.length > 0)
-    .map(([user_id, draft]) => ({
-      user_id,
-      days_of_week: draft.days,
-      day_time_ranges: parseDayTimeRanges(draft.dayTimeRanges),
-      week_pattern: draft.weekPattern,
-    }));
-
 const addDays = (date: Date, days: number) =>
   new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
-
-const ownersOf = (slots: readonly CustodySlot[]) => [
-  ...new Set(slots.flatMap(({ owners }) => owners)),
-];
 
 /** The times during the day when somebody starts or stops. */
 const timesOf = (slots: readonly CustodySlot[]) =>

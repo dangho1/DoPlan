@@ -224,7 +224,7 @@ export default function AuthForm({
           backgroundColor: colors.canvas,
           paddingTop: insets.top + spacing.xxl,
           paddingBottom: insets.bottom + spacing.xl,
-          paddingHorizontal: spacing.xxl,
+          paddingHorizontal: spacing.lg,
           alignItems: "center",
           justifyContent: "center",
         }}
@@ -318,7 +318,7 @@ export default function AuthForm({
       <View
         style={{
           paddingTop: insets.top + spacing.sm,
-          paddingHorizontal: spacing.xxl,
+          paddingHorizontal: spacing.lg,
         }}
       >
         <Pressable
@@ -338,7 +338,7 @@ export default function AuthForm({
         bottomOffset={24}
         contentContainerStyle={{
           paddingBottom: insets.bottom + spacing.xxl,
-          paddingHorizontal: spacing.xxl,
+          paddingHorizontal: spacing.lg,
         }}
       >
         <LogoMark size={44} style={{ marginTop: spacing.sm }} />

@@ -14,6 +14,8 @@ interface SegmentedProps<T extends string> {
   value: T;
   onChange: (value: T) => void;
   compact?: boolean;
+  /** Each as wide as its own label needs, when equal parts are too narrow for the longest. */
+  fitLabels?: boolean;
 }
 
 /** A quiet segmented control: one raised pill moves inside a sunken track. */
@@ -22,6 +24,7 @@ export function Segmented<T extends string>({
   value,
   onChange,
   compact = false,
+  fitLabels = false,
 }: SegmentedProps<T>) {
   const { colors, radius, spacing } = useTheme();
 
@@ -44,7 +47,9 @@ export function Segmented<T extends string>({
             accessibilityState={{ selected }}
             onPress={() => onChange(option.value)}
             style={({ pressed }) => ({
-              flex: 1,
+              flexGrow: 1,
+              flexShrink: 1,
+              flexBasis: fitLabels ? "auto" : 0,
               minHeight: compact ? 32 : 38,
               borderRadius: radius.sm,
               alignItems: "center",

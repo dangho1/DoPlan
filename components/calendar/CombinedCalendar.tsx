@@ -1,17 +1,19 @@
+import type { AddFormKind } from "@/components/calendar/AddChoices";
 import { openTodos } from "@/components/TodoSwipe";
 import {
   ChildCalendarSheets,
-  type AddFormKind,
   type ChildCalendarMode,
 } from "@/components/calendar/ChildCalendarSheets";
+import { CalendarTip } from "./CalendarTip";
 import { PickedDaysBar } from "@/components/calendar/PickedDaysBar";
 import { useOpenOutsideEvent } from "@/components/calendar/useDayActions";
 import { PackingSheet } from "@/components/calendar/PackingSheet";
 import { DayAgenda, type AgendaEvent, type Packing } from "@/components/calendar/DayAgenda";
 import { TodoRows } from "@/components/todos/TodoRows";
 import { MonthPicker } from "./MonthPicker";
-import { getMyCustodyLanes, MonthStrip, WEEK_NUMBER_WIDTH, type MonthStripHandle } from "./MonthStrip";
-import { AppText, Button, Chip, EmptyState, Field, IconButton, ScreenHeader, Sheet } from "@/components/ui";
+import { ChildFilter, DaysOfMonth, daysByMonth, MonthCard, ShownMonth, TodayButton, capitalized } from "./CalendarParts";
+import type { MonthStripHandle } from "./MonthStrip";
+import { AppText, Button, EmptyState, Field, IconButton, ScreenHeader, Sheet } from "@/components/ui";
 import { useIsOffline } from "@/lib/network";
 import { useIsKid, useKidChildIds } from "@/hooks/queries/useKids";
 import { useFamilySearch } from "@/hooks/queries/useTodayFamily";
@@ -20,7 +22,6 @@ import { useTheme } from "@/hooks/useTheme";
 import { PERSONAL_ID } from "@/lib/calendar/personal";
 import {
   formatLocalDateKey,
-  getDaysInMonth,
   parseLocalDateInput,
 } from "@/lib/calendar/utils";
 import { useLanguage } from "@/lib/i18n";
@@ -31,12 +32,11 @@ import { useFocusEffect } from "@react-navigation/native";
 import { useRouter } from "expo-router";
 import { useChildren } from "@/hooks/queries/useChildren";
 import { useShownDays, type ShownDays } from "@/hooks/useShownDays";
-import { toggleShownChild } from "@/lib/calendar/severalChildren";
 import {
   getRangeDates,
   type OverrideRange,
 } from "@/lib/calendar/overrideRange";
-import React, { useCallback, useImperativeHandle, useRef, useState } from "react";
+import React, { useCallback, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -72,58 +72,8 @@ type CalendarAction = {
  */
 const SHEET_DISMISS_MS = 600;
 
-const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
-
-/** The title, on its own so that rolling past months draws nothing else again. */
-function ShownMonth({
-  ref,
-  initial,
-  children,
-}: {
-  ref: React.Ref<(month: Date) => void>;
-  initial: Date;
-  children: (month: Date) => React.ReactNode;
-}) {
-  const [month, setMonth] = useState(initial);
-  useImperativeHandle(ref, () => setMonth, []);
-  return children(month);
-}
-
-/** Days in one month, which is loaded when it is not there yet. */
-function DaysOfMonth({
-  children,
-  ...options
-}: Parameters<typeof useShownDays>[0] & { children: (days: ShownDays) => React.ReactNode }) {
-  const { colors, spacing } = useTheme();
-  const { t } = useLanguage();
-  const offline = useIsOffline();
-  const days = useShownDays(options);
-  const { data, isError, refetch } = days.calendar;
-  if (data) return children(days);
-  if (offline) {
-    return (
-      <EmptyState
-        icon="cloud-offline-outline"
-        title={t("offline.nothingSaved")}
-        message={t("offline.nothingSavedBody")}
-      />
-    );
-  }
-  return isError ? (
-    <EmptyState
-      icon="alert-circle-outline"
-      title={t("calendar.loadError")}
-      message={t("calendar.retryHint")}
-      actionLabel={t("calendar.retry")}
-      onAction={() => void refetch()}
-    />
-  ) : (
-    <ActivityIndicator color={colors.primary} style={{ marginTop: spacing.xl }} />
-  );
-}
-
 export default function CombinedCalendar({ onBack, childId, date }: CombinedCalendarProps) {
-  const { colors, spacing, radius } = useTheme();
+  const { colors, spacing } = useTheme();
   const { language, t } = useLanguage();
   const locale = language === "sv" ? "sv-SE" : "en-GB";
   const insets = useSafeAreaInsets();
@@ -178,7 +128,6 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
     visible: boolean;
   } | null>(null);
   const openOutside = useOpenOutsideEvent();
-  const childIds = children.map((child) => child.id);
   const search = useFamilySearch(
     children.map(({ id, name, color }) => ({ id, name, color })),
     searchTerm,
@@ -210,11 +159,6 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
   };
 
   // --- Forms ----------------------------------------------------------------
-
-  const toggleShown = (id: string) =>
-    setShownChildIds((shown) =>
-      toggleShownChild(shown, id, childId ? childIds : [...childIds, PERSONAL_ID]),
-    );
 
   const openAction = (
     mode: ChildCalendarMode,
@@ -353,128 +297,35 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
   };
 
   const renderMonth = () => {
-    const daysByMonth: Date[][] = [];
-    (pickedRange ? getRangeDates(pickedRange) : [selectedDate]).forEach((day) => {
-      const last = daysByMonth[daysByMonth.length - 1];
-      if (last?.[0].getMonth() === day.getMonth()) last.push(day);
-      else daysByMonth.push([day]);
-    });
-    const cells = getDaysInMonth(selectedDate);
-    const anyHandover = cells.some(
-      (cell) =>
-        cell.isCurrentMonth && shownDays.hasHandover(shownDays.getCustodyText(cell.date)),
-    );
-    const childrenWithYou = [
-      ...new Set(
-        cells
-          .filter((cell) => cell.isCurrentMonth)
-          .flatMap((cell) => 
-            getMyCustodyLanes(shownDays, user?.id, cell.date).map((lane) => lane.childId),
-          ),
-      ),
-    ];
-
     return (
       <ScrollView
         scrollEnabled={!draggingDays}
         style={{ flex: 1 }}
-        contentContainerStyle={{ paddingHorizontal: spacing.xl, paddingBottom: 96 }}
+        contentContainerStyle={{ paddingHorizontal: spacing.page, paddingBottom: 96 }}
         showsVerticalScrollIndicator={false}
       >
-        <View
-          style={{
-            backgroundColor: colors.surface,
-            borderRadius: radius.lg,
-            borderWidth: 1,
-            borderColor: colors.line,
-            padding: spacing.md,
+        <MonthCard
+          ref={strip}
+          shownDays={shownDays}
+          userId={user?.id}
+          childId={childId}
+          shownChildIds={shownChildIds}
+          selectedDate={selectedDate}
+          pickedRange={pickedRange}
+          locale={locale}
+          dragging={draggingDays}
+          left={spacing.page}
+          onTapDay={tapDay}
+          onDragStart={() => setDraggingDays(true)}
+          onDragDays={pickDays}
+          onDragEnd={() => setDraggingDays(false)}
+          onShowMonth={(month) => {
+            shownMonth.current = month;
+            showMonthTitle.current?.(month);
           }}
-        >
-          <View style={{ flexDirection: "row", marginBottom: 4 }}>
-            <View style={{ width: WEEK_NUMBER_WIDTH, alignItems: "center" }}>
-              <AppText variant="caption" tone="muted">{t("calendar.weekShort")}</AppText>
-            </View>
-            {cells.slice(0, 7).map(({ date: day }) => (
-              <View key={day.getDay()} style={{ flex: 1, alignItems: "center" }}>
-                <AppText variant="caption" tone="muted">
-                  {day.toLocaleDateString(locale, { weekday: "short" })}
-                </AppText>
-              </View>
-            ))}
-          </View>
-          <MonthStrip
-            ref={strip}
-            userId={user?.id}
-            childId={childId}
-            shownChildIds={shownChildIds}
-            selectedDate={selectedDate}
-            pickedRange={pickedRange}
-            locale={locale}
-            dragging={draggingDays}
-            daysFromLeft={spacing.xl + spacing.md + WEEK_NUMBER_WIDTH}
-            onTapDay={tapDay}
-            onDragStart={() => setDraggingDays(true)}
-            onDragDays={pickDays}
-            onDragEnd={() => setDraggingDays(false)}
-            onShowMonth={(month) => {
-              shownMonth.current = month;
-              showMonthTitle.current?.(month);
-            }}
-          />
-          {childrenWithYou.length > 0 || anyHandover ? (
-            <View
-              style={{
-                flexDirection: "row",
-                flexWrap: "wrap",
-                alignItems: "center",
-                columnGap: spacing.md,
-                rowGap: spacing.xs,
-                marginTop: spacing.sm,
-              }}
-            >
-              {childrenWithYou.length > 0 ? (
-                <AppText variant="caption" tone="secondary">
-                  {t("calendar.withYouLegend")}
-                </AppText>
-              ) : null}
-              {childrenWithYou.map((id) => (
-                <View key={id} style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-                  <View
-                    style={{
-                      width: 14,
-                      height: 3,
-                      borderRadius: 2,
-                      backgroundColor: childColorMap[id]?.color || colors.primary,
-                    }}
-                  />
-                  <AppText variant="caption" tone="secondary">
-                    {childColorMap[id]?.name}
-                  </AppText>
-                </View>
-              ))}
-              {anyHandover ? (
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-                  <View
-                    style={{
-                      width: 13,
-                      height: 13,
-                      borderRadius: 7,
-                      alignItems: "center",
-                      justifyContent: "center",
-                      backgroundColor: colors.primary,
-                    }}
-                  >
-                    <Ionicons name="swap-horizontal" size={10} color={colors.onPrimary} />
-                  </View>
-                  <AppText variant="caption" tone="secondary">
-                    {t("calendar.handover")}
-                  </AppText>
-                </View>
-              ) : null}
-            </View>
-          ) : null}
-        </View>
-        {daysByMonth.map((days) => (
+        />
+        <CalendarTip userId={user?.id} color={childColorMap[children[0]?.id]?.color} />
+        {daysByMonth(pickedRange ? getRangeDates(pickedRange) : [selectedDate]).map((days) => (
           <DaysOfMonth
             key={`${days[0].getFullYear()}-${days[0].getMonth()}`}
             userId={user?.id}
@@ -513,22 +364,7 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
                         onPress={() => openSheet("menu")}
                       />
                     ) : null}
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={t("home.today")}
-                      onPress={() => goToDate(new Date())}
-                      style={{
-                        paddingHorizontal: 12,
-                        paddingVertical: 7,
-                        borderRadius: 999,
-                        alignSelf: "center",
-                        backgroundColor: colors.primarySoft,
-                      }}
-                    >
-                      <AppText variant="caption" tone="primary">
-                        {t("home.today")}
-                      </AppText>
-                    </Pressable>
+                    <TodayButton onPress={() => goToDate(new Date())} />
                   </>
                 }
               />
@@ -537,55 +373,7 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
       </View>
 
       {children.length > 1 || (children.length > 0 && !childId) ? (
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          style={{ flexGrow: 0, marginBottom: spacing.md }}
-          contentContainerStyle={{ paddingHorizontal: spacing.xl, gap: spacing.sm }}
-        >
-          <Chip
-            label={t("calendar.allChildren")}
-            selected={showsAll}
-            onPress={() => setShownChildIds([])}
-          />
-          {children.map((child) => (
-            <Chip
-              key={child.id}
-              label={child.name}
-              selected={shownChildIds.includes(child.id)}
-              color={childColorMap[child.id]?.color}
-              onPress={() => toggleShown(child.id)}
-              icon={
-                <View
-                  style={{
-                    width: 7,
-                    height: 7,
-                    borderRadius: 4,
-                    backgroundColor: childColorMap[child.id]?.color || colors.primary,
-                  }}
-                />
-              }
-            />
-          ))}
-          {childId ? null : (
-            <Chip
-              label={t("personal.me")}
-              selected={pickedPersonal}
-              color={childColorMap[PERSONAL_ID]?.color}
-              onPress={() => toggleShown(PERSONAL_ID)}
-              icon={
-                <View
-                  style={{
-                    width: 7,
-                    height: 7,
-                    borderRadius: 4,
-                    backgroundColor: childColorMap[PERSONAL_ID]?.color || colors.primary,
-                  }}
-                />
-              }
-            />
-          )}
-        </ScrollView>
+        <ChildFilter shownDays={shownDays} childId={childId} shownChildIds={shownChildIds} onChange={setShownChildIds} />
       ) : null}
 
       {children.length === 0 && calendar.isPending && offline ? (

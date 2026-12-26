@@ -11,7 +11,7 @@ import {
   groupOverrideRequests,
   type OverrideRequestGroup,
 } from "@/lib/calendar/custodyRequests";
-import { getPaymentChildren, getPaymentStatus, isPaymentToAnswer } from "@/lib/settleUp";
+import { getPaymentChildren, getPaymentStatus, isPaid, isPaymentToAnswer } from "@/lib/settleUp";
 import { activityKey, groupSentTogether, isNewAnswer } from "@/lib/sentTogether";
 import { getChanges, type Change, type ChangeRow } from "@/lib/changes";
 import { supabase } from "@/lib/supabase";
@@ -112,16 +112,15 @@ function useAnswers(
   ];
 
   const payments = allPayments.filter((payment) =>
-    ["requested", "pending"].includes(getPaymentStatus(payment)),
+    getPaymentStatus(payment) === "requested",
   );
   const since = Date.now() - ANSWERED_DAYS * 24 * 60 * 60 * 1000;
   const answeredPayments = allPayments.flatMap((payment): AnsweredRequest[] =>
-    // The payer hears whether the money arrived, and who asked whether they refuse.
-    (payment.status === "refused"
+    // Who gets the money hears whether it is paid or refused, and the payer the rest.
+    (["pending", "refused"].includes(payment.status)
       ? payment.to_user_id === userId
       : ["confirmed", "declined"].includes(payment.status) && payment.from_user_id === userId) &&
-    payment.answered_at &&
-    Date.parse(payment.answered_at) > since
+    Date.parse(payment.answered_at ?? payment.created_at) > since
       ? [
           {
             kind: "payment",
@@ -129,10 +128,10 @@ function useAnswers(
             childIds: getPaymentChildren(payment),
             subject: payment.note ?? "",
             payment,
-            approved: payment.status === "confirmed",
+            approved: isPaid(payment),
             answeredBy:
-              payment.status === "refused" ? payment.from_user_id : payment.to_user_id,
-            answeredAt: payment.answered_at,
+              payment.to_user_id === userId ? payment.from_user_id : payment.to_user_id,
+            answeredAt: payment.answered_at ?? payment.created_at,
           },
         ]
       : [],

@@ -11,6 +11,8 @@ export default function ChatTabLayout() {
       <Stack.Screen name="index" />
       <Stack.Screen name="[conversationId]" options={{ headerShown: false }} />
       <Stack.Screen name="media" />
+      <Stack.Screen name="people" />
+      <Stack.Screen name="search" options={{ animation: "fade" }} />
     </Stack>
   );
 }

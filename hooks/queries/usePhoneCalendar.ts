@@ -1,4 +1,5 @@
 import type { FamilyCalendarData } from "@/hooks/queries/useFamilyCalendar";
+import { isOwnFeed } from "@/lib/calendar/calendarLink";
 import { fromPhoneEvent, suggestedCalendarIds } from "@/lib/calendar/phoneCalendar";
 import { getDaysInMonth } from "@/lib/calendar/utils";
 import { translate } from "@/lib/i18n";
@@ -88,7 +89,7 @@ export function usePhoneCalendars(enabled: boolean) {
     queryFn: async () => {
       if (!(await Calendar.getCalendarPermissionsAsync()).granted) return null;
       const calendars = await Calendar.getCalendarsAsync(Calendar.EntityTypes.EVENT);
-      return calendars.map(({ id, title, color, source }) => ({
+      return calendars.filter((calendar) => !isOwnFeed(calendar)).map(({ id, title, color, source }) => ({
         id,
         title,
         color,
@@ -121,7 +122,7 @@ export function useWithPhoneEvents(
       if (!(await Calendar.getCalendarPermissionsAsync()).granted) return [];
       // A calendar can have been removed from the phone since it was chosen.
       const existing = await Calendar.getCalendarsAsync(Calendar.EntityTypes.EVENT);
-      const readable = ids.filter((id) => existing.some((calendar) => calendar.id === id));
+      const readable = ids.filter((id) => existing.some((calendar) => calendar.id === id && !isOwnFeed(calendar)));
       if (readable.length === 0) return [];
       const days = getDaysInMonth(month);
       const last = days[days.length - 1].date;

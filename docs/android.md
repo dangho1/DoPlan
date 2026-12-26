@@ -2,8 +2,9 @@
 
 ## Decision
 
-**Android ships in v1 with email/password and Apple sign-in hidden.** No Google
-sign-in is added for the first release.
+**Android ships in v1 with email/password and Apple sign-in hidden.** Google
+sign-in is built but stays off until it is set up; see
+[google-sign-in.md](./google-sign-in.md). The reasons it was left out at first:
 
 Why:
 

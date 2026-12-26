@@ -22,6 +22,8 @@ export function Section({ title, description, action, children, style }: Section
             flexDirection: "row",
             alignItems: "center",
             justifyContent: "space-between",
+            // In line with the text of the page, inside the edge of the cards.
+            paddingHorizontal: spacing.sm,
             marginBottom: spacing.sm,
           }}
         >
@@ -30,7 +32,7 @@ export function Section({ title, description, action, children, style }: Section
         </View>
       ) : null}
       {description ? (
-        <AppText variant="footnote" tone="secondary" style={{ marginBottom: spacing.md }}>
+        <AppText variant="footnote" tone="secondary" style={{ paddingHorizontal: spacing.sm, marginBottom: spacing.md }}>
           {description}
         </AppText>
       ) : null}

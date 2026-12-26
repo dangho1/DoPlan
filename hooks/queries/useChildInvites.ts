@@ -1,4 +1,5 @@
 import { calculateAge } from "@/lib/dateUtils";
+import { shownNames } from "@/lib/names";
 import { rpcUntyped, supabase } from "@/lib/supabase";
 import { track } from "@/lib/analytics";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -306,17 +307,18 @@ export function useChildGuardians(childIds: string[]) {
 
       const { data: profiles, error: profilesError } = await supabase
         .from("user_profiles")
-        .select("user_id, first_name, display_name, email, avatar_url, color, birth_date")
+        .select("user_id, first_name, last_name, display_name, email, avatar_url, color, birth_date")
         .in("user_id", [...new Set((links ?? []).map((link) => link.user_id))]);
       if (profilesError) throw profilesError;
 
       const byId = new Map((profiles ?? []).map((profile) => [profile.user_id, profile]));
+      const names = shownNames(profiles ?? []);
       const guardians: Record<string, ChildGuardian[]> = {};
       for (const { child_id, user_id, role } of links ?? []) {
         const profile = byId.get(user_id);
         (guardians[child_id] ??= []).push({
           userId: user_id,
-          name: (profile?.first_name || profile?.display_name || profile?.email || "").trim(),
+          name: names.get(user_id) ?? "",
           avatarUrl: profile?.avatar_url ?? null,
           color: profile?.color ?? null,
           age: calculateAge(profile?.birth_date),

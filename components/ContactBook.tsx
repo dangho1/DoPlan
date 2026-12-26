@@ -34,6 +34,7 @@ import {
   EmptyState,
   Field,
   IconButton,
+  RowGroup,
   ScreenHeader,
   Sheet,
 } from "./ui";
@@ -46,6 +47,8 @@ import {
 import { getLocale, useLanguage } from "@/lib/i18n";
 
 const NO_CHILDREN: Child[] = [];
+
+const AVATAR_SIZE = 44;
 
 /**
  * The contact list of one child, or of all children when none is given. Each
@@ -365,11 +368,13 @@ export function ContactBook({
   };
 
   const confirmDelete = (contact: ContactGroup) => {
-    const remove = (rows: ContactGroup["rows"]) =>
+    const remove = (rows: ContactGroup["rows"]) => {
+      setOpen(false);
       deleteContacts.mutate(
         rows.map((row) => row.id),
         { onError: () => Alert.alert(t("contacts.deleteFailed"), t("common.tryAgain")) },
       );
+    };
     const own = contact.rows.filter((row) => row.child_id === childId);
     const several = contact.rows.length > 1;
     Alert.alert(
@@ -486,7 +491,7 @@ export function ContactBook({
         <ScrollView
           style={{ flex: 1 }}
           contentContainerStyle={{
-            paddingHorizontal: spacing.xl,
+            paddingHorizontal: spacing.page,
             paddingBottom: bottomInset + 24,
             maxWidth: 760,
             width: "100%",
@@ -570,125 +575,119 @@ export function ContactBook({
               message={t("contacts.noMatchesMessage")}
             />
           ) : (
-            visibleContacts.map((contact) => (
-              <View
-                key={contact.rows[0].id}
-                style={{
-                  backgroundColor: colors.surface,
-                  borderRadius: radius.lg,
-                  borderWidth: 1,
-                  borderColor: colors.line,
-                  padding: spacing.lg,
-                  marginBottom: spacing.md,
-                }}
-              >
-                <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
-                  <Avatar name={contact.name} size={46} />
-                  <View style={{ flex: 1 }}>
-                    <AppText variant="subhead" numberOfLines={1}>
-                      {contact.name}
-                    </AppText>
-                    {contact.role ? (
-                      <AppText variant="footnote" tone="secondary" numberOfLines={1}>
-                        {contact.role}
-                      </AppText>
-                    ) : null}
-                    {allIds.length > 1 && (!childId || contact.rows.length > 1) ? (
-                      <AppText variant="caption" tone="secondary" numberOfLines={2}>
-                        {t("contacts.belongsTo", {
-                          names: namesOf(contact.rows.map((row) => row.child_id)),
-                        })}
-                      </AppText>
-                    ) : null}
-                  </View>
-                  {isKid ? null : (
-                    <>
-                      <IconButton icon="pencil" label={t("common.editItem", { name: contact.name })} onPress={() => openEdit(contact)} size={18} />
-                      <IconButton
-                        icon="trash-outline"
-                        label={t("common.deleteItem", { name: contact.name })}
-                        onPress={() => confirmDelete(contact)}
-                        size={18}
-                        tint={colors.danger}
-                      />
-                    </>
-                  )}
-                </View>
-
-                {contact.phone_number ||
-                contact.email ||
-                contact.notes ||
-                contact.address ? (
-                  <View
-                    style={{
-                      marginTop: spacing.md,
-                      paddingTop: spacing.md,
-                      borderTopWidth: 1,
-                      borderTopColor: colors.line,
-                      gap: spacing.sm,
-                    }}
+            <RowGroup>
+              {visibleContacts.map((contact) => (
+                <View key={contact.rows[0].id}>
+                  <Pressable
+                    accessibilityRole={isKid ? undefined : "button"}
+                    disabled={isKid}
+                    onPress={() => openEdit(contact)}
+                    style={({ pressed }) => ({
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: spacing.md,
+                      padding: spacing.md,
+                      opacity: pressed ? 0.6 : 1,
+                    })}
                   >
-                    {contact.phone_number ? (
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={t("contacts.call", { number: contact.phone_number })}
-                        onPress={() => call(contact.phone_number!)}
-                        style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}
-                      >
-                        <Ionicons name="call-outline" size={16} color={colors.primary} />
-                        <AppText variant="callout" tone="primary">
-                          {contact.phone_number}
+                    <Avatar name={contact.name} size={AVATAR_SIZE} />
+                    <View style={{ flex: 1 }}>
+                      <AppText variant="callout" weight="600" numberOfLines={1}>
+                        {contact.name}
+                      </AppText>
+                      {contact.role ? (
+                        <AppText variant="footnote" tone="secondary" numberOfLines={1}>
+                          {contact.role}
                         </AppText>
-                      </Pressable>
-                    ) : null}
-                    {contact.email ? (
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={t("contacts.emailTo", { address: contact.email })}
-                        onPress={() => mail(contact.email!)}
-                        style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}
-                      >
-                        <Ionicons name="mail-outline" size={16} color={colors.primary} />
-                        <AppText variant="callout" tone="primary" numberOfLines={1}>
-                          {contact.email}
+                      ) : null}
+                      {allIds.length > 1 && (!childId || contact.rows.length > 1) ? (
+                        <AppText variant="caption" tone="secondary" numberOfLines={2}>
+                          {t("contacts.belongsTo", {
+                            names: namesOf(contact.rows.map((row) => row.child_id)),
+                          })}
                         </AppText>
-                      </Pressable>
-                    ) : null}
-                    {contact.address ? (
-                      <Pressable
-                        accessibilityRole="link"
-                        accessibilityLabel={t("contacts.openMap", { address: contact.address })}
-                        onPress={() =>
-                          Linking.openURL(
-                            `https://maps.apple.com/?q=${encodeURIComponent(contact.address!)}`,
-                          )
-                        }
-                        style={{ flexDirection: "row", alignItems: "center", gap: 6 }}
-                      >
-                        <Ionicons name="location-outline" size={15} color={colors.primary} />
-                        <AppText variant="footnote" tone="primary" numberOfLines={2}>
-                          {contact.address}
-                        </AppText>
-                      </Pressable>
-                    ) : null}
+                      ) : null}
+                    </View>
+                    {isKid ? null : (
+                      <Ionicons name="chevron-forward" size={18} color={colors.inkTertiary} />
+                    )}
+                  </Pressable>
 
-                    {contact.notes ? (
-                      <View style={{ flexDirection: "row", gap: spacing.sm }}>
-                        <Ionicons
-                          name="document-text-outline"
-                          size={16}
-                          color={colors.inkTertiary}
-                          style={{ marginTop: 2 }}
-                        />
-                        <AppText variant="footnote" tone="secondary" style={{ flex: 1 }}>
-                          {contact.notes}
-                        </AppText>
-                      </View>
-                    ) : null}
-                  </View>
-                ) : null}
-              </View>
-            ))
+                  {contact.phone_number ||
+                  contact.email ||
+                  contact.notes ||
+                  contact.address ? (
+                    <View
+                      style={{
+                        // In line with the name.
+                        paddingLeft: spacing.md + AVATAR_SIZE + spacing.md,
+                        paddingRight: spacing.md,
+                        paddingBottom: spacing.md,
+                        gap: spacing.sm,
+                      }}
+                    >
+                      {contact.phone_number ? (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={t("contacts.call", { number: contact.phone_number })}
+                          onPress={() => call(contact.phone_number!)}
+                          style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}
+                        >
+                          <Ionicons name="call-outline" size={16} color={colors.primary} />
+                          <AppText variant="callout" tone="primary">
+                            {contact.phone_number}
+                          </AppText>
+                        </Pressable>
+                      ) : null}
+                      {contact.email ? (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={t("contacts.emailTo", { address: contact.email })}
+                          onPress={() => mail(contact.email!)}
+                          style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}
+                        >
+                          <Ionicons name="mail-outline" size={16} color={colors.primary} />
+                          <AppText variant="callout" tone="primary" numberOfLines={1}>
+                            {contact.email}
+                          </AppText>
+                        </Pressable>
+                      ) : null}
+                      {contact.address ? (
+                        <Pressable
+                          accessibilityRole="link"
+                          accessibilityLabel={t("contacts.openMap", { address: contact.address })}
+                          onPress={() =>
+                            Linking.openURL(
+                              `https://maps.apple.com/?q=${encodeURIComponent(contact.address!)}`,
+                            )
+                          }
+                          style={{ flexDirection: "row", alignItems: "center", gap: 6 }}
+                        >
+                          <Ionicons name="location-outline" size={15} color={colors.primary} />
+                          <AppText variant="footnote" tone="primary" numberOfLines={2}>
+                            {contact.address}
+                          </AppText>
+                        </Pressable>
+                      ) : null}
+
+                      {contact.notes ? (
+                        <View style={{ flexDirection: "row", gap: spacing.sm }}>
+                          <Ionicons
+                            name="document-text-outline"
+                            size={16}
+                            color={colors.inkTertiary}
+                            style={{ marginTop: 2 }}
+                          />
+                          <AppText variant="footnote" tone="secondary" style={{ flex: 1 }}>
+                            {contact.notes}
+                          </AppText>
+                        </View>
+                      ) : null}
+                    </View>
+                  ) : null}
+                </View>
+              ))}
+            </RowGroup>
           )}
         </ScrollView>
       )}
@@ -764,6 +763,14 @@ export function ContactBook({
           placeholder={t("contacts.notesPlaceholder")}
           multiline
         />
+        {editing ? (
+          <Button
+            label={t("common.delete")}
+            icon="trash-outline"
+            variant="ghost"
+            onPress={() => confirmDelete(editing)}
+          />
+        ) : null}
       </Sheet>
 
       <Sheet

@@ -89,7 +89,7 @@ export default function SharedEventScreen() {
     <Screen>
       <ScreenHeader title={t("event.shared")} showBack onBack={() => router.back()} />
 
-      <View style={{ flex: 1, justifyContent: "center", paddingHorizontal: spacing.xl }}>
+      <View style={{ flex: 1, justifyContent: "center", paddingHorizontal: spacing.lg }}>
         {loading ? (
           <ActivityIndicator color={colors.primary} />
         ) : event ? (

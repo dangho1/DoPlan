@@ -29,6 +29,7 @@ import {
   ScreenHeader,
   Section,
 } from "../../../components/ui";
+import { shownName } from "@/lib/names";
 import { supabase } from "@/lib/supabase";
 import {
   describeImageUploadError,
@@ -261,7 +262,7 @@ export default function ChildSettings({
     Alert.alert(
       t("childSettings.removeAccessTitle"),
       t("childSettings.removeAccessBody", {
-        name: parent.display_name || parent.email,
+        name: shownName(parent),
         child: currentChildName,
       }),
       [
@@ -321,7 +322,7 @@ export default function ChildSettings({
         showsVerticalScrollIndicator={false}
         bottomOffset={24}
         contentContainerStyle={{
-          paddingHorizontal: spacing.xl,
+          paddingHorizontal: spacing.page,
           paddingBottom: tabBarHeight + 32,
         }}
       >
@@ -496,13 +497,13 @@ export default function ChildSettings({
                   }}
                 >
                   <Avatar
-                    name={parent.display_name || parent.first_name}
+                    name={shownName(parent)}
                     size={40}
                     color={colors.primarySoft}
                   />
                   <View style={{ flex: 1 }}>
                     <AppText variant="callout">
-                      {parent.display_name || `${parent.first_name} ${parent.last_name}`}
+                      {shownName(parent)}
                       {parent.user_id === currentUser?.id ? t("childSettings.you") : ""}
                     </AppText>
                     <AppText variant="caption" tone="secondary" numberOfLines={1}>

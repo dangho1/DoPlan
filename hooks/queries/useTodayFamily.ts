@@ -64,7 +64,7 @@ export function useFamilySearch(children: ChildRef[], term: string, includeChild
       const end = new Date(now);
       end.setDate(end.getDate() + 366);
       const exceptions = indexOccurrenceExceptions(await fetchOccurrenceExceptions(
-        series.data.map((activity) => activity.id), dayKey(now), dayKey(end),
+        series.data, dayKey(now), dayKey(end),
       ));
 
       const nameFor = (childId: string | null) =>

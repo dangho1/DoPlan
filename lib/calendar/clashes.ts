@@ -114,10 +114,12 @@ export function findClashes(
     for (const interval of intervals) {
       const date = startOfDay(interval.start);
       if (!activityOccursOnDate(series, date)) continue;
-      const exception = sources.exceptions?.find(
+      const ofDay = sources.exceptions?.filter(
         (item) => item.activity_id === series.id && item.occurrence_date === formatLocalDateKey(date),
       );
-      if (exception?.is_cancelled) continue;
+      // Changed for the day, and then paused by a break, is not taking place.
+      if (ofDay?.some((item) => item.is_cancelled)) continue;
+      const exception = ofDay?.[0];
       const occurrence = {
         start: atTime(date, exception?.start_time ?? series.start_time),
         end: atTime(date, exception?.end_time ?? series.end_time),

@@ -1,4 +1,4 @@
-import { AppText, Button, showToast } from "@/components/ui";
+import { AppText, Button, RowGroup, showToast } from "@/components/ui";
 import { getChildCalendarColor } from "@/constants/ChildColors";
 import { useChildGuardians } from "@/hooks/queries/useChildInvites";
 import { useChildren } from "@/hooks/queries/useChildren";
@@ -25,13 +25,13 @@ export function TodoRows({
   underDay,
 }: {
   todos: readonly Todo[];
-  /** Draws each in a box, like the events of a day. */
+  /** Draws them in a box, like the events of a day. */
   framed?: boolean;
   /** Listed under this day: no need to say when it is due, or to begin it. */
   underDay?: string;
 }) {
   const { t } = useLanguage();
-  const { colors, radius, spacing } = useTheme();
+  const { colors, spacing } = useTheme();
   const { data: user } = useCurrentUser();
   const { data: children = [] } = useChildren(user?.id);
   const { data: guardians = {} } = useChildGuardians(children.map((child) => child.id));
@@ -94,146 +94,145 @@ export function TodoRows({
       { onError: () => Alert.alert(t("common.error"), t("common.tryAgain")) },
     );
 
+  const rows = todosTogether(todos).map((together) => {
+    // They differ in who they are for, and so in who else has seen them.
+    const left = together.filter(({ status }) => status !== "done");
+    const done = left.length === 0;
+    const rows = done ? together : left;
+    const todo =
+      rows.find(({ status }) => status === "started") ??
+      rows.find(({ child_id }) => child_id !== null) ??
+      rows[0];
+    const days = daysBetween(today, todo.due_date);
+    return (
+      <View
+        key={todo.id}
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          gap: spacing.sm,
+          minHeight: underDay ? 44 : 52,
+          paddingHorizontal: framed ? spacing.sm : 0,
+        }}
+      >
+        <Pressable
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: done, disabled: !!todo.waiting }}
+          accessibilityLabel={`${t("todo.markDone")}: ${todo.title}`}
+          disabled={todo.waiting}
+          hitSlop={8}
+          onPress={() => setStatus(rows, done ? "open" : "done")}
+          style={{ padding: 4, opacity: todo.waiting ? 0.4 : 1 }}
+        >
+          <Ionicons
+            name={done ? "checkmark-circle" : "ellipse-outline"}
+            size={26}
+            color={done ? colors.success : colors.inkTertiary}
+          />
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          disabled={!mayEdit(todo)}
+          onPress={() =>
+            todo.waiting
+              ? askAboutWaitingRow(together.map(({ id }) => id), todo.title)
+              : setEditing({ todo, together, visible: true })
+          }
+          style={({ pressed }) => ({
+            flex: 1,
+            paddingVertical: underDay ? 4 : spacing.sm,
+            opacity: pressed ? 0.6 : 1,
+          })}
+        >
+          <AppText
+            variant="callout"
+            weight="600"
+            numberOfLines={2}
+            tone={done ? "secondary" : "default"}
+            style={done ? { textDecorationLine: "line-through" } : undefined}
+          >
+            {todo.title}
+          </AppText>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 5 }}>
+            {together.map(({ id, child_id, status }) => {
+              const child = children.find((item) => item.id === child_id);
+              return (
+                <React.Fragment key={id}>
+                  <View
+                    style={{
+                      width: 8,
+                      height: 8,
+                      borderRadius: 4,
+                      backgroundColor:
+                        child_id === null
+                          ? myColor || colors.primary
+                          : getChildCalendarColor(child_id, child?.color),
+                    }}
+                  />
+                  <AppText
+                    variant="caption"
+                    tone="secondary"
+                    style={{
+                      marginRight: 4,
+                      // Done for this one, but not for the others.
+                      textDecorationLine: status === "done" && !done ? "line-through" : "none",
+                    }}
+                  >
+                    {child_id === null ? t("personal.me") : child?.name.trim()}
+                  </AppText>
+                </React.Fragment>
+              );
+            })}
+            <AppText variant="caption" tone="secondary" numberOfLines={2} style={{ flexShrink: 1 }}>
+              {todo.due_date === underDay ? "" : "· "}
+              {todo.due_date === underDay ? null : done ? (
+                todo.child_id === null ? t("todo.done") : t("todo.doneBy", { name: byName(todo) })
+              ) : (
+                <AppText
+                  variant="caption"
+                  tone={days < 0 ? "danger" : "secondary"}
+                  style={days >= 0 && days <= 1 ? { color: colors.warning } : undefined}
+                >
+                  {whenText(todo)}
+                </AppText>
+              )}
+              {todo.status === "started" &&
+              todo.child_id !== null &&
+              !(underDay && todo.status_by === user?.id)
+                ? `${todo.due_date === underDay ? "" : " "}· ${t("todo.startedBy", { name: byName(todo) })}`
+                : ""}
+              {seenBy(together)}
+              {todo.waiting ? ` · ${t("offline.waiting")}` : ""}
+            </AppText>
+          </View>
+        </Pressable>
+        {!done && !todo.waiting && !underDay ? (
+          <Button
+            label={t(todo.status === "started" ? "todo.started" : "todo.begin")}
+            icon={todo.status === "started" ? "checkmark" : undefined}
+            accessibilityLabel={
+              todo.status === "started"
+                ? `${t("todo.beginRegret")}: ${todo.title}`
+                : `${t("todo.begin")}: ${todo.title}`
+            }
+            size="sm"
+            variant={todo.status === "started" ? "ghost" : "secondary"}
+            fullWidth={false}
+            style={{ alignSelf: "center" }}
+            onPress={() => {
+              const begin = todo.status === "open";
+              setStatus(rows, begin ? "started" : "open");
+              if (begin) showToast(t("todo.beginUndo"));
+            }}
+          />
+        ) : null}
+      </View>
+    );
+  });
+
   return (
     <>
-      {todosTogether(todos).map((together) => {
-        // They differ in who they are for, and so in who else has seen them.
-        const left = together.filter(({ status }) => status !== "done");
-        const done = left.length === 0;
-        const rows = done ? together : left;
-        const todo =
-          rows.find(({ status }) => status === "started") ??
-          rows.find(({ child_id }) => child_id !== null) ??
-          rows[0];
-        const days = daysBetween(today, todo.due_date);
-        return (
-          <View
-            key={todo.id}
-            style={[
-              { flexDirection: "row", alignItems: "center", gap: spacing.sm, minHeight: underDay ? 44 : 52 },
-              framed && {
-                paddingHorizontal: spacing.sm,
-                borderRadius: radius.md,
-                borderWidth: 1,
-                borderColor: colors.line,
-                backgroundColor: colors.surface,
-              },
-            ]}
-          >
-            <Pressable
-              accessibilityRole="checkbox"
-              accessibilityState={{ checked: done, disabled: !!todo.waiting }}
-              accessibilityLabel={`${t("todo.markDone")}: ${todo.title}`}
-              disabled={todo.waiting}
-              hitSlop={8}
-              onPress={() => setStatus(rows, done ? "open" : "done")}
-              style={{ padding: 4, opacity: todo.waiting ? 0.4 : 1 }}
-            >
-              <Ionicons
-                name={done ? "checkmark-circle" : "ellipse-outline"}
-                size={26}
-                color={done ? colors.success : colors.inkTertiary}
-              />
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              disabled={!mayEdit(todo)}
-              onPress={() =>
-                todo.waiting
-                  ? askAboutWaitingRow(together.map(({ id }) => id), todo.title)
-                  : setEditing({ todo, together, visible: true })
-              }
-              style={({ pressed }) => ({
-                flex: 1,
-                paddingVertical: underDay ? 4 : spacing.sm,
-                opacity: pressed ? 0.6 : 1,
-              })}
-            >
-              <AppText
-                variant="callout"
-                weight="600"
-                numberOfLines={2}
-                tone={done ? "secondary" : "default"}
-                style={done ? { textDecorationLine: "line-through" } : undefined}
-              >
-                {todo.title}
-              </AppText>
-              <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 5 }}>
-                {together.map(({ id, child_id, status }) => {
-                  const child = children.find((item) => item.id === child_id);
-                  return (
-                    <React.Fragment key={id}>
-                      <View
-                        style={{
-                          width: 8,
-                          height: 8,
-                          borderRadius: 4,
-                          backgroundColor:
-                            child_id === null
-                              ? myColor || colors.primary
-                              : getChildCalendarColor(child_id, child?.color),
-                        }}
-                      />
-                      <AppText
-                        variant="caption"
-                        tone="secondary"
-                        style={{
-                          marginRight: 4,
-                          // Done for this one, but not for the others.
-                          textDecorationLine: status === "done" && !done ? "line-through" : "none",
-                        }}
-                      >
-                        {child_id === null ? t("personal.me") : child?.name.trim()}
-                      </AppText>
-                    </React.Fragment>
-                  );
-                })}
-                <AppText variant="caption" tone="secondary" numberOfLines={2} style={{ flexShrink: 1 }}>
-                  {todo.due_date === underDay ? "" : "· "}
-                  {todo.due_date === underDay ? null : done ? (
-                    todo.child_id === null ? t("todo.done") : t("todo.doneBy", { name: byName(todo) })
-                  ) : (
-                    <AppText
-                      variant="caption"
-                      tone={days < 0 ? "danger" : "secondary"}
-                      style={days >= 0 && days <= 1 ? { color: colors.warning } : undefined}
-                    >
-                      {whenText(todo)}
-                    </AppText>
-                  )}
-                  {todo.status === "started" &&
-                  todo.child_id !== null &&
-                  !(underDay && todo.status_by === user?.id)
-                    ? `${todo.due_date === underDay ? "" : " "}· ${t("todo.startedBy", { name: byName(todo) })}`
-                    : ""}
-                  {seenBy(together)}
-                  {todo.waiting ? ` · ${t("offline.waiting")}` : ""}
-                </AppText>
-              </View>
-            </Pressable>
-            {!done && !todo.waiting && !underDay ? (
-              <Button
-                label={t(todo.status === "started" ? "todo.started" : "todo.begin")}
-                icon={todo.status === "started" ? "checkmark" : undefined}
-                accessibilityLabel={
-                  todo.status === "started"
-                    ? `${t("todo.beginRegret")}: ${todo.title}`
-                    : `${t("todo.begin")}: ${todo.title}`
-                }
-                size="sm"
-                variant={todo.status === "started" ? "ghost" : "secondary"}
-                fullWidth={false}
-                style={{ alignSelf: "center" }}
-                onPress={() => {
-                  const begin = todo.status === "open";
-                  setStatus(rows, begin ? "started" : "open");
-                  if (begin) showToast(t("todo.beginUndo"));
-                }}
-              />
-            ) : null}
-          </View>
-        );
-      })}
+      {framed ? <RowGroup>{rows}</RowGroup> : rows}
       {editing ? (
         <TodoSheet
           key={editing.together[0].id}

@@ -115,6 +115,8 @@ export type ThemeColors = {
 };
 
 export const spacing = {
+  /** From the edge of the screen to the cards. Text outside a card gets `lg`. */
+  page: 8,
   xs: 4,
   sm: 8,
   md: 12,

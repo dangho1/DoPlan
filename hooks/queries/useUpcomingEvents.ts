@@ -172,7 +172,7 @@ export const upcomingEventsQuery = (childId: string | undefined) =>
       const recurringActivities = (recurringResult.data ?? []) as RawRecurringActivity[]
       const exceptions = indexOccurrenceExceptions(
         await fetchOccurrenceExceptions(
-          recurringActivities.map((activity) => activity.id),
+          recurringActivities,
           formatLocalDateKey(now),
           formatLocalDateKey(addDays(now, RECURRING_LOOKAHEAD_DAYS)),
         ),

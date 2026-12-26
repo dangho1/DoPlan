@@ -11,6 +11,7 @@ import {
   NO_ONE_ID,
   OTHER_PREFIX,
 } from "@/lib/calendar/custodyDay";
+import { isBreak, pausesActivities } from "@/lib/calendar/breaks";
 import { eventsTogether } from "@/lib/calendar/eventsTogether";
 import { getEventOnDay, getEventRange } from "@/lib/calendar/eventDays";
 import { indexOccurrenceExceptions, resolveOccurrence } from "@/lib/calendar/exceptions";
@@ -115,6 +116,9 @@ export function useCalendarDays(
         daysLabel: range.from === range.to ? undefined : formatDateRange(range),
         location: event.location,
         isRecurring: false,
+        isBreak: isBreak(event),
+        // Not until the other guardian has said yes.
+        pausesActivities: pausesActivities(event) && event.approval_status === "approved",
         isPending: event.approval_status === "pending",
         isDeclined: event.approval_status === "declined",
         isWaiting: event.waiting,
@@ -209,7 +213,7 @@ export function useCalendarDays(
       const agreed = getHandoverRule(child.id, day, custodySchedules, overrides);
       // One with a time is a handover of its own, further down.
       const rule = line.changedOvernight && agreed?.kind !== "custom" ? agreed : null;
-      const key = JSON.stringify([line, rule && getHandoverSummary(rule)]);
+      const key = JSON.stringify([info, rule && getHandoverSummary(rule)]);
       groups.set(key, {
         info,
         rule,
@@ -245,6 +249,16 @@ export function useCalendarDays(
               : info.from !== null
                 ? t("custody.from", { text: base, time: formatMinutes(info.from) })
                 : base;
+        // Everyone who has them that day, so that nobody is only found further down.
+        const wholeDay = [
+          text,
+          ...info.handovers.map(({ owners }, index) => {
+            const next = info.handovers[index + 1];
+            return next
+              ? t("custody.thenUntil", { who: ownerNames(owners), time: formatMinutes(next.minute) })
+              : t("custody.then", { who: ownerNames(owners) });
+          }),
+        ].join(", ");
         return {
           key,
           text: !info.changedOvernight
@@ -252,7 +266,15 @@ export function useCalendarDays(
             : rule
               ? t("calendar.handoverWhen", { text, when: lowerFirst(getHandoverSummary(rule)) })
               : t("calendar.handoverDay", { text }),
-          mine: !!userId && info.owners.includes(userId),
+          shortText: info.changedOvernight
+            ? t("calendar.handoverShort", {
+                text: wholeDay,
+                when: rule ? lowerFirst(getHandoverSummary(rule)) : t("calendar.noTimeSet"),
+              })
+            : wholeDay,
+          mine:
+            !!userId &&
+            [info, ...info.handovers].some(({ owners }) => owners.includes(userId)),
           changed: info.changedOvernight,
           childIds: ids,
         };

@@ -1,3 +1,4 @@
+import { shownNames } from '@/lib/names'
 import { supabase } from '@/lib/supabase'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
@@ -45,15 +46,7 @@ export function useChildrenGuardians(childIds: string[]) {
         .in('user_id', Array.from(new Set((links ?? []).map((link) => link.user_id))))
       if (profilesError) throw profilesError
 
-      const names = new Map(
-        (profiles ?? []).map((profile) => [
-          profile.user_id,
-          profile.display_name ||
-            [profile.first_name, profile.last_name].filter(Boolean).join(' ') ||
-            profile.email ||
-            '',
-        ]),
-      )
+      const names = shownNames(profiles ?? [])
       return Object.fromEntries(
         ids.map((id) => [
           id,

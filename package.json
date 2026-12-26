@@ -11,6 +11,7 @@
     "lint": "expo lint",
     "test": "node --import tsx --test tests/*.test.ts",
     "smoke": "expo export --platform ios --output-dir .smoke-export",
+    "build:calendar-feed": "node scripts/build-calendar-feed.js",
     "codegen": "supabase gen types typescript --project-id ifhmpedzbaoehjrevvlr --schema public > database.types.ts",
     "type-check": "tsc --noEmit --skipLibCheck"
   },

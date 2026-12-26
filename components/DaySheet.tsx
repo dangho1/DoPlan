@@ -1,6 +1,5 @@
-import type { AddFormKind } from "@/components/calendar/ChildCalendarSheets";
+import { DayChoices, type AddFormKind } from "@/components/calendar/AddChoices";
 import type { AgendaEvent } from "@/components/calendar/DayAgenda";
-import { DayChoices } from "@/components/calendar/PickedDaysBar";
 import { TodoRows } from "@/components/todos/TodoRows";
 import type { FamilyChild } from "@/hooks/queries/useFamilyCalendar";
 import { useKidChildIds } from "@/hooks/queries/useKids";

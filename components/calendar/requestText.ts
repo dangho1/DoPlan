@@ -28,7 +28,7 @@ export const describeRange = ({ from, to }: { from: string; to: string }) =>
  * Which days a request is about. Over several days the times belong to the
  * first and the last one, so they are written there; `times` is for one day.
  */
-export function describeRequestDays({ range, times }: OverrideRequestGroup) {
+export function describeRequestDays({ range, times }: Pick<OverrideRequestGroup, "range" | "times">) {
   if (range.from === range.to) {
     return { days: shortDay(range.from), times: times ? `${times.start}–${times.end}` : null };
   }

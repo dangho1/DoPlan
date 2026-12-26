@@ -1,3 +1,4 @@
+import { shownNames } from '@/lib/names'
 import { supabase } from '@/lib/supabase'
 import type { CustodyOverride, DayTimeRanges, WeekPattern } from '@/lib/calendar/types'
 import type { OccurrenceExceptionRow } from '@/lib/calendar/exceptions'
@@ -19,6 +20,8 @@ export type FamilyCalendarEvent = {
   child_id: string
   user_id: string | null
   approval_status: string
+  /** Days off have a kind of their own, see `lib/calendar/breaks`. */
+  event_type?: string | null
   activity_name: string
   start_time: string
   end_time: string
@@ -173,7 +176,7 @@ export const familyCalendarQuery = (
       if (recurringRes.error) throw recurringRes.error
 
       const exceptions = await fetchOccurrenceExceptions(
-        (recurringRes.data ?? []).map((activity) => activity.id),
+        recurringRes.data ?? [],
         formatLocalDateKey(firstDay),
         formatLocalDateKey(lastDay),
       )
@@ -230,14 +233,12 @@ export const familyCalendarQuery = (
           .select('user_id, email, display_name, first_name, last_name, color')
           .in('user_id', guardianIds)
 
-        guardians = (profilesData ?? []).map((profile) => {
-          const name =
-            profile.display_name ||
-            [profile.first_name, profile.last_name].filter(Boolean).join(' ') ||
-            profile.email ||
-            ''
-          return { id: profile.user_id, name, color: profile.color }
-        })
+        const names = shownNames(profilesData ?? [])
+        guardians = (profilesData ?? []).map((profile) => ({
+          id: profile.user_id,
+          name: names.get(profile.user_id) ?? '',
+          color: profile.color,
+        }))
       }
 
       return {
