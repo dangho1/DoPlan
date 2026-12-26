@@ -31,6 +31,7 @@ import {
 } from "../../lib/imageUpload";
 import { ensurePhotoPermission } from "../../lib/photoPermission";
 import { getCountry } from "../../lib/country";
+import { minimumAge } from "../../lib/minimumAge";
 import { usesSwish } from "../../lib/paymentMethod";
 import { useLanguage, type TranslationKey } from "../../lib/i18n";
 import type { UserProfile } from "../../lib/types";
@@ -209,6 +210,12 @@ export default function ProfileScreen() {
 
   const saveDetails = () => {
     if (!editedProfile) return;
+    const age = calculateAge(editedProfile.birth_date);
+    const needed = minimumAge(getCountry());
+    if (editedProfile.birth_date !== profile?.birth_date && age !== null && age < needed) {
+      Alert.alert(t("profile.checkDate"), t("auth.tooYoung", { age: String(needed) }));
+      return;
+    }
     updateProfile.mutate(
       {
         display_name: editedProfile.display_name,
@@ -216,7 +223,7 @@ export default function ProfileScreen() {
         last_name: editedProfile.last_name,
         phone_number: editedProfile.phone_number,
         birth_date: editedProfile.birth_date,
-        age: calculateAge(editedProfile.birth_date) ?? editedProfile.age,
+        age: age ?? editedProfile.age,
       },
       {
         onSuccess: () => setEditMode(false),
