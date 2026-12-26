@@ -818,17 +818,17 @@ export type Database = {
           child_parts: Json | null
           conversation_id: string | null
           created_at: string
-          created_by: string
+          created_by: string | null
           currency: string | null
           date: string
           expense_ids: string[] | null
-          from_user_id: string
+          from_user_id: string | null
           id: string
           note: string | null
           request_id: string | null
           status: string
           swish_number: string | null
-          to_user_id: string
+          to_user_id: string | null
         }
         ComputedFields: never
         Insert: {
@@ -839,17 +839,17 @@ export type Database = {
           child_parts?: Json | null
           conversation_id?: string | null
           created_at?: string
-          created_by: string
+          created_by: string | null
           currency?: string | null
           date?: string
           expense_ids?: string[] | null
-          from_user_id: string
+          from_user_id: string | null
           id?: string
           note?: string | null
           request_id?: string | null
           status?: string
           swish_number?: string | null
-          to_user_id: string
+          to_user_id: string | null
         }
         Update: {
           amount?: number
@@ -859,17 +859,17 @@ export type Database = {
           child_parts?: Json | null
           conversation_id?: string | null
           created_at?: string
-          created_by?: string
+          created_by?: string | null
           currency?: string | null
           date?: string
           expense_ids?: string[] | null
-          from_user_id?: string
+          from_user_id?: string | null
           id?: string
           note?: string | null
           request_id?: string | null
           status?: string
           swish_number?: string | null
-          to_user_id?: string
+          to_user_id?: string | null
         }
         Relationships: [
           {

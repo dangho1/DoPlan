@@ -6,7 +6,6 @@ import {
   useConversations,
   useLeaveConversation,
   useRemoveConversationParticipant,
-  useDeleteConversation,
   useSetConversationAdmin,
   useRenameConversation,
   useSetConversationPhoto,
@@ -73,7 +72,7 @@ import { findPaymentProof } from "@/lib/paymentProof";
 import * as ImagePicker from "expo-image-picker";
 import * as MediaLibrary from "expo-media-library";
 import { ensurePhotoPermission } from "@/lib/photoPermission";
-import { preparePhoto } from "@/lib/preparePhoto";
+import { preparePhoto, withoutPlace } from "@/lib/preparePhoto";
 import { useVoiceRecorder } from "@/hooks/useVoiceRecorder";
 import { getLocale, useLanguage } from "@/lib/i18n";
 import { askAboutWaitingRow, useWaitingRows } from "@/hooks/queries/useOutbox";
@@ -132,7 +131,6 @@ export default function ChatConversationScreen() {
   const addParticipants = useAddConversationParticipants(currentUserId);
   const removeParticipant = useRemoveConversationParticipant(currentUserId);
   const leaveConversation = useLeaveConversation(currentUserId);
-  const deleteConversation = useDeleteConversation(currentUserId);
   const setAdmin = useSetConversationAdmin(currentUserId);
   const renameConversation = useRenameConversation(currentUserId);
   const setTheme = useSetConversationTheme(currentUserId);
@@ -856,7 +854,17 @@ export default function ChatConversationScreen() {
     });
     if (result.canceled || result.assets.length === 0) return;
 
-    stagePhotos(result.assets);
+    try {
+      const copies = await Promise.all(result.assets.map(withoutPlace));
+      stagePhotos(
+        copies.map((copy) => ({
+          ...copy,
+          fileName: copy.fileName?.replace(/\.[^.]*$/, ".jpg"),
+        })),
+      );
+    } catch {
+      Alert.alert(t("upload.unreadable"), t("common.tryAgain"));
+    }
   };
 
   const takePhoto = async () => {
@@ -1141,22 +1149,6 @@ export default function ChatConversationScreen() {
         style: "destructive",
         onPress: () =>
           leaveConversation.mutate(conversationId, {
-            onSuccess: leaveScreen,
-            onError: () => Alert.alert(t("chat.updateFailed"), t("common.tryAgain")),
-          }),
-      },
-    ]);
-  };
-
-  const handleDeleteForEveryone = () => {
-    if (!conversationId) return;
-    Alert.alert(t("chat.deleteTitle"), t("chat.deleteBody"), [
-      { text: t("common.cancel"), style: "cancel" },
-      {
-        text: t("common.delete"),
-        style: "destructive",
-        onPress: () =>
-          deleteConversation.mutate(conversationId, {
             onSuccess: leaveScreen,
             onError: () => Alert.alert(t("chat.updateFailed"), t("common.tryAgain")),
           }),
@@ -2060,22 +2052,12 @@ export default function ChatConversationScreen() {
         title={t("chat.details")}
         subtitle={participantLabel}
         footer={
-          <View style={{ gap: spacing.sm }}>
-            <Button
-              label={t("chat.leaveChat")}
-              variant={amAdmin && !isAlone ? "secondary" : "danger"}
-              loading={leaveConversation.isPending}
-              onPress={handleLeave}
-            />
-            {amAdmin && !isAlone ? (
-              <Button
-                label={t("chat.deleteForEveryone")}
-                variant="danger"
-                loading={deleteConversation.isPending}
-                onPress={handleDeleteForEveryone}
-              />
-            ) : null}
-          </View>
+          <Button
+            label={t("chat.leaveChat")}
+            variant="danger"
+            loading={leaveConversation.isPending}
+            onPress={handleLeave}
+          />
         }
       >
         {conversationId ? (

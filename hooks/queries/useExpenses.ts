@@ -181,7 +181,17 @@ export function useUpdateCurrency() {
 }
 
 export type RecurringExpense = Tables<'recurring_expenses'>
-export type ExpenseSettlement = Tables<'expense_settlements'>
+type SettlementPeople = 'created_by' | 'from_user_id' | 'to_user_id'
+/** Someone who has deleted their account is an empty id. */
+export type ExpenseSettlement = Omit<Tables<'expense_settlements'>, SettlementPeople> &
+  Record<SettlementPeople, string>
+
+const withPeople = (row: Tables<'expense_settlements'>): ExpenseSettlement => ({
+  ...row,
+  created_by: row.created_by ?? '',
+  from_user_id: row.from_user_id ?? '',
+  to_user_id: row.to_user_id ?? '',
+})
 
 export const recurringExpensesQuery = (childId: string | undefined) =>
   queryOptions({
@@ -362,7 +372,7 @@ export const expenseSettlementsQuery = (childId: string | undefined) =>
       }
 
       if (error) throw error
-      return (data ?? []) as ExpenseSettlement[]
+      return (data ?? []).map(withPeople)
     },
     enabled: !!childId,
     staleTime: 2 * 60 * 1000,
@@ -475,7 +485,7 @@ export function useMyPayments(userId: string | undefined) {
         .order('created_at', { ascending: false })
 
       if (error) throw error
-      return (data ?? []) as ExpenseSettlement[]
+      return (data ?? []).map(withPeople)
     },
     enabled: !!userId,
     staleTime: 30 * 1000,
@@ -484,7 +494,9 @@ export function useMyPayments(userId: string | undefined) {
 
 /** What everyone in these payments is called, also those who share no child. */
 export function usePaymentNames(payments: readonly ExpenseSettlement[]) {
-  const ids = [...new Set(payments.flatMap((row) => [row.from_user_id, row.to_user_id]))].sort()
+  const ids = [...new Set(payments.flatMap((row) => [row.from_user_id, row.to_user_id]))]
+    .filter(Boolean)
+    .sort()
 
   return useQuery({
     queryKey: ['paymentNames', ids],

@@ -411,30 +411,6 @@ export function useLeaveConversation(userId: string | undefined) {
   })
 }
 
-/** Deletes a chat and its messages for everyone. Only admins may (DOP-183). */
-export function useDeleteConversation(userId: string | undefined) {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: async (conversationId: string) => {
-      const { data, error } = await supabase
-        .from('conversations')
-        .delete()
-        .eq('id', conversationId)
-        .select('id')
-
-      if (error) throw error
-      // RLS turns a refused delete into "nothing deleted", not an error.
-      if (!data?.length) throw new Error('Only a chat admin can delete this chat')
-    },
-    onSuccess: (_data, conversationId) => {
-      queryClient.removeQueries({ queryKey: ['conversation', conversationId] })
-      queryClient.removeQueries({ queryKey: ['messages', conversationId] })
-      queryClient.invalidateQueries({ queryKey: ['conversations', userId] })
-    },
-  })
-}
-
 /** Make a member admin of a chat, or take it back (DOP-183). */
 export function useSetConversationAdmin(userId: string | undefined) {
   const queryClient = useQueryClient()
