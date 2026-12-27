@@ -124,7 +124,7 @@ export function ChildFilter({
     <ScrollView
       horizontal
       showsHorizontalScrollIndicator={false}
-      style={{ flexGrow: 0, marginBottom: spacing.md }}
+      style={{ flexGrow: 0, marginBottom: spacing.sm }}
       contentContainerStyle={{ paddingHorizontal: spacing.page, gap: spacing.sm }}
     >
       <Chip
@@ -238,7 +238,7 @@ export function MonthCard({
         borderRadius: radius.lg,
         borderWidth: 1,
         borderColor: colors.line,
-        paddingVertical: spacing.md,
+        paddingVertical: spacing.sm,
         paddingHorizontal: MONTH_EDGE,
       }}
     >
@@ -278,7 +278,7 @@ export function MonthCard({
             alignItems: "center",
             columnGap: spacing.md,
             rowGap: spacing.xs,
-            marginTop: spacing.sm,
+            marginTop: spacing.xs,
             paddingHorizontal: spacing.sm,
           }}
         >

@@ -346,21 +346,22 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
     );
   };
 
-  const owner = childId && children[0] ? children[0].name : t("calendar.family");
-
   return (
     <View style={{ flex: 1, backgroundColor: colors.canvas }}>
       <View style={{ paddingTop: insets.top }}>
         <ShownMonth ref={showMonthTitle} initial={selectedDate}>
           {(month) => (
             <ScreenHeader
-                title={capitalized(month.toLocaleDateString(locale, { month: "long" }))}
-                subtitle={`${month.getFullYear()} · ${owner}`}
+                // One low line, as the days under the month need the room.
+                title={capitalized(
+                  month.toLocaleDateString(locale, { month: "long", year: "numeric" }),
+                )}
+                subtitle={childId ? children[0]?.name : undefined}
                 onTitlePress={() => openSheet("month")}
                 titleHint={t("calendar.chooseMonth")}
                 showBack={!!onBack}
                 onBack={onBack}
-                large={!onBack}
+                style={{ paddingTop: 0, paddingBottom: spacing.xs }}
                 right={
                   <>
                     {children.length > 0 ? (

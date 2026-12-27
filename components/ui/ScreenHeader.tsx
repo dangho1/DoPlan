@@ -119,6 +119,9 @@ export function ScreenHeader({
             <AppText
               variant={large ? "title" : "headline"}
               numberOfLines={1}
+              // "September 2027" next to the buttons on a small phone.
+              adjustsFontSizeToFit={!!onTitlePress}
+              minimumFontScale={0.8}
               style={{ flexShrink: 1 }}
             >
               {title}
