@@ -11,6 +11,7 @@ import { calculateAge } from "@/lib/dateUtils";
 import { useLanguage } from "@/lib/i18n";
 import { Ionicons } from "@expo/vector-icons";
 import type { User } from "@supabase/supabase-js";
+import { usePathname } from "expo-router";
 import React, { useRef, useState } from "react";
 import { ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -33,6 +34,7 @@ export function FirstTimeGuide({ user }: { user: User }) {
 
   // Whoever has children in the app already can say so in the settings, and a
   // child who is about to join a family has nothing to answer.
+  const pathname = usePathname();
   const { household } = useHousehold();
   const birthDate: unknown = user.user_metadata?.birth_date;
   const age = typeof birthDate === "string" ? calculateAge(birthDate) : null;
@@ -48,6 +50,8 @@ export function FirstTimeGuide({ user }: { user: User }) {
 
   const isNew = !(inAccount || seen || seenCalendar);
   if (!asks && !isNew) return null;
+  // The children come before the guide.
+  if (!asks && pathname === "/start") return null;
   // Not the guide first and then the question.
   const isWaiting = mayAsk && (isReading || (!children && isFetching));
 

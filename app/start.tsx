@@ -1,3 +1,4 @@
+import { CodeSheet } from "@/components/CodeSheet";
 import { CoParentInviteForm } from "@/components/CoParentInviteForm";
 import { AppText, Button, Card, Chip, Field, Screen, ScreenHeader, showToast } from "@/components/ui";
 import { useAddChild, useChildren } from "@/hooks/queries/useChildren";
@@ -13,7 +14,7 @@ import { startSteps } from "@/lib/household";
 import { addName, doubledWeek, isAnswered, livingDraft, type Living } from "@/lib/startGuide";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { KeyboardAvoidingView, Platform, Pressable, View } from "react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -50,11 +51,20 @@ export default function StartScreen() {
   // Name to id. Kept when saving stops halfway, so trying again makes no doubles.
   const [created, setCreated] = useState<Record<string, string>>({});
   const [invited, setInvited] = useState<string[]>([]);
+  const [codeOpen, setCodeOpen] = useState(false);
+  const [usedCode, setUsedCode] = useState(false);
   const [codeSent, setCodeSent] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const leave = () => (router.canGoBack() ? router.back() : router.replace("/(tabs)"));
+
+  // The children came with the code, so there is nothing left to ask.
+  const cameWithCode = usedCode && !codeOpen && names.length === 0 && children.length > 0;
+  useEffect(() => {
+    if (cameWithCode) leave();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cameWithCode]);
 
   /** The names with what is in the field, or null when that can't be added. */
   const withTyped = () => {
@@ -287,13 +297,26 @@ export default function StartScreen() {
               onSubmitEditing={addTyped}
               containerStyle={{ marginBottom: spacing.md, marginTop: names.length > 0 ? spacing.sm : 0 }}
             />
-            <Button
-              label={t("start.addName")}
-              icon="add"
-              variant="ghost"
-              disabled={!typed.trim()}
-              onPress={addTyped}
-            />
+            {/* One place for both: a code is instead of typing names. */}
+            {names.length === 0 && !typed.trim() ? (
+              <Button
+                label={t("invite.haveCode")}
+                icon="ticket-outline"
+                variant="ghost"
+                onPress={() => {
+                  setCodeOpen(true);
+                  setUsedCode(true);
+                }}
+              />
+            ) : (
+              <Button
+                label={t("start.addName")}
+                icon="add"
+                variant="ghost"
+                disabled={!typed.trim()}
+                onPress={addTyped}
+              />
+            )}
           </>
         ) : null}
 
@@ -455,9 +478,10 @@ export default function StartScreen() {
           onPress={next}
         />
         {current === "children" && names.length === 0 ? (
-          <Button label={t("start.noChildren")} variant="ghost" onPress={leave} style={{ marginTop: spacing.sm }} />
+          <Button label={t(household && household !== "none" ? "start.skipInvite" : "start.noChildren")} variant="ghost" onPress={leave} style={{ marginTop: spacing.sm }} />
         ) : null}
       </View>
+      <CodeSheet visible={codeOpen} onClose={() => setCodeOpen(false)} />
     </Screen>
   );
 

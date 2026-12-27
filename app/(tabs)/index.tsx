@@ -50,6 +50,8 @@ export default function HomeScreen() {
   const children = loadedChildren ?? [];
 
   const { household, hasCustody } = useHousehold();
+  const addsChildren =
+    loadedChildren?.length === 0 && household !== null && household !== "none";
   const { data: seenTip } = useSeenTip("home", userId);
 
   const [searchOpen, setSearchOpen] = useState(false);
@@ -145,8 +147,11 @@ export default function HomeScreen() {
 
         {hasCustody ? <RestOfTimePrompt userId={userId} /> : null}
 
+        {/* First of all, for whoever has children to add. */}
+        {addsChildren ? <MyChildren userId={userId} onlyWhenEmpty /> : null}
+
         {/* One thing at a time. */}
-        {!loadedChildren ? null : seenTip === false ? (
+        {!loadedChildren || addsChildren ? null : seenTip === false ? (
           <PageTip tip="home" style={{ marginBottom: spacing.xl }} />
         ) : (
           <PhoneCalendarPrompt userId={userId} />
@@ -155,7 +160,9 @@ export default function HomeScreen() {
         <TodaySummary userId={userId} />
 
         {/* Whoever said they have no children finds it under Profile. */}
-        {household === "none" ? null : <MyChildren userId={userId} onlyWhenEmpty />}
+        {household === "none" || addsChildren ? null : (
+          <MyChildren userId={userId} onlyWhenEmpty />
+        )}
       </ScrollView>
 
       <Sheet
