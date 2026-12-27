@@ -1,3 +1,4 @@
+import { PageTip } from "@/components/PageTip";
 import { WaitingRows } from "@/components/WaitingRows";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { getLocale, useLanguage } from "@/lib/i18n";
@@ -377,6 +378,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
           }}
           showsVerticalScrollIndicator={false}
         >
+          <PageTip tip="expenses" style={{ marginBottom: spacing.lg }} />
           <WaitingRows table="expenses" childId={resolvedChildId} loaded={expenses} />
           {!isPro && !checkingPro ? <ProUpsellCard /> : null}
 

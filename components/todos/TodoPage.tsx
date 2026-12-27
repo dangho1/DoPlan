@@ -1,3 +1,4 @@
+import { PageTip } from "@/components/PageTip";
 import { OfflineBar } from "@/components/OfflineBar";
 import { TodoRows } from "@/components/todos/TodoRows";
 import { TodoSheet } from "@/components/todos/TodoSheet";
@@ -52,6 +53,7 @@ export function TodoPage({ onBack }: { onBack?: () => void }) {
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl {...pull} />}
       >
+        <PageTip tip="todos" />
         {todos.length === 0 ? (
           unavailable ? (
             <EmptyState

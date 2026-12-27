@@ -1,10 +1,9 @@
-import { waitingDayStyle } from "@/components/calendar/MonthStrip";
+import { CalendarSign } from "@/components/CalendarSign";
 import { AppText, Button, LogoMark } from "@/components/ui";
 import { useIsKid } from "@/hooks/queries/useKids";
-import { useMarkTipSeen, useSeenTip } from "@/hooks/queries/useSeenTip";
+import { tipsInAccount, useMarkTipSeen, useSeenTip } from "@/hooks/queries/useSeenTip";
 import { useTheme } from "@/hooks/useTheme";
 import { useLanguage } from "@/lib/i18n";
-import { supabase } from "@/lib/supabase";
 import { Ionicons } from "@expo/vector-icons";
 import type { User } from "@supabase/supabase-js";
 import React, { useRef, useState } from "react";
@@ -14,17 +13,16 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 const SIGN_WIDTH = 40;
 
 /**
- * Covers the app with the guide the first time somebody signs in. The account
- * remembers it, so a new phone does not show it again; the phone does as well,
- * for when there is no internet. `calendar` is what an earlier, shorter guide
- * was called: whoever has put that away is not new.
+ * Covers the app with the guide the first time somebody signs in. Whoever has
+ * already put away the explanation in the calendar is not new.
  */
 export function FirstTimeGuide({ user }: { user: User }) {
   const { colors } = useTheme();
-  const inAccount = user.user_metadata?.guide_seen === true;
-  const { data: seen } = useSeenTip("calendar", user.id);
-  const markSeen = useMarkTipSeen("calendar", user.id);
-  if (inAccount || seen) return null;
+  const inAccount = tipsInAccount(user).some((tip) => tip === "guide" || tip === "calendar");
+  const { data: seen } = useSeenTip("guide", user.id);
+  const { data: seenCalendar } = useSeenTip("calendar", user.id);
+  const markSeen = useMarkTipSeen("guide", user.id);
+  if (inAccount || seen || seenCalendar) return null;
 
   return (
     <View
@@ -32,14 +30,8 @@ export function FirstTimeGuide({ user }: { user: User }) {
       style={[StyleSheet.absoluteFill, { backgroundColor: colors.canvas }]}
     >
       {/* Empty for the moment it takes to know, so that Home does not flash by. */}
-      {seen === false ? (
-        <WelcomeGuide
-          onDone={() => {
-            markSeen.mutate();
-            // The phone knows already, so nothing is lost if this fails.
-            void supabase.auth.updateUser({ data: { guide_seen: true } }).catch(() => undefined);
-          }}
-        />
+      {seen === false && seenCalendar === false ? (
+        <WelcomeGuide onDone={() => markSeen.mutate()} />
       ) : null}
     </View>
   );
@@ -63,51 +55,10 @@ export function WelcomeGuide({ onDone, again = false }: { onDone: () => void; ag
       title: t("guide.readTitle"),
       rows: [
         // A child's own account has no days of its own.
-        ...(isKid
-          ? []
-          : [
-              {
-                sign: (
-                  <View
-                    style={{ width: 32, height: 5, borderRadius: 3, backgroundColor: colors.primary }}
-                  />
-                ),
-                text: t("guide.line"),
-              },
-            ]),
-        {
-          sign: (
-            <View
-              style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: colors.primary }}
-            />
-          ),
-          text: t("guide.dot"),
-        },
-        {
-          sign: (
-            <View
-              style={{
-                width: 26,
-                height: 26,
-                borderRadius: 13,
-                alignItems: "center",
-                justifyContent: "center",
-                backgroundColor: colors.primary,
-              }}
-            >
-              <Ionicons name="swap-horizontal" size={18} color={colors.onPrimary} />
-            </View>
-          ),
-          text: t("guide.handover"),
-        },
-        {
-          sign: (
-            <View
-              style={{ width: 30, height: 28, borderRadius: 8, ...waitingDayStyle(colors.warning) }}
-            />
-          ),
-          text: t("guide.waiting"),
-        },
+        ...(isKid ? [] : [{ sign: <CalendarSign kind="line" />, text: t("guide.line") }]),
+        { sign: <CalendarSign kind="dot" />, text: t("guide.dot") },
+        { sign: <CalendarSign kind="handover" />, text: t("guide.handover") },
+        { sign: <CalendarSign kind="waiting" />, text: t("guide.waiting") },
       ],
     },
     {

@@ -1,0 +1,154 @@
+import { CalendarSign, type CalendarSignKind } from "@/components/CalendarSign";
+import { AppText, Button, Card } from "@/components/ui";
+import { useIsKid } from "@/hooks/queries/useKids";
+import { useMarkTipSeen, useSeenTip, type Tip } from "@/hooks/queries/useSeenTip";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { useTheme } from "@/hooks/useTheme";
+import { useLanguage, type TranslationKey } from "@/lib/i18n";
+import { Ionicons } from "@expo/vector-icons";
+import React from "react";
+import { View, type StyleProp, type ViewStyle } from "react-native";
+
+type Row = {
+  text: TranslationKey;
+  /** Not for a child's own account, which can't do it. */
+  adult?: boolean;
+} & ({ icon: keyof typeof Ionicons.glyphMap } | { sign: CalendarSignKind });
+
+/** The same icons as on the page, so that they are easy to find there. */
+const PAGES: Record<Exclude<Tip, "guide">, { title: TranslationKey; rows: Row[] }> = {
+  home: {
+    title: "tip.homeTitle",
+    rows: [
+      { icon: "add-circle-outline", text: "tip.homeAdd" },
+      { icon: "create-outline", text: "tip.homeChange" },
+      { icon: "hand-left-outline", text: "tip.homeHold", adult: true },
+    ],
+  },
+  calendar: {
+    title: "guide.readTitle",
+    rows: [
+      { sign: "line", text: "guide.line", adult: true },
+      { sign: "dot", text: "guide.dot" },
+      { sign: "handover", text: "guide.handover" },
+      { icon: "hand-left-outline", text: "tip.calendarTap" },
+    ],
+  },
+  messages: {
+    title: "tip.messagesTitle",
+    rows: [
+      { icon: "create-outline", text: "tip.messagesNew" },
+      { icon: "people-outline", text: "tip.messagesPeople" },
+      { icon: "hand-left-outline", text: "tip.messagesPin" },
+    ],
+  },
+  chat: {
+    title: "tip.chatTitle",
+    rows: [
+      { icon: "add-circle", text: "tip.chatMore" },
+      { icon: "hand-left-outline", text: "tip.chatHold" },
+    ],
+  },
+  profile: {
+    title: "tip.profileTitle",
+    rows: [
+      { icon: "chevron-down", text: "tip.profileChild" },
+      { icon: "wallet-outline", text: "tip.profileFamily" },
+      { icon: "settings-outline", text: "tip.profileSettings" },
+    ],
+  },
+  expenses: {
+    title: "tip.expensesTitle",
+    rows: [
+      { icon: "add", text: "tip.expensesAdd", adult: true },
+      { icon: "repeat", text: "tip.expensesRepeat", adult: true },
+      { icon: "swap-horizontal", text: "tip.expensesOwe" },
+    ],
+  },
+  familyExpenses: {
+    title: "tip.familyTitle",
+    rows: [
+      { icon: "wallet-outline", text: "tip.familyAll" },
+      { icon: "chevron-forward", text: "tip.familyChild" },
+      { icon: "swap-horizontal", text: "tip.familyToPay" },
+    ],
+  },
+  todos: {
+    title: "tip.todosTitle",
+    rows: [
+      { icon: "add", text: "tip.todosAdd" },
+      { icon: "ellipse-outline", text: "tip.todosDone" },
+      { icon: "arrow-back", text: "tip.todosClose" },
+    ],
+  },
+  inbox: {
+    title: "tip.inboxTitle",
+    rows: [
+      { icon: "notifications-outline", text: "tip.inboxAnswer" },
+      { icon: "hourglass-outline", text: "tip.inboxWaiting" },
+      { icon: "time-outline", text: "tip.inboxChanges" },
+    ],
+  },
+  custody: {
+    title: "tip.custodyTitle",
+    rows: [
+      { icon: "calendar-outline", text: "tip.custodyPlan" },
+      { icon: "hand-left-outline", text: "tip.custodyDay" },
+      { icon: "people-outline", text: "tip.custodyApprove" },
+    ],
+  },
+};
+
+/** What a page is for, shown on it until it is put away once. */
+export function PageTip({
+  tip,
+  color,
+  style,
+}: {
+  tip: keyof typeof PAGES;
+  /** Of the marks in the calendar. */
+  color?: string;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const { t } = useLanguage();
+  const { colors, spacing } = useTheme();
+  const { data: user } = useCurrentUser();
+  const isKid = useIsKid();
+  const { data: seen } = useSeenTip(tip, user?.id);
+  const markSeen = useMarkTipSeen(tip, user?.id);
+  if (seen !== false) return null;
+
+  const { title, rows } = PAGES[tip];
+  return (
+    <Card style={[{ gap: spacing.sm }, style]}>
+      <AppText variant="callout" weight="600" accessibilityRole="header">
+        {t(title)}
+      </AppText>
+      {rows
+        .filter(({ adult }) => !adult || !isKid)
+        .map((row) => (
+          <View
+            key={row.text}
+            style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}
+          >
+            <View style={{ width: 28, alignItems: "center" }}>
+              {"sign" in row ? (
+                <CalendarSign kind={row.sign} color={color} />
+              ) : (
+                <Ionicons name={row.icon} size={20} color={colors.primary} />
+              )}
+            </View>
+            <AppText variant="footnote" style={{ flex: 1 }}>
+              {t(row.text)}
+            </AppText>
+          </View>
+        ))}
+      <Button
+        label={t("tip.done")}
+        size="sm"
+        style={{ marginTop: spacing.xs }}
+        onPress={() => markSeen.mutate()}
+      />
+    </Card>
+  );
+}

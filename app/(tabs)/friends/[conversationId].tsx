@@ -1,4 +1,6 @@
+import { PageTip } from "@/components/PageTip";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { useKeyboardState } from "react-native-keyboard-controller";
 import { useTheme } from "@/hooks/useTheme";
 import {
   useAddConversationParticipants,
@@ -348,6 +350,7 @@ export default function ChatConversationScreen() {
   const kidOf = useKidChildIds();
   const careChildren = myChildren.filter((child) => !kidOf.includes(child.id));
   const payerName = (id: string) => (memberNames.get(id) || t("chat.unknown")).trim();
+  const typing = useKeyboardState((state) => state.isVisible);
   // What has taken the place of the keyboard.
   const [panel, setPanel] = useState<"more" | "emoji" | "photos" | null>(null);
 
@@ -1650,6 +1653,13 @@ export default function ChatConversationScreen() {
             )
           }
         />
+
+        {isAlone || searchOpen || typing || panel ? null : (
+          <PageTip
+            tip="chat"
+            style={{ marginHorizontal: spacing.page, marginBottom: spacing.sm }}
+          />
+        )}
 
         {typingLabel && !isAlone ? (
           <View style={{ paddingHorizontal: spacing.lg, paddingTop: 4 }}>

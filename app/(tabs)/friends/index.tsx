@@ -1,3 +1,4 @@
+import { PageTip } from "@/components/PageTip";
 import { ChatRow } from "@/components/chat/ChatRow";
 import { useOpenChat } from "@/hooks/useOpenChat";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
@@ -284,6 +285,7 @@ export default function FriendshipsScreen() {
           />
         ) : (
           <>
+            <PageTip tip="messages" style={{ marginBottom: spacing.lg }} />
             {pinnedChats.length > 0 ? (
               <View style={{ marginBottom: spacing.lg }}>
                 <AppText variant="label" tone="secondary" style={{ paddingHorizontal: spacing.sm, marginBottom: spacing.sm }}>

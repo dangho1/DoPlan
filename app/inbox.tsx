@@ -1,3 +1,4 @@
+import { PageTip } from "@/components/PageTip";
 import { FADED } from "@/constants/theme";
 import { useFormerPeople } from "@/hooks/queries/useFormerPeople";
 import { PaymentActions } from "@/components/payments/PaymentActions";
@@ -31,6 +32,7 @@ import {
   type InboxKind,
 } from "@/hooks/queries/useInbox";
 import { useAnswerActivity } from "@/hooks/useAnswerActivity";
+import { useSeenTip } from "@/hooks/queries/useSeenTip";
 import { useTheme } from "@/hooks/useTheme";
 import {
   groupOverrideRequests,
@@ -555,6 +557,8 @@ export default function InboxScreen() {
 
   // What was new when the page was opened stays marked until it is left.
   const { data: seenAt } = useSeenAt("answers", user?.id);
+  // It says what the tabs are, so they need not say it too.
+  const { data: seenTip } = useSeenTip("inbox", user?.id);
   const markSeen = useMarkSeen("answers", user?.id);
   const [seenBefore, setSeenBefore] = useState<string | null>();
   if (seenBefore === undefined && seenAt !== undefined) setSeenBefore(seenAt);
@@ -741,7 +745,9 @@ export default function InboxScreen() {
           />
         }
       >
-        {tab === "toAnswer" && toAnswer.length === 0 && lapsed.length > 0 ? null : (
+        <PageTip tip="inbox" />
+        {seenTip === false ||
+        (tab === "toAnswer" && toAnswer.length === 0 && lapsed.length > 0) ? null : (
           <AppText variant="footnote" tone="secondary" style={{ paddingHorizontal: spacing.sm }}>
             {t(`inbox.${tab}Hint`)}
           </AppText>

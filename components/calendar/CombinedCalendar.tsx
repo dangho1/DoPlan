@@ -1,3 +1,4 @@
+import { PageTip } from "@/components/PageTip";
 import type { AddFormKind } from "@/components/calendar/AddChoices";
 import { openTodos } from "@/components/TodoSwipe";
 import {
@@ -115,7 +116,7 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
 
   const offline = useIsOffline();
   const shownDays = useShownDays({ userId: user?.id, childId, month: selectedDate, shownChildIds });
-  const { calendar, children, pickedPersonal, showsAll, visibleChildren, showsPersonal } =
+  const { calendar, children, pickedPersonal, showsAll, visibleChildren, showsPersonal, childColorMap } =
     shownDays;
   // One child's calendar shows only that child, but its forms offer them all.
   const { data: allChildren } = useChildren(user?.id);
@@ -324,6 +325,11 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
             shownMonth.current = month;
             showMonthTitle.current?.(month);
           }}
+        />
+        <PageTip
+          tip="calendar"
+          color={childColorMap[children[0]?.id]?.color}
+          style={{ marginTop: spacing.sm }}
         />
         {daysByMonth(pickedRange ? getRangeDates(pickedRange) : [selectedDate]).map((days) => (
           <DaysOfMonth

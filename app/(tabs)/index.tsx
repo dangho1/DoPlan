@@ -1,7 +1,9 @@
+import { PageTip } from "@/components/PageTip";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useChildren } from "@/hooks/queries/useChildren";
 import { useQueryClient } from "@tanstack/react-query";
 import { useUserProfile } from "@/hooks/queries/useUserProfile";
+import { useSeenTip } from "@/hooks/queries/useSeenTip";
 import { useTheme } from "@/hooks/useTheme";
 import { getLocale, useLanguage } from "@/lib/i18n";
 import { formatLocalDateKey } from "@/lib/calendar/utils";
@@ -44,6 +46,8 @@ export default function HomeScreen() {
   const { data: profile } = useUserProfile(userId);
 
   const { data: children = [], refetch, isRefetching } = useChildren(userId);
+
+  const { data: seenTip } = useSeenTip("home", userId);
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
@@ -135,7 +139,12 @@ export default function HomeScreen() {
 
         <RestOfTimePrompt userId={userId} />
 
-        {children.length > 0 ? <PhoneCalendarPrompt userId={userId} /> : null}
+        {/* One thing at a time. */}
+        {children.length === 0 ? null : seenTip === false ? (
+          <PageTip tip="home" style={{ marginBottom: spacing.xl }} />
+        ) : (
+          <PhoneCalendarPrompt userId={userId} />
+        )}
 
         <TodaySummary userId={userId} />
 

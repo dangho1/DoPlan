@@ -1,3 +1,4 @@
+import { PageTip } from "@/components/PageTip";
 import { DebtRow } from "@/components/payments/DebtRow";
 import { PaymentHistory } from "@/components/payments/PaymentHistory";
 import { PeriodPicker, SPENT_KEYS } from "@/components/payments/PeriodPicker";
@@ -188,6 +189,7 @@ export default function FamilyExpensesScreen() {
 
   const summary = family ? (
     <>
+      <PageTip tip="familyExpenses" style={{ marginBottom: spacing.lg }} />
       <Card style={{ marginBottom: spacing.lg }}>
         <AppText variant="footnote" tone="secondary">
           {t(SPENT_KEYS[period])}

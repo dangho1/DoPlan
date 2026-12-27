@@ -1,3 +1,4 @@
+import { PageTip } from "@/components/PageTip";
 import { Colors } from "@/constants/Colors";
 import { getLocale, translate } from "@/lib/i18n";
 import { getChildCalendarColor } from "@/constants/ChildColors";
@@ -4695,6 +4696,7 @@ export function ChildCalendarSheets({
               <View>
                 {parents.length > 1 ? (
                   <>
+                    <PageTip tip="custody" style={{ marginBottom: spacing.md }} />
                     <CustodyMonth
                       userId={viewerId}
                       childId={resolvedChildId}

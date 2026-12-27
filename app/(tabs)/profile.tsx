@@ -1,3 +1,4 @@
+import { PageTip } from "@/components/PageTip";
 import { PARENT_COLOR_PALETTE } from "@/constants/ParentColors";
 import { ageLabel, calculateAge, formatBirthDate, isValidBirthDate } from "../../lib/dateUtils";
 import { MyChildren } from "@/components/MyChildren";
@@ -504,6 +505,7 @@ export default function ProfileScreen() {
           </Card>
         ) : null}
 
+        <PageTip tip="profile" style={{ marginBottom: spacing.xl }} />
         <MyChildren userId={userId} openChild={openChild} />
       </KeyboardAwareScrollView>
 
