@@ -818,17 +818,17 @@ export type Database = {
           child_parts: Json | null
           conversation_id: string | null
           created_at: string
-          created_by: string | null
+          created_by: string
           currency: string | null
           date: string
           expense_ids: string[] | null
-          from_user_id: string | null
+          from_user_id: string
           id: string
           note: string | null
           request_id: string | null
           status: string
           swish_number: string | null
-          to_user_id: string | null
+          to_user_id: string
         }
         ComputedFields: never
         Insert: {
@@ -839,17 +839,17 @@ export type Database = {
           child_parts?: Json | null
           conversation_id?: string | null
           created_at?: string
-          created_by: string | null
+          created_by: string
           currency?: string | null
           date?: string
           expense_ids?: string[] | null
-          from_user_id: string | null
+          from_user_id: string
           id?: string
           note?: string | null
           request_id?: string | null
           status?: string
           swish_number?: string | null
-          to_user_id: string | null
+          to_user_id: string
         }
         Update: {
           amount?: number
@@ -859,17 +859,17 @@ export type Database = {
           child_parts?: Json | null
           conversation_id?: string | null
           created_at?: string
-          created_by?: string | null
+          created_by?: string
           currency?: string | null
           date?: string
           expense_ids?: string[] | null
-          from_user_id?: string | null
+          from_user_id?: string
           id?: string
           note?: string | null
           request_id?: string | null
           status?: string
           swish_number?: string | null
-          to_user_id?: string | null
+          to_user_id?: string
         }
         Relationships: [
           {
@@ -1929,6 +1929,10 @@ export type Database = {
       decline_friend_request: {
         Args: { friendship_uuid: string }
         Returns: Json
+      }
+      former_people: {
+        Args: Record<PropertyKey, never>
+        Returns: { user_id: string; name: string | null; deleted: boolean }[]
       }
       delete_child: { Args: { child_uuid: string }; Returns: undefined }
       delete_my_account: {

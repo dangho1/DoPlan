@@ -347,7 +347,7 @@ export default function ChatConversationScreen() {
   const [careOpen, setCareOpen] = useState(false);
   const kidOf = useKidChildIds();
   const careChildren = myChildren.filter((child) => !kidOf.includes(child.id));
-  const payerName = (id: string) => (memberNames.get(id) || t(id ? "chat.unknown" : "chat.deletedAccount")).trim();
+  const payerName = (id: string) => (memberNames.get(id) || t("chat.unknown")).trim();
   // What has taken the place of the keyboard.
   const [panel, setPanel] = useState<"more" | "emoji" | "photos" | null>(null);
 

@@ -11,6 +11,7 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { suggestActivities, type PastActivity } from "@/lib/calendar/pastActivities";
 import { useQueryClient } from "@tanstack/react-query";
 import type { ChildGuardian } from "@/hooks/queries/useChildInvites";
+import { useFormerPeople } from "@/hooks/queries/useFormerPeople";
 import { familyCalendarKey, useFamilyCalendar, type FamilyCalendarData } from "@/hooks/queries/useFamilyCalendar";
 import { isOffline } from "@/lib/network";
 import { newId, type OutboxTable } from "@/lib/outbox";
@@ -356,9 +357,31 @@ export function ChildCalendarSheets({
   const [copying, setCopying] = useState(false);
   /** The days of a copied series, which need not follow each other. */
   const [copiedDays, setCopiedDays] = useState<number[] | null>(null);
-  const [parents, setParents] = useState<
+  const [linkedGuardians, setLinkedGuardians] = useState<
     { id: string; name: string; color: string }[]
   >([]);
+  const { data: authUser } = useCurrentUser();
+  const formerPeople = useFormerPeople();
+  // Somebody who has left DoPlan can still have the child on some of the days.
+  const parents = useMemo(
+    () =>
+      linkedGuardians.length === 0
+        ? linkedGuardians
+        : withDistinctColors(
+            [
+              ...linkedGuardians,
+              ...custodySchedules
+                .filter(
+                  ({ user_id }) =>
+                    formerPeople[user_id] && !linkedGuardians.some(({ id }) => id === user_id),
+                )
+                .map(({ user_id, color }) => ({ id: user_id, name: formerPeople[user_id], color })),
+            ],
+            authUser?.id,
+            colors.primary,
+          ),
+    [authUser?.id, colors.primary, custodySchedules, formerPeople, linkedGuardians],
+  );
   const [transitionDate, setTransitionDate] = useState<Date | null>(null);
   const [custodyDrafts, setCustodyDrafts] = useState<
     Record<string, CustodyDraft>
@@ -381,7 +404,6 @@ export function ChildCalendarSheets({
     CustodyOverrideRequest[]
   >([]);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
-  const { data: authUser } = useCurrentUser();
   const repeating =
     useFamilyCalendar(authUser?.id, undefined, new Date()).data?.recurringActivities ?? [];
   /** A child with an account of their own: they suggest, and guardians decide. */
@@ -575,7 +597,7 @@ export function ChildCalendarSheets({
   const chooseOverrideChild = (option: ChildRef) => {
     if (option.id === target?.id) return;
     // Drop the previous child's data so it can never end up in this request.
-    setParents([]);
+    setLinkedGuardians([]);
     setCustodySchedules([]);
     setCustodyOverrides([]);
     setOverrideRequests([]);
@@ -639,7 +661,7 @@ export function ChildCalendarSheets({
   /** Back to before any child was chosen. */
   const clearChildren = () => {
     setExtraChildIds([]);
-    setParents([]);
+    setLinkedGuardians([]);
     setCustodySchedules([]);
     setCustodyOverrides([]);
     setOverrideRequests([]);
@@ -790,7 +812,7 @@ export function ChildCalendarSheets({
       .getQueriesData<Record<string, ChildGuardian[]>>({ queryKey: ["childGuardians"] })
       .map(([, byChild]) => byChild?.[resolvedChildId])
       .find((list) => list?.length);
-    setParents(withDistinctColors(
+    setLinkedGuardians(withDistinctColors(
       (guardians ?? []).map((guardian, index) => {
         const name =
           guardian.name || translate("custody.guardianNumber", { number: `${index + 1}` });
@@ -846,7 +868,7 @@ export function ChildCalendarSheets({
 
       if (!userChildrenData || userChildrenData.length === 0) {
         console.log("No parents found for child:", resolvedChildId);
-        setParents([]);
+        setLinkedGuardians([]);
         return;
       }
 
@@ -914,7 +936,7 @@ export function ChildCalendarSheets({
       );
 
       console.log("Parent list created:", parentList);
-      setParents(withDistinctColors(parentList, user?.id, colors.primary));
+      setLinkedGuardians(withDistinctColors(parentList, user?.id, colors.primary));
     } catch (error) {
       console.error("Error fetching parents:", error);
     }
@@ -1244,6 +1266,7 @@ export function ChildCalendarSheets({
 
   const getParentNameForUser = (userId: string | null) =>
     (userId ? parents.find((parent) => parent.id === userId)?.name : undefined) ??
+    (userId ? formerPeople[userId] : undefined) ??
     translate("child.guardian");
 
   const getCustodyOverrideForDate = (date: Date | null) => {
@@ -1672,8 +1695,7 @@ export function ChildCalendarSheets({
       }
 
       const requiresApproval =
-        parents.length > 1 &&
-        parents.some((parent) => parent.id !== currentUserId);
+        linkedGuardians.some((parent) => parent.id !== currentUserId);
 
       if (requiresApproval) {
         // Replace any proposal I still have pending, so the other guardian
@@ -1871,10 +1893,10 @@ export function ChildCalendarSheets({
     );
   };
 
-  const approvalNeeded = needsOverrideApproval(parents.length);
+  const approvalNeeded = needsOverrideApproval(linkedGuardians.length);
 
   const otherGuardianNames = () =>
-    parents
+    linkedGuardians
       .filter((parent) => parent.id !== currentUserId)
       .map((parent) => parent.name)
       .join(", ") || translate("custody.otherGuardian");
@@ -4002,7 +4024,7 @@ export function ChildCalendarSheets({
             />
           ))}
         </View>
-        {sharedIds && sharedIds.length < parents.length ? (
+        {sharedIds && sharedIds.length < linkedGuardians.length ? (
           <AppText variant="footnote" tone="secondary" style={{ marginTop: spacing.sm }}>
             {translate("custody.sharedGuardiansOnly")}
           </AppText>
@@ -4516,7 +4538,7 @@ export function ChildCalendarSheets({
             ? undefined
             : parents.length === 0
             ? translate("calendar.noGuardians")
-            : parents.length > 1
+            : linkedGuardians.length > 1
               ? translate("calendar.proposalsInfo")
               : translate("calendar.assignDays")
         }
@@ -4526,7 +4548,7 @@ export function ChildCalendarSheets({
           (custodyChangeRequests.length > 0 && !hasUnsavedCustodyChanges()) ? undefined : (
             <Button
               label={
-                parents.length > 1
+                linkedGuardians.length > 1
                   ? translate("calendar.sendProposal")
                   : translate("calendar.saveSchedule")
               }

@@ -22,6 +22,7 @@ import {
   isCurrencyCode,
   type CurrencyCode,
 } from "@/lib/currency";
+import { useFormerPeople } from "@/hooks/queries/useFormerPeople";
 import { useIsKid } from "@/hooks/queries/useKids";
 import { getCountry } from "@/lib/country";
 import { usesSwish } from "@/lib/paymentMethod";
@@ -76,6 +77,7 @@ interface EconomicsProps {
 
 export default function Economics({ childName, childId, onBack }: EconomicsProps) {
   const { t } = useLanguage();
+  const formerPeople = useFormerPeople();
   const router = useRouter();
   const { colors, spacing, radius } = useTheme();
   const insets = useSafeAreaInsets();
@@ -321,7 +323,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
 
   const settlementName = (id: string) => {
     const parent = parents.find((entry) => entry.user_id === id);
-    return parent ? getParentName(parent) : t("child.guardian");
+    return parent ? getParentName(parent) : formerPeople[id] || t("child.guardian");
   };
 
   const handleCurrency = (code: CurrencyCode) => {

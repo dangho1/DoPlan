@@ -6,18 +6,19 @@
 --   the wrong person was let in. They can always leave themselves, and a child
 --   with an account of their own can be removed by the guardians.
 -- * Deleting an account leaves what was added for shared children: events,
---   costs and payments. It used to take them along, or stop at the events. Chats
---   stay for the others too, also what the deleted account wrote, but no longer
---   who it was: `conversations.departures` gets kind 'deleted' and no name.
+--   costs, payments, the custody schedule and the list of changes. It used to take
+--   them along, or stop at the events. Chats stay too, also what the deleted
+--   account wrote. It no longer says who it was: former_people() and
+--   `conversations.departures` tell that the account is deleted.
 -- * A chat can be deleted only by the last one in it. Others leave it.
 -- * Asking to be somebody's friend no longer shows their e-mail, phone number
 --   and birthday before they have said yes. Nobody can be put in a chat, made a
 --   friend or linked to a child behind their back to see it either.
 --
 -- Replaces delete_child() from child_accounts.sql, delete_my_account() from
--- account_cleanup.sql (and uses leave_conversation() from chat_leave.sql), can_view_profile() from profile_privacy.sql and the
--- triggers gate_activity_approval from activity_approvals.sql: run this again
--- after re-running any of them. Run last. Idempotent.
+-- account_cleanup.sql and can_view_profile() from profile_privacy.sql, and uses
+-- leave_conversation() from chat_leave.sql: run this again after re-running any
+-- of them. Run last. Idempotent.
 
 begin;
 
@@ -168,63 +169,105 @@ with check (user_id = auth.uid());
 -- Deleting an account
 -- ---------------------------------------------------------------------------
 
--- Payments are kept for the other one, without saying who it was with.
-alter table public.expense_settlements alter column created_by drop not null;
-alter table public.expense_settlements alter column from_user_id drop not null;
-alter table public.expense_settlements alter column to_user_id drop not null;
-
+-- What somebody did or wrote stays for the others when the account goes, and is
+-- still told apart from what others did. The id then points at nobody, and
+-- former_people() below says so.
 do $$
 declare
-    col text;
+    kept record;
     fk text;
 begin
-    foreach col in array array['created_by', 'from_user_id', 'to_user_id'] loop
+    for kept in
+        select * from (values
+            ('messages', 'sender_id'), ('messages', 'receiver_id'),
+            ('calendar_events', 'user_id'),
+            ('recurring_activities', 'user_id'),
+            ('recurring_activity_exceptions', 'user_id'),
+            ('custody_schedules', 'user_id'),
+            ('custody_overrides', 'assigned_user_id'),
+            ('custody_override_requests', 'assigned_user_id'),
+            ('custody_override_requests', 'requested_by'),
+            ('custody_schedule_change_requests', 'requested_by'),
+            ('care_requests', 'requested_by'), ('care_requests', 'accepted_by'),
+            ('expenses', 'user_id'), ('recurring_expenses', 'user_id'),
+            ('expense_settlements', 'created_by'),
+            ('expense_settlements', 'from_user_id'),
+            ('expense_settlements', 'to_user_id'),
+            ('change_log', 'user_id')
+        ) as rows_of (tbl, col)
+    loop
         for fk in
             select con.conname from pg_constraint con
-              join pg_attribute att on att.attrelid = con.conrelid and att.attnum = con.conkey[1]
-             where con.conrelid = 'public.expense_settlements'::regclass and con.contype = 'f'
-               and cardinality(con.conkey) = 1 and att.attname = col
+              join pg_attribute att on att.attrelid = con.conrelid and att.attnum = any (con.conkey)
+             where con.conrelid = to_regclass('public.' || kept.tbl) and con.contype = 'f'
+               and att.attname = kept.col
         loop
-            execute format('alter table public.expense_settlements drop constraint %I', fk);
+            execute format('alter table public.%I drop constraint %I', kept.tbl, fk);
         end loop;
-        execute format('alter table public.expense_settlements add constraint %I
-                        foreign key (%I) references auth.users(id) on delete set null',
-                       'expense_settlements_' || col || '_fkey', col);
     end loop;
 end;
 $$;
 
--- What somebody wrote stays when their account goes. The id then points at nobody.
-do $$
-declare
-    fk text;
+-- Approving a schedule takes the colour from the profile, which may be gone.
+create or replace function public.keep_schedule_color()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
 begin
-    for fk in
-        select con.conname from pg_constraint con
-          join pg_attribute att on att.attrelid = con.conrelid and att.attnum = any (con.conkey)
-         where con.conrelid = 'public.messages'::regclass and con.contype = 'f'
-           and att.attname in ('sender_id', 'receiver_id')
-    loop
-        execute format('alter table public.messages drop constraint %I', fk);
-    end loop;
+    if new.color is null then
+        new.color := case when tg_op = 'UPDATE' then old.color else '#2E6B55' end;
+    end if;
+    return new;
 end;
 $$;
 
--- An activity never changes who added it, except when they delete their account.
--- The setting can only be made in the database.
-do $$
-declare
-    tbl text;
-begin
-    foreach tbl in array array['calendar_events', 'recurring_activities'] loop
-        execute format('drop trigger if exists gate_activity_approval on public.%I', tbl);
-        execute format('create trigger gate_activity_approval before insert or update on public.%I
-                        for each row
-                        when (current_setting(''doplan.passing_on'', true) is distinct from ''on'')
-                        execute function public.gate_activity_approval()', tbl);
-    end loop;
-end;
+drop trigger if exists keep_schedule_color on public.custody_schedules;
+create trigger keep_schedule_color
+before insert or update on public.custody_schedules
+for each row execute function public.keep_schedule_color();
+
+-- Everybody else in the history of the caller's children, also those who have
+-- left them: by name, and without one when the account is deleted.
+create or replace function public.former_people()
+returns table (user_id uuid, name text, deleted boolean)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+    with mine as (
+        select link.child_id from public.user_children link where link.user_id = auth.uid()
+    ),
+    seen (id, child_id) as (
+        select r.user_id, r.child_id from public.calendar_events r
+        union select r.user_id, r.child_id from public.recurring_activities r
+        union select r.user_id, r.child_id from public.custody_schedules r
+        union select r.assigned_user_id, r.child_id from public.custody_overrides r
+        union select r.requested_by, r.child_id from public.custody_override_requests r
+        union select r.assigned_user_id, r.child_id from public.custody_override_requests r
+        union select r.requested_by, r.child_id from public.custody_schedule_change_requests r
+        union select r.user_id, r.child_id from public.expenses r
+        union select r.user_id, r.child_id from public.change_log r
+    ),
+    people (id) as (
+        select seen.id from seen where seen.child_id in (select child_id from mine)
+        union
+        select person from public.expense_settlements payment,
+               unnest(array[payment.from_user_id, payment.to_user_id]) person
+         where auth.uid() in (payment.from_user_id, payment.to_user_id)
+            or payment.child_id in (select child_id from mine)
+    )
+    select people.id,
+           coalesce(nullif(btrim(profile.first_name), ''), nullif(btrim(profile.display_name), '')),
+           account.id is null
+      from people
+      left join auth.users account on account.id = people.id
+      left join public.user_profiles profile on profile.user_id = people.id
+     where people.id is not null and people.id <> auth.uid();
 $$;
+revoke all on function public.former_people() from public, anon;
+grant execute on function public.former_people() to authenticated;
 
 create or replace function public.delete_my_account()
 returns void
@@ -236,14 +279,12 @@ declare
     account_id uuid := auth.uid();
     child uuid;
     chat_id uuid;
-    heir uuid;
 begin
     if account_id is null then
         raise exception 'Not authenticated';
     end if;
 
     perform set_config('storage.allow_delete_query', 'true', true);
-    perform set_config('doplan.passing_on', 'on', true);
 
     for child in
         select link.child_id from public.user_children link
@@ -265,34 +306,23 @@ begin
         perform public.erase_child(child);
     end loop;
 
-    -- What still waits for an answer goes. The rest stays with whoever has shared
-    -- the child the longest, also for children this account has left.
-    for child in
-        select child_id from public.calendar_events where user_id = account_id and child_id is not null
-        union select child_id from public.recurring_activities where user_id = account_id
-        union select activity.child_id from public.recurring_activity_exceptions day
-                join public.recurring_activities activity on activity.id = day.activity_id
-               where day.user_id = account_id
-        union select child_id from public.expenses where user_id = account_id
-        union select child_id from public.recurring_expenses
-               where user_id = account_id and payer_user_id <> account_id
-    loop
-        heir := public.other_guardian(child, account_id);
-        delete from public.calendar_events
-         where child_id = child and user_id = account_id and approval_status <> 'approved';
-        delete from public.recurring_activities
-         where child_id = child and user_id = account_id and approval_status <> 'approved';
-        continue when heir is null;
-        update public.calendar_events set user_id = heir where child_id = child and user_id = account_id;
-        update public.recurring_activities set user_id = heir where child_id = child and user_id = account_id;
-        update public.recurring_activity_exceptions day set user_id = heir
-          from public.recurring_activities activity
-         where activity.id = day.activity_id and activity.child_id = child and day.user_id = account_id;
-        update public.expenses set user_id = heir where child_id = child and user_id = account_id;
-        -- One they pay themselves does not go on.
-        update public.recurring_expenses set user_id = heir
-         where child_id = child and user_id = account_id and payer_user_id <> account_id;
-    end loop;
+    -- What still waits for an answer goes, and what was only their own.
+    delete from public.calendar_events
+     where user_id = account_id and (child_id is null or approval_status <> 'approved');
+    delete from public.recurring_activities
+     where user_id = account_id and approval_status <> 'approved';
+    delete from public.custody_override_requests
+     where requested_by = account_id and status = 'pending';
+    delete from public.custody_schedule_change_requests
+     where requested_by = account_id and status = 'pending';
+    update public.care_requests set status = 'cancelled'
+     where requested_by = account_id and status = 'open';
+    delete from public.expense_settlements
+     where account_id in (from_user_id, to_user_id) and status = 'requested';
+    -- One they pay themselves does not go on.
+    delete from public.recurring_expenses
+     where payer_user_id = account_id or (user_id = account_id and payer_user_id is null);
+
     update public.children made set created_by = public.other_guardian(made.id, account_id)
      where made.created_by = account_id;
     -- A chat they started would otherwise go, with what the others have written.
@@ -317,11 +347,6 @@ begin
     -- From before there were chats: nobody can open these when one of the two is gone.
     delete from public.messages
      where conversation_id is null and account_id in (sender_id, receiver_id);
-    -- Nobody can answer these any more.
-    delete from public.expense_settlements
-     where account_id in (from_user_id, to_user_id) and status = 'requested';
-    -- Their own, which is not about a child.
-    delete from public.calendar_events where user_id = account_id;
 
     -- Their pictures, but not one of a child that others still have.
     delete from storage.objects file
@@ -334,7 +359,6 @@ begin
 
     delete from public.user_profiles where user_id = account_id;
     delete from auth.users where id = account_id;
-    perform set_config('doplan.passing_on', '', true);
 end;
 $$;
 revoke all on function public.delete_my_account() from public, anon;

@@ -4,6 +4,7 @@ import {
   type FamilyCalendarData,
   type FamilyGuardian,
 } from "@/hooks/queries/useFamilyCalendar";
+import { useFormerPeople } from "@/hooks/queries/useFormerPeople";
 import { OTHER_PREFIX } from "@/lib/calendar/custodyDay";
 import { useLanguage } from "@/lib/i18n";
 import { listHandovers } from "@/lib/packing";
@@ -16,17 +17,21 @@ export const ownerName = (
   owner: string,
   userId: string | undefined,
   guardians: readonly FamilyGuardian[],
+  formerPeople: Record<string, string>,
   t: ReturnType<typeof useLanguage>["t"],
 ) =>
   owner === userId
     ? t("custody.you")
     : owner.startsWith(OTHER_PREFIX)
       ? owner.slice(OTHER_PREFIX.length)
-      : guardians.find(({ id }) => id === owner)?.name.trim() || t("child.guardian");
+      : guardians.find(({ id }) => id === owner)?.name.trim() ||
+        formerPeople[owner] ||
+        t("child.guardian");
 
 /** The handovers of the coming weeks for all the children, and who takes over. */
 export function useUpcomingHandovers(userId: string | undefined) {
   const { t } = useLanguage();
+  const formerPeople = useFormerPeople();
   const children = useChildren(userId);
   const now = new Date();
   const last = new Date(now.getFullYear(), now.getMonth(), now.getDate() + PACKING_DAYS_AHEAD);
@@ -55,7 +60,7 @@ export function useUpcomingHandovers(userId: string | undefined) {
     },
   }).map((handover) => ({
     ...handover,
-    who: handover.owners.map((owner) => ownerName(owner, userId, guardians, t)).join(", "),
+    who: handover.owners.map((owner) => ownerName(owner, userId, guardians, formerPeople, t)).join(", "),
   }));
 
   const queries = [children, ...calendars];

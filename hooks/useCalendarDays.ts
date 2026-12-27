@@ -3,6 +3,7 @@ import { getHandoverSummary } from "@/components/calendar/HandoverEditor";
 import { formatDateRange } from "@/components/ui";
 import { getChildCalendarColor } from "@/constants/ChildColors";
 import type { FamilyCalendarData, FamilyChild } from "@/hooks/queries/useFamilyCalendar";
+import { useFormerPeople } from "@/hooks/queries/useFormerPeople";
 import { useTheme } from "@/hooks/useTheme";
 import {
   describeCustodyDay,
@@ -51,6 +52,7 @@ export function useCalendarDays(
 ) {
   const { colors } = useTheme();
   const { t } = useLanguage();
+  const formerPeople = useFormerPeople();
   const { children, events, recurringActivities, custodySchedules, guardians, overrides } = data;
   const exceptions = useMemo(() => indexOccurrenceExceptions(data.exceptions), [data.exceptions]);
 
@@ -189,7 +191,7 @@ export function useCalendarDays(
     if (owner === userId) return t("custody.you");
     if (owner === NO_ONE_ID) return t("custody.noOne");
     if (owner.startsWith(OTHER_PREFIX)) return owner.slice(OTHER_PREFIX.length);
-    return guardianColorMap[owner]?.name || t("child.guardian");
+    return guardianColorMap[owner]?.name || formerPeople[owner] || t("child.guardian");
   };
 
   const joinNames = (names: string[]) =>

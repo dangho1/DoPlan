@@ -1,4 +1,4 @@
-import { translate } from '@/lib/i18n'
+import { fetchFormerPeople } from '@/hooks/queries/useFormerPeople'
 import { formatLocalDateKey } from '@/lib/calendar/utils'
 import { shownNames } from '@/lib/names'
 import { supabase } from '@/lib/supabase'
@@ -182,17 +182,7 @@ export function useUpdateCurrency() {
 }
 
 export type RecurringExpense = Tables<'recurring_expenses'>
-type SettlementPeople = 'created_by' | 'from_user_id' | 'to_user_id'
-/** Someone who has deleted their account is an empty id. */
-export type ExpenseSettlement = Omit<Tables<'expense_settlements'>, SettlementPeople> &
-  Record<SettlementPeople, string>
-
-const withPeople = (row: Tables<'expense_settlements'>): ExpenseSettlement => ({
-  ...row,
-  created_by: row.created_by ?? '',
-  from_user_id: row.from_user_id ?? '',
-  to_user_id: row.to_user_id ?? '',
-})
+export type ExpenseSettlement = Tables<'expense_settlements'>
 
 export const recurringExpensesQuery = (childId: string | undefined) =>
   queryOptions({
@@ -373,7 +363,7 @@ export const expenseSettlementsQuery = (childId: string | undefined) =>
       }
 
       if (error) throw error
-      return (data ?? []).map(withPeople)
+      return (data ?? []) as ExpenseSettlement[]
     },
     enabled: !!childId,
     staleTime: 2 * 60 * 1000,
@@ -486,7 +476,7 @@ export function useMyPayments(userId: string | undefined) {
         .order('created_at', { ascending: false })
 
       if (error) throw error
-      return (data ?? []).map(withPeople)
+      return (data ?? []) as ExpenseSettlement[]
     },
     enabled: !!userId,
     staleTime: 30 * 1000,
@@ -495,9 +485,7 @@ export function useMyPayments(userId: string | undefined) {
 
 /** What everyone in these payments is called, also those who share no child. */
 export function usePaymentNames(payments: readonly ExpenseSettlement[]) {
-  const ids = [...new Set(payments.flatMap((row) => [row.from_user_id, row.to_user_id]))]
-    .filter(Boolean)
-    .sort()
+  const ids = [...new Set(payments.flatMap((row) => [row.from_user_id, row.to_user_id]))].sort()
 
   return useQuery({
     queryKey: ['paymentNames', ids],
@@ -508,8 +496,9 @@ export function usePaymentNames(payments: readonly ExpenseSettlement[]) {
         .in('user_id', ids)
       if (error) throw error
       const names = shownNames(data ?? [])
+      const gone = (data ?? []).length < ids.length ? await fetchFormerPeople() : {}
       return {
-        '': translate('chat.deletedAccount'),
+        ...gone,
         ...Object.fromEntries(
           (data ?? []).map((row) => [row.user_id, names.get(row.user_id) || row.display_name]),
         ),

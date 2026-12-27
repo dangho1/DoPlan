@@ -1,3 +1,4 @@
+import { useFormerPeople } from "@/hooks/queries/useFormerPeople";
 import { Ionicons } from "@expo/vector-icons";
 import React from "react";
 import { Alert, View } from "react-native";
@@ -44,6 +45,7 @@ export function ActivityDecision({
   const { t } = useLanguage();
   const { colors, spacing, radius } = useTheme();
   const decide = useApproveActivity();
+  const formerPeople = useFormerPeople();
 
   const people = [authorId, decidedBy].filter(
     (userId): userId is string => !!userId && userId !== currentUserId && !nameFor?.(userId),
@@ -69,7 +71,7 @@ export function ActivityDecision({
       ? undefined
       : userId === currentUserId
         ? t("custody.you")
-        : nameFor?.(userId) || profileNames?.[userId] || t("child.guardian");
+        : nameFor?.(userId) || profileNames?.[userId] || formerPeople[userId] || t("child.guardian");
 
   const when = decidedAt
     ? new Date(decidedAt).toLocaleDateString(getLocale(), { day: "numeric", month: "short" })

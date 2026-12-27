@@ -58,8 +58,10 @@ export function usePackingReminders(userId: string | undefined) {
         }
       }
       const guardians = [...months.values()].flatMap((data) => data.guardians);
+      const formerPeople =
+        queryClient.getQueryData<Record<string, string>>(["formerPeople", userId]) ?? {};
       const nameOf = (owner: string) =>
-        ownerName(owner, userId, guardians, t);
+        ownerName(owner, userId, guardians, formerPeople, t);
 
       const planned = planPackingReminders({
         children: packing,

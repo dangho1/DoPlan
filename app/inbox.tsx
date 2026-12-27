@@ -1,3 +1,4 @@
+import { useFormerPeople } from "@/hooks/queries/useFormerPeople";
 import { PaymentActions } from "@/components/payments/PaymentActions";
 import { ChangeList } from "@/components/ChangeList";
 import { OfflineBar } from "@/components/OfflineBar";
@@ -105,6 +106,7 @@ export default function InboxScreen() {
   const queryClient = useQueryClient();
   const inbox = useInbox();
   const { user, children, guardians, calendar, reminders } = inbox;
+  const formerPeople = useFormerPeople();
 
   const [chosenTab, setChosenTab] = useState<Tab | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -151,7 +153,9 @@ export default function InboxScreen() {
   const personName = (id: string | null) =>
     Object.values(guardians)
       .flat()
-      .find((guardian) => guardian.userId === id)?.name || t("child.guardian");
+      .find((guardian) => guardian.userId === id)?.name ||
+    (id && formerPeople[id]) ||
+    t("child.guardian");
   const childNames = (ids: readonly string[]) => ids.map(childName).filter(Boolean).join(", ");
   const othersFor = (childIds: readonly string[]) =>
     [
