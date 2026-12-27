@@ -259,7 +259,20 @@ interface ChildCalendarSheetsProps {
   event?: CalendarEvent;
   /** Called before going to another page, for a sheet these are shown in. */
   onLeave?: () => void;
+  /** From a chat: only events, and what was added is told there. */
+  onEventAdded?: (event: AddedEvent) => void;
 }
+
+export type AddedEvent = {
+  name: string;
+  childNames: string;
+  range: OverrideRange;
+  /** From when to when, unless it is the whole day. */
+  times: string | null;
+  /** "Every week", when it repeats. */
+  repeat: string | null;
+  location: string;
+};
 
 /**
  * Everything you can do in one child's calendar: the event forms, the day view
@@ -279,6 +292,7 @@ export function ChildCalendarSheets({
   initialForm = "event",
   event: initialEvent,
   onLeave,
+  onEventAdded,
 }: ChildCalendarSheetsProps) {
   const router = useRouter();
   const [target, setTarget] = useState(initialChild);
@@ -2935,6 +2949,23 @@ export function ChildCalendarSheets({
 
       setAddEventModalVisible(false);
       resetAddEventForm();
+      onEventAdded?.({
+        name: eventName,
+        childNames: chosen.map((item) => item.name).join(", "),
+        range: overrideRange,
+        times: allDay ? null : `${startTime}–${endTime}`,
+        repeat:
+          repeat === "none"
+            ? null
+            : translate(
+                repeat === "weekly"
+                  ? "calendar.everyWeek"
+                  : repeat === "biweekly"
+                    ? "calendar.biweekly"
+                    : "calendar.monthly",
+              ),
+        location: newEventLocation.trim(),
+      });
       showToast(translate(queued ? "offline.saved" : addingBreak ? "calendar.breakAdded" : "calendar.eventAdded"));
       refreshFamilyViews();
       // The day view loads its own child again when the form was for another.
@@ -4241,7 +4272,12 @@ export function ChildCalendarSheets({
       ),
       children: (
         <>
-        {copying ? null : renderAddChoice("event")}
+        {copying || onEventAdded ? null : renderAddChoice("event")}
+        {onEventAdded ? (
+          <AppText variant="caption" tone="secondary" style={{ marginBottom: spacing.sm }}>
+            {translate("chat.eventHint")}
+          </AppText>
+        ) : null}
         {renderChildChoice(offerPersonal)}
 
         <DateRangeField

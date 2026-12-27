@@ -33,7 +33,15 @@ import { splitMatches } from "@/lib/chat/searchHighlight";
 import { useTypingIndicator } from "@/hooks/useTypingIndicator";
 import { CareRequestCard } from "@/components/chat/CareRequestCard";
 import { CareRequestSheet } from "@/components/chat/CareRequestSheet";
+import { PollCard } from "@/components/chat/PollCard";
+import { PollSheet } from "@/components/chat/PollSheet";
+import { SharedListCard } from "@/components/lists/SharedListCard";
+import { SharedListForm } from "@/components/lists/SharedListForm";
+import { SharedListSheet } from "@/components/lists/SharedListSheet";
+import { ChildCalendarSheets, type AddedEvent } from "@/components/calendar/ChildCalendarSheets";
 import { useCareRequests } from "@/hooks/queries/useCareRequests";
+import { usePolls } from "@/hooks/queries/usePolls";
+import { useSharedLists } from "@/hooks/queries/useSharedLists";
 import { useKidChildIds } from "@/hooks/queries/useKids";
 import { GroupPaymentCard } from "@/components/payments/GroupPaymentCard";
 import { PaymentCard } from "@/components/payments/PaymentCard";
@@ -107,6 +115,7 @@ import {
   IconButton,
   ScreenHeader,
   Sheet,
+  formatDateRange,
   showToast,
 } from "../../../components/ui";
 
@@ -347,6 +356,17 @@ export default function ChatConversationScreen() {
     messages.some((message) => message.care_request_id),
   );
   const [careOpen, setCareOpen] = useState(false);
+  const { data: polls = [] } = usePolls(
+    conversationId,
+    messages.some((message) => message.poll_id),
+  );
+  const [pollOpen, setPollOpen] = useState(false);
+  const { data: sharedLists } = useSharedLists(currentUserId);
+  const [listFormOpen, setListFormOpen] = useState(false);
+  const [openedList, setOpenedList] = useState<{ id: string; visible: boolean } | null>(null);
+  const shownList = sharedLists?.find(({ id }) => id === openedList?.id);
+  // A new key for each time, so that the form always starts empty.
+  const [eventForm, setEventForm] = useState(0);
   const kidOf = useKidChildIds();
   const careChildren = myChildren.filter((child) => !kidOf.includes(child.id));
   const payerName = (id: string) => (memberNames.get(id) || t("chat.unknown")).trim();
@@ -664,6 +684,12 @@ export default function ChatConversationScreen() {
     const refreshPayments = () => {
       void queryClient.invalidateQueries({ queryKey: ["expenseSettlements"] });
     };
+    const refreshPollOrList = (message: Message) => {
+      if (message.poll_id) {
+        void queryClient.invalidateQueries({ queryKey: ["polls", conversationId] });
+      }
+      if (message.list_id) void queryClient.invalidateQueries({ queryKey: ["sharedLists"] });
+    };
     const refreshCare = () => {
       void queryClient.invalidateQueries({ queryKey: ["careRequests", conversationId] });
     };
@@ -689,6 +715,7 @@ export default function ChatConversationScreen() {
           });
           if (newMsg.payment_id) refreshPayments();
           if (newMsg.care_request_id) refreshCare();
+          refreshPollOrList(newMsg);
           refreshSearch();
           markMessagesRead();
         },
@@ -724,6 +751,7 @@ export default function ChatConversationScreen() {
           const changed = payload.new as Message;
           if (changed.payment_id) refreshPayments();
           if (changed.care_request_id) refreshCare();
+          refreshPollOrList(changed);
           // Pinned, unpinned or deleted; being read changes none of the lists.
           refreshLists(changed);
           queryClient.setQueriesData<Message[]>(historyQueries, (old = []) =>
@@ -1025,7 +1053,50 @@ export default function ChatConversationScreen() {
           },
         ]
       : []),
+    ...(conversationId && participantCount > 1 && myChildren.length > 0
+      ? [
+          {
+            label: t("calendar.event"),
+            icon: "add-circle" as const,
+            color: "#3F7FD9",
+            onPress: choose(() => setEventForm((key) => key + 1)),
+          },
+        ]
+      : []),
+    ...(conversationId && participantCount > 1
+      ? [
+          {
+            label: t("poll.title"),
+            icon: "stats-chart" as const,
+            color: "#7A5FC7",
+            onPress: choose(() => setPollOpen(true)),
+          },
+          {
+            label: t("list.shared"),
+            icon: "checkbox" as const,
+            color: "#2A8C93",
+            onPress: choose(() => setListFormOpen(true)),
+          },
+        ]
+      : []),
   ];
+
+  /** The event is in the calendar of those who share the child; this tells the chat. */
+  const tellAboutEvent = (event: AddedEvent) => {
+    stickToBottomRef.current = true;
+    sendMessage.mutate({
+      content: [
+        `📅 ${event.name}`,
+        [event.childNames, formatDateRange(event.range), event.times, event.repeat]
+          .filter(Boolean)
+          .join(" · "),
+        event.location,
+      ]
+        .filter(Boolean)
+        .join("\n")
+        .slice(0, 1000),
+    });
+  };
 
   const sendContent = (content: string, media: PendingMedia[] = pendingMedia) => {
     if (sendMessage.isPending || uploadingAttachment || !effectiveFriendId || isAlone) {
@@ -1227,7 +1298,9 @@ export default function ChatConversationScreen() {
     const care = item.care_request_id
       ? careRequests.find(({ id }) => id === item.care_request_id)
       : undefined;
-    const hasCard = !!payment || !!care;
+    const poll = item.poll_id ? polls.find(({ id }) => id === item.poll_id) : undefined;
+    const list = item.list_id ? sharedLists?.find(({ id }) => id === item.list_id) : undefined;
+    const hasCard = !!payment || !!care || !!poll || !!list;
     const waiting = waitingItem(item.id);
     if (item.deleted_at) {
       return (
@@ -1285,6 +1358,8 @@ export default function ChatConversationScreen() {
             </AppText>
           ) : null}
           <Pressable
+            // A screen reader has to reach what can be tapped inside these.
+            accessible={!poll && !list}
             accessibilityRole="button"
             accessibilityLabel={`${sender}: ${messagePreview(item)}`}
             accessibilityHint={t("chat.messageActionsHint")}
@@ -1358,6 +1433,21 @@ export default function ChatConversationScreen() {
                 memberIds={(conversation?.members ?? []).map((member) => member.user_id)}
                 requesterDeleted={isDeletedAccount(care.requested_by)}
                 nameOf={payerName}
+              />
+            ) : poll ? (
+              <PollCard
+                poll={poll}
+                conversationId={conversationId}
+                userId={currentUserId}
+                nameOf={payerName}
+                onLongPress={openActions}
+              />
+            ) : list ? (
+              <SharedListCard
+                list={list}
+                userId={currentUserId}
+                onOpen={() => setOpenedList({ id: list.id, visible: true })}
+                onLongPress={openActions}
               />
             ) : item.content ? (
               <AppText
@@ -1597,7 +1687,7 @@ export default function ChatConversationScreen() {
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="interactive"
           showsVerticalScrollIndicator={false}
-          extraData={`${careRequests.map(({ id, status, approval, declined_by }) => id + status + approval + declined_by.length).join()}:${myPayments.map(({ id, status }) => id + status).join()}:${highlightedId ?? ""}:${search}:${currentMatch?.id ?? ""}:${matches.length}:${currentUserId ?? ""}:${waitingMessages.map(({ item }) => `${item.sent}${item.failed}`).join()}`}
+          extraData={`${JSON.stringify(polls)}:${JSON.stringify(sharedLists)}:${careRequests.map(({ id, status, approval, declined_by }) => id + status + approval + declined_by.length).join()}:${myPayments.map(({ id, status }) => id + status).join()}:${highlightedId ?? ""}:${search}:${currentMatch?.id ?? ""}:${matches.length}:${currentUserId ?? ""}:${waitingMessages.map(({ item }) => `${item.sent}${item.failed}`).join()}`}
           onScroll={({ nativeEvent }) => {
             if (jumpInProgressRef.current) return;
             const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
@@ -1945,6 +2035,36 @@ export default function ChatConversationScreen() {
             .filter((member) => member.user_id !== currentUserId)
             .map((member) => ({ userId: member.user_id, name: member.display_name.trim() }))}
           childList={careChildren}
+        />
+      ) : null}
+
+      {conversationId && pollOpen ? (
+        <PollSheet onClose={() => setPollOpen(false)} conversationId={conversationId} />
+      ) : null}
+      {conversationId && listFormOpen ? (
+        <SharedListForm
+          visible
+          onClose={() => setListFormOpen(false)}
+          conversationId={conversationId}
+        />
+      ) : null}
+      {shownList ? (
+        <SharedListSheet
+          key={shownList.id}
+          list={shownList}
+          userId={currentUserId}
+          visible={!!openedList?.visible}
+          onClose={() => setOpenedList({ id: shownList.id, visible: false })}
+        />
+      ) : null}
+      {eventForm > 0 ? (
+        <ChildCalendarSheets
+          key={eventForm}
+          child={myChildren.length === 1 ? myChildren[0] : null}
+          childOptions={myChildren}
+          initialDate={new Date()}
+          mode="add"
+          onEventAdded={tellAboutEvent}
         />
       ) : null}
 

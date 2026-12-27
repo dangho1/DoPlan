@@ -1100,9 +1100,11 @@ export type Database = {
           created_at: string | null
           deleted_at: string | null
           id: string
+          list_id: string | null
           payment_id: string | null
           pinned_at: string | null
           pinned_by: string | null
+          poll_id: string | null
           reactions: NonNullable<Json>
           read: boolean | null
           receiver_id: string | null
@@ -1121,9 +1123,11 @@ export type Database = {
           created_at?: string | null
           deleted_at?: string | null
           id?: string
+          list_id?: string | null
           payment_id?: string | null
           pinned_at?: string | null
           pinned_by?: string | null
+          poll_id?: string | null
           reactions?: NonNullable<Json>
           read?: boolean | null
           receiver_id?: string | null
@@ -1141,9 +1145,11 @@ export type Database = {
           created_at?: string | null
           deleted_at?: string | null
           id?: string
+          list_id?: string | null
           payment_id?: string | null
           pinned_at?: string | null
           pinned_by?: string | null
+          poll_id?: string | null
           reactions?: NonNullable<Json>
           read?: boolean | null
           receiver_id?: string | null
@@ -1216,6 +1222,42 @@ export type Database = {
             referencedColumns: ["auth_id"]
           },
         ]
+      }
+      poll_votes: {
+        Row: {
+          choices: number[]
+          poll_id: string
+          user_id: string
+          voted_at: string
+        }
+        ComputedFields: never
+        Insert: never
+        Update: never
+        Relationships: [
+          {
+            foreignKeyName: "poll_votes_poll_id_fkey"
+            columns: ["poll_id"]
+            isOneToOne: false
+            referencedRelation: "polls"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      polls: {
+        Row: {
+          closed_at: string | null
+          conversation_id: string
+          created_at: string
+          created_by: string | null
+          id: string
+          multiple: boolean
+          options: string[]
+          question: string
+        }
+        ComputedFields: never
+        Insert: never
+        Update: never
+        Relationships: []
       }
       push_tokens: {
         Row: {
@@ -1518,6 +1560,51 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      shared_list_items: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          done: boolean
+          done_at: string | null
+          done_by: string | null
+          id: string
+          list_id: string
+          title: string
+        }
+        ComputedFields: never
+        Insert: {
+          id?: string
+          list_id: string
+          title: string
+        }
+        Update: {
+          done?: boolean
+          title?: string
+        }
+        Relationships: []
+      }
+      shared_list_members: {
+        Row: {
+          list_id: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: never
+        Update: never
+        Relationships: []
+      }
+      shared_lists: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          id: string
+          title: string
+        }
+        ComputedFields: never
+        Insert: never
+        Update: never
+        Relationships: []
       }
       todos: {
         Row: {
@@ -1906,6 +1993,10 @@ export type Database = {
         Returns: string
       }
       child_guardian_count: { Args: { target_child: string }; Returns: number }
+      close_poll: {
+        Args: { p_id: string }
+        Returns: undefined
+      }
       conversation_overview: {
         Args: Record<PropertyKey, never>
         Returns: {
@@ -1924,6 +2015,14 @@ export type Database = {
           p_participant_ids: string[]
           p_title?: string
         }
+        Returns: string
+      }
+      create_poll: {
+        Args: { p_conversation: string; p_message: string; p_multiple: boolean; p_options: string[]; p_question: string }
+        Returns: string
+      }
+      create_shared_list: {
+        Args: { p_id: string; p_items: string[]; p_people: string[]; p_title: string }
         Returns: string
       }
       decline_friend_request: {
@@ -1972,6 +2071,19 @@ export type Database = {
         Args: { user1_id: string; user2_id: string }
         Returns: string
       }
+      get_shared_lists: {
+        Args: never
+        Returns: {
+          created_at: string
+          id: string
+          is_member: boolean
+          is_owner: boolean
+          items: Json
+          member_ids: string[]
+          people: Json
+          title: string
+        }[]
+      }
       has_block_with_any: { Args: { p_user_ids: string[] }; Returns: boolean }
       invite_child_guardian: {
         Args: { p_child: string; p_email: string }
@@ -1981,7 +2093,23 @@ export type Database = {
         Args: { p_children: string[]; p_role?: string }
         Returns: Json
       }
+      leave_shared_list: {
+        Args: { p_list: string }
+        Returns: undefined
+      }
+      rename_shared_list: {
+        Args: { p_list: string; p_title: string }
+        Returns: undefined
+      }
       revoke_invite_code: { Args: { p_code: string }; Returns: undefined }
+      send_list_in_chat: {
+        Args: { p_conversation: string; p_list: string; p_message: string }
+        Returns: undefined
+      }
+      set_shared_list_people: {
+        Args: { p_list: string; p_people: string[] }
+        Returns: undefined
+      }
       use_invite_code: { Args: { p_code: string }; Returns: Json }
       invite_child_guardian_by_user: {
         Args: { p_child: string; p_user: string }
@@ -2157,6 +2285,10 @@ export type Database = {
           p_store?: string
         }
         Returns: undefined
+      }
+      vote_poll: {
+        Args: { p_choices: number[]; p_id: string }
+        Returns: string
       }
     }
     Enums: {

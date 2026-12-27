@@ -14,10 +14,14 @@ export type AttachmentChoice = {
 /** What can be sent besides text. Takes the place of the keyboard, near the thumb. */
 export function AttachmentPanel({ choices }: { choices: AttachmentChoice[] }) {
   const { colors, spacing } = useTheme();
+  // With the camera and photos there are eight, and still no more than two rows.
+  const perRow = choices.length > 6 ? 4 : 3;
+  const rows = Array.from({ length: Math.ceil(choices.length / perRow) }, (_, index) =>
+    choices.slice(index * perRow, (index + 1) * perRow),
+  );
   return (
     <View
       style={{
-        flexDirection: "row",
         gap: spacing.sm,
         paddingHorizontal: spacing.lg,
         paddingTop: spacing.sm,
@@ -28,8 +32,18 @@ export function AttachmentPanel({ choices }: { choices: AttachmentChoice[] }) {
         backgroundColor: colors.canvas,
       }}
     >
-      {choices.map((choice, index) => (
-        <Tile key={choice.label} choice={choice} delay={index * 50} />
+      {rows.map((row) => (
+        <View key={row[0].label} style={{ flexDirection: "row", gap: spacing.sm }}>
+          {row.map((choice) => (
+            <Tile key={choice.label} choice={choice} delay={choices.indexOf(choice) * 40} />
+          ))}
+          {/* So that a last row of two is not wider than the others. */}
+          {rows.length > 1 && row.length < perRow
+            ? Array.from({ length: perRow - row.length }, (_, index) => (
+                <View key={index} style={{ flex: 1 }} />
+              ))
+            : null}
+        </View>
       ))}
     </View>
   );
@@ -67,7 +81,7 @@ function Tile({ choice, delay }: { choice: AttachmentChoice; delay: number }) {
           flexGrow: 1,
           alignItems: "center",
           gap: spacing.sm,
-          paddingVertical: spacing.lg,
+          paddingVertical: spacing.md,
           paddingHorizontal: spacing.xs,
           borderRadius: radius.lg,
           backgroundColor: colors.surface,
@@ -78,15 +92,15 @@ function Tile({ choice, delay }: { choice: AttachmentChoice; delay: number }) {
       >
         <View
           style={{
-            width: 56,
-            height: 56,
-            borderRadius: 28,
+            width: 48,
+            height: 48,
+            borderRadius: 24,
             alignItems: "center",
             justifyContent: "center",
             backgroundColor: choice.color,
           }}
         >
-          <Ionicons name={choice.icon} size={28} color="#FFFFFF" />
+          <Ionicons name={choice.icon} size={24} color="#FFFFFF" />
         </View>
         <AppText variant="footnote" weight="600" style={{ textAlign: "center" }}>
           {choice.label}

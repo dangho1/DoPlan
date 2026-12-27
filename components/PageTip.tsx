@@ -78,6 +78,7 @@ const PAGES: Record<Exclude<Tip, "guide">, { title: TranslationKey; rows: Row[] 
     rows: [
       { icon: "add", text: "tip.todosAdd" },
       { icon: "ellipse-outline", text: "tip.todosDone" },
+      { icon: "people-outline", text: "tip.todosLists" },
       { icon: "arrow-back", text: "tip.todosClose" },
     ],
   },
