@@ -4,6 +4,7 @@ import { ChildActions } from "@/components/ChildActions";
 import { CodeSheet } from "@/components/CodeSheet";
 import { CoParentInviteForm } from "@/components/CoParentInviteForm";
 import { CopyFromChildSheet } from "@/components/CopyFromChildSheet";
+import { FamilySchedule } from "@/components/FamilySchedule";
 import { getChildCalendarColor } from "@/constants/ChildColors";
 import {
   useChildGuardians,
@@ -259,7 +260,7 @@ export function MyChildren({
   const [newChild, setNewChild] = useState<Child | null>(null);
   const [copying, setCopying] = useState(false);
 
-  const { household } = useHousehold();
+  const { household, hasCustody } = useHousehold();
   // Whoever has the children alone is not asked for another parent. The way to
   // share a child is still in the child's settings.
   const invites = household !== "alone";
@@ -369,6 +370,8 @@ export function MyChildren({
             >
               {isKid ? t("kid.family") : children.length === 1 ? t("home.child") : t("home.children")}
             </AppText>
+
+            {hasCustody && !isKid ? <FamilySchedule userId={userId} /> : null}
 
             <RowGroup style={{ marginBottom: spacing.md }}>
               {children.map((child) => (

@@ -1,0 +1,300 @@
+import { CustodyMonth } from "@/components/calendar/CustodyMonth";
+import { CustodyPlanEditor } from "@/components/calendar/CustodyPlanEditor";
+import { CUSTODY_OVERRIDE_THIRD_PARTY_COLOR, PARENT_COLOR_FALLBACKS } from "@/constants/ParentColors";
+import { useSaveFamilySchedule, type ScheduleChild } from "@/hooks/queries/useFamilySchedule";
+import { useUserProfile } from "@/hooks/queries/useUserProfile";
+import { useTheme } from "@/hooks/useTheme";
+import { draftRows } from "@/lib/calendar/custodyMonth";
+import { rollingToDrafts, withHandover } from "@/lib/calendar/custodyPlan";
+import { withDistinctColors } from "@/lib/calendar/guardianColors";
+import { formatLocalDateKey } from "@/lib/calendar/utils";
+import {
+  chosenNow,
+  draftsFor,
+  familyPeople,
+  forChild,
+  forForm,
+  haveSameSchedule,
+  isNewFor,
+} from "@/lib/familySchedule";
+import { useLanguage } from "@/lib/i18n";
+import { useIsOffline } from "@/lib/network";
+import { ScheduleChanged } from "@/lib/scheduleTalk";
+import { otherParentId, type ChosenSchedule } from "@/lib/startGuide";
+import { Ionicons } from "@expo/vector-icons";
+import React, { useState } from "react";
+import { Alert, View } from "react-native";
+import { AppText, Button, Chip, Segmented, Sheet, showToast } from "./ui";
+
+const ALL = "";
+
+/**
+ * When the children are with whom, filled in once for all of them or for one at
+ * a time: the same questions as in the start guide and in a child's own schedule.
+ */
+export function FamilyScheduleSheet({
+  userId,
+  family: children,
+  onAnswer,
+  onClose,
+}: {
+  userId: string;
+  family: ScheduleChild[];
+  /** To what the other parent has proposed for this child. */
+  onAnswer?: (childId: string) => void;
+  onClose: () => void;
+}) {
+  const { t } = useLanguage();
+  const { colors, spacing } = useTheme();
+  const offline = useIsOffline();
+  const { data: profile } = useUserProfile(userId);
+  const save = useSaveFamilySchedule(userId);
+  const today = formatLocalDateKey(new Date());
+  const standIn = otherParentId(t("start.withOther"));
+
+  /** Whose schedule is on the screen. */
+  const [shownId, setShownId] = useState(() =>
+    children.length > 1 && haveSameSchedule(children, userId, standIn, today) ? ALL : children[0].id,
+  );
+  /** What has been changed, by child or ALL. */
+  const [plans, setPlans] = useState<Record<string, ChosenSchedule>>({});
+  const [error, setError] = useState<string | null>(null);
+
+  const isEach = shownId !== ALL;
+  const planOf = (child: ScheduleChild): ChosenSchedule =>
+    plans[child.id] ??
+    // What is chosen for all is where each of them begins.
+    (plans[ALL] && forChild(plans[ALL], child, userId, standIn)) ??
+    chosenNow(child);
+  const shown = isEach ? children.filter((child) => child.id === shownId) : children;
+  const ids = familyPeople(shown, userId, standIn);
+  const plan = isEach
+    ? forForm(planOf(shown[0]), shown[0], userId, ids)
+    : (plans[ALL] ?? forForm(chosenNow(children[0]), children[0], userId, ids));
+  const change = (part: Partial<ChosenSchedule>) => {
+    setError(null);
+    // From what is there by then: one tap can change two parts of it.
+    setPlans((before) => ({ ...before, [shownId]: { ...(before[shownId] ?? plan), ...part } }));
+  };
+
+  const setIsEach = (each: boolean) => {
+    if (each === isEach) return;
+    setError(null);
+    if (each) return setShownId(children[0].id);
+    const current = shown[0];
+    // What was just changed for one of them is what the others get.
+    if (plans[current.id]) {
+      const people = familyPeople(children, userId, standIn);
+      setPlans({ [ALL]: forForm(plans[current.id], current, userId, people) });
+    }
+    setShownId(ALL);
+  };
+
+  const results = children.map((child) => {
+    const chosen = isEach ? planOf(child) : plan;
+    const drafts = draftsFor(chosen, child, userId, standIn, today);
+    return {
+      child,
+      drafts,
+      fits: forChild(chosen, child, userId, standIn) !== null,
+      isNew: !!drafts && isNewFor(drafts, child, userId, standIn, today),
+    };
+  });
+  const changed = results.flatMap(({ child, drafts, isNew }) =>
+    drafts && isNew ? [{ child, drafts }] : [],
+  );
+  const strangers = results.filter(({ fits }) => !fits).map(({ child }) => child.name);
+  const theirs = shown.filter((child) => child.isTheirs);
+  const waiting = shown.filter((child) => child.pending && !child.isTheirs);
+  const unanswered = isEach
+    ? changed.flatMap(({ child }) => (child.isTheirs ? [child.name] : []))
+    : theirs.map((child) => child.name);
+  const isBlocked = strangers.length > 0 || unanswered.length > 0;
+  const asks = (changed.length > 0 ? changed.map(({ child }) => child) : shown).some(
+    (child) => child.adults.length > 1,
+  );
+  const differs =
+    !isEach && !plans[ALL] && !haveSameSchedule(children, userId, standIn, today);
+
+  const guardians = withDistinctColors(
+    ids.map((id, index) => {
+      if (id === userId) {
+        return { id, name: t("custody.youLabel"), color: profile?.color || colors.primary };
+      }
+      const other = children.flatMap((child) => child.others).find((item) => item.userId === id);
+      return other
+        ? {
+            id,
+            name: other.name || t("child.guardian"),
+            color: other.color || PARENT_COLOR_FALLBACKS[index % PARENT_COLOR_FALLBACKS.length],
+          }
+        : {
+            id,
+            name: t("start.withOther"),
+            short: t("start.otherShort"),
+            color: CUSTODY_OVERRIDE_THIRD_PARTY_COLOR,
+          };
+    }),
+    userId,
+    colors.primary,
+  );
+  const only = isEach ? shown[0] : null;
+  const rows = draftRows(
+    (only && draftsFor(plan, only, userId, standIn, today)) ??
+      withHandover(
+        plan.rolling ? rollingToDrafts(plan.rolling, ids, {}, null, today) : plan.drafts,
+        plan.handover,
+      ),
+    only?.id,
+  );
+
+  const close = () => {
+    if (Object.keys(plans).length === 0 || changed.length === 0) return onClose();
+    Alert.alert(t("custody.unsavedTitle"), t("family.unsavedBody"), [
+      { text: t("custody.continueEditing"), style: "cancel" },
+      { text: t("custody.discard"), style: "destructive", onPress: onClose },
+    ]);
+  };
+
+  const send = () => {
+    setError(null);
+    save.mutate(
+      { items: changed, color: profile?.color || colors.primary },
+      {
+        onSuccess: (sentIds) => {
+          const names = [
+            ...new Set(
+              children
+                .filter((child) => sentIds.includes(child.id))
+                .flatMap((child) => child.others.map((other) => other.name || t("child.guardian"))),
+            ),
+          ].join(", ");
+          onClose();
+          showToast(names ? t("talk.sent", { name: names }) : t("family.scheduleSaved"));
+        },
+        onError: (problem) =>
+          setError(t(problem instanceof ScheduleChanged ? "talk.changed" : "start.saveFailed")),
+      },
+    );
+  };
+
+  const note = error
+    ? error
+    : offline
+      ? t("start.offline")
+      : strangers.length > 0
+        ? t("family.notGuardian", { children: strangers.join(", ") })
+        : // Above the form too, but only while that child is shown.
+          unanswered.length > 0 && theirs.length === 0
+          ? t("copy.answerFirst", { name: unanswered.join(", ") })
+          : null;
+
+  return (
+    <Sheet
+      visible
+      tall
+      onClose={close}
+      title={t("child.custody")}
+      subtitle={only ? only.name : children.map((child) => child.name).join(", ")}
+      scrollKey={shownId}
+      footer={
+        <>
+          {note ? (
+            <AppText
+              variant="footnote"
+              tone={error ? "danger" : "secondary"}
+              style={{ marginBottom: spacing.sm }}
+            >
+              {note}
+            </AppText>
+          ) : null}
+          <Button
+            label={t(asks ? "calendar.sendProposal" : "calendar.saveSchedule")}
+            size="lg"
+            loading={save.isPending}
+            disabled={offline || isBlocked || changed.length === 0}
+            onPress={send}
+          />
+        </>
+      }
+    >
+      {children.length > 1 ? (
+        <View style={{ gap: spacing.md, marginBottom: spacing.md }}>
+          <Segmented
+            value={isEach ? "each" : "all"}
+            onChange={(value) => setIsEach(value === "each")}
+            options={[
+              { value: "all", label: t("start.sameForAll") },
+              { value: "each", label: t("start.eachChild") },
+            ]}
+          />
+          {isEach ? (
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
+              {results.map(({ child, isNew }) => (
+                <Chip
+                  key={child.id}
+                  label={child.name}
+                  selected={child.id === shownId}
+                  // Changed, and saved together with the others.
+                  icon={
+                    isNew ? <Ionicons name="checkmark" size={16} color={colors.primary} /> : undefined
+                  }
+                  onPress={() => {
+                    setError(null);
+                    setShownId(child.id);
+                  }}
+                />
+              ))}
+            </View>
+          ) : null}
+        </View>
+      ) : null}
+
+      {theirs.length > 0 ? (
+        <View style={{ marginBottom: spacing.md, gap: spacing.sm }}>
+          <AppText variant="footnote" tone="secondary">
+            {t("copy.answerFirst", { name: theirs.map((child) => child.name).join(", ") })}
+          </AppText>
+          {onAnswer ? (
+            <Button
+              label={t("talk.look")}
+              size="sm"
+              variant="secondary"
+              onPress={() => onAnswer(theirs[0].id)}
+            />
+          ) : null}
+        </View>
+      ) : waiting.length > 0 ? (
+        <AppText variant="footnote" tone="secondary" style={{ marginBottom: spacing.md }}>
+          {t("family.waitingBody", { children: waiting.map((child) => child.name).join(", ") })}
+        </AppText>
+      ) : null}
+      {differs ? (
+        <AppText variant="footnote" tone="secondary" style={{ marginBottom: spacing.md }}>
+          {t("family.differs", { name: children[0].name })}
+        </AppText>
+      ) : null}
+
+      <CustodyMonth
+        userId={userId}
+        childId={only?.id}
+        guardians={guardians}
+        schedules={rows}
+        startsOn={plan.rolling?.start}
+      />
+      <CustodyPlanEditor
+        // Each child opens with nothing unfolded.
+        key={shownId}
+        childName={only ? only.name : t("start.theChildren")}
+        guardians={guardians}
+        currentUserId={userId}
+        drafts={plan.drafts}
+        onChange={(drafts) => change({ drafts })}
+        rolling={plan.rolling}
+        onRollingChange={(rolling) => change({ rolling })}
+        handover={plan.handover}
+        onHandoverChange={(handover) => change({ handover })}
+      />
+    </Sheet>
+  );
+}

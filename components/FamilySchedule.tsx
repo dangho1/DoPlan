@@ -1,0 +1,105 @@
+import { useFamilySchedule } from "@/hooks/queries/useFamilySchedule";
+import type { ScheduleTalk } from "@/hooks/queries/useScheduleTalks";
+import { useTheme } from "@/hooks/useTheme";
+import { useLanguage } from "@/lib/i18n";
+import { Ionicons } from "@expo/vector-icons";
+import React, { useState } from "react";
+import { Pressable, View } from "react-native";
+import { FamilyScheduleSheet } from "./FamilyScheduleSheet";
+import { ScheduleAnswerSheet } from "./ScheduleAnswerSheet";
+import { AppText, Button, Card } from "./ui";
+
+/**
+ * The way to the custody schedule of all the children, on Profile. Large while a
+ * child has none, and a row with how things stand after that.
+ */
+export function FamilySchedule({ userId }: { userId: string | undefined }) {
+  const { t } = useLanguage();
+  const { colors, spacing } = useTheme();
+  const { children, talks } = useFamilySchedule(userId);
+  const [open, setOpen] = useState(false);
+  const [answering, setAnswering] = useState<ScheduleTalk | null>(null);
+  if (!userId || !children || children.length === 0) return null;
+
+  const names = (list: { name: string }[]) => list.map((child) => child.name).join(", ");
+  const talk = talks.find((item) => !item.isAgreed);
+  const missing = children.filter((child) => child.isMissing);
+  const waiting = children.filter((child) => child.pending);
+
+  return (
+    <>
+      {missing.length > 0 && !talk ? (
+        <Card style={{ marginBottom: spacing.md, borderColor: colors.primary }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
+            <Ionicons name="swap-horizontal" size={24} color={colors.primary} />
+            <View style={{ flex: 1 }}>
+              <AppText variant="callout" weight="600">
+                {t("family.setUp")}
+              </AppText>
+              <AppText variant="footnote" tone="secondary">
+                {t("family.setUpBody", { children: names(missing) })}
+              </AppText>
+            </View>
+          </View>
+          <Button
+            label={t("family.choose")}
+            style={{ marginTop: spacing.md }}
+            onPress={() => setOpen(true)}
+          />
+        </Card>
+      ) : (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => (talk ? setAnswering(talk) : setOpen(true))}
+          style={({ pressed }) => ({ marginBottom: spacing.md, opacity: pressed ? 0.9 : 1 })}
+        >
+          <Card>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
+              <Ionicons name="swap-horizontal" size={24} color={colors.primary} />
+              <View style={{ flex: 1 }}>
+                <AppText variant="callout" weight="600">
+                  {t("child.custody")}
+                </AppText>
+                <AppText variant="caption" tone="secondary">
+                  {talk
+                    ? t("talk.title", { name: talk.other.name || t("child.guardian") })
+                    : waiting.length > 0
+                      ? t("family.waiting", { children: names(waiting) })
+                      : t(children.length > 1 ? "family.allOrOne" : "family.seeOrChange")}
+                </AppText>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={colors.inkTertiary} />
+            </View>
+          </Card>
+        </Pressable>
+      )}
+
+      {open ? (
+        <FamilyScheduleSheet
+          userId={userId}
+          family={children}
+          onAnswer={
+            talks.length > 0
+              ? (childId) => {
+                  const next =
+                    talks.find((item) => item.children.some(({ id }) => id === childId)) ?? talks[0];
+                  setOpen(false);
+                  // iOS shows one sheet at a time, so let this one slide away first.
+                  setTimeout(() => setAnswering(next), 450);
+                }
+              : undefined
+          }
+          onClose={() => setOpen(false)}
+        />
+      ) : null}
+      {answering ? (
+        <ScheduleAnswerSheet
+          userId={userId}
+          talk={answering}
+          visible
+          onClose={() => setAnswering(null)}
+        />
+      ) : null}
+    </>
+  );
+}
