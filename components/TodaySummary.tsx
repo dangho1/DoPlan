@@ -4,7 +4,6 @@ import type { AgendaEvent, HandoverLine } from "@/components/calendar/DayAgenda"
 import { useDayActions } from "@/components/calendar/useDayActions";
 import { QuickActions } from "@/components/QuickActions";
 import { openTodos } from "@/components/TodoSwipe";
-import { TodoCard } from "@/components/todos/TodoCard";
 import { TodoRows } from "@/components/todos/TodoRows";
 import { useChildren } from "@/hooks/queries/useChildren";
 import { useTodos } from "@/hooks/queries/useTodos";
@@ -43,9 +42,6 @@ export function TodaySummary({ userId }: { userId: string | undefined }) {
     { length: DAYS_AHEAD },
     (_, index) => new Date(today.getFullYear(), today.getMonth(), today.getDate() + index),
   );
-
-  // The days are about the children: without any there is only the list.
-  if (children?.length === 0) return <TodoCard userId={userId} />;
 
   return (
     <>
@@ -96,9 +92,9 @@ function DaySummary({
   footer?: React.ReactNode;
 }) {
   const { colors, spacing } = useTheme();
-  const { children, childColorMap, getEventsForDate, getCustodyText, getNotesForDate } =
+  const { hasLoaded, children, childColorMap, getEventsForDate, getCustodyText, getNotesForDate } =
     useFamilyDays(userId, date);
-  if (children.length === 0) return null;
+  if (!hasLoaded) return null;
 
   const events = getEventsForDate(date);
   const notes = getNotesForDate(date);

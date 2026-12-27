@@ -116,7 +116,7 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
 
   const offline = useIsOffline();
   const shownDays = useShownDays({ userId: user?.id, childId, month: selectedDate, shownChildIds });
-  const { calendar, children, pickedPersonal, showsAll, visibleChildren, showsPersonal, childColorMap } =
+  const { calendar, hasLoaded, children, pickedPersonal, showsAll, visibleChildren, showsPersonal, childColorMap } =
     shownDays;
   // One child's calendar shows only that child, but its forms offer them all.
   const { data: allChildren } = useChildren(user?.id);
@@ -137,6 +137,10 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
   useFocusEffect(useCallback(() => {
     void refetch();
   }, [refetch]));
+
+  // You need no children to have a calendar; one child's calendar needs that child.
+  const hasChildren = children.length > 0;
+  const isReady = hasChildren || (hasLoaded && !childId);
 
   // --- Moving around --------------------------------------------------------
 
@@ -197,6 +201,12 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
 
   /** Opens something that concerns one child, asking which one if needed. */
   const selectAction = (mode: ChildCalendarMode, day: Date = selectedDate) => {
+    if (!hasChildren) {
+      const openOwn = () => openAction(mode, { personal: true, date: day });
+      if (sheetVisible) closeSheetThen(openOwn);
+      else openOwn();
+      return;
+    }
     // An imported calendar may also be your own, so that is always asked.
     if (visibleChildren.length !== 1 || (mode === "import" && !childId)) {
       openSheet({ pickChildFor: mode, date: day });
@@ -279,7 +289,7 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
           dateKey < formatLocalDateKey(new Date()) ? undefined : changeHandoverFor(ids, day)
         }
         notes={getNotesForDate(day)}
-        onOpenDay={() => selectAction("day", day)}
+        onOpenDay={() => (hasChildren ? selectAction("day", day) : openAddForm(day))}
         onOpenEvent={(event) => {
           if (openOutside(event)) return;
           openAction("event", {
@@ -307,7 +317,7 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
         showsVerticalScrollIndicator={false}
       >
         {/* Rolls away with the month when you read further down. */}
-        {children.length > 1 || !childId ? (
+        {children.length > 1 || (hasChildren && !childId) ? (
           <View style={{ marginHorizontal: -spacing.page }}>
             <ChildFilter
               shownDays={shownDays}
@@ -375,7 +385,7 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
                 style={{ paddingTop: 0, paddingBottom: spacing.xs }}
                 right={
                   <>
-                    {children.length > 0 ? (
+                    {isReady ? (
                       <IconButton
                         icon="ellipsis-horizontal"
                         label={t("calendar.more")}
@@ -390,17 +400,19 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
         </ShownMonth>
       </View>
 
-      {children.length === 0 && calendar.isPending && offline ? (
+      {isReady ? (
+        renderMonth()
+      ) : calendar.isPending && offline ? (
         <EmptyState
           icon="cloud-offline-outline"
           title={t("offline.nothingSaved")}
           message={t("offline.nothingSavedBody")}
         />
-      ) : children.length === 0 && calendar.isPending ? (
+      ) : calendar.isPending ? (
         <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
           <ActivityIndicator color={colors.primary} />
         </View>
-      ) : children.length === 0 && calendar.isError && !calendar.data ? (
+      ) : (
         <EmptyState
           icon="alert-circle-outline"
           title={t("calendar.loadError")}
@@ -408,16 +420,9 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
           actionLabel={t("calendar.retry")}
           onAction={() => void refetch()}
         />
-      ) : children.length === 0 ? (
-        <EmptyState
-          icon="people-outline"
-          title={t(childId ? "calendar.loadError" : "calendar.addChildHint")}
-        />
-      ) : (
-        renderMonth()
       )}
 
-      {children.length > 0 && pickedRange && !draggingDays ? (
+      {isReady && pickedRange && !draggingDays ? (
         <PickedDaysBar
           range={pickedRange}
           onChoose={(form) =>
@@ -447,15 +452,17 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
       >
         {sheet === "menu" ? (
           <>
-            <Button
-              label={t("calendar.search")}
-              icon="search-outline"
-              variant="secondary"
-              onPress={() => {
-                setSearchTerm("");
-                setSheet("search");
-              }}
-            />
+            {hasChildren ? (
+              <Button
+                label={t("calendar.search")}
+                icon="search-outline"
+                variant="secondary"
+                onPress={() => {
+                  setSearchTerm("");
+                  setSheet("search");
+                }}
+              />
+            ) : null}
             <Button
               label={t("todo.title")}
               icon="checkbox-outline"
@@ -465,23 +472,27 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
                 openTodos();
               }}
             />
-            <Button
-              label={t("packing.all")}
-              icon="bag-handle-outline"
-              variant="secondary"
-              onPress={() => {
-                setSheetVisible(false);
-                router.push("/packing");
-              }}
-            />
+            {hasChildren ? (
+              <Button
+                label={t("packing.all")}
+                icon="bag-handle-outline"
+                variant="secondary"
+                onPress={() => {
+                  setSheetVisible(false);
+                  router.push("/packing");
+                }}
+              />
+            ) : null}
             {isKid ? null : (
               <>
-                <Button
-                  label={t("calendar.custodyTitle")}
-                  icon="people-outline"
-                  variant="secondary"
-                  onPress={() => selectAction("custody")}
-                />
+                {hasChildren ? (
+                  <Button
+                    label={t("calendar.custodyTitle")}
+                    icon="people-outline"
+                    variant="secondary"
+                    onPress={() => selectAction("custody")}
+                  />
+                ) : null}
                 <Button
                   label={t("calendar.import")}
                   icon="download-outline"

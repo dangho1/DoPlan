@@ -422,6 +422,9 @@ export default function StartScreen() {
           }
           onPress={next}
         />
+        {step === 0 && names.length === 0 ? (
+          <Button label={t("start.noChildren")} variant="ghost" onPress={leave} style={{ marginTop: spacing.sm }} />
+        ) : null}
       </View>
     </Screen>
   );

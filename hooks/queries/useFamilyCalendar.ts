@@ -1,3 +1,4 @@
+import type { Tables } from '@/database.types'
 import { shownNames } from '@/lib/names'
 import { supabase } from '@/lib/supabase'
 import type { CustodyOverride, DayTimeRanges, WeekPattern } from '@/lib/calendar/types'
@@ -98,6 +99,28 @@ const isMissingWeekPatternColumnError = (error: unknown) => {
   return message.includes('week_pattern') && message.includes('schema cache')
 }
 
+/** Your own events belong to no child, so they get an id of their own. */
+const withOwner = (rows: Tables<'calendar_events'>[]) =>
+  rows.flatMap((event) =>
+    event.activity_name === null
+      ? []
+      : [{ ...event, activity_name: event.activity_name, child_id: event.child_id ?? PERSONAL_ID }],
+  )
+
+const fetchGuardians = async (ids: string[]): Promise<FamilyGuardian[]> => {
+  if (ids.length === 0) return []
+  const { data } = await supabase
+    .from('user_profiles')
+    .select('user_id, email, display_name, first_name, last_name, color')
+    .in('user_id', ids)
+  const names = shownNames(data ?? [])
+  return (data ?? []).map((profile) => ({
+    id: profile.user_id,
+    name: names.get(profile.user_id) ?? '',
+    color: profile.color,
+  }))
+}
+
 /**
  * Everything the month calendar needs for one month: the user's children (or a
  * single child when `childId` is set), their events, weekly activities,
@@ -143,7 +166,7 @@ export const familyCalendarQuery = (
         ? allChildren.filter((child) => child.id === childId)
         : allChildren
 
-      if (children.length === 0) return EMPTY_CALENDAR
+      if (children.length === 0 && childId) return EMPTY_CALENDAR
       const childIds = children.map((child) => child.id)
 
       const days = getDaysInMonth(month)
@@ -152,20 +175,29 @@ export const familyCalendarQuery = (
       const endExclusive = new Date(lastDay)
       endExclusive.setDate(endExclusive.getDate() + 1)
 
+      const eventsQuery = supabase
+        .from('calendar_events')
+        .select("*")
+        // The whole family's calendar has your own activities too.
+        .or(
+          [
+            ...(childIds.length > 0 ? [`child_id.in.(${childIds.join(',')})`] : []),
+            ...(childId ? [] : [`and(child_id.is.null,user_id.eq.${userId!})`]),
+          ].join(','),
+        )
+        // An event may have started before the first day shown.
+        .gte('end_time', firstDay.toISOString())
+        .lt('start_time', endExclusive.toISOString())
+
+      // Without children the calendar is your own, and all the rest is about them.
+      if (childIds.length === 0) {
+        const [eventsRes, guardians] = await Promise.all([eventsQuery, fetchGuardians([userId!])])
+        if (eventsRes.error) throw eventsRes.error
+        return { ...EMPTY_CALENDAR, events: withOwner(eventsRes.data), guardians }
+      }
+
       const [eventsRes, recurringRes] = await Promise.all([
-        supabase
-          .from('calendar_events')
-          .select("*")
-          // The whole family's calendar has your own activities too.
-          .or(
-            [
-              `child_id.in.(${childIds.join(',')})`,
-              ...(childId ? [] : [`and(child_id.is.null,user_id.eq.${userId!})`]),
-            ].join(','),
-          )
-          // An event may have started before the first day shown.
-          .gte('end_time', firstDay.toISOString())
-          .lt('start_time', endExclusive.toISOString()),
+        eventsQuery,
         supabase
           .from('recurring_activities')
           .select("*")
@@ -226,28 +258,11 @@ export const familyCalendarQuery = (
         new Set((userChildrenData ?? []).map((row) => row.user_id)),
       )
 
-      let guardians: FamilyGuardian[] = []
-      if (guardianIds.length > 0) {
-        const { data: profilesData } = await supabase
-          .from('user_profiles')
-          .select('user_id, email, display_name, first_name, last_name, color')
-          .in('user_id', guardianIds)
-
-        const names = shownNames(profilesData ?? [])
-        guardians = (profilesData ?? []).map((profile) => ({
-          id: profile.user_id,
-          name: names.get(profile.user_id) ?? '',
-          color: profile.color,
-        }))
-      }
+      const guardians = await fetchGuardians(guardianIds)
 
       return {
         children,
-        events: (eventsRes.data ?? []).flatMap((event) =>
-          event.activity_name === null
-            ? []
-            : [{ ...event, activity_name: event.activity_name, child_id: event.child_id ?? PERSONAL_ID }],
-        ),
+        events: withOwner(eventsRes.data),
         recurringActivities: recurringRes.data ?? [],
         exceptions,
         overrides: (overrideRows ?? []) as CustodyOverride[],

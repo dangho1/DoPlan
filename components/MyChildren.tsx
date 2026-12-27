@@ -348,7 +348,7 @@ export function MyChildren({
             icon="people-outline"
             title={t("start.welcome")}
             message={t("start.welcomeBody")}
-            actionLabel={t("start.begin")}
+            actionLabel={t("home.addChild")}
             onAction={() => router.push("/start")}
             otherLabel={t("invite.haveCode")}
             onOther={() => setCodeOpen(true)}

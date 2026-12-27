@@ -286,7 +286,7 @@ export function ChildCalendarSheets({
   initialDate,
   initialRange,
   initialExtraChildIds = [],
-  personal = false,
+  personal: askedPersonal = false,
   offerPersonal = false,
   mode,
   initialForm = "event",
@@ -295,6 +295,8 @@ export function ChildCalendarSheets({
   onEventAdded,
 }: ChildCalendarSheetsProps) {
   const router = useRouter();
+  // Without children there is nobody but you to add anything for.
+  const personal = askedPersonal || (offerPersonal && childOptions.length === 0);
   const [target, setTarget] = useState(initialChild);
   const resolvedChildId = target?.id ?? "";
   const resolvedChildName = target?.name.trim() ?? (personal ? translate("custody.you") : "");
@@ -567,7 +569,7 @@ export function ChildCalendarSheets({
     <View style={{ marginBottom: spacing.sm }}>
       <Segmented
         fitLabels
-        options={getAddChoices(isKid).map(({ kind, label }) => ({
+        options={getAddChoices(isKid, childOptions.length > 0).map(({ kind, label }) => ({
           value: kind,
           label: translate(label),
         }))}
@@ -3711,7 +3713,7 @@ export function ChildCalendarSheets({
   };
 
   const renderChildChoice = (withMe = false) =>
-    childOptions.length > 1 || withMe ? (
+    childOptions.length > 1 || (withMe && childOptions.length > 0) ? (
       <View style={{ marginBottom: spacing.sm }}>
         <AppText variant="label" tone="secondary" style={{ marginBottom: 4 }}>
           {translate(

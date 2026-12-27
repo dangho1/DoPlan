@@ -45,7 +45,8 @@ export default function HomeScreen() {
   const userId = currentUser?.id;
   const { data: profile } = useUserProfile(userId);
 
-  const { data: children = [], refetch } = useChildren(userId);
+  const { data: loadedChildren, refetch } = useChildren(userId);
+  const children = loadedChildren ?? [];
 
   const { data: seenTip } = useSeenTip("home", userId);
 
@@ -101,14 +102,17 @@ export default function HomeScreen() {
           </AppText>
         </View>
         <View style={{ flexDirection: "row", gap: spacing.sm }}>
-          <IconButton
-            icon="search"
-            label={t("home.searchFamily")}
-            onPress={() => {
-              setSearchTerm("");
-              setSearchOpen(true);
-            }}
-          />
+          {/* It looks through what the children have. */}
+          {children.length > 0 ? (
+            <IconButton
+              icon="search"
+              label={t("home.searchFamily")}
+              onPress={() => {
+                setSearchTerm("");
+                setSearchOpen(true);
+              }}
+            />
+          ) : null}
           <NotificationBell />
         </View>
       </View>
@@ -140,7 +144,7 @@ export default function HomeScreen() {
         <RestOfTimePrompt userId={userId} />
 
         {/* One thing at a time. */}
-        {children.length === 0 ? null : seenTip === false ? (
+        {!loadedChildren ? null : seenTip === false ? (
           <PageTip tip="home" style={{ marginBottom: spacing.xl }} />
         ) : (
           <PhoneCalendarPrompt userId={userId} />
