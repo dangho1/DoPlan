@@ -22,7 +22,8 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 import type { WeekGuardian } from "./CustodyWeek";
 import { WaitingLegend } from "./CalendarParts";
-import { waitingDayStyle, WEEK_NUMBER_WIDTH } from "./MonthStrip";
+import { WEEK_NUMBER_WIDTH } from "./MonthStrip";
+import { waitingDayStyle } from "./waitingDay";
 
 const NO_OVERRIDES: CustodyOverride[] = [];
 const DAY_HEIGHT = 44;

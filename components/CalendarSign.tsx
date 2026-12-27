@@ -1,4 +1,4 @@
-import { waitingDayStyle } from "@/components/calendar/MonthStrip";
+import { waitingDayStyle } from "@/components/calendar/waitingDay";
 import { useTheme } from "@/hooks/useTheme";
 import { Ionicons } from "@expo/vector-icons";
 import React from "react";

@@ -31,6 +31,7 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from "react-native";
+import { waitingDayStyle } from "./waitingDay";
 
 const MAX_CUSTODY_LANES = 3;
 const ROW_HEIGHT = 48;
@@ -79,14 +80,6 @@ export const getMyCustodyLanes = (
         }))
         .filter((lane) => lane.spans.length > 0)
         .slice(0, MAX_CUSTODY_LANES);
-
-/** A day that somebody has asked to change, until it is answered. */
-export const waitingDayStyle = (warning: string) => ({
-  backgroundColor: `${warning}33`,
-  borderWidth: 1.5,
-  borderStyle: "dashed" as const,
-  borderColor: warning,
-});
 
 interface MonthStripProps {
   ref: Ref<MonthStripHandle>;

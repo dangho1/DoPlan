@@ -1654,12 +1654,15 @@ export default function ChatConversationScreen() {
           }
         />
 
-        {isAlone || searchOpen || typing || panel ? null : (
-          <PageTip
-            tip="chat"
-            style={{ marginHorizontal: spacing.page, marginBottom: spacing.sm }}
-          />
-        )}
+        {/* It comes after the messages, and must not cover the newest. */}
+        <View onLayout={() => setTimeout(followNewest, 100)}>
+          {isAlone || searchOpen || typing || panel ? null : (
+            <PageTip
+              tip="chat"
+              style={{ marginHorizontal: spacing.page, marginBottom: spacing.sm }}
+            />
+          )}
+        </View>
 
         {typingLabel && !isAlone ? (
           <View style={{ paddingHorizontal: spacing.lg, paddingTop: 4 }}>
@@ -2063,14 +2066,7 @@ export default function ChatConversationScreen() {
         onClose={() => setManageOpen(false)}
         title={t("chat.details")}
         subtitle={participantLabel}
-        footer={
-          <Button
-            label={t("chat.leaveChat")}
-            variant="danger"
-            loading={leaveConversation.isPending}
-            onPress={handleLeave}
-          />
-        }
+        pullToClose
       >
         {conversationId ? (
           <Pressable
@@ -2365,6 +2361,27 @@ export default function ChatConversationScreen() {
             />
           </>
         )}
+
+        {/* Last and quiet, so that nobody comes to press it by mistake. */}
+        {conversationId ? (
+          <Pressable
+            accessibilityRole="button"
+            disabled={leaveConversation.isPending}
+            onPress={handleLeave}
+            style={({ pressed }) => ({
+              alignSelf: "center",
+              minHeight: 44,
+              justifyContent: "center",
+              paddingHorizontal: spacing.lg,
+              marginTop: spacing.xxl,
+              opacity: pressed || leaveConversation.isPending ? 0.5 : 1,
+            })}
+          >
+            <AppText variant="footnote" tone="danger">
+              {t("chat.leaveChat")}
+            </AppText>
+          </Pressable>
+        ) : null}
       </Sheet>
 
       <ReportSheet

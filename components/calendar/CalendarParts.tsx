@@ -9,7 +9,8 @@ import { useIsOffline } from "@/lib/network";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useImperativeHandle, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, View } from "react-native";
-import { getMyCustodyLanes, MonthStrip, waitingDayStyle, WEEK_NUMBER_WIDTH } from "./MonthStrip";
+import { getMyCustodyLanes, MonthStrip, WEEK_NUMBER_WIDTH } from "./MonthStrip";
+import { waitingDayStyle } from "./waitingDay";
 
 // What the calendar and the choice of days in a form are both made of, so that
 // they always look and work the same.
