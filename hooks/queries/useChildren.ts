@@ -178,7 +178,8 @@ export function useDeleteChild(userId: string | undefined) {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: async (childId: string) => {
+    // What the user was told: that others keep the child, or that it is deleted.
+    mutationFn: async ({ childId, isShared }: { childId: string; isShared: boolean }) => {
       const { data: others, error: othersError } = await supabase
         .from('user_children')
         .select('user_id')
@@ -186,6 +187,8 @@ export function useDeleteChild(userId: string | undefined) {
         .eq('role', 'guardian')
         .neq('user_id', userId!)
       if (othersError) throw othersError
+      // Somebody joined or left since then, so it is not what they agreed to.
+      if (others.length > 0 !== isShared) throw new Error('guardians-changed')
 
       // An older database deletes the child for everyone in delete_child().
       const { error } =

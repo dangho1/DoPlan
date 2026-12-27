@@ -47,7 +47,7 @@ export function InviteAnswer({
         style: "destructive",
         onPress: async () => {
           try {
-            await deleteChild.mutateAsync(child.id);
+            await deleteChild.mutateAsync({ childId: child.id, isShared: false });
             askAboutDoubles(rest);
           } catch {
             Alert.alert(t("childSettings.deleteFailed"), t("common.tryAgain"));

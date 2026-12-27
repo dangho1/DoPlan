@@ -32,3 +32,8 @@ export function shownNames(
     }),
   );
 }
+
+/** The same name, whatever the capitals and spaces around it. Nothing is no name. */
+export const sameName = (typed: string, name: string) =>
+  typed.trim() !== "" &&
+  typed.trim().toLocaleLowerCase() === name.trim().toLocaleLowerCase();

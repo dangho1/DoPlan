@@ -3,12 +3,12 @@ import { ageLabel, formatBirthDate, isValidBirthDate } from "@/lib/dateUtils";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useTheme } from "@/hooks/useTheme";
 import { useLanguage } from "@/lib/i18n";
-import { useDeleteChild } from "@/hooks/queries/useChildren";
 import {
   useChildGuardianInvites,
   useRevokeChildInvite,
 } from "@/hooks/queries/useChildInvites";
 import type { Child } from "@/lib/types";
+import { LeaveChildSheet } from "@/components/LeaveChildSheet";
 import { CoParentInviteForm } from "@/components/CoParentInviteForm";
 import { useQueryClient } from "@tanstack/react-query";
 import { Ionicons } from "@expo/vector-icons";
@@ -76,7 +76,7 @@ export default function ChildSettings({
   const handleBack = onBack ?? (() => router.back());
 
   const { data: currentUser } = useCurrentUser();
-  const deleteChild = useDeleteChild(currentUser?.id);
+  const [leaveOpen, setLeaveOpen] = useState(false);
   const queryClient = useQueryClient();
   const { data: pendingInvites = [] } = useChildGuardianInvites(resolvedChildId);
   const revokeInvite = useRevokeChildInvite(resolvedChildId);
@@ -299,30 +299,6 @@ export default function ChildSettings({
             }
             fetchParents();
           },
-        },
-      ],
-    );
-  };
-
-  const handleDeleteChild = () => {
-    Alert.alert(
-      t("childSettings.deleteTitle", { name: currentChildName }),
-      otherGuardians.length > 0
-        ? t("childSettings.leaveBody", {
-            child: currentChildName,
-            name: joinNames(otherGuardians.map(shownName)),
-          })
-        : t("childSettings.deleteBody"),
-      [
-        { text: t("common.cancel"), style: "cancel" },
-        {
-          text: t("messages.remove"),
-          style: "destructive",
-          onPress: () =>
-            deleteChild.mutate(resolvedChildId, {
-              onSuccess: () => router.replace("/(tabs)"),
-              onError: () => Alert.alert(t("childSettings.deleteFailed"), t("common.tryAgain")),
-            }),
         },
       ],
     );
@@ -613,17 +589,35 @@ export default function ChildSettings({
         </Section>
 
         {loading || amKid ? null : (
-          <Section title={t("childSettings.removeChild")}>
+          <Section
+            title={t(
+              otherGuardians.length > 0 ? "childSettings.leaveSection" : "childSettings.removeChild",
+            )}
+          >
             <Button
-              label={t("common.deleteItem", { name: currentChildName })}
-              variant="danger"
-              icon="trash-outline"
-              loading={deleteChild.isPending}
-              onPress={handleDeleteChild}
+              label={t(
+                otherGuardians.length > 0 ? "childSettings.leaveChild" : "common.deleteItem",
+                { name: currentChildName },
+              )}
+              variant="ghost"
+              icon={otherGuardians.length > 0 ? "exit-outline" : "trash-outline"}
+              onPress={() => setLeaveOpen(true)}
             />
           </Section>
         )}
       </KeyboardAwareScrollView>
+
+      <LeaveChildSheet
+        userId={currentUser?.id}
+        child={{ id: resolvedChildId, name: currentChildName }}
+        others={otherGuardians.length > 0 ? joinNames(otherGuardians.map(shownName)) : ""}
+        visible={leaveOpen}
+        onClose={() => {
+          setLeaveOpen(false);
+          void fetchParents();
+        }}
+        onDone={() => router.replace("/(tabs)")}
+      />
 
       <KeyboardToolbar />
     </View>
