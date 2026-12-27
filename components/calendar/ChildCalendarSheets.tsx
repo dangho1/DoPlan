@@ -1142,17 +1142,17 @@ export function ChildCalendarSheets({
         since.setDate(since.getDate() - PROPOSAL_ANSWER_DAYS);
         const { data: answered } = await supabase
           .from("custody_schedule_change_requests")
-          .select("status, created_at, reviewed_at")
+          .select("requested_by, status, created_at, reviewed_at")
           .eq("child_id", resolvedChildId)
-          .eq("requested_by", currentUserId)
           .in("status", ["approved", "rejected"])
           .gte("reviewed_at", since.toISOString())
           .order("reviewed_at", { ascending: false })
           .limit(1);
         const answer = answered?.[0];
         setOwnProposalAnswer(
+          // An answer to somebody else's proposal since then is what counts now.
           // The same moment: nobody was asked.
-          answer?.reviewed_at && answer.reviewed_at !== answer.created_at
+          answer?.requested_by === currentUserId && answer?.reviewed_at && answer.reviewed_at !== answer.created_at
             ? { approved: answer.status === "approved", date: answer.reviewed_at }
             : null,
         );
@@ -1816,6 +1816,12 @@ export function ChildCalendarSheets({
       .join("\n");
   };
 
+  /** Nothing more to do here, unless there is another proposal for the child. */
+  const closeWhenAnswered = (message: string) => {
+    if (custodyChangeRequests.length <= 1) setCustodyModalVisible(false);
+    showToast(message);
+  };
+
   const approveCustodyChangeRequest = async (
     request: CustodyScheduleChangeRequest,
   ) => {
@@ -1862,6 +1868,7 @@ export function ChildCalendarSheets({
             fetchCustodyChangeRequests(),
           ]);
           refreshFamilyViews();
+          setCustodyModalVisible(false);
           return;
         }
         if (status !== "approved") {
@@ -1871,7 +1878,7 @@ export function ChildCalendarSheets({
 
       await Promise.all([fetchCustodySchedules(), fetchCustodyChangeRequests()]);
       refreshFamilyViews();
-      Alert.alert(translate("custody.approvedTitle"), translate("custody.approvedBody"));
+      closeWhenAnswered(translate("custody.approvedBody"));
     } catch (error) {
       console.error("Error approving custody change request:", error);
       if (isMissingWeekPatternColumnError(error)) {
@@ -1899,6 +1906,7 @@ export function ChildCalendarSheets({
       if (error) throw error;
       await fetchCustodyChangeRequests();
       refreshFamilyViews();
+      closeWhenAnswered(translate("custody.rejectedBody"));
     } catch (error) {
       console.error("Error rejecting custody change request:", error);
       Alert.alert(translate("common.error"), translate("custody.rejectFailed"));

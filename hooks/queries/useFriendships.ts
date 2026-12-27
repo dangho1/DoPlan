@@ -1,6 +1,5 @@
 import { shownNames } from '@/lib/names'
 import { supabase } from '@/lib/supabase'
-import { searchProfiles } from '@/lib/profileSearch'
 import type { FriendRequest, FriendWithMessages } from '@/lib/types'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
@@ -164,15 +163,6 @@ export function useSentRequests(userId: string | undefined) {
       return sentData
     },
     enabled: !!userId,
-    staleTime: 30 * 1000,
-  })
-}
-
-export function useSearchUsers(userId: string | undefined, searchQuery: string) {
-  return useQuery({
-    queryKey: ['searchUsers', userId, searchQuery],
-    queryFn: () => searchProfiles(searchQuery, userId!),
-    enabled: !!userId && searchQuery.trim().length > 0,
     staleTime: 30 * 1000,
   })
 }

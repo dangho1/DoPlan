@@ -2053,6 +2053,15 @@ export type Database = {
       }
       doplan_is_valid_birth_date: { Args: { value: string }; Returns: boolean }
       family_pro_status: { Args: Record<PropertyKey, never>; Returns: Json }
+      find_profile_by_username: {
+        Args: { candidate_username: string }
+        Returns: {
+          avatar_url: string
+          display_name: string
+          user_id: string
+          username: string
+        }[]
+      }
       find_profile_for_invite: {
         Args: { candidate_email: string }
         Returns: {

@@ -3,7 +3,6 @@ import { useTheme } from "@/hooks/useTheme";
 import {
   type InviteRole,
   useCoParentSuggestions,
-  type CoParentSuggestion,
   useChildGuardianInvites,
   useInviteChildGuardian,
   useInviteChildGuardianById,
@@ -12,10 +11,10 @@ import { useChildren } from "@/hooks/queries/useChildren";
 import { useCodesReady } from "@/hooks/queries/useInviteCodes";
 import { useKidChildIds } from "@/hooks/queries/useKids";
 import { Ionicons } from "@expo/vector-icons";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useState } from "react";
 import { Pressable, View } from "react-native";
 import { useLanguage } from "@/lib/i18n";
-import { looksLikeEmail, searchProfiles } from "@/lib/profileSearch";
+import { findPerson, looksLikeEmail } from "@/lib/profileSearch";
 import type { UserSearchResult } from "@/lib/types";
 import { InviteCode } from "./InviteCode";
 import { AppText, Avatar, Button, Chip, Field, Segmented } from "./ui";
@@ -64,7 +63,6 @@ export function CoParentInviteForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState<string | null>(null);
-  const [matches, setMatches] = useState<UserSearchResult[]>([]);
 
   const send = async (person?: Pick<UserSearchResult, "user_id" | "display_name">) => {
     if (busy || childIds.length === 0) return;
@@ -75,13 +73,12 @@ export function CoParentInviteForm({
     setSent(null);
     try {
       if (!person && !looksLikeEmail(value)) {
-        const results = await searchProfiles(value, userId ?? "");
-        if (results.length !== 1) {
-          setMatches(results);
-          setError(results.length ? t("home.pick", { value }) : t("childSettings.notFoundEmail"));
+        const found = await findPerson(value, userId ?? "");
+        if (!found) {
+          setError(t("childSettings.notFoundEmail"));
           return;
         }
-        person = results[0];
+        person = found;
       }
       const { status, displayName } = person
         ? await inviteById.mutateAsync(person.user_id)
@@ -89,7 +86,6 @@ export function CoParentInviteForm({
       if (status === "invited") {
         const name = displayName || person?.display_name || t("childSettings.they");
         setInput("");
-        setMatches([]);
         setSent(name);
         onInvited?.(name);
       } else if (status === "already_guardian") {
@@ -110,42 +106,13 @@ export function CoParentInviteForm({
     }
   };
 
-  // Search while typing (DOP-166): keep the suggestions that match the text
-  // on top, then other DoPlan users whose name or username matches.
-  const query = input.trim();
-  useEffect(() => {
-    if (query.length < 2) {
-      setMatches([]);
-      return;
-    }
-    let cancelled = false;
-    const timer = setTimeout(() => {
-      searchProfiles(query, userId ?? "")
-        .then((results) => {
-          if (!cancelled) setMatches(results);
-        })
-        .catch(() => {
-          if (!cancelled) setMatches([]);
-        });
-    }, 300);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [query, userId]);
-
-  type Person = UserSearchResult & Partial<Pick<CoParentSuggestion, "reason">>;
-  const people = useMemo((): Person[] => {
-    if (!query) return suggestions;
-    const needle = query.replace(/^@/, "").toLocaleLowerCase();
-    const suggested: Person[] = suggestions.filter(
-        (person) =>
-          person.display_name.toLocaleLowerCase().includes(needle) ||
-          (person.username ?? "").toLocaleLowerCase().includes(needle),
-      );
-    const seen = new Set(suggested.map((person) => person.user_id));
-    return [...suggested, ...matches.filter((person) => !seen.has(person.user_id))];
-  }, [matches, query, suggestions]);
+  // Only people you already know, so that nobody finds strangers here.
+  const needle = input.trim().replace(/^@/, "").toLocaleLowerCase();
+  const people = suggestions.filter(
+    (person) =>
+      person.display_name.toLocaleLowerCase().includes(needle) ||
+      (person.username ?? "").toLocaleLowerCase().includes(needle),
+  );
   const code = (
     <InviteCode
       userId={userId}
