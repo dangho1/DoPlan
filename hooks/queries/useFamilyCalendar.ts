@@ -5,6 +5,7 @@ import type { CustodyOverride, DayTimeRanges, WeekPattern } from '@/lib/calendar
 import type { OccurrenceExceptionRow } from '@/lib/calendar/exceptions'
 import { fetchOccurrenceExceptions } from '@/lib/calendar/exceptionsApi'
 import { formatLocalDateKey, getDaysInMonth, getShiftedDate, parseDayTimeRanges } from '@/lib/calendar/utils'
+import { withJoinedParents } from '@/lib/calendar/joinedParents'
 import { PERSONAL_ID } from '@/lib/calendar/personal'
 import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query'
 
@@ -64,6 +65,8 @@ export type FamilyCustodySchedule = {
   user_id: string
   day_time_ranges: DayTimeRanges
   week_pattern: WeekPattern
+  /** The other parent has not agreed to it: they joined after it was filled in. */
+  filledInAlone?: true
 }
 
 export type FamilyGuardian = { id: string; name: string
@@ -251,7 +254,7 @@ export const familyCalendarQuery = (
 
       const { data: userChildrenData } = await supabase
         .from('user_children')
-        .select('user_id')
+        .select('*')
         .in('child_id', childIds)
 
       const guardianIds = Array.from(
@@ -266,7 +269,7 @@ export const familyCalendarQuery = (
         recurringActivities: recurringRes.data ?? [],
         exceptions,
         overrides: (overrideRows ?? []) as CustodyOverride[],
-        custodySchedules,
+        custodySchedules: withJoinedParents(custodySchedules, userChildrenData ?? []),
         guardians,
       }
     },

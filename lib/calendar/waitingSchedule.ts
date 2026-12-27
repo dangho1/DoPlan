@@ -1,6 +1,6 @@
 import { scheduleDrafts } from "@/lib/copyChild";
 import { isFirstSchedule } from "@/lib/scheduleTalk";
-import { getCustodySlots, OTHER_PREFIX, type CustodySlot } from "./custodyDay";
+import { getCustodySlots, type CustodySlot } from "./custodyDay";
 import { draftRows, type ScheduleRow } from "./custodyMonth";
 import type { CustodyDrafts } from "./custodyPlan";
 import type { CustodyOverride } from "./types";
@@ -11,8 +11,6 @@ export type WaitingSchedule = {
   rows: ScheduleRow[];
   /** Nothing is agreed on before it, so every day in it waits. */
   isFirst: boolean;
-  /** Whom "the other parent" stands for, in what was filled in before they joined. */
-  otherParent?: string;
 };
 
 type Proposal = {
@@ -25,7 +23,7 @@ type Proposal = {
 /** The proposal that waits for an answer, for each child that has one. */
 export function getWaitingSchedules(
   proposals: readonly Proposal[],
-  schedules: readonly ScheduleRow[],
+  schedules: readonly (ScheduleRow & { filledInAlone?: true })[],
 ): Map<string, WaitingSchedule> {
   const latest = new Map<string, Proposal>();
   for (const proposal of proposals) {
@@ -49,20 +47,16 @@ export function getWaitingSchedules(
         people,
       );
       const others = people.filter((id) => id !== proposal.requested_by);
-      const owners = saved.filter((row) => row.days_of_week.length > 0).map((row) => row.user_id);
       return [
         childId,
         {
           rows: draftRows(drafts, childId),
           isFirst:
             saved.length === 0 ||
+            saved.some((row) => row.filledInAlone) ||
             (!!proposal.requested_by &&
               others.length === 1 &&
               isFirstSchedule(agreed, proposal.requested_by, others[0])),
-          otherParent:
-            people.length === 2 && owners.length === 1
-              ? people.find((id) => id !== owners[0])
-              : undefined,
         },
       ];
     }),
@@ -88,13 +82,7 @@ export function getWaitingDay(
     return null;
   }
   const slots = getCustodySlots(childId, date, waiting.rows, overrides);
-  const { otherParent } = waiting;
-  const now = getCustodySlots(childId, date, schedules, overrides).map((slot) => ({
-    ...slot,
-    owners: slot.owners.map((owner) =>
-      otherParent && owner.startsWith(OTHER_PREFIX) ? otherParent : owner,
-    ),
-  }));
+  const now = getCustodySlots(childId, date, schedules, overrides);
   const isSame = JSON.stringify(slots) === JSON.stringify(now);
   if (isSame && (!waiting.isFirst || slots.length === 0)) return null;
   return {

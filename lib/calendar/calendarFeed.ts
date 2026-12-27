@@ -13,6 +13,7 @@ import {
   resolveOccurrence,
   type OccurrenceExceptionRow,
 } from "./exceptions";
+import { withJoinedParents, type FamilyLink } from "./joinedParents";
 import type { CustodyOverride, WeekPattern } from "./types";
 import {
   activityOccursOnDate,
@@ -64,6 +65,8 @@ export type FeedData = {
     week_pattern: string | null;
   }[];
   overrides: CustodyOverride[];
+  /** Left out until the newer calendar_links.sql has been run. */
+  guardians?: FamilyLink[];
   people: {
     user_id: string;
     first_name: string | null;
@@ -283,13 +286,13 @@ function getItems(data: FeedData, now: Date): Item[] {
       })
       .join(", ");
 
-  const schedules = data.schedules.map((schedule) => ({
+  const schedules = withJoinedParents(data.schedules.map((schedule) => ({
     ...schedule,
     day_time_ranges: parseDayTimeRanges(schedule.day_time_ranges),
     week_pattern: (schedule.week_pattern === "odd" || schedule.week_pattern === "even"
       ? schedule.week_pattern
       : "all") as WeekPattern,
-  }));
+  })), data.guardians ?? []);
   const custody: Item[] = [];
   /** Those that went on until yesterday, and grow by a day while nothing changes. */
   let open = new Map<string, Item & { endDay: Date }>();

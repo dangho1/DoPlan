@@ -4,6 +4,7 @@ import { draftRows } from "../lib/calendar/custodyMonth";
 import { rollingToDrafts, type CustodyDrafts } from "../lib/calendar/custodyPlan";
 import { everyOtherWeek } from "../lib/calendar/custodyRolling";
 import { getWaitingDay, getWaitingSchedules } from "../lib/calendar/waitingSchedule";
+import { withJoinedParents } from "../lib/calendar/joinedParents";
 import { OTHER_PREFIX } from "../lib/calendar/custodyDay";
 
 const START = "2026-12-28"; // a Monday
@@ -37,9 +38,15 @@ describe("days that wait for a schedule to be answered", () => {
   });
 
   test("every day of the first one, also those already filled in", () => {
-    const saved = draftRows(
-      rollingToDrafts(everyOtherWeek(START, "me", `${OTHER_PREFIX}Dad`), ["me"], {}, null, START),
-      "kid",
+    const saved = withJoinedParents(
+      draftRows(
+        rollingToDrafts(everyOtherWeek(START, "me", `${OTHER_PREFIX}Dad`), ["me"], {}, null, START),
+        "kid",
+      ),
+      [
+        { child_id: "kid", user_id: "me" },
+        { child_id: "kid", user_id: "dad" },
+      ],
     );
     const proposal = [
       ask(rollingToDrafts(everyOtherWeek(START, "me", "dad"), ["me", "dad"], {}, null, START)),

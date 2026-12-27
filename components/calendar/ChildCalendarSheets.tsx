@@ -127,6 +127,7 @@ import {
   getRepeatDays,
   moveEventToRange,
 } from "@/lib/calendar/eventDays";
+import { withJoinedParents } from "@/lib/calendar/joinedParents";
 import { otherParentId, withOtherParent } from "@/lib/startGuide";
 import { getCurrentHolders, getCustodySlots, NO_ONE_ID, OTHER_PREFIX } from "@/lib/calendar/custodyDay";
 import {
@@ -315,7 +316,7 @@ export function ChildCalendarSheets({
   const isDarkMode = (colorScheme ?? "light") === "dark";
   const [currentMonth, setCurrentMonth] = useState(initialDate);
   const [events, setEvents] = useState<CalendarEvent[]>([]);
-  const [custodySchedules, setCustodySchedules] = useState<CustodySchedule[]>(
+  const [filledInSchedules, setCustodySchedules] = useState<CustodySchedule[]>(
     [],
   );
   const [recurringActivities, setRecurringActivities] = useState<
@@ -341,6 +342,18 @@ export function ChildCalendarSheets({
   const [rollingPlan, setRollingPlan] = useState<RollingPlan | null>(null);
   /** Voluntary. Saved with the schedule, and approved with it. */
   const [handoverRule, setHandoverRule] = useState<HandoverRule>(DEFAULT_HANDOVER);
+  const [linkedGuardians, setLinkedGuardians] = useState<
+    { id: string; name: string; color: string }[]
+  >([]);
+  // With the name of the other parent in it, as everywhere else.
+  const custodySchedules = useMemo(
+    () =>
+      withJoinedParents(
+        filledInSchedules.map((schedule) => ({ ...schedule, child_id: resolvedChildId ?? "" })),
+        linkedGuardians.map(({ id }) => ({ child_id: resolvedChildId ?? "", user_id: id })),
+      ),
+    [filledInSchedules, linkedGuardians, resolvedChildId],
+  );
   const savedRanges = custodySchedules.map((schedule) => schedule.day_time_ranges);
   const savedHandover = savedRanges.flatMap((ranges) => ranges?.handover ?? [])[0] ?? null;
   const savedRolling = savedRanges.flatMap((ranges) => ranges?.rolling ?? [])[0] ?? null;
@@ -378,9 +391,6 @@ export function ChildCalendarSheets({
   const [copying, setCopying] = useState(false);
   /** The days of a copied series, which need not follow each other. */
   const [copiedDays, setCopiedDays] = useState<number[] | null>(null);
-  const [linkedGuardians, setLinkedGuardians] = useState<
-    { id: string; name: string; color: string }[]
-  >([]);
   const { data: authUser } = useCurrentUser();
   const formerPeople = useFormerPeople();
   const { days: lapsedDays } = useLapsedRequests(resolvedChildId ? [resolvedChildId] : []);
