@@ -3,9 +3,9 @@ import { useTheme } from "@/hooks/useTheme";
 import {
   type InviteRole,
   useCoParentSuggestions,
-  useChildGuardianInvites,
   useInviteChildGuardian,
   useInviteChildGuardianById,
+  usePendingInvites,
 } from "@/hooks/queries/useChildInvites";
 import { useChildren } from "@/hooks/queries/useChildren";
 import { useCodesReady } from "@/hooks/queries/useInviteCodes";
@@ -33,7 +33,7 @@ export function CoParentInviteForm({
 }: {
   userId: string | undefined;
   childId: string | undefined;
-  /** Invited to these as well, in one go. Without it, they can be chosen here. */
+  /** These are chosen from the start, and the only ones to choose between. */
   moreChildIds?: string[];
   onInvited?: (displayName: string) => void;
   onCodeSent?: () => void;
@@ -43,19 +43,22 @@ export function CoParentInviteForm({
   const { t } = useLanguage();
   const { colors, spacing, radius } = useTheme();
   const { data: suggestions = [] } = useCoParentSuggestions(userId);
-  const { data: pending = [] } = useChildGuardianInvites(childId);
   const [role, setRole] = useState<InviteRole>("guardian");
   const { data: allChildren = [] } = useChildren(userId);
   const codesReady = useCodesReady(userId);
   const kidOf = useKidChildIds();
   // A child has one account of their own, but parents often share several.
+  const offered = moreChildIds && [childId, ...moreChildIds];
   const choices =
-    moreChildIds || role === "child" ? [] : allChildren.filter(({ id }) => !kidOf.includes(id));
+    role === "child"
+      ? []
+      : allChildren.filter(({ id }) => !kidOf.includes(id) && (!offered || offered.includes(id)));
   // The child is not always known on the first render.
   const [picked, setChosen] = useState<string[] | null>(null);
-  const chosen = picked ?? (childId ? [childId] : []);
+  const chosen = picked ?? (offered ?? [childId]).filter((id) => id !== undefined);
   const childIds =
     choices.length > 1 ? chosen : [childId, ...(moreChildIds ?? [])].filter((id) => id !== undefined);
+  const { data: pending = [] } = usePendingInvites(childIds);
   const inviteByEmail = useInviteChildGuardian(childIds[0], childIds.slice(1), role);
   const inviteById = useInviteChildGuardianById(childIds[0], childIds.slice(1), role);
   const [searches, setSearches] = useState(false);
@@ -141,6 +144,14 @@ export function CoParentInviteForm({
         />
       )}
       {choices.length > 1 ? (
+        <AppText variant="label" tone="secondary">{t("invite.whichChildren")}</AppText>
+      ) : offered && choices.length === 1 && allChildren.length > 1 ? (
+        // The others are shared already, so it has to say who is left.
+        <AppText variant="callout" weight="600">
+          {t("invite.forChild", { name: choices[0].name.trim() })}
+        </AppText>
+      ) : null}
+      {choices.length > 1 ? (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
           <Chip
             label={t("calendar.allChildren")}
@@ -219,7 +230,13 @@ export function CoParentInviteForm({
         <AppText variant="label" tone="secondary">{t("home.suggestions")}</AppText>
       ) : null}
       {(showsSearch ? people : []).map((suggestion) => {
-        const invited = pending.some((invite) => invite.invited_user_id === suggestion.user_id);
+        const invited =
+          childIds.length > 0 &&
+          childIds.every((id) =>
+            pending.some(
+              (invite) => invite.child_id === id && invite.invited_user_id === suggestion.user_id,
+            ),
+          );
         const detail = invited ? t("childSettings.invitePending") : suggestion.reason && t(suggestion.reason);
         return (
           <Pressable

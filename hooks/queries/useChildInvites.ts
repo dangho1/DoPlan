@@ -86,6 +86,25 @@ export function useChildGuardianInvites(childId: string | undefined) {
   });
 }
 
+/** Pending invites for several children, to tell who is already asked about which. */
+export function usePendingInvites(childIds: readonly string[]) {
+  const ids = [...childIds].sort();
+  return useQuery({
+    queryKey: ["childInvites", "pending", ids],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("child_guardian_invites")
+        .select("child_id, invited_user_id")
+        .in("child_id", ids)
+        .eq("status", "pending");
+      if (error) throw error;
+      return data ?? [];
+    },
+    enabled: ids.length > 0,
+    staleTime: 30 * 1000,
+  });
+}
+
 /** Several children at once: goes on to the next one unless something is wrong. */
 async function inviteToEach<T extends { status: InviteStatus }>(
   childIds: (string | undefined)[],

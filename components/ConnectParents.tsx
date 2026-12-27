@@ -1,4 +1,4 @@
-import { useChildGuardianInvites, useChildGuardians } from "@/hooks/queries/useChildInvites";
+import { useChildGuardians, usePendingInvites } from "@/hooks/queries/useChildInvites";
 import { useChildren } from "@/hooks/queries/useChildren";
 import { useCodesReady, useMyInviteCodes } from "@/hooks/queries/useInviteCodes";
 import { useIsKid } from "@/hooks/queries/useKids";
@@ -37,7 +37,7 @@ export function ConnectParents({
   const ids = children.flatMap(({ id }) =>
     guardians?.[id]?.filter((person) => !person.isKid).length === 1 ? [id] : [],
   );
-  const { data: pending = [] } = useChildGuardianInvites(ids[0]);
+  const { data: pending = [] } = usePendingInvites(ids);
   const { data: codes } = useMyInviteCodes(userId);
   const codesReady = useCodesReady(userId);
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -65,7 +65,7 @@ export function ConnectParents({
                 {t("connect.title")}
               </AppText>
               <AppText variant="caption" tone="secondary">
-                {pending.length > 0
+                {ids.every((id) => pending.some((invite) => invite.child_id === id))
                   ? t("childSettings.invitePending")
                   : code
                     ? t("connect.codeOut", { code: showCode(code.code) })
