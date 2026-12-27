@@ -37,9 +37,10 @@ export const todosQuery = (userId: string | undefined) =>
 
 /** Every to-do for your children, with what was added without internet. */
 export function useTodos(userId: string | undefined) {
-  const query = useQuery(todosQuery(userId));
+  // Only what is read here draws the page again. Every day of the calendar
+  // reads this, so it must not hear each time a fetch starts and ends.
+  const { data: loaded, isPending, isError, isSuccess, refetch } = useQuery(todosQuery(userId));
   const waiting = useWaitingRows("todos");
-  const loaded = query.data;
 
   const todos = useMemo(
     () => [
@@ -63,7 +64,7 @@ export function useTodos(userId: string | undefined) {
     [loaded, waiting],
   );
 
-  return { ...query, todos, unavailable: loaded === null };
+  return { todos, unavailable: loaded === null, isPending, isError, isSuccess, refetch };
 }
 
 export type TodoInput = Pick<Todo, "title" | "notes" | "start_date" | "due_date">;

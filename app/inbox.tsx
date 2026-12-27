@@ -33,6 +33,7 @@ import {
 } from "@/hooks/queries/useInbox";
 import { useAnswerActivity } from "@/hooks/useAnswerActivity";
 import { useSeenTip } from "@/hooks/queries/useSeenTip";
+import { usePullToRefresh } from "@/hooks/usePullToRefresh";
 import { useTheme } from "@/hooks/useTheme";
 import {
   groupOverrideRequests,
@@ -116,7 +117,6 @@ export default function InboxScreen() {
   const formerPeople = useFormerPeople();
 
   const [chosenTab, setChosenTab] = useState<Tab | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
   const [reply, setReply] = useState<RequestReply | null>(null);
   // Kept apart from `reply`, so the sheet has its content while it closes.
   const [replyOpen, setReplyOpen] = useState(false);
@@ -147,6 +147,7 @@ export default function InboxScreen() {
       ),
     [queryClient],
   );
+  const pull = usePullToRefresh(refresh);
   useFocusEffect(
     useCallback(() => {
       void refresh();
@@ -736,13 +737,7 @@ export default function InboxScreen() {
         }}
         showsVerticalScrollIndicator={false}
         refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={() => {
-              setRefreshing(true);
-              void refresh().finally(() => setRefreshing(false));
-            }}
-          />
+          <RefreshControl {...pull} />
         }
       >
         <PageTip tip="inbox" />

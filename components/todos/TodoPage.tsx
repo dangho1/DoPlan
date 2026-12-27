@@ -24,9 +24,9 @@ export function TodoPage({ onBack }: { onBack?: () => void }) {
   const insets = useSafeAreaInsets();
   const { data: user } = useCurrentUser();
   const { data: children = [] } = useChildren(user?.id);
-  const { todos, unavailable, isPending, isError, isRefetching, refetch } = useTodos(user?.id);
+  const { todos, unavailable, isPending, isError, refetch } = useTodos(user?.id);
   const lists = useSharedLists(user?.id);
-  const pull = usePullToRefresh(isRefetching || lists.isRefetching, () =>
+  const pull = usePullToRefresh(() =>
     Promise.all([refetch(), lists.refetch()]),
   );
   const [adding, setAdding] = useState({ key: 0, visible: false });

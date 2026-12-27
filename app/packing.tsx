@@ -24,10 +24,10 @@ export default function PackingScreen() {
   const insets = useSafeAreaInsets();
   const offline = useIsOffline();
   const { data: user } = useCurrentUser();
-  const { children, handovers, isPending, isError, isRefetching, refetch } = useUpcomingHandovers(
+  const { children, handovers, isPending, isError, refetch } = useUpcomingHandovers(
     user?.id,
   );
-  const pull = usePullToRefresh(isRefetching, refetch);
+  const pull = usePullToRefresh(refetch);
   const kidOf = useKidChildIds();
   const [open, setOpen] = useState<{
     key: number;

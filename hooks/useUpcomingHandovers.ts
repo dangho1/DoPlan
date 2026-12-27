@@ -70,7 +70,6 @@ export function useUpcomingHandovers(userId: string | undefined) {
     isPending: queries.some((query) => query.isPending),
     /** Something is missing, and not only old. */
     isError: queries.some((query) => query.isError && !query.data),
-    isRefetching: queries.some((query) => query.isRefetching),
     refetch: () => Promise.all(queries.map((query) => query.refetch())),
   };
 }

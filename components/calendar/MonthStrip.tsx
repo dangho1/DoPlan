@@ -15,8 +15,10 @@ import { useLanguage } from "@/lib/i18n";
 import { Ionicons } from "@expo/vector-icons";
 import { useQueries } from "@tanstack/react-query";
 import React, {
+  createContext,
   memo,
   useCallback,
+  useContext,
   useEffect,
   useImperativeHandle,
   useRef,
@@ -50,6 +52,9 @@ const WEEKS = Array.from({ length: WEEK_COUNT }, (_, week) => week);
 const { Provider: OwnScroll } = (
   ScrollView as unknown as { Context: React.Context<unknown> }
 ).Context;
+
+/** The first moment of the month in the title. */
+const BrightMonth = createContext(0);
 
 const monthOf = (day: Date) => new Date(day.getFullYear(), day.getMonth(), 1);
 /** The month most of what is seen belongs to. */
@@ -206,10 +211,6 @@ export function MonthStrip({
       const first = formatLocalDateKey(dayInWeek(week, 0));
       const last = formatLocalDateKey(dayInWeek(week, 6));
       const has = (day: string) => day >= first && day <= last;
-      const month = new Date(bright);
-      const hasBright =
-        first <= formatLocalDateKey(new Date(month.getFullYear(), month.getMonth() + 1, 0)) &&
-        last >= formatLocalDateKey(month);
       const touched = !!pickedRange && pickedRange.from <= last && pickedRange.to >= first;
       return (
         <Week
@@ -217,7 +218,6 @@ export function MonthStrip({
           userId={userId}
           childId={childId}
           shownChildIds={shownChildIds}
-          brightMonth={hasBright ? month.getMonth() : null}
           range={touched ? pickedRange : null}
           selectedKey={!pickedRange && has(selectedKey) ? selectedKey : null}
           todayKey={has(todayKey) ? todayKey : null}
@@ -226,7 +226,7 @@ export function MonthStrip({
         />
       );
     },
-    [bright, childId, locale, pickedRange, selectedKey, shownChildIds, tapDay, todayKey, userId],
+    [childId, locale, pickedRange, selectedKey, shownChildIds, tapDay, todayKey, userId],
   );
 
   return (
@@ -236,29 +236,55 @@ export function MonthStrip({
       style={{ height: rows * ROW_HEIGHT, overflow: "hidden" }}
       {...dayDrag.panHandlers}
     >
-      <OwnScroll value={null}>
-        <FlatList
-          ref={list}
-          data={WEEKS}
-          keyExtractor={String}
-          renderItem={renderWeek}
-          getItemLayout={(_, index) => ({ length: ROW_HEIGHT, offset: ROW_HEIGHT * index, index })}
-          initialScrollIndex={firstWeek}
-          initialNumToRender={MOST_ROWS}
-          maxToRenderPerBatch={MOST_ROWS}
-          updateCellsBatchingPeriod={16}
-          windowSize={9}
-          scrollEnabled={!dragging}
-          nestedScrollEnabled
-          // Rolls out as usual, but never stops in the middle of a week.
-          snapToInterval={ROW_HEIGHT}
-          onScroll={onScroll}
-          scrollEventThrottle={16}
-          showsVerticalScrollIndicator={false}
-          // A tap on the clock would otherwise go to the year 2000.
-          scrollsToTop={false}
-        />
-      </OwnScroll>
+      <BrightMonth value={bright}>
+        <OwnScroll value={null}>
+          <FlatList
+            ref={list}
+            data={WEEKS}
+            keyExtractor={String}
+            renderItem={renderWeek}
+            getItemLayout={(_, index) => ({ length: ROW_HEIGHT, offset: ROW_HEIGHT * index, index })}
+            initialScrollIndex={firstWeek}
+            initialNumToRender={MOST_ROWS}
+            // A few at a time, so a tap gets through while the rest is drawn.
+            maxToRenderPerBatch={3}
+            updateCellsBatchingPeriod={16}
+            windowSize={5}
+            scrollEnabled={!dragging}
+            nestedScrollEnabled
+            // Rolls out as usual, but never stops in the middle of a week.
+            snapToInterval={ROW_HEIGHT}
+            onScroll={onScroll}
+            scrollEventThrottle={16}
+            showsVerticalScrollIndicator={false}
+            // A tap on the clock would otherwise go to the year 2000.
+            scrollsToTop={false}
+          />
+        </OwnScroll>
+      </BrightMonth>
+    </View>
+  );
+}
+
+/**
+ * The month in the title stands out from the days around it. Only this is drawn
+ * again when another month rolls in, and not everything that is in the days.
+ */
+function DayBox({
+  month,
+  marked,
+  children,
+}: {
+  month: number;
+  marked: boolean;
+  children: React.ReactNode;
+}) {
+  const bright = useContext(BrightMonth);
+  return (
+    <View
+      style={{ flex: 1, height: ROW_HEIGHT, padding: 2, opacity: month === bright || marked ? 1 : 0.3 }}
+    >
+      {children}
     </View>
   );
 }
@@ -268,8 +294,6 @@ interface WeekProps {
   userId: string | undefined;
   childId?: string;
   shownChildIds: readonly string[];
-  /** The month in the title, when any of it is in this week. */
-  brightMonth: number | null;
   /** The picked days, when any of them is in this week. */
   range: OverrideRange | null;
   selectedKey: string | null;
@@ -283,7 +307,6 @@ const Week = memo(function Week({
   userId,
   childId,
   shownChildIds,
-  brightMonth,
   range,
   selectedKey,
   todayKey,
@@ -338,16 +361,7 @@ const Week = memo(function Week({
     ];
 
     return (
-      <View
-        key={weekday}
-        style={{
-          flex: 1,
-          height: ROW_HEIGHT,
-          padding: 2,
-          // The month in the title stands out from the days around it.
-          opacity: day.getMonth() === brightMonth || isSelected || inRange ? 1 : 0.3,
-        }}
-      >
+      <DayBox key={weekday} month={monthOf(day).getTime()} marked={isSelected || inRange}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={[
@@ -461,7 +475,7 @@ const Week = memo(function Week({
             ))}
           </View>
         </Pressable>
-      </View>
+      </DayBox>
     );
   };
 

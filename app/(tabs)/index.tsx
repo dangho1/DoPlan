@@ -45,7 +45,7 @@ export default function HomeScreen() {
   const userId = currentUser?.id;
   const { data: profile } = useUserProfile(userId);
 
-  const { data: children = [], refetch, isRefetching } = useChildren(userId);
+  const { data: children = [], refetch } = useChildren(userId);
 
   const { data: seenTip } = useSeenTip("home", userId);
 
@@ -61,7 +61,7 @@ export default function HomeScreen() {
   );
 
   const queryClient = useQueryClient();
-  const pull = usePullToRefresh(isRefetching, () => {
+  const pull = usePullToRefresh(() => {
     void queryClient.invalidateQueries({ queryKey: ["familyCalendar"] });
     void queryClient.invalidateQueries({ queryKey: ["childInvites"] });
     void queryClient.invalidateQueries({ queryKey: ["todos"] });

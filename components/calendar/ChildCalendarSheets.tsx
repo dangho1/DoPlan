@@ -952,7 +952,6 @@ export function ChildCalendarSheets({
         },
       );
 
-      console.log("Parent list created:", parentList);
       setLinkedGuardians(withDistinctColors(parentList, user?.id, colors.primary));
     } catch (error) {
       console.error("Error fetching parents:", error);

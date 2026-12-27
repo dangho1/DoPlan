@@ -59,13 +59,13 @@ export default function FamilyExpensesScreen() {
   const { data: currentUser } = useCurrentUser();
   const userId = currentUser?.id;
   const { data: children = NO_CHILDREN } = useChildren(userId);
-  const { family, failed, refetching, refetch } = useFamilyExpenses(children, userId, {
+  const { family, failed, refetch } = useFamilyExpenses(children, userId, {
     addDue: isPro,
   });
   // Also what is asked for in a chat without being about a child.
   const { data: myPayments = NO_PAYMENTS, refetch: refetchMine } = useMyPayments(userId);
   useFreshExpenses();
-  const pull = usePullToRefresh(refetching, () => Promise.all([refetch(), refetchMine()]));
+  const pull = usePullToRefresh(() => Promise.all([refetch(), refetchMine()]));
   const [period, setPeriod] = useState<Period>("month");
 
   const [view, setView] = useState<"toPay" | "paid" | "all">("toPay");

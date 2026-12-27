@@ -19,7 +19,6 @@ function combine<T>(results: UseQueryResult<T>[]) {
   return {
     data: loaded.length === results.length ? loaded : undefined,
     failed: results.some(({ data, isError }) => isError && data === undefined),
-    refetching: results.some(({ isRefetching }) => isRefetching),
     refetch: () => Promise.all(results.map(({ refetch }) => refetch())),
   };
 }
@@ -113,7 +112,6 @@ export function useFamilyExpenses(
   return {
     family,
     failed: expenses.failed || parents.failed || payments.failed,
-    refetching: expenses.refetching || payments.refetching,
     refetch: () => Promise.all([expenses.refetch(), parents.refetch(), payments.refetch()]),
   };
 }

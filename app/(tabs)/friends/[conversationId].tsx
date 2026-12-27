@@ -1,6 +1,7 @@
 import { PageTip } from "@/components/PageTip";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useKeyboardState } from "react-native-keyboard-controller";
+import { useDraft, useHasDraft } from "@/hooks/useDraft";
 import { useTheme } from "@/hooks/useTheme";
 import {
   useAddConversationParticipants,
@@ -374,7 +375,8 @@ export default function ChatConversationScreen() {
   // What has taken the place of the keyboard.
   const [panel, setPanel] = useState<"more" | "emoji" | "photos" | null>(null);
 
-  const [draft, setDraft] = useState("");
+  const draft = useDraft();
+  const hasDraft = useHasDraft(draft);
   const [uploadingAttachment, setUploadingAttachment] = useState(false);
   // Photos/files chosen but not yet sent (DOP-156): they wait in the composer
   // like Messenger, so picking an image never sends it by itself.
@@ -1012,10 +1014,10 @@ export default function ChatConversationScreen() {
   };
 
   const addEmoji = (emoji: string) => {
-    const { text, cursor } = insertAt(draft, emoji, selectionRef.current);
+    const { text, cursor } = insertAt(draft.get(), emoji, selectionRef.current);
     if (text.length > 1000) return;
     selectionRef.current = { start: cursor, end: cursor };
-    setDraft(text);
+    draft.set(text);
     notifyTyping();
   };
 
@@ -1026,7 +1028,7 @@ export default function ChatConversationScreen() {
 
   const attachmentChoices: AttachmentChoice[] = [
     // In the row beside the text, until the text needs the room.
-    ...(draft.trim() || pendingMedia.length > 0
+    ...(hasDraft || pendingMedia.length > 0
       ? [
           { label: t("chat.camera"), icon: "camera" as const, color: "#7A5FC7", onPress: choose(takePhoto) },
           { label: t("common.photo"), icon: "image" as const, color: "#3F7FD9", onPress: () => void openPhotos() },
@@ -1115,7 +1117,7 @@ export default function ChatConversationScreen() {
 
     const replyTarget = replyingTo;
     stickToBottomRef.current = true;
-    setDraft("");
+    draft.set("");
     setReplyingTo(null);
     setPendingMedia([]);
     if (media.length > 0) setPanel(null);
@@ -1125,7 +1127,7 @@ export default function ChatConversationScreen() {
         { content, replyToId: replyTarget?.id ?? null },
         {
           onError: () => {
-            setDraft(content);
+            draft.set(content);
             if (replyTarget) setReplyingTo(replyTarget);
           },
         },
@@ -1149,7 +1151,7 @@ export default function ChatConversationScreen() {
           (await uploadAndSendAttachment(uri, item.name, item.type, index === 0 ? content : ""));
         if (!sent) {
           // The text went with the first one.
-          if (index === 0) setDraft(content);
+          if (index === 0) draft.set(content);
           setPendingMedia(media.slice(index));
           return;
         }
@@ -1899,9 +1901,9 @@ export default function ChatConversationScreen() {
           ) : (
             <ComposerBar
               inputRef={composerRef}
-              value={draft}
+              draft={draft}
               onChangeText={(value) => {
-                setDraft(value);
+                draft.set(value);
                 if (value.trim()) notifyTyping();
               }}
               onSelectionChange={(selection) => {
@@ -1917,7 +1919,7 @@ export default function ChatConversationScreen() {
               onPhoto={() => void openPhotos()}
               onVoice={choose(startVoiceMessage)}
               onThumb={() => sendContent(THUMB)}
-              onSend={() => sendContent(draft.trim())}
+              onSend={() => sendContent(draft.get().trim())}
               mediaCount={pendingMedia.length}
               media={
                 <PendingMediaStrip
@@ -1955,7 +1957,7 @@ export default function ChatConversationScreen() {
                   ? () => void openEditor(pendingMedia.findIndex(isPhoto))
                   : undefined
               }
-              onSend={() => sendContent(draft.trim())}
+              onSend={() => sendContent(draft.get().trim())}
             />
           ) : (
             <AttachmentPanel choices={attachmentChoices} />
@@ -1979,9 +1981,9 @@ export default function ChatConversationScreen() {
           )}
           index={editingPhoto}
           count={pendingMedia.length}
-          caption={draft}
+          draft={draft}
           onCaption={(text) => {
-            setDraft(text);
+            draft.set(text);
             notifyTyping();
           }}
           onCancel={() => setEditingPhoto(null)}
@@ -2006,7 +2008,7 @@ export default function ChatConversationScreen() {
               return;
             }
             setEditingPhoto(null);
-            if (next === "send") sendContent(draft.trim(), edited);
+            if (next === "send") sendContent(draft.get().trim(), edited);
           }}
         />
       ) : null}
