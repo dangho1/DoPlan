@@ -1,7 +1,8 @@
 import { AppText } from "@/components/ui";
+import { useWhenText } from "@/components/todos/useWhenText";
 import { useTheme } from "@/hooks/useTheme";
 import { useLanguage } from "@/lib/i18n";
-import { countDone, itemsForCard, type SharedList } from "@/lib/sharedLists";
+import { countDone, isListDone, itemsForCard, listAsTodo, type SharedList } from "@/lib/sharedLists";
 import React from "react";
 import { Pressable, View } from "react-native";
 import { ListItems } from "./ListItems";
@@ -23,6 +24,7 @@ export function SharedListCard({
 }) {
   const { t } = useLanguage();
   const { spacing } = useTheme();
+  const whenText = useWhenText();
   const shown = itemsForCard(list.items, ROOM);
   const hidden = list.items.length - shown.length;
 
@@ -30,12 +32,17 @@ export function SharedListCard({
     <View style={{ width: 250 }}>
       <AppText variant="subhead">{list.title}</AppText>
       <AppText variant="caption" tone="secondary">
-        {list.items.length > 0
-          ? t("list.count", {
-              done: String(countDone(list.items)),
-              count: String(list.items.length),
-            })
-          : t("list.empty")}
+        {[
+          isListDone(list) ? t("todo.done") : whenText(listAsTodo(list)),
+          list.items.length > 0
+            ? t("list.count", {
+                done: String(countDone(list.items)),
+                count: String(list.items.length),
+              })
+            : null,
+        ]
+          .filter(Boolean)
+          .join(" · ")}
       </AppText>
       <ListItems
         list={list}

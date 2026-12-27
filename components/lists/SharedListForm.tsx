@@ -1,4 +1,5 @@
 import { AppText, Button, Chip, Field, Sheet, showToast } from "@/components/ui";
+import { useTodoFields } from "@/components/todos/useTodoFields";
 import { useChildGuardians } from "@/hooks/queries/useChildInvites";
 import { useChildren } from "@/hooks/queries/useChildren";
 import { isNotInstalled } from "@/hooks/queries/useExpenses";
@@ -40,14 +41,14 @@ export function SharedListForm({
   const { data: friends = [] } = useFriends(user?.id);
   const { data: lists } = useSharedLists(user?.id);
   const { create, send, change, remove } = useSharedListActions();
-  const [title, setTitle] = useState(list?.title ?? "");
+  // The same questions as for any other to-do.
+  const { values, renderFields } = useTodoFields({ initial: list });
   const [text, setText] = useState("");
   const [picked, setPicked] = useState<string[]>(
     list?.member_ids.filter((id) => id !== user?.id) ?? [],
   );
   /** One to send as it is; null for a new one. */
   const [existingId, setExistingId] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
   // Trying again must not make another one.
   const id = useRef(newId());
   const made = useRef(false);
@@ -78,21 +79,21 @@ export function SharedListForm({
       : Alert.alert(t("list.notSaved"), t("common.tryAgain"));
 
   const save = async () => {
-    const name = existing?.title ?? title.trim();
-    if (!name) return setError(t("list.nameMissing"));
-    if (!conversationId && picked.length === 0 && !list) return setError(t("list.peopleMissing"));
+    const name = existing?.title ?? values.title;
+    if (!name) return Alert.alert(t("todo.titleMissing"));
+    if (!conversationId && picked.length === 0 && !list) return Alert.alert(t("list.peopleMissing"));
     if (isOffline()) {
       Alert.alert(t("offline.needsInternet"), t("care.needsInternet"));
       return;
     }
     try {
       if (list) {
-        await change.mutateAsync({ id: list.id, title: name, people: picked });
+        await change.mutateAsync({ id: list.id, ...values, people: picked });
       } else {
         if (!existing && !made.current) {
           await create.mutateAsync({
             id: id.current,
-            title: name,
+            ...values,
             items: itemsFromText(text).slice(0, 100),
             people: conversationId ? [] : picked,
           });
@@ -130,7 +131,7 @@ export function SharedListForm({
       title={t(list ? "list.edit" : conversationId ? "list.shared" : "list.new")}
       footer={
         <Button
-          label={t(list ? "common.save" : conversationId ? "list.send" : "list.create")}
+          label={t(list ? "common.save" : conversationId ? "list.send" : "todo.add")}
           loading={busy}
           onPress={() => void save()}
         />
@@ -146,49 +147,18 @@ export function SharedListForm({
               selected={other.id === existingId}
               onPress={() => {
                 setExistingId(other.id);
-                setError(null);
               }}
             />
           ))}
         </View>
       ) : null}
 
-      {existing ? (
-        <AppText variant="callout" tone="secondary" numberOfLines={6}>
-          {existing.items.map((item) => item.title).join(", ") || t("list.empty")}
-        </AppText>
-      ) : (
-        <Field
-          label={t("list.name")}
-          value={title}
-          onChangeText={(value) => {
-            setTitle(value);
-            setError(null);
-          }}
-          placeholder={t("list.namePlaceholder")}
-          autoCapitalize="sentences"
-          maxLength={80}
-        />
-      )}
-
-      {existing || list ? null : (
-        <Field
-          label={t("list.items")}
-          value={text}
-          onChangeText={setText}
-          placeholder={t("list.itemsPlaceholder")}
-          autoCapitalize="sentences"
-          multiline
-          maxLength={4000}
-        />
-      )}
-
       {conversationId ? (
-        <AppText variant="caption" tone="secondary" style={{ marginTop: spacing.xs }}>
+        <AppText variant="caption" tone="secondary" style={{ marginBottom: spacing.sm }}>
           {t("list.chatHint")}
         </AppText>
       ) : (
-        <>
+        <View style={{ marginBottom: spacing.sm }}>
           <AppText variant="label" tone="secondary" style={{ marginBottom: 4 }}>
             {t("list.people")}
           </AppText>
@@ -200,7 +170,6 @@ export function SharedListForm({
                   selected={all}
                   onPress={() => {
                     setPicked(all ? [] : people.map((person) => person.id));
-                    setError(null);
                   }}
                 />
               ) : null}
@@ -215,7 +184,6 @@ export function SharedListForm({
                         ? ids.filter((other) => other !== person.id)
                         : [...ids, person.id],
                     );
-                    setError(null);
                   }}
                 />
               ))}
@@ -225,13 +193,27 @@ export function SharedListForm({
               {t("list.nobody")}
             </AppText>
           )}
-        </>
+        </View>
       )}
-      {error ? (
-        <AppText variant="footnote" tone="danger" style={{ marginTop: spacing.sm }}>
-          {error}
+      {existing ? (
+        <AppText variant="callout" tone="secondary" numberOfLines={6}>
+          {[existing.title, ...existing.items.map((item) => item.title)].join(", ")}
         </AppText>
-      ) : null}
+      ) : (
+        renderFields({
+          afterTitle: list ? null : (
+            <Field
+              label={t("list.items")}
+              value={text}
+              onChangeText={setText}
+              placeholder={t("list.itemsPlaceholder")}
+              autoCapitalize="sentences"
+              multiline
+              maxLength={4000}
+            />
+          ),
+        })
+      )}
       {list ? (
         <Button
           label={t("list.delete")}

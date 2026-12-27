@@ -1,28 +1,17 @@
-import { AppText, Button, Chip, DateField, Field, showToast } from "@/components/ui";
+import { AppText, Button, Chip, showToast } from "@/components/ui";
 import { isTodosMissing, useTodoActions, useTodos } from "@/hooks/queries/useTodos";
 import { useChildGuardians } from "@/hooks/queries/useChildInvites";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useTheme } from "@/hooks/useTheme";
 import { PERSONAL_ID } from "@/lib/calendar/personal";
-import { formatLocalDateKey, parseLocalDateInput } from "@/lib/calendar/utils";
-import { getLocale, useLanguage } from "@/lib/i18n";
+import { useLanguage } from "@/lib/i18n";
 import { newId } from "@/lib/outbox";
-import {
-  addDays,
-  daysBetween,
-  planTodoMove,
-  planTodoReminders,
-  REMINDER_HOUR,
-  suggestStart,
-  visibleToOf,
-  type Todo,
-} from "@/lib/todos";
+import { planTodoMove, visibleToOf, type Todo } from "@/lib/todos";
 import React, { useRef, useState } from "react";
 import { Alert, View } from "react-native";
+import { useTodoFields } from "./useTodoFields";
 
 type ChildOption = { id: string; name: string };
-
-const DEFAULT_DAYS_AHEAD = 7;
 
 /** The to-do form, for a sheet of its own or as a part of the calendar's. */
 export function useTodoForm({
@@ -54,26 +43,17 @@ export function useTodoForm({
   const { unavailable } = useTodos(user?.id);
   const { add, change, move, remove } = useTodoActions(user?.id);
 
-  const today = formatLocalDateKey(new Date());
-  const [title, setTitle] = useState(todo?.title ?? "");
-  const [notes, setNotes] = useState(todo?.notes ?? "");
+  const { values, renderFields } = useTodoFields({
+    initial: todo,
+    initialDue,
+    initialStart,
+    status: todo?.status,
+  });
   const currentIds = together.map(({ child_id }) => child_id ?? PERSONAL_ID);
   const [pickedIds, setPickedIds] = useState<string[]>(
     todo ? currentIds : [...initialChildIds],
   );
   const newIds = useRef<Record<string, string>>({});
-  const usesPickedDays = !!initialStart && !!initialDue && initialDue >= today;
-  const [due, setDue] = useState(
-    todo?.due_date ??
-      (initialDue && (usesPickedDays || initialDue > today)
-        ? initialDue
-        : addDays(today, DEFAULT_DAYS_AHEAD)),
-  );
-  // Until a start day is picked by hand it follows the due day.
-  const [ownStart, setOwnStart] = useState(
-    todo?.start_date ??
-      (usesPickedDays ? (initialStart < today ? today : initialStart) : undefined),
-  );
 
   const options = [
     ...childOptions,
@@ -113,13 +93,6 @@ export function useTodoForm({
     user && guardians?.[childId]
       ? visibleToOf(guardians[childId].map(({ userId }) => userId), hidden, user.id)
       : null;
-  const planned = ownStart ?? suggestStart(due, today);
-  const start = planned > due ? due : planned;
-  // A start after the due day takes the due day along, just as far ahead.
-  const pickStart = (day: string) => {
-    setOwnStart(day);
-    if (day > due) setDue(addDays(day, daysBetween(start, due)));
-  };
   const busy = add.isPending || change.isPending || move.isPending || remove.isPending;
 
   const failed = (error: unknown) =>
@@ -128,7 +101,7 @@ export function useTodoForm({
       : Alert.alert(t("common.error"), t("common.tryAgain"));
 
   const save = () => {
-    if (!title.trim()) {
+    if (!values.title) {
       Alert.alert(t("todo.titleMissing"));
       return;
     }
@@ -140,12 +113,6 @@ export function useTodoForm({
       Alert.alert(t("todo.unavailable"), t("todo.unavailableBody"));
       return;
     }
-    const input = {
-      title: title.trim(),
-      notes: notes.trim() || null,
-      start_date: start,
-      due_date: due,
-    };
     if (todo) {
       const plan = planTodoMove(currentIds, childIds);
       const rowsOf = (ids: string[]) =>
@@ -154,14 +121,14 @@ export function useTodoForm({
         id,
         patch:
           pickedHidden && mayChooseWho && child_id
-            ? { ...input, visible_to: visibleToFor(child_id) }
-            : input,
+            ? { ...values, visible_to: visibleToFor(child_id) }
+            : values,
       }));
       if (plan.add.length + plan.remove.length > 0) {
         move.mutate(
           {
             todo,
-            patch: input,
+            patch: values,
             keep: kept,
             remove: rowsOf(plan.remove).map(({ id }) => id),
             add: plan.add.map((childId) => ({
@@ -179,7 +146,7 @@ export function useTodoForm({
     }
     add.mutate(
       {
-        todo: input,
+        todo: values,
         childIds,
         visibleTo: Object.fromEntries(childIds.map((id) => [id, visibleToFor(id)])),
       },
@@ -202,19 +169,6 @@ export function useTodoForm({
         onPress: () => remove.mutate(together.map(({ id }) => id), { onSuccess: onDone, onError: failed }),
       },
     ]);
-
-  const reminderDays = planTodoReminders(
-    { start_date: start, due_date: due, status: todo?.status ?? "open" },
-    () => "unknown",
-    new Date(),
-  ).map(({ day, at }) => {
-    const date = parseLocalDateInput(day)?.toLocaleDateString(getLocale(), {
-      weekday: "short",
-      day: "numeric",
-      month: "short",
-    });
-    return at.getHours() === REMINDER_HOUR ? date : `${date} ${at.getHours()}:00`;
-  });
 
   return {
     footer: <Button label={t(todo ? "common.save" : "todo.add")} loading={busy} onPress={save} />,
@@ -298,40 +252,11 @@ export function useTodoForm({
           </View>
         ) : null}
 
-        <Field
-          label={t("todo.what")}
-          value={title}
-          onChangeText={setTitle}
-          placeholder={t("todo.whatPlaceholder")}
-          autoCapitalize="sentences"
-          maxLength={120}
-        />
-
-        <DateField label={t("todo.start")} value={start} onChange={pickStart} />
-
-        <DateField
-          label={t("todo.due")}
-          value={due}
-          onChange={setDue}
-          minimumDate={todo ? undefined : new Date()}
-        />
-
-        <AppText variant="footnote" tone="secondary" style={{ marginBottom: spacing.sm }}>
-          {reminderDays.length > 0
-            ? `${t("todo.reminders", { days: reminderDays.join(" · ") })}${onlyMine ? "" : `\n${t(someHidden ? "todo.whoIsRemindedSome" : "todo.whoIsReminded")}`}`
-            : t("todo.noReminders")}
-        </AppText>
-
-        <Field
-          label={t("todo.notes")}
-          value={notes}
-          onChangeText={setNotes}
-          placeholder={t("todo.notesPlaceholder")}
-          multiline
-          maxLength={2000}
-          style={{ minHeight: 72, textAlignVertical: "top" }}
-          containerStyle={{ marginBottom: 0 }}
-        />
+        {renderFields({
+          whoIsReminded: onlyMine
+            ? undefined
+            : t(someHidden ? "todo.whoIsRemindedSome" : "todo.whoIsReminded"),
+        })}
 
         {todo ? (
           <Button

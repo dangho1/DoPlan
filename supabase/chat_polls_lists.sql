@@ -3,13 +3,14 @@
 -- * A poll is a message (messages.poll_id) with a question and what to choose
 --   between. Everyone in the chat votes, changes their vote and sees who voted
 --   for what, until whoever asked ends it.
--- * A shared list has a name and things to tick off, without days. It is not
---   about a child: whoever makes it picks people among their friends and those
---   they share a child with. Sending it in a chat (messages.list_id) lets
+-- * A shared list is a to-do like those in todos.sql, with the same days and
+--   notes, and if you like several things to tick off. It is not about a child:
+--   whoever makes it picks people among their friends and those they share a
+--   child with. Sending it in a chat (messages.list_id) lets
 --   everyone in that chat see it and tick things off as well, for as long as they
 --   are in the chat and the message is there.
 --
--- To-dos with a day, for a child or for yourself, are still in todos.sql.
+-- To-dos for a child or for yourself are still in todos.sql.
 --
 -- Run after chat_block_report.sql, chat_pins_deleted.sql, push_language.sql,
 -- change_settings.sql and care_requests.sql. Idempotent.
@@ -194,9 +195,16 @@ grant execute on function public.close_poll(uuid) to authenticated;
 
 create table if not exists public.shared_lists (
     id uuid primary key default gen_random_uuid(),
-    title text not null check (char_length(btrim(title)) between 1 and 80),
+    title text not null check (char_length(btrim(title)) between 1 and 120),
+    notes text check (char_length(notes) <= 2000),
+    start_date date not null,
+    due_date date not null,
+    -- Only for one with nothing to tick off in it.
+    done boolean not null default false,
+    done_by uuid references auth.users(id) on delete set null,
     created_by uuid references auth.users(id) on delete set null,
-    created_at timestamptz not null default now()
+    created_at timestamptz not null default now(),
+    check (start_date <= due_date)
 );
 
 -- Those who were picked, and whoever made it.
@@ -417,13 +425,16 @@ begin
     end;
 end;
 $$;
-revoke all on function public.set_shared_list_people(uuid, uuid[]) from public, anon;
-grant execute on function public.set_shared_list_people(uuid, uuid[]) to authenticated;
+-- Only used by the two below.
+revoke all on function public.set_shared_list_people(uuid, uuid[]) from public, anon, authenticated;
 
 -- With an id from the phone, so that trying again cannot make two of it.
 create or replace function public.create_shared_list(
     p_id uuid,
     p_title text,
+    p_notes text,
+    p_start date,
+    p_due date,
     p_items text[],
     p_people uuid[]
 )
@@ -437,7 +448,8 @@ declare
 begin
     if me is null then raise exception 'Not authenticated'; end if;
     if cardinality(p_items) > 100 then raise exception 'Too many on the list'; end if;
-    insert into public.shared_lists (id, title, created_by) values (p_id, btrim(p_title), me)
+    insert into public.shared_lists (id, title, notes, start_date, due_date, created_by)
+    values (p_id, btrim(p_title), nullif(btrim(p_notes), ''), p_start, p_due, me)
     on conflict (id) do nothing;
     if not found then
         if public.owns_shared_list(p_id) then return p_id; end if;
@@ -452,10 +464,17 @@ begin
     return p_id;
 end;
 $$;
-revoke all on function public.create_shared_list(uuid, text, text[], uuid[]) from public, anon;
-grant execute on function public.create_shared_list(uuid, text, text[], uuid[]) to authenticated;
+revoke all on function public.create_shared_list(uuid, text, text, date, date, text[], uuid[]) from public, anon;
+grant execute on function public.create_shared_list(uuid, text, text, date, date, text[], uuid[]) to authenticated;
 
-create or replace function public.rename_shared_list(p_list uuid, p_title text)
+create or replace function public.change_shared_list(
+    p_list uuid,
+    p_title text,
+    p_notes text,
+    p_start date,
+    p_due date,
+    p_people uuid[]
+)
 returns void
 language plpgsql
 security definer
@@ -465,11 +484,34 @@ begin
     if not public.owns_shared_list(p_list) then
         raise exception 'List not found or access denied';
     end if;
-    update public.shared_lists set title = btrim(p_title) where id = p_list;
+    update public.shared_lists
+       set title = btrim(p_title), notes = nullif(btrim(p_notes), ''),
+           start_date = p_start, due_date = p_due
+     where id = p_list;
+    perform public.set_shared_list_people(p_list, p_people);
 end;
 $$;
-revoke all on function public.rename_shared_list(uuid, text) from public, anon;
-grant execute on function public.rename_shared_list(uuid, text) to authenticated;
+revoke all on function public.change_shared_list(uuid, text, text, date, date, uuid[]) from public, anon;
+grant execute on function public.change_shared_list(uuid, text, text, date, date, uuid[]) to authenticated;
+
+-- Everyone who sees it can tick it off.
+create or replace function public.set_shared_list_done(p_list uuid, p_done boolean)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+    if not public.can_see_shared_list(p_list) then
+        raise exception 'List not found or access denied';
+    end if;
+    update public.shared_lists
+       set done = p_done, done_by = case when p_done then auth.uid() end
+     where id = p_list and done is distinct from p_done;
+end;
+$$;
+revoke all on function public.set_shared_list_done(uuid, boolean) from public, anon;
+grant execute on function public.set_shared_list_done(uuid, boolean) to authenticated;
 
 create or replace function public.leave_shared_list(p_list uuid)
 returns void
@@ -513,9 +555,15 @@ create or replace function public.get_shared_lists()
 returns table (
     id uuid,
     title text,
+    notes text,
+    start_date date,
+    due_date date,
+    done boolean,
+    done_by uuid,
     created_at timestamptz,
     is_owner boolean,
     is_member boolean,
+    in_chat boolean,
     member_ids uuid[],
     people jsonb,
     items jsonb
@@ -534,9 +582,12 @@ as $$
          where auth.uid() = any (chat.participant_ids)
            and message.list_id is not null and message.deleted_at is null
     )
-    select list.id, list.title, list.created_at,
+    select list.id, list.title, list.notes, list.start_date, list.due_date,
+           list.done, list.done_by, list.created_at,
            public.owns_shared_list(list.id),
            auth.uid() = any (picked.ids),
+           exists (select 1 from public.messages message
+                    where message.list_id = list.id and message.deleted_at is null),
            picked.ids,
            (select coalesce(jsonb_agg(jsonb_build_object('user_id', person.id, 'name', profile.display_name)
                                       order by profile.display_name), '[]')

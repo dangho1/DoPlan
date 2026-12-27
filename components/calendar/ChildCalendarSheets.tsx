@@ -3483,11 +3483,7 @@ export function ChildCalendarSheets({
             onPress={openCustodyOverrideModal}
             accessibilityRole="button"
             accessibilityLabel={
-              override
-                ? translate("custody.editDayHint")
-                : approvalNeeded
-                  ? translate("custody.requestDayHint")
-                  : translate("custody.overrideDayHint")
+              translate("custody.changeResponsibility")
             }
           >
             <Text
@@ -3496,7 +3492,7 @@ export function ChildCalendarSheets({
                 { color: theme.tint },
               ]}
             >
-              {override ? translate("custody.editDay") : approvalNeeded ? translate("custody.requestChange") : translate("custody.overrideDay")}
+              {translate("custody.changeResponsibility")}
             </Text>
           </TouchableOpacity>
         </View>
@@ -3967,16 +3963,14 @@ export function ChildCalendarSheets({
     return {
       onClose: () => setOverrideModalVisible(false),
       title:
-        overrideFromAdd
-          ? translate("custody.changeResponsibility")
-          : (asksFirst ? translate("custody.requestTitle") : translate("custody.changeTitle")) +
-            (severalChildren
-              ? ` · ${chosenChildren.map((option) => option.name.trim()).join(", ")}`
-              : target
-                ? ` · ${resolvedChildName}`
-                : ""),
-      // The days are in the form.
-      subtitle: overrideFromAdd ? undefined : translate("custody.temporaryHint"),
+        translate("custody.changeResponsibility") +
+        (overrideFromAdd
+          ? ""
+          : severalChildren
+            ? ` · ${chosenChildren.map((option) => option.name.trim()).join(", ")}`
+            : target
+              ? ` · ${resolvedChildName}`
+              : ""),
       footer: (
           <View style={{ flexDirection: "row", gap: spacing.md }}>
             {existingOverride ? (
@@ -4066,7 +4060,7 @@ export function ChildCalendarSheets({
         ) : null}
         {ready && guardians.length === 0 ? renderSomeoneElse() : null}
         <AppText variant="footnote" tone="secondary" style={{ marginTop: spacing.sm }}>
-          {approval}
+          {[translate("custody.temporaryHint"), approval].filter(Boolean).join("\n")}
         </AppText>
 
         {renderMoreToggle(overrideMore, () => setOverrideMore((previous) => !previous))}

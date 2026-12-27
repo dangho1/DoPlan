@@ -30,7 +30,8 @@ import { useSubscription } from "../../lib/subscription";
 import { WelcomeGuide } from "../../components/WelcomeGuide";
 import { BlockedUsersSheet } from "../../components/chat/BlockedUsersSheet";
 
-const DELETE_CONFIRMATION = "DELETE";
+/** Taken in both languages, in small or capital letters. */
+const DELETE_WORDS = ["DELETE", "RADERA"];
 
 export default function SettingsScreen() {
   const { colors, spacing } = useTheme();
@@ -83,8 +84,8 @@ export default function SettingsScreen() {
   };
 
   const handleDeleteAccount = async () => {
-    if (confirmation.trim().toUpperCase() !== DELETE_CONFIRMATION) {
-      setError(t("settings.typeToConfirm", { word: DELETE_CONFIRMATION }));
+    if (!DELETE_WORDS.includes(confirmation.trim().toUpperCase())) {
+      setError(t("settings.typeToConfirm", { word: t("settings.deleteWord") }));
       return;
     }
 
@@ -94,6 +95,7 @@ export default function SettingsScreen() {
     setLoading(false);
 
     if (deleteError) {
+      console.warn("[account] could not delete it:", deleteError);
       setError(t("settings.deleteError"));
       return;
     }
@@ -378,7 +380,7 @@ export default function SettingsScreen() {
               label={t("settings.deleteForever")}
               variant="danger"
               loading={loading}
-              disabled={confirmation.trim().toUpperCase() !== DELETE_CONFIRMATION}
+              disabled={!DELETE_WORDS.includes(confirmation.trim().toUpperCase())}
               onPress={handleDeleteAccount}
             />
             <Button label={t("settings.keepAccount")} variant="ghost" onPress={() => setDeleteOpen(false)} />
@@ -386,7 +388,7 @@ export default function SettingsScreen() {
         }
       >
         <Field
-          label={t("settings.typeToConfirm", { word: DELETE_CONFIRMATION })}
+          label={t("settings.typeToConfirm", { word: t("settings.deleteWord") })}
           value={confirmation}
           onChangeText={(value) => {
             setConfirmation(value);
@@ -395,7 +397,7 @@ export default function SettingsScreen() {
           error={error}
           autoCapitalize="characters"
           autoCorrect={false}
-          placeholder={DELETE_CONFIRMATION}
+          placeholder={t("settings.deleteWord")}
         />
       </Sheet>
 

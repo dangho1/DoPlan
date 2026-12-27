@@ -4,11 +4,13 @@ import {
   useFamilyCalendar,
   type FamilyCalendarData,
 } from "@/hooks/queries/useFamilyCalendar";
+import { useSharedLists } from "@/hooks/queries/useSharedLists";
 import { useTodos } from "@/hooks/queries/useTodos";
 import { getCustodySlots, NO_ONE_ID, OTHER_PREFIX } from "@/lib/calendar/custodyDay";
 import { formatLocalDateKey, parseLocalDateInput } from "@/lib/calendar/utils";
 import { getLocale, useLanguage } from "@/lib/i18n";
 import { isOffline } from "@/lib/network";
+import { listAsTodo } from "@/lib/sharedLists";
 import { supabase } from "@/lib/supabase";
 import { syncReminders, type PlannedNotification } from "@/lib/plannedNotifications";
 import {
@@ -37,6 +39,7 @@ export function useTodoReminders(userId: string | undefined) {
   const queryClient = useQueryClient();
   const { data: children } = useChildren(userId);
   const { todos, unavailable, isSuccess } = useTodos(userId);
+  const { data: lists } = useSharedLists(userId);
   // Custody decides who is reminded, so a change of it plans them again.
   const { dataUpdatedAt: custodyChangedAt } = useFamilyCalendar(userId, undefined, new Date());
 
@@ -62,7 +65,9 @@ export function useTodoReminders(userId: string | undefined) {
     const plan = async () => {
       const now = new Date();
       const today = formatLocalDateKey(now);
-      const left = todos.filter((todo) => todo.status !== "done" && todo.due_date >= today);
+      const left = [...todos, ...(lists ?? []).map(listAsTodo)].filter(
+        (todo) => todo.status !== "done" && todo.due_date >= today,
+      );
 
       const lastDay = left.reduce((day, todo) => (todo.due_date > day ? todo.due_date : day), today);
       const months = new Map<string, FamilyCalendarData>();
@@ -159,7 +164,7 @@ export function useTodoReminders(userId: string | undefined) {
       stopped = true;
       clearTimeout(timer);
     };
-  }, [children, custodyChangedAt, language, live, queryClient, t, todos, userId]);
+  }, [children, custodyChangedAt, language, lists, live, queryClient, t, todos, userId]);
 
   // The tabs go away when you sign out, and so does what was yours.
   useEffect(() => {

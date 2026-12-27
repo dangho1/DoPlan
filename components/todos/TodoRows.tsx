@@ -7,13 +7,14 @@ import { useTodoActions } from "@/hooks/queries/useTodos";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useKidChildIds } from "@/hooks/queries/useKids";
 import { useTheme } from "@/hooks/useTheme";
-import { formatLocalDateKey, parseLocalDateInput } from "@/lib/calendar/utils";
-import { getLocale, useLanguage } from "@/lib/i18n";
+import { formatLocalDateKey } from "@/lib/calendar/utils";
+import { useLanguage } from "@/lib/i18n";
 import { daysBetween, todosTogether, type Todo, type TodoStatus } from "@/lib/todos";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useState } from "react";
 import { Alert, Pressable, View } from "react-native";
 import { TodoSheet } from "./TodoSheet";
+import { useWhenText } from "./useWhenText";
 
 /**
  * To-dos to tick off, start or open. Everyone who shares the child sees the
@@ -39,23 +40,7 @@ export function TodoRows({
   const [editing, setEditing] = useState<{ todo: Todo; together: Todo[]; visible: boolean } | null>(null);
   const today = formatLocalDateKey(new Date());
 
-  const shortDay = (day: string) =>
-    parseLocalDateInput(day)?.toLocaleDateString(getLocale(), {
-      weekday: "short",
-      day: "numeric",
-      month: "short",
-    }) ?? day;
-
-  const whenText = (todo: Todo) => {
-    const days = daysBetween(today, todo.due_date);
-    if (days < 0) return t(days === -1 ? "todo.lateOne" : "todo.late", { count: String(-days) });
-    if (days === 0) return t("todo.dueToday");
-    if (days === 1) return t("todo.dueTomorrow");
-    if (todo.start_date > today && todo.status === "open") {
-      return t("todo.startsOn", { date: shortDay(todo.start_date), due: shortDay(todo.due_date) });
-    }
-    return t("todo.daysLeft", { count: String(days) });
-  };
+  const whenText = useWhenText();
 
   const myColor = Object.values(guardians)
     .flat()

@@ -1,6 +1,6 @@
 import { AppText } from "@/components/ui";
 import { FADED } from "@/constants/theme";
-import { useSharedListItems } from "@/hooks/queries/useSharedLists";
+import { useSharedListDone, useSharedListItems } from "@/hooks/queries/useSharedLists";
 import { useTheme } from "@/hooks/useTheme";
 import { useLanguage } from "@/lib/i18n";
 import { isOffline } from "@/lib/network";
@@ -27,6 +27,7 @@ export function ListItems({
   const { t } = useLanguage();
   const { colors, spacing } = useTheme();
   const change = useSharedListItems(list.id, userId);
+  const setDone = useSharedListDone(userId);
   const nameOf = (id: string) =>
     list.people.find((person) => person.user_id === id)?.name?.trim() || t("chat.unknown");
   const failed = () => Alert.alert(t("common.error"), t("common.tryAgain"));
@@ -36,7 +37,10 @@ export function ListItems({
     return false;
   };
 
-  return items.map((item) => (
+  // With nothing on it, the to-do itself is what you tick off.
+  const rows = list.items.length > 0 ? items : [{ ...list, title: t("todo.markDone") }];
+
+  return rows.map((item) => (
     <View key={item.id} style={{ flexDirection: "row", alignItems: "center" }}>
       <Pressable
         accessibilityRole="checkbox"
@@ -45,7 +49,9 @@ export function ListItems({
         delayLongPress={280}
         onLongPress={onLongPress}
         onPress={() => {
-          if (online()) change({ kind: "tick", id: item.id, done: !item.done }, failed);
+          if (!online()) return;
+          if (item.id === list.id) setDone.mutate({ id: list.id, done: !item.done }, { onError: failed });
+          else change({ kind: "tick", id: item.id, done: !item.done }, failed);
         }}
         style={({ pressed }) => ({
           flex: 1,
@@ -76,7 +82,7 @@ export function ListItems({
           ) : null}
         </View>
       </Pressable>
-      {removable ? (
+      {removable && item.id !== list.id ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`${t("common.delete")}: ${item.title}`}

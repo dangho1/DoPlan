@@ -1,11 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { itemsForCard, itemsFromText, sortLists, type SharedList } from "../lib/sharedLists";
+import { itemsForCard, itemsFromText, listAsTodo, sortLists, type SharedList } from "../lib/sharedLists";
 
 const item = (id: string, done = false) => ({ id, title: id, done, done_by: null });
 const list = (id: string, created_at: string, items = [item("x")]): SharedList => ({
   id,
   title: id,
+  notes: null,
+  start_date: "2026-12-01",
+  due_date: "2026-12-10",
+  done: false,
+  done_by: null,
+  in_chat: false,
   created_at,
   is_owner: true,
   is_member: true,
@@ -41,4 +47,21 @@ test("finished lists come last, an empty one is not finished", () => {
     list("empty", "2026-12-02", []),
   ]);
   assert.deepEqual(sorted.map(({ id }) => id), ["empty", "old", "done"]);
+});
+
+test("the soonest due comes first", () => {
+  const sorted = sortLists([
+    { ...list("later", "2026-12-03"), due_date: "2026-12-20" },
+    { ...list("sooner", "2026-12-01"), due_date: "2026-12-05" },
+  ]);
+  assert.deepEqual(sorted.map(({ id }) => id), ["sooner", "later"]);
+});
+
+test("a list is done when all of it is, or when it is ticked off with nothing on it", () => {
+  const empty = list("a", "2026-12-01", []);
+  assert.equal(listAsTodo(empty).status, "open");
+  assert.equal(listAsTodo({ ...empty, done: true }).status, "done");
+  assert.equal(listAsTodo(list("b", "2026-12-01", [item("x", true), item("y")])).status, "started");
+  assert.equal(listAsTodo(list("c", "2026-12-01", [item("x", true)])).status, "done");
+  assert.equal(listAsTodo({ ...list("d", "2026-12-01"), done: true }).status, "open");
 });

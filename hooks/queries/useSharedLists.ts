@@ -41,16 +41,25 @@ export function useSharedListUpdates(userId: string | undefined) {
   }, [live, queryClient, userId])
 }
 
+type SharedListInput = Pick<SharedList, 'title' | 'notes' | 'start_date' | 'due_date'>
+
+const daysAndText = (input: SharedListInput) => ({
+  p_title: input.title,
+  p_notes: input.notes,
+  p_start: input.start_date,
+  p_due: input.due_date,
+})
+
 /** Making, sending and changing a list. */
 export function useSharedListActions() {
   const queryClient = useQueryClient()
   const onSettled = () => queryClient.invalidateQueries({ queryKey: ['sharedLists'] })
 
   const create = useMutation({
-    mutationFn: async (input: { id: string; title: string; items: string[]; people: string[] }) => {
+    mutationFn: async (input: SharedListInput & { id: string; items: string[]; people: string[] }) => {
       const { error } = await supabase.rpc('create_shared_list', {
         p_id: input.id,
-        p_title: input.title,
+        ...daysAndText(input),
         p_items: input.items,
         p_people: input.people,
       })
@@ -72,17 +81,13 @@ export function useSharedListActions() {
   })
 
   const change = useMutation({
-    mutationFn: async (input: { id: string; title: string; people: string[] }) => {
-      const { error } = await supabase.rpc('rename_shared_list', {
+    mutationFn: async (input: SharedListInput & { id: string; people: string[] }) => {
+      const { error } = await supabase.rpc('change_shared_list', {
         p_list: input.id,
-        p_title: input.title,
-      })
-      if (error) throw error
-      const { error: peopleError } = await supabase.rpc('set_shared_list_people', {
-        p_list: input.id,
+        ...daysAndText(input),
         p_people: input.people,
       })
-      if (peopleError) throw peopleError
+      if (error) throw error
     },
     onSettled,
   })
@@ -161,4 +166,29 @@ export function useSharedListItems(listId: string, userId: string | undefined) {
 
   return (change: ItemChange, onError: () => void) =>
     mutation.mutate({ ...change, id: change.id ?? newId() }, { onError })
+}
+
+/** Ticks off one with nothing on it. Shown at once, and put back when it could not be saved. */
+export function useSharedListDone(userId: string | undefined) {
+  const queryClient = useQueryClient()
+  const queryKey = sharedListsKey(userId)
+  return useMutation({
+    mutationKey: ['sharedListItems'],
+    mutationFn: async ({ id, done }: { id: string; done: boolean }) => {
+      const { error } = await supabase.rpc('set_shared_list_done', { p_list: id, p_done: done })
+      if (error) throw error
+    },
+    onMutate: async ({ id, done }) => {
+      await queryClient.cancelQueries({ queryKey })
+      queryClient.setQueryData<SharedList[] | null>(queryKey, (lists) =>
+        lists?.map((list) =>
+          list.id === id ? { ...list, done, done_by: done ? (userId ?? null) : null } : list,
+        ),
+      )
+    },
+    onSettled: () => {
+      if (queryClient.isMutating({ mutationKey: ['sharedListItems'] }) > 1) return
+      return queryClient.invalidateQueries({ queryKey })
+    },
+  })
 }

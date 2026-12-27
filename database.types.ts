@@ -1598,7 +1598,12 @@ export type Database = {
         Row: {
           created_at: string
           created_by: string | null
+          done: boolean
+          done_by: string | null
+          due_date: string
           id: string
+          notes: string | null
+          start_date: string
           title: string
         }
         ComputedFields: never
@@ -2022,7 +2027,15 @@ export type Database = {
         Returns: string
       }
       create_shared_list: {
-        Args: { p_id: string; p_items: string[]; p_people: string[]; p_title: string }
+        Args: {
+          p_due: string
+          p_id: string
+          p_items: string[]
+          p_notes: string | null
+          p_people: string[]
+          p_start: string
+          p_title: string
+        }
         Returns: string
       }
       decline_friend_request: {
@@ -2075,12 +2088,18 @@ export type Database = {
         Args: never
         Returns: {
           created_at: string
+          done: boolean
+          done_by: string | null
+          due_date: string
           id: string
+          in_chat: boolean
           is_member: boolean
           is_owner: boolean
           items: Json
           member_ids: string[]
+          notes: string | null
           people: Json
+          start_date: string
           title: string
         }[]
       }
@@ -2097,8 +2116,15 @@ export type Database = {
         Args: { p_list: string }
         Returns: undefined
       }
-      rename_shared_list: {
-        Args: { p_list: string; p_title: string }
+      change_shared_list: {
+        Args: {
+          p_due: string
+          p_list: string
+          p_notes: string | null
+          p_people: string[]
+          p_start: string
+          p_title: string
+        }
         Returns: undefined
       }
       revoke_invite_code: { Args: { p_code: string }; Returns: undefined }
@@ -2106,8 +2132,8 @@ export type Database = {
         Args: { p_conversation: string; p_list: string; p_message: string }
         Returns: undefined
       }
-      set_shared_list_people: {
-        Args: { p_list: string; p_people: string[] }
+      set_shared_list_done: {
+        Args: { p_done: boolean; p_list: string }
         Returns: undefined
       }
       use_invite_code: { Args: { p_code: string }; Returns: Json }

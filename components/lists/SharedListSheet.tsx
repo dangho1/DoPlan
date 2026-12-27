@@ -1,9 +1,10 @@
 import { AppText, Button, Field, IconButton, Sheet } from "@/components/ui";
+import { useWhenText } from "@/components/todos/useWhenText";
 import { useSharedListActions, useSharedListItems } from "@/hooks/queries/useSharedLists";
 import { useTheme } from "@/hooks/useTheme";
 import { useLanguage } from "@/lib/i18n";
 import { isOffline } from "@/lib/network";
-import { MAX_ITEM_LENGTH, type SharedList } from "@/lib/sharedLists";
+import { isListDone, listAsTodo, MAX_ITEM_LENGTH, type SharedList } from "@/lib/sharedLists";
 import React, { useState } from "react";
 import { Alert, View } from "react-native";
 import { ListItems } from "./ListItems";
@@ -27,6 +28,7 @@ export function SharedListSheet({
   const { leave } = useSharedListActions();
   const [text, setText] = useState("");
   const [editing, setEditing] = useState({ key: 0, visible: false });
+  const whenText = useWhenText();
   const nameOf = (id: string) =>
     list.people.find((person) => person.user_id === id)?.name?.trim() || t("chat.unknown");
   const others = list.people.filter((person) => person.user_id !== userId);
@@ -87,13 +89,15 @@ export function SharedListSheet({
         </View>
       }
     >
-      {list.items.length > 0 ? (
-        <ListItems list={list} items={list.items} userId={userId} removable />
-      ) : (
-        <AppText variant="footnote" tone="secondary" style={{ marginVertical: spacing.md }}>
-          {t("list.empty")}
+      <AppText variant="footnote" tone="secondary">
+        {isListDone(list) ? t("todo.done") : whenText(listAsTodo(list))}
+      </AppText>
+      {list.notes ? (
+        <AppText variant="callout" style={{ marginTop: spacing.xs }}>
+          {list.notes}
         </AppText>
-      )}
+      ) : null}
+      <ListItems list={list} items={list.items} userId={userId} removable />
       {list.is_owner ? (
         <Button
           label={t("list.edit")}

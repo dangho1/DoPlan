@@ -1,20 +1,40 @@
 import { AppText, Button, Card, IconButton } from "@/components/ui";
+import { useWhenText } from "@/components/todos/useWhenText";
 import { useSharedLists } from "@/hooks/queries/useSharedLists";
 import { useTheme } from "@/hooks/useTheme";
 import { useLanguage } from "@/lib/i18n";
-import { countDone, sortLists } from "@/lib/sharedLists";
+import { countDone, isListDone, listAsTodo, sortLists, type SharedList } from "@/lib/sharedLists";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useState } from "react";
 import { Pressable, View } from "react-native";
 import { SharedListForm } from "./SharedListForm";
 import { SharedListSheet } from "./SharedListSheet";
 
-/** On the to-do page: the lists shared with others, wherever they were made. */
+/** On the to-do page: what is shared with others, with what came from a chat in a card of its own. */
 export function SharedLists({ userId }: { userId: string | undefined }) {
-  const { t } = useLanguage();
-  const { colors, spacing } = useTheme();
   const { data } = useSharedLists(userId);
   const lists = sortLists(data ?? []);
+  const fromChats = lists.filter((list) => list.in_chat);
+  return (
+    <>
+      {fromChats.length > 0 ? <ListsCard userId={userId} lists={fromChats} fromChats /> : null}
+      <ListsCard userId={userId} lists={lists.filter((list) => !list.in_chat)} />
+    </>
+  );
+}
+
+function ListsCard({
+  userId,
+  lists,
+  fromChats = false,
+}: {
+  userId: string | undefined;
+  lists: SharedList[];
+  fromChats?: boolean;
+}) {
+  const { t } = useLanguage();
+  const { colors, spacing } = useTheme();
+  const whenText = useWhenText();
   const [opened, setOpened] = useState<{ id: string; visible: boolean } | null>(null);
   const [adding, setAdding] = useState({ key: 0, visible: false });
   const openForm = () => setAdding(({ key }) => ({ key: key + 1, visible: true }));
@@ -23,8 +43,8 @@ export function SharedLists({ userId }: { userId: string | undefined }) {
   return (
     <Card>
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-        <AppText variant="subhead">{t("list.title")}</AppText>
-        {lists.length > 0 ? (
+        <AppText variant="subhead">{t(fromChats ? "list.fromChats" : "list.title")}</AppText>
+        {lists.length > 0 && !fromChats ? (
           <IconButton icon="add" label={t("list.new")} onPress={openForm} />
         ) : null}
       </View>
@@ -60,18 +80,22 @@ export function SharedLists({ userId }: { userId: string | undefined }) {
                 </AppText>
                 <AppText variant="caption" tone="secondary" numberOfLines={1}>
                   {[
+                    isListDone(list) ? t("todo.done") : whenText(listAsTodo(list)),
                     list.items.length > 0
                       ? t("list.count", {
                           done: String(countDone(list.items)),
                           count: String(list.items.length),
                         })
-                      : t("list.empty"),
+                      : null,
                     others.join(", "),
                   ]
                     .filter(Boolean)
                     .join(" · ")}
                 </AppText>
               </View>
+              {fromChats ? (
+                <Ionicons name="chatbubble-outline" size={16} color={colors.inkTertiary} />
+              ) : null}
               <Ionicons name="chevron-forward" size={18} color={colors.inkTertiary} />
             </Pressable>
           );
