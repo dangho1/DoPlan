@@ -41,24 +41,35 @@ export function FirstTimeGuide({ user }: { user: User }) {
   const age = typeof birthDate === "string" ? calculateAge(birthDate) : null;
   // What is saved on the phone may be older than an answer on another one.
   const { data: account, isFetching, refetch } = useCurrentUser();
+  const {
+    data: children,
+    isFetching: isFetchingChildren,
+    refetch: refetchChildren,
+  } = useChildren(user.id);
+  const {
+    data: invites,
+    isFetching: isFetchingInvites,
+    refetch: refetchInvites,
+  } = useMyChildInvites();
   const isNew = !(inAccount || seen || seenCalendar);
   const [hasChecked, setHasChecked] = useState(false);
   const checks = isNew && seen === false && seenCalendar === false;
   useEffect(() => {
-    if (checks) void refetch().finally(() => setHasChecked(true));
-  }, [checks, refetch]);
+    if (!checks) return;
+    void Promise.all([refetch(), refetchChildren(), refetchInvites()]).finally(() =>
+      setHasChecked(true),
+    );
+  }, [checks, refetch, refetchChildren, refetchInvites]);
   const isReading = isFetching || (isNew && !hasChecked);
   const wasAsking = useRef(false);
   const isRead = wasAsking.current || (!!account && !isReading);
   const mayAsk = !household && (age === null || age >= ADULT);
-  const { data: children, isFetching: isFetchingChildren } = useChildren(user.id);
   const asks = mayAsk && isRead && children?.length === 0;
   // Reading the account again must not take the question away for a moment.
   wasAsking.current = asks;
 
   // Whoever has children adds them before anything else, also when the app was
   // closed halfway. Children somebody has invited you to are already added.
-  const { data: invites, isFetching: isFetchingInvites } = useMyChildInvites();
   const [adding, setAdding] = useState(false);
   const [hasAdded, setHasAdded] = useState(false);
   const [asksAgain, setAsksAgain] = useState(false);
