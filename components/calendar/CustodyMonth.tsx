@@ -38,27 +38,28 @@ const BADGE_SIZE = 13;
  */
 export function CustodyMonth({
   userId,
-  childId,
+  childId = "",
   guardians,
   schedules,
   startsOn,
   onPressDay,
 }: {
   userId: string | undefined;
-  childId: string;
+  /** Left out for a child that is not saved yet. */
+  childId?: string;
   /** Names as they are shown, with "You" for the person looking. */
   guardians: readonly WeekGuardian[];
   schedules: readonly ScheduleRow[];
   /** When a schedule that goes by turns starts, as YYYY-MM-DD. */
   startsOn?: string;
-  onPressDay: (date: Date, change: CustodyOverride | undefined) => void;
+  onPressDay?: (date: Date, change: CustodyOverride | undefined) => void;
 }) {
   const { t } = useLanguage();
   const { colors, radius, spacing } = useTheme();
   const [month, setMonth] = useState(() => new Date());
   const { data } = useFamilyCalendar(userId, undefined, month);
   const overrides = data?.overrides ?? NO_OVERRIDES;
-  const requests = useCustodyOverrideRequests([childId]).data;
+  const requests = useCustodyOverrideRequests(childId ? [childId] : []).data;
   const isWaiting = (date: Date) =>
     !!requests?.some((request) => request.date.slice(0, 10) === formatLocalDateKey(date));
 
@@ -141,7 +142,8 @@ export function CustodyMonth({
     return (
       <View key={column} style={{ width: DAY_WIDTH, height: DAY_HEIGHT, padding: 2 }}>
         <Pressable
-          accessibilityRole="button"
+          disabled={!onPressDay}
+          accessibilityRole={onPressDay ? "button" : "text"}
           accessibilityLabel={[
             date.toLocaleDateString(getLocale(), {
               weekday: "long",
@@ -155,9 +157,9 @@ export function CustodyMonth({
           ]
             .filter(Boolean)
             .join(", ")}
-          accessibilityHint={t("custody.tapDayToChange")}
+          accessibilityHint={onPressDay ? t("custody.tapDayToChange") : undefined}
           onPress={() =>
-            onPressDay(
+            onPressDay?.(
               date,
               overrides.find((item) => item.child_id === childId && item.date.slice(0, 10) === key),
             )
@@ -317,11 +319,13 @@ export function CustodyMonth({
         ) : null}
         {anyWaiting ? <WaitingLegend /> : null}
       </View>
-      <AppText variant="caption" tone="secondary" style={{ paddingHorizontal: spacing.sm }}>
-        {[shares.length > 0 && t("custody.shareHint"), t("custody.tapDayToChange")]
-          .filter(Boolean)
-          .join("\n")}
-      </AppText>
+      {shares.length > 0 || onPressDay ? (
+        <AppText variant="caption" tone="secondary" style={{ paddingHorizontal: spacing.sm }}>
+          {[shares.length > 0 && t("custody.shareHint"), onPressDay && t("custody.tapDayToChange")]
+            .filter(Boolean)
+            .join("\n")}
+        </AppText>
+      ) : null}
     </View>
   );
 }

@@ -4,7 +4,13 @@ import { AppText } from "@/components/ui";
 import { useTheme } from "@/hooks/useTheme";
 import { getLocale, useLanguage } from "@/lib/i18n";
 
-export type WeekGuardian = { id: string; name: string; color: string };
+export type WeekGuardian = {
+  id: string;
+  name: string;
+  /** For the narrow boxes, when the name is too long to be read there. */
+  short?: string;
+  color: string;
+};
 
 interface CustodyWeekProps {
   monday: Date;
@@ -77,7 +83,7 @@ export function CustodyWeek({ monday, owners, guardians, marked, onPressDay }: C
                   adjustsFontSizeToFit
                   minimumFontScale={0.7}
                 >
-                  {person.name}
+                  {person.short ?? person.name}
                 </AppText>
               </View>
             ))}

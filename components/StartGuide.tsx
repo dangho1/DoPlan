@@ -1,7 +1,17 @@
 import { CodeSheet } from "@/components/CodeSheet";
 import { CoParentInviteForm } from "@/components/CoParentInviteForm";
 import { CustodyPlanEditor } from "@/components/calendar/CustodyPlanEditor";
-import { AppText, Button, Card, Field, Screen, ScreenHeader } from "@/components/ui";
+import { CustodyMonth } from "@/components/calendar/CustodyMonth";
+import {
+  AppText,
+  Button,
+  Card,
+  Chip,
+  Field,
+  Screen,
+  ScreenHeader,
+  Segmented,
+} from "@/components/ui";
 import { CUSTODY_OVERRIDE_THIRD_PARTY_COLOR } from "@/constants/ParentColors";
 import { useAddChild, useChildren } from "@/hooks/queries/useChildren";
 import { useCodesReady } from "@/hooks/queries/useInviteCodes";
@@ -10,20 +20,29 @@ import { useUserProfile } from "@/hooks/queries/useUserProfile";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useHousehold } from "@/hooks/useHousehold";
 import { useTheme } from "@/hooks/useTheme";
-import type { CustodyDrafts } from "@/lib/calendar/custodyPlan";
-import { DEFAULT_HANDOVER, type HandoverRule } from "@/lib/calendar/handover";
+import { draftRows } from "@/lib/calendar/custodyMonth";
+import { DEFAULT_HANDOVER } from "@/lib/calendar/handover";
 import type { CustodyDraft } from "@/lib/calendar/types";
-import type { RollingPlan } from "@/lib/calendar/rollingPlan";
 import { formatLocalDateKey } from "@/lib/calendar/utils";
 import { useLanguage } from "@/lib/i18n";
 import { useIsOffline } from "@/lib/network";
 import { startSteps } from "@/lib/household";
-import { addName, mySchedule, otherParentId } from "@/lib/startGuide";
+import { addName, mySchedule, otherParentId, type ChosenSchedule } from "@/lib/startGuide";
 import { Ionicons } from "@expo/vector-icons";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { KeyboardAvoidingView, Platform, Pressable, View } from "react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+type Plan = ChosenSchedule & {
+  /** The answer that there is no schedule yet. */
+  none?: boolean;
+  /** Filled in with what goes for all, but not looked at for this child. */
+  unseen?: boolean;
+};
+const NO_PLAN: Plan = { drafts: {}, rolling: null, handover: DEFAULT_HANDOVER };
+/** The key of the plan that goes for all the children. */
+const ALL = "";
 
 /**
  * For a new family: which children, when with you, and who else. The last two
@@ -55,9 +74,10 @@ export function StartGuide({
   const saves = steps[step + 1] !== "living" && current !== "parent";
   const [typed, setTyped] = useState("");
   const [names, setNames] = useState<string[]>([]);
-  const [drafts, setDrafts] = useState<CustodyDrafts>({});
-  const [rolling, setRolling] = useState<RollingPlan | null>(null);
-  const [handover, setHandover] = useState<HandoverRule>(DEFAULT_HANDOVER);
+  /** By the child's name, or ALL. */
+  const [plans, setPlans] = useState<Record<string, Plan>>({});
+  /** Whose plan is on the screen. */
+  const [planOf, setPlanOf] = useState(ALL);
   // Name to id. Kept when saving stops halfway, so trying again makes no doubles.
   const [created, setCreated] = useState<Record<string, string>>({});
   const [invited, setInvited] = useState<string[]>([]);
@@ -76,14 +96,61 @@ export function StartGuide({
       {
         id: otherParentId(t("start.withOther")),
         name: t("start.withOther"),
+        short: t("start.otherShort"),
         color: CUSTODY_OVERRIDE_THIRD_PARTY_COLOR,
       },
     ],
     [colors.primary, profile?.color, t, user?.id],
   );
-  const mine = user
-    ? mySchedule({ drafts, rolling, handover }, user.id, formatLocalDateKey(new Date()))
-    : null;
+  const scheduleIn = (plan: Plan | undefined) =>
+    user && plan ? mySchedule(plan, user.id, formatLocalDateKey(new Date())) : null;
+  const plan = plans[planOf] ?? NO_PLAN;
+  const mine = scheduleIn(plan);
+  const isEach = planOf !== ALL;
+  const isAnswered = (item: Plan | undefined) =>
+    !item?.unseen && (!!item?.none || !!scheduleIn(item));
+  /** The next child without an answer, when each has their own. */
+  const nextWithout = (all: Record<string, Plan>) =>
+    isEach ? names.find((name) => name !== planOf && !isAnswered(all[name])) : undefined;
+  const change = (part: Partial<Plan>) =>
+    setPlans((before) => ({
+      ...before,
+      [planOf]: { ...(before[planOf] ?? NO_PLAN), ...part, none: false },
+    }));
+  const shownRows = useMemo(
+    () => draftRows(plan.rolling && mine ? { [people[0].id]: mine } : plan.drafts),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [plan, people],
+  );
+
+  // Another child or step begins at the top.
+  const scroller = useRef<React.ComponentRef<typeof KeyboardAwareScrollView>>(null);
+  useEffect(() => {
+    scroller.current?.scrollTo({ y: 0, animated: false });
+  }, [step, planOf]);
+
+  const showPlanOf = (name: string) => {
+    setPlans((before) => ({
+      ...before,
+      [name]: { ...(before[name] ?? NO_PLAN), unseen: false },
+    }));
+    setPlanOf(name);
+  };
+  const setIsEach = (each: boolean) => {
+    if (each === isEach) return;
+    if (each) {
+      // What is chosen for all is where each of them begins.
+      const start = plans[ALL] ?? NO_PLAN;
+      setPlans((before) => ({
+        ...before,
+        ...Object.fromEntries(names.map((name) => [name, before[name] ?? { ...start, unseen: true }])),
+      }));
+      showPlanOf(names[0]);
+    } else {
+      setPlans(({ [ALL]: shared, ...rest }) => ({ ...rest, [ALL]: shared ?? plan }));
+      setPlanOf(ALL);
+    }
+  };
 
   // The children came with the code, so there is nothing left to ask.
   const cameWithCode = usedCode && !codeOpen && names.length === 0 && children.length > 0;
@@ -114,7 +181,7 @@ export function StartGuide({
     return next;
   };
 
-  const save = async (all: string[], draft: CustodyDraft | null = null) => {
+  const save = async (all: string[], schedules: { of: string[]; draft: CustodyDraft }[] = []) => {
     if (saving || !user) return;
     setSaving(true);
     setError(null);
@@ -126,9 +193,9 @@ export function StartGuide({
         ids[name] = child.id;
         setCreated({ ...ids });
       }
-      if (draft) {
+      for (const { of, draft } of schedules) {
         await saveSchedule.mutateAsync({
-          childIds: all.map((name) => ids[name]),
+          childIds: of.map((name) => ids[name]),
           draft,
           color: profile?.color || colors.primary,
         });
@@ -142,14 +209,32 @@ export function StartGuide({
     }
   };
 
+  /** On to the next child without an answer, or everything is saved. */
+  const goOn = (all: Record<string, Plan>) => {
+    const without = nextWithout(all);
+    if (without) return showPlanOf(without);
+    const groups = isEach ? names.map((name) => [name]) : [names];
+    void save(
+      names,
+      groups.flatMap((of) => {
+        const draft = scheduleIn(all[isEach ? of[0] : ALL]);
+        return draft ? [{ of, draft }] : [];
+      }),
+    );
+  };
+
   const next = () => {
     if (current === "children") {
       const all = addTyped();
       if (!all || all.length === 0) return;
       if (saves) void save(all);
-      else setStep(step + 1);
+      else {
+        // The names may have changed since the last time here.
+        if (isEach && (all.length < 2 || !all.includes(planOf))) setPlanOf(ALL);
+        setStep(step + 1);
+      }
     } else if (current === "living") {
-      if (mine) void save(names, mine);
+      if (isAnswered(plan)) goOn(plans);
     } else {
       onDone();
     }
@@ -165,8 +250,8 @@ export function StartGuide({
       body: t(household === "alone" || !codesReady ? "start.childrenBodyAlone" : "start.childrenBody"),
     },
     living: {
-      title: t("start.livingTitle", { name: who }),
-      body: t(names.length === 1 ? "start.livingBodyOne" : "start.livingBody"),
+      title: t("start.livingTitle", { name: isEach ? planOf : who }),
+      body: null,
     },
     parent: { title: t("start.parentTitle"), body: t("start.parentBody") },
   }[current];
@@ -203,6 +288,7 @@ export function StartGuide({
       </View>
 
       <KeyboardAwareScrollView
+        ref={scroller}
         style={{ flex: 1 }}
         bottomOffset={24}
         keyboardShouldPersistTaps="handled"
@@ -219,9 +305,12 @@ export function StartGuide({
         <AppText variant="headline" accessibilityRole="header">
           {title}
         </AppText>
-        <AppText variant="body" tone="secondary" style={{ marginTop: spacing.xs, marginBottom: spacing.xl }}>
-          {body}
-        </AppText>
+        {body ? (
+          <AppText variant="body" tone="secondary" style={{ marginTop: spacing.xs }}>
+            {body}
+          </AppText>
+        ) : null}
+        <View style={{ height: body ? spacing.xl : spacing.md }} />
 
         {current === "children" ? (
           <>
@@ -296,17 +385,58 @@ export function StartGuide({
         ) : null}
 
         {current === "living" ? (
-          <CustodyPlanEditor
-            childName={who}
-            guardians={people}
-            currentUserId={user?.id}
-            drafts={drafts}
-            onChange={setDrafts}
-            rolling={rolling}
-            onRollingChange={setRolling}
-            handover={handover}
-            onHandoverChange={setHandover}
-          />
+          <>
+            {names.length > 1 ? (
+              <View style={{ gap: spacing.md, marginBottom: spacing.lg }}>
+                <Segmented
+                  value={isEach ? "each" : "all"}
+                  onChange={(value) => setIsEach(value === "each")}
+                  options={[
+                    { value: "all", label: t("start.sameForAll") },
+                    { value: "each", label: t("start.eachChild") },
+                  ]}
+                />
+                {isEach ? (
+                  <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
+                    {names.map((name) => (
+                      <Chip
+                        key={name}
+                        label={name}
+                        selected={name === planOf}
+                        icon={
+                          isAnswered(plans[name]) ? (
+                            <Ionicons name="checkmark" size={16} color={colors.primary} />
+                          ) : undefined
+                        }
+                        onPress={() => showPlanOf(name)}
+                      />
+                    ))}
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
+            <CustodyMonth
+              userId={user?.id}
+              guardians={people.map((person) =>
+                person.id === user?.id ? { ...person, name: t("custody.youLabel") } : person,
+              )}
+              schedules={shownRows}
+              startsOn={plan.rolling?.start}
+            />
+            <CustodyPlanEditor
+              // Each child opens with nothing unfolded.
+              key={planOf}
+              childName={isEach ? planOf : who}
+              guardians={people}
+              currentUserId={user?.id}
+              drafts={plan.drafts}
+              onChange={(drafts) => change({ drafts })}
+              rolling={plan.rolling}
+              onRollingChange={(rolling) => change({ rolling })}
+              handover={plan.handover}
+              onHandoverChange={(handover) => change({ handover })}
+            />
+          </>
         ) : null}
 
         {current === "parent" ? (
@@ -352,7 +482,7 @@ export function StartGuide({
         <Button
           label={t(
             current !== "parent"
-              ? !saves
+              ? !saves || (current === "living" && nextWithout(plans))
                 ? "start.next"
                 : step + 1 < steps.length
                   ? "start.save"
@@ -367,7 +497,7 @@ export function StartGuide({
           disabled={
             (saves && offline) ||
             (current === "children" && names.length === 0 && !typed.trim()) ||
-            (current === "living" && !mine)
+            (current === "living" && !isAnswered(plan))
           }
           onPress={next}
         />
@@ -377,7 +507,11 @@ export function StartGuide({
             label={t("start.noSchedule")}
             variant="ghost"
             disabled={saving || offline}
-            onPress={() => void save(names)}
+            onPress={() => {
+              const all = { ...plans, [planOf]: { ...NO_PLAN, none: true } };
+              setPlans(all);
+              goOn(all);
+            }}
             style={{ marginTop: spacing.sm }}
           />
         ) : null}

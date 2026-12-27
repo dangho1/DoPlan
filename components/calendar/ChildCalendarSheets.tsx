@@ -417,6 +417,7 @@ export function ChildCalendarSheets({
           savedRolling?.turns.find(({ guardianId }) => guardianId.startsWith(OTHER_PREFIX))
             ?.guardianId ?? otherParentId(name),
         name,
+        short: translate("start.otherShort"),
         color: CUSTODY_OVERRIDE_THIRD_PARTY_COLOR,
       },
     ];

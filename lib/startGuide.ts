@@ -16,12 +16,19 @@ const ME = "me";
 /** Stands in for the other parent in a schedule until they have joined. */
 export const otherParentId = (name: string) => `${OTHER_PREFIX}${name}`;
 
+/** What is filled in, before it is saved. */
+export type ChosenSchedule = {
+  drafts: CustodyDrafts;
+  rolling: RollingPlan | null;
+  handover: HandoverRule;
+};
+
 /**
  * What is saved while you are the only guardian: your own days, or the turns
  * with the stand-in in them. Null until there is something to save.
  */
 export function mySchedule(
-  chosen: { drafts: CustodyDrafts; rolling: RollingPlan | null; handover: HandoverRule },
+  chosen: ChosenSchedule,
   userId: string,
   today: string,
 ): CustodyDraft | null {
