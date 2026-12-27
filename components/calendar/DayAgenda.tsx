@@ -71,6 +71,9 @@ export type CustodyLine = {
 };
 export type HandoverLine = { key: string; timeLabel: string; text: string; childIds: string[] };
 
+/** A change of who has them that nobody has answered yet. */
+export type WaitingLine = { key: string; text: string };
+
 /** What to bring on a handover, and how to change it for who may. */
 export type Packing = { text: string | null; onPress?: () => void };
 
@@ -83,6 +86,9 @@ interface DayAgendaProps {
   events: AgendaEvent[];
   custody: CustodyLine[];
   handovers: HandoverLine[];
+  waiting: WaitingLine[];
+  /** To where it is answered or withdrawn. */
+  onOpenWaiting?: () => void;
   packingFor: (childIds: string[]) => Packing | null;
   /** Opens a change for this day only, or nothing for who may not make one. */
   changeHandoverFor: (childIds: string[]) => (() => void) | undefined;
@@ -105,6 +111,8 @@ export function DayAgenda({
   events,
   custody,
   handovers,
+  waiting,
+  onOpenWaiting,
   packingFor,
   changeHandoverFor,
   notes,
@@ -284,6 +292,32 @@ export function DayAgenda({
                 ))}
             </View>
           ) : null}
+
+          {waiting.map((line) => (
+            <Pressable
+              key={line.key}
+              accessibilityRole={onOpenWaiting ? "button" : undefined}
+              disabled={!onOpenWaiting}
+              onPress={onOpenWaiting}
+              hitSlop={{ top: 4, bottom: 4 }}
+              style={({ pressed }) => ({
+                flexDirection: "row",
+                alignItems: "center",
+                gap: spacing.sm,
+                minHeight: 36,
+                marginTop: 2,
+                paddingHorizontal: spacing.sm,
+                borderRadius: radius.sm,
+                backgroundColor: colors.warningSoft,
+                opacity: pressed ? 0.6 : 1,
+              })}
+            >
+              <Ionicons name="hourglass-outline" size={14} color={colors.warning} />
+              <AppText variant="footnote" weight="600" style={{ flex: 1, color: colors.warning }}>
+                {line.text}
+              </AppText>
+            </Pressable>
+          ))}
 
           {notes.map((note) => (
             <AppText key={note} variant="footnote" tone="danger">

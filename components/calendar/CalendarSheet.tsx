@@ -133,7 +133,7 @@ function Months({
     { getCustodyText, getEventsForDate, getNotesForDate, getTodosDueOn }: ShownDays,
   ) => {
     const dateKey = formatLocalDateKey(day);
-    const { custody, handovers } = getCustodyText(day);
+    const { custody, handovers, waiting } = getCustodyText(day);
     const dueTodos = getTodosDueOn(dateKey);
     return (
       <DayAgenda
@@ -145,6 +145,7 @@ function Months({
         events={getEventsForDate(day)}
         custody={custody}
         handovers={handovers}
+        waiting={waiting}
         packingFor={(ids) => {
           const text = describePacking(
             allChildren

@@ -9,7 +9,7 @@ import { useIsOffline } from "@/lib/network";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useImperativeHandle, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, View } from "react-native";
-import { getMyCustodyLanes, MonthStrip, WEEK_NUMBER_WIDTH } from "./MonthStrip";
+import { getMyCustodyLanes, MonthStrip, waitingDayStyle, WEEK_NUMBER_WIDTH } from "./MonthStrip";
 
 // What the calendar and the choice of days in a form are both made of, so that
 // they always look and work the same.
@@ -172,6 +172,22 @@ export function ChildFilter({
   );
 }
 
+/** What the days with a dashed edge mean. */
+export function WaitingLegend() {
+  const { colors } = useTheme();
+  const { t } = useLanguage();
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+      <View
+        style={{ width: 16, height: 14, borderRadius: 4, ...waitingDayStyle(colors.warning) }}
+      />
+      <AppText variant="caption" tone="secondary">
+        {t("calendar.waitingTitle")}
+      </AppText>
+    </View>
+  );
+}
+
 type MonthCardProps = Omit<React.ComponentProps<typeof MonthStrip>, "daysFromLeft"> & {
   shownDays: ShownDays;
   /** How far the card is from the left edge of the screen. */
@@ -198,7 +214,7 @@ export function MonthCard({
 }: MonthCardProps) {
   const { colors, radius, spacing } = useTheme();
   const { t } = useLanguage();
-  const { childColorMap } = shownDays;
+  const { anyWaiting, childColorMap } = shownDays;
   const cells = getDaysInMonth(selectedDate);
   const anyHandover = cells.some(
     (cell) =>
@@ -253,7 +269,7 @@ export function MonthCard({
         onDragEnd={onDragEnd}
         onShowMonth={onShowMonth}
       />
-      {childrenWithYou.length > 0 || anyHandover ? (
+      {childrenWithYou.length > 0 || anyHandover || anyWaiting ? (
         <View
           style={{
             flexDirection: "row",
@@ -304,6 +320,7 @@ export function MonthCard({
               </AppText>
             </View>
           ) : null}
+          {anyWaiting ? <WaitingLegend /> : null}
         </View>
       ) : null}
     </View>

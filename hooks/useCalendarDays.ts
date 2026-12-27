@@ -1,12 +1,14 @@
-import type { AgendaEvent, CustodyLine, HandoverLine } from "@/components/calendar/DayAgenda";
+import type { AgendaEvent, CustodyLine, HandoverLine, WaitingLine } from "@/components/calendar/DayAgenda";
 import { getHandoverSummary } from "@/components/calendar/HandoverEditor";
 import { formatDateRange } from "@/components/ui";
 import { getChildCalendarColor } from "@/constants/ChildColors";
 import type { FamilyCalendarData, FamilyChild } from "@/hooks/queries/useFamilyCalendar";
+import { useCustodyOverrideRequests } from "@/hooks/queries/useCustodyOverrideRequests";
 import { useDeletedAccounts, useFormerPeople } from "@/hooks/queries/useFormerPeople";
 import { useTheme } from "@/hooks/useTheme";
 import {
   describeCustodyDay,
+  getAskedOwners,
   getCustodySlots,
   getHandoverRule,
   NO_ONE_ID,
@@ -55,6 +57,7 @@ export function useCalendarDays(
   const formerPeople = useFormerPeople();
   const deleted = useDeletedAccounts();
   const { children, events, recurringActivities, custodySchedules, guardians, overrides } = data;
+  const requests = useCustodyOverrideRequests(children.map((child) => child.id)).data;
   const exceptions = useMemo(() => indexOccurrenceExceptions(data.exceptions), [data.exceptions]);
 
   const childColorMap = useMemo(() => {
@@ -209,11 +212,50 @@ export function useCalendarDays(
   const ownerNames = (owners: string[]) =>
     joinNames([...owners].sort((a) => (a === userId ? -1 : 1)).map(ownerName));
 
+  /** "Both with you", or the names when it is not about all of them. */
+  const childrenWith = (names: string[], total: number, who: string) =>
+    names.length < total
+      ? t("custody.someWith", { names: joinNames(names), who })
+      : total === 1
+        ? t("custody.with", { who })
+        : t(total === 2 ? "custody.bothWith" : "custody.allWith", { who });
+
+  /** Changes of the day that nobody has answered: they do not apply yet. */
+  const getWaiting = (day: Date, of: readonly FamilyChild[]): WaitingLine[] => {
+    const dateKey = formatLocalDateKey(day);
+    const groups = new Map<string, { names: string[]; owners: string[]; from: string; until: string }>();
+    of.forEach((child) => {
+      const request = requests?.find(
+        (item) => item.child_id === child.id && item.date.slice(0, 10) === dateKey,
+      );
+      if (!request) return;
+      const asked = {
+        owners: getAskedOwners(request, day, custodySchedules),
+        from: request.start_time?.slice(0, 5) ?? "00:00",
+        until: request.end_time?.slice(0, 5) ?? "00:00",
+      };
+      const key = JSON.stringify(asked);
+      groups.set(key, { ...asked, names: [...(groups.get(key)?.names ?? []), child.name.trim()] });
+    });
+    return [...groups].map(([key, { names, owners, from, until }]) => {
+      const text = childrenWith(names, of.length, ownerNames(owners));
+      const when =
+        from === until
+          ? text
+          : until === "00:00"
+            ? t("custody.from", { text, time: from })
+            : from === "00:00"
+              ? t("custody.until", { text, time: until })
+              : t("custody.between", { text, from, until });
+      return { key, text: t("calendar.waitingDay", { text: when }) };
+    });
+  };
+
   /** Children in the same situation share one line, e.g. "Both with you". */
   const getCustodyText = (
     day: Date,
     of: readonly FamilyChild[] = visibleChildren,
-  ): { custody: CustodyLine[]; handovers: HandoverLine[] } => {
+  ): { custody: CustodyLine[]; handovers: HandoverLine[]; waiting: WaitingLine[] } => {
     const yesterday = getShiftedDate(day, "prev");
     const groups = new Map<
       string,
@@ -249,13 +291,7 @@ export function useCalendarDays(
     const total = of.length;
     return {
       custody: [...groups].map(([key, { ids, names, info, rule }]) => {
-        const who = ownerNames(info.owners);
-        const base =
-          names.length < total
-            ? t("custody.someWith", { names: joinNames(names), who })
-            : total === 1
-              ? t("custody.with", { who })
-              : t(total === 2 ? "custody.bothWith" : "custody.allWith", { who });
+        const base = childrenWith(names, total, ownerNames(info.owners));
         const text =
           info.from !== null && info.until !== null
             ? t("custody.between", { text: base, from: formatMinutes(info.from), until: formatMinutes(info.until) })
@@ -305,6 +341,7 @@ export function useCalendarDays(
           text: names.length < total ? `${joinNames(names)}: ${text}` : text,
         };
       }),
+      waiting: getWaiting(day, of),
     };
   };
 
@@ -326,7 +363,13 @@ export function useCalendarDays(
     ];
   };
 
+  /** In any month, so it is explained also when another one is scrolled to. */
+  const anyWaiting = !!requests?.some((request) =>
+    visibleChildren.some((child) => child.id === request.child_id),
+  );
+
   return {
+    anyWaiting,
     childColorMap,
     slotsFor,
     getEventsForDate,

@@ -75,10 +75,11 @@ export function DaySheet({
       <View style={{ gap: spacing.sm }}>
         {children.length > 0 ? heading(t("home.whoHasChildren")) : null}
         {children.map((child) => {
-          const { custody, handovers } = getCustodyText(date, [child]);
+          const { custody, handovers, waiting } = getCustodyText(date, [child]);
           const lines = [
             ...custody.map((line) => line.text),
             ...handovers.map((handover) => `${handover.timeLabel} ${handover.text}`),
+            ...waiting.map((line) => line.text),
           ];
           return (
             <Row

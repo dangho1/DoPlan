@@ -80,6 +80,14 @@ export const getMyCustodyLanes = (
         .filter((lane) => lane.spans.length > 0)
         .slice(0, MAX_CUSTODY_LANES);
 
+/** A day that somebody has asked to change, until it is answered. */
+export const waitingDayStyle = (warning: string) => ({
+  backgroundColor: `${warning}33`,
+  borderWidth: 1.5,
+  borderStyle: "dashed" as const,
+  borderColor: warning,
+});
+
 interface MonthStripProps {
   ref: Ref<MonthStripHandle>;
   userId: string | undefined;
@@ -317,6 +325,7 @@ const Week = memo(function Week({
       ({ spans }) =>
         spans.reduce((sum, slot) => sum + slot.end - slot.start, 0) >= MINUTES_PER_DAY,
     );
+    const isWaiting = custodyText.waiting.length > 0;
     const events = days.getEventsForDate(day);
     const dayOff = isDayOff(events);
     const dotChildIds = [
@@ -351,6 +360,7 @@ const Week = memo(function Week({
             dayOff ? t("calendar.break") : null,
             isHandover ? t("calendar.handover") : null,
             ...custodyText.custody.map((line) => line.text),
+            ...custodyText.waiting.map((line) => line.text),
           ].filter(Boolean).join(", ")}
           accessibilityState={{ selected: isSelected || inRange }}
           onPress={() => onTapDay(dateKey)}
@@ -358,17 +368,22 @@ const Week = memo(function Week({
             flex: 1,
             alignItems: "center",
             justifyContent: "flex-end",
-            paddingBottom: 4,
+            // The edge takes room, and the numbers stay in line.
+            paddingBottom: isWaiting ? 2.5 : 4,
             borderRadius: 10,
+            ...(isWaiting ? waitingDayStyle(colors.warning) : { borderWidth: 0 }),
             backgroundColor: isSelected
               ? colors.primary
               : inRange
                 ? `${colors.primary}40`
-                : hasWholeDay
+                : isWaiting
+                  ? waitingDayStyle(colors.warning).backgroundColor
+                  : hasWholeDay
                   ? colors.primarySoft
                   : "transparent",
-            borderWidth: isToday && !isSelected ? 1.5 : 0,
-            borderColor: colors.primary,
+            ...(isToday && !isSelected
+              ? { borderWidth: 1.5, borderStyle: "solid", borderColor: colors.primary }
+              : null),
             overflow: "hidden",
           }}
         >

@@ -259,7 +259,7 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
     { getCustodyText, getEventsForDate, getNotesForDate, getTodosDueOn }: ShownDays,
   ) => {
     const dateKey = formatLocalDateKey(day);
-    const { custody, handovers } = getCustodyText(day);
+    const { custody, handovers, waiting } = getCustodyText(day);
     const dueTodos = getTodosDueOn(dateKey);
 
     return (
@@ -272,6 +272,8 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
         events={getEventsForDate(day)}
         custody={custody}
         handovers={handovers}
+        waiting={waiting}
+        onOpenWaiting={() => router.push("/inbox")}
         packingFor={(ids) => (dateKey < formatLocalDateKey(new Date()) ? null : packingFor(ids, dateKey))}
         changeHandoverFor={(ids) =>
           dateKey < formatLocalDateKey(new Date()) ? undefined : changeHandoverFor(ids, day)

@@ -273,6 +273,11 @@ function getRollingOwner(plan, date) {
 var MINUTES_PER_DAY2 = 24 * 60;
 var NO_ONE_ID = "override:no-one";
 var OTHER_PREFIX = "override:label:";
+var getOverrideOwner = (override) => {
+  const assignee = getOverrideAssignee(override, () => void 0);
+  if (assignee.kind === "parent") return assignee.userId;
+  return assignee.kind === "other" ? `${OTHER_PREFIX}${assignee.name}` : NO_ONE_ID;
+};
 var sameOwners = (a, b) => a.length === b.length && a.every((owner, index) => owner === b[index]);
 var scheduleSpans = (schedule, dayOfWeek) => {
   const span = (startMinutes, endMinutes) => ({
@@ -335,9 +340,7 @@ function getCustodySlots(childId, date, schedules, overrides) {
   }
   for (const override of overrides) {
     if (override.child_id !== childId || override.date.slice(0, 10) !== dateKey) continue;
-    const assignee = getOverrideAssignee(override, () => void 0);
-    const owner = assignee.kind === "parent" ? assignee.userId : assignee.kind === "other" ? `${OTHER_PREFIX}${assignee.name}` : NO_ONE_ID;
-    spans = applyOverrideToSpans(spans, getOverrideSpans(override), owner);
+    spans = applyOverrideToSpans(spans, getOverrideSpans(override), getOverrideOwner(override));
   }
   const edges = [...new Set(spans.flatMap((s) => [s.startMinutes, s.endMinutes]))].sort(
     (a, b) => a - b

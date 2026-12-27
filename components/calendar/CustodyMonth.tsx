@@ -4,6 +4,7 @@ import {
   CUSTODY_OVERRIDE_NO_ONE_COLOR,
   CUSTODY_OVERRIDE_THIRD_PARTY_COLOR,
 } from "@/constants/ParentColors";
+import { useCustodyOverrideRequests } from "@/hooks/queries/useCustodyOverrideRequests";
 import { useFamilyCalendar } from "@/hooks/queries/useFamilyCalendar";
 import { useTheme } from "@/hooks/useTheme";
 import { NO_ONE_ID, OTHER_PREFIX } from "@/lib/calendar/custodyDay";
@@ -20,7 +21,8 @@ import { getLocale, useLanguage } from "@/lib/i18n";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 import type { WeekGuardian } from "./CustodyWeek";
-import { WEEK_NUMBER_WIDTH } from "./MonthStrip";
+import { WaitingLegend } from "./CalendarParts";
+import { waitingDayStyle, WEEK_NUMBER_WIDTH } from "./MonthStrip";
 
 const NO_OVERRIDES: CustodyOverride[] = [];
 const DAY_HEIGHT = 44;
@@ -55,6 +57,9 @@ export function CustodyMonth({
   const [month, setMonth] = useState(() => new Date());
   const { data } = useFamilyCalendar(userId, undefined, month);
   const overrides = data?.overrides ?? NO_OVERRIDES;
+  const requests = useCustodyOverrideRequests([childId]).data;
+  const isWaiting = (date: Date) =>
+    !!requests?.some((request) => request.date.slice(0, 10) === formatLocalDateKey(date));
 
   // Choosing another start shows the month it is in.
   const shownStart = useRef(startsOn);
@@ -106,6 +111,7 @@ export function CustodyMonth({
   const title = month.toLocaleDateString(getLocale(), { month: "long", year: "numeric" });
   const move = (months: number) =>
     setMonth(new Date(month.getFullYear(), month.getMonth() + months, 1));
+  const anyWaiting = weeks.flat().some((day) => day && isWaiting(day.date));
   const anyHandover = weeks.flat().some((day) => day && day.parts.length > 1);
 
   const handoverMark = (
@@ -129,6 +135,7 @@ export function CustodyMonth({
     // Always side by side, whoever had the child first to the left.
     const people = [...new Set(parts.flat())].map(personFor);
     const isHandover = parts.length > 1;
+    const waits = isWaiting(date);
     const key = formatLocalDateKey(date);
     return (
       <View key={column} style={{ width: DAY_WIDTH, height: DAY_HEIGHT, padding: 2 }}>
@@ -143,6 +150,7 @@ export function CustodyMonth({
             isHandover ? t("calendar.handover") : null,
             parts.map((part) => part.map((id) => personFor(id).name).join(", ")).join(" → ") ||
               t("custody.noOneScheduled"),
+            waits ? t("calendar.waitingTitle") : null,
           ]
             .filter(Boolean)
             .join(", ")}
@@ -172,10 +180,13 @@ export function CustodyMonth({
               bottom: 0,
               left: 0,
               flexDirection: "row",
+              borderRadius: 10,
+              overflow: "hidden",
+              ...(waits ? waitingDayStyle(colors.warning) : null),
             }}
           >
             {people.map(({ color }, part) => (
-              <View key={part} style={{ flex: 1, backgroundColor: `${color}40` }}>
+              <View key={part} style={{ flex: 1, backgroundColor: waits ? undefined : `${color}40` }}>
                 <View style={{ height: 3, backgroundColor: color }} />
               </View>
             ))}
@@ -303,6 +314,7 @@ export function CustodyMonth({
             </AppText>
           </View>
         ) : null}
+        {anyWaiting ? <WaitingLegend /> : null}
       </View>
       <AppText variant="caption" tone="secondary" style={{ paddingHorizontal: spacing.sm }}>
         {[shares.length > 0 && t("custody.shareHint"), t("custody.tapDayToChange")]
