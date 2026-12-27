@@ -12,6 +12,7 @@ import {
 import { useAddChild, useChildren } from "@/hooks/queries/useChildren";
 import { useUpcomingEvents } from "@/hooks/queries/useUpcomingEvents";
 import { useIsKid } from "@/hooks/queries/useKids";
+import { useHousehold } from "@/hooks/useHousehold";
 import { useTheme } from "@/hooks/useTheme";
 import { ageLabel, isValidBirthDate, toDate } from "@/lib/dateUtils";
 import { getLocale, useLanguage } from "@/lib/i18n";
@@ -257,7 +258,12 @@ export function MyChildren({
   const [newChild, setNewChild] = useState<Child | null>(null);
   const [copying, setCopying] = useState(false);
 
-  const childWithoutCoParent = children.find((child) => guardians[child.id]?.length === 1);
+  const { household } = useHousehold();
+  // Whoever has the children alone is not asked for another parent. The way to
+  // share a child is still in the child's settings.
+  const invites = household !== "alone";
+
+  const childWithoutCoParent = invites ? children.find((child) => guardians[child.id]?.length === 1) : undefined;
   const { data: pending = [] } = useChildGuardianInvites(childWithoutCoParent?.id);
 
   const openAddChild = () => {
@@ -286,8 +292,12 @@ export function MyChildren({
           setName("");
           setBirthDate("");
           if (child) {
-            openInvite(child as Child);
-            if (children.length > 0) setNewChild(child as Child);
+            if (invites) openInvite(child as Child);
+            if (children.length > 0) {
+              setNewChild(child as Child);
+              // Otherwise it comes after the invite.
+              if (!invites) setTimeout(() => setCopying(true), 450);
+            }
           }
         },
         onError: (error) => {
@@ -346,8 +356,8 @@ export function MyChildren({
         ) : children.length === 0 ? (
           <EmptyState
             icon="people-outline"
-            title={t("start.welcome")}
-            message={t("start.welcomeBody")}
+            title={t(household && household !== "none" ? "home.addYourChildren" : "start.welcome")}
+            message={t(household && household !== "none" ? "home.addYourChildrenBody" : "start.welcomeBody")}
             actionLabel={t("home.addChild")}
             onAction={() => router.push("/start")}
             otherLabel={t("invite.haveCode")}

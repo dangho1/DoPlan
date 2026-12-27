@@ -5,6 +5,10 @@ import { useUpdateCurrency } from "@/hooks/queries/useExpenses";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { CurrencySheet } from "@/components/payments/CurrencySheet";
 import { commonCurrency } from "@/lib/currency";
+import { HOUSEHOLD_TEXT, HouseholdChoices } from "@/components/HouseholdChoices";
+import { useIsKid } from "@/hooks/queries/useKids";
+import { useHousehold, useSaveHousehold } from "@/hooks/useHousehold";
+import { HOUSEHOLDS, shownHousehold } from "@/lib/household";
 import { useTheme } from "@/hooks/useTheme";
 import { version } from "@/app-version";
 import { router } from "expo-router";
@@ -45,6 +49,11 @@ export default function SettingsScreen() {
   const [currencyOpen, setCurrencyOpen] = useState(false);
   const { data: user } = useCurrentUser();
   const { data: children = [] } = useChildren(user?.id);
+  const isKid = useIsKid();
+  const { household: answered } = useHousehold();
+  const household = shownHousehold(answered, children.length > 0);
+  const saveHousehold = useSaveHousehold();
+  const [householdOpen, setHouseholdOpen] = useState(false);
   const updateCurrency = useUpdateCurrency();
   const currency = commonCurrency(children);
   const [confirmation, setConfirmation] = useState("");
@@ -192,6 +201,30 @@ export default function SettingsScreen() {
 
         <Section title={t("settings.preferences")}>
           <Card padded={false}>
+            {isKid ? null : (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${t("household.title")}, ${t(HOUSEHOLD_TEXT[household].label)}`}
+                onPress={() => setHouseholdOpen(true)}
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: spacing.md,
+                  padding: spacing.lg,
+                  borderBottomWidth: 1,
+                  borderBottomColor: colors.line,
+                }}
+              >
+                <Ionicons name="home-outline" size={20} color={colors.ink} />
+                <View style={{ flex: 1 }}>
+                  <AppText variant="callout">{t("household.title")}</AppText>
+                  <AppText variant="caption" tone="secondary">
+                    {t(HOUSEHOLD_TEXT[household].label)}
+                  </AppText>
+                </View>
+                <Ionicons name="chevron-forward" size={18} color={colors.inkTertiary} />
+              </Pressable>
+            )}
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={t("guide.title")}
@@ -345,6 +378,26 @@ export default function SettingsScreen() {
           DoPlan {version}
         </AppText>
       </KeyboardAwareScrollView>
+
+      <Sheet
+        visible={householdOpen}
+        onClose={() => setHouseholdOpen(false)}
+        title={t("household.title")}
+        subtitle={t("household.changeHint")}
+      >
+        <HouseholdChoices
+          options={HOUSEHOLDS.filter((option) => option !== "none" || children.length === 0)}
+          value={household}
+          saving={saveHousehold.isPending ? saveHousehold.variables : undefined}
+          onChoose={(next) => {
+            if (next === answered) return setHouseholdOpen(false);
+            saveHousehold.mutate(next, {
+              onSuccess: () => setHouseholdOpen(false),
+              onError: () => Alert.alert(t("household.saveFailed")),
+            });
+          }}
+        />
+      </Sheet>
 
       <CurrencySheet
         visible={currencyOpen}

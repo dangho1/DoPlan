@@ -1,8 +1,13 @@
 import { CalendarSign } from "@/components/CalendarSign";
+import { HouseholdQuestion } from "@/components/HouseholdQuestion";
 import { AppText, Button, LogoMark } from "@/components/ui";
+import { useChildren } from "@/hooks/queries/useChildren";
 import { useIsKid } from "@/hooks/queries/useKids";
 import { tipsInAccount, useMarkTipSeen, useSeenTip } from "@/hooks/queries/useSeenTip";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { useHousehold } from "@/hooks/useHousehold";
 import { useTheme } from "@/hooks/useTheme";
+import { calculateAge } from "@/lib/dateUtils";
 import { useLanguage } from "@/lib/i18n";
 import { Ionicons } from "@expo/vector-icons";
 import type { User } from "@supabase/supabase-js";
@@ -12,9 +17,12 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 const SIGN_WIDTH = 40;
 
+const ADULT = 18;
+
 /**
- * Covers the app with the guide the first time somebody signs in. Whoever has
- * already put away the explanation in the calendar is not new.
+ * Covers the app the first time somebody signs in: with the question of how the
+ * children live, then with the guide, which only tells what goes for them.
+ * Whoever has already put away the explanation in the calendar is not new.
  */
 export function FirstTimeGuide({ user }: { user: User }) {
   const { colors } = useTheme();
@@ -22,7 +30,26 @@ export function FirstTimeGuide({ user }: { user: User }) {
   const { data: seen } = useSeenTip("guide", user.id);
   const { data: seenCalendar } = useSeenTip("calendar", user.id);
   const markSeen = useMarkTipSeen("guide", user.id);
-  if (inAccount || seen || seenCalendar) return null;
+
+  // Whoever has children in the app already can say so in the settings, and a
+  // child who is about to join a family has nothing to answer.
+  const { household } = useHousehold();
+  const birthDate: unknown = user.user_metadata?.birth_date;
+  const age = typeof birthDate === "string" ? calculateAge(birthDate) : null;
+  // What is saved on the phone may be older than an answer on another one.
+  const { data: account, isFetching: isReading } = useCurrentUser();
+  const wasAsking = useRef(false);
+  const isRead = wasAsking.current || (!!account && !isReading);
+  const mayAsk = !household && (age === null || age >= ADULT);
+  const { data: children, isFetching } = useChildren(user.id);
+  const asks = mayAsk && isRead && children?.length === 0;
+  // Reading the account again must not take the question away for a moment.
+  wasAsking.current = asks;
+
+  const isNew = !(inAccount || seen || seenCalendar);
+  if (!asks && !isNew) return null;
+  // Not the guide first and then the question.
+  const isWaiting = mayAsk && (isReading || (!children && isFetching));
 
   return (
     <View
@@ -30,7 +57,9 @@ export function FirstTimeGuide({ user }: { user: User }) {
       style={[StyleSheet.absoluteFill, { backgroundColor: colors.canvas }]}
     >
       {/* Empty for the moment it takes to know, so that Home does not flash by. */}
-      {seen === false && seenCalendar === false ? (
+      {asks ? (
+        <HouseholdQuestion />
+      ) : isWaiting ? null : seen === false && seenCalendar === false ? (
         <WelcomeGuide onDone={() => markSeen.mutate()} />
       ) : null}
     </View>
@@ -44,6 +73,8 @@ export function WelcomeGuide({ onDone, again = false }: { onDone: () => void; ag
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const isKid = useIsKid();
+  const { household, hasCustody: livesApart } = useHousehold();
+  const hasCustody = livesApart && household !== "none";
   const pager = useRef<ScrollView>(null);
   const [page, setPage] = useState(0);
 
@@ -55,17 +86,21 @@ export function WelcomeGuide({ onDone, again = false }: { onDone: () => void; ag
       title: t("guide.readTitle"),
       rows: [
         // A child's own account has no days of its own.
-        ...(isKid ? [] : [{ sign: <CalendarSign kind="line" />, text: t("guide.line") }]),
+        ...(isKid || !hasCustody ? [] : [{ sign: <CalendarSign kind="line" />, text: t("guide.line") }]),
         { sign: <CalendarSign kind="dot" />, text: t("guide.dot") },
-        { sign: <CalendarSign kind="handover" />, text: t("guide.handover") },
-        { sign: <CalendarSign kind="waiting" />, text: t("guide.waiting") },
+        ...(hasCustody
+          ? [
+              { sign: <CalendarSign kind="handover" />, text: t("guide.handover") },
+              { sign: <CalendarSign kind="waiting" />, text: t("guide.waiting") },
+            ]
+          : [{ sign: icon("ellipsis-horizontal"), text: t("guide.menu") }]),
       ],
     },
     {
       title: t("guide.changeTitle"),
       rows: [
         { sign: icon("hand-left-outline"), text: t("guide.tap") },
-        ...(isKid ? [] : [{ sign: icon("people-outline"), text: t("guide.approve") }]),
+        ...(isKid || !hasCustody ? [] : [{ sign: icon("people-outline"), text: t("guide.approve") }]),
         { sign: icon("notifications-outline"), text: t("guide.bell") },
         ...(isKid ? [] : [{ sign: icon("close-circle-outline"), text: t("guide.hold") }]),
       ],
@@ -74,8 +109,8 @@ export function WelcomeGuide({ onDone, again = false }: { onDone: () => void; ag
       title: t("guide.findTitle"),
       rows: [
         { sign: icon("checkbox-outline"), text: t("guide.todos") },
-        { sign: icon("chatbubble-outline"), text: t(isKid ? "guide.chatKid" : "guide.chat") },
-        { sign: icon("person-outline"), text: t("guide.profile") },
+        { sign: icon("chatbubble-outline"), text: t(isKid ? "guide.chatKid" : hasCustody ? "guide.chat" : "guide.chatPlain") },
+        { sign: icon("person-outline"), text: t(household === "none" ? "guide.profileOwn" : "guide.profile") },
         ...(again ? [] : [{ sign: icon("settings-outline"), text: t("guide.again") }]),
       ],
     },

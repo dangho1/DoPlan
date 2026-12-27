@@ -5,6 +5,7 @@ import { getChildCalendarColor } from "@/constants/ChildColors";
 import type { FamilyCalendarData, FamilyChild } from "@/hooks/queries/useFamilyCalendar";
 import { useCustodyOverrideRequests } from "@/hooks/queries/useCustodyOverrideRequests";
 import { useDeletedAccounts, useFormerPeople } from "@/hooks/queries/useFormerPeople";
+import { useHousehold } from "@/hooks/useHousehold";
 import { useTheme } from "@/hooks/useTheme";
 import {
   describeCustodyDay,
@@ -38,6 +39,9 @@ import { getHolidayForDate } from "@/lib/holidays";
 import { useLanguage } from "@/lib/i18n";
 import { useMemo } from "react";
 
+const NO_SCHEDULES: FamilyCalendarData["custodySchedules"] = [];
+const NO_OVERRIDES: FamilyCalendarData["overrides"] = [];
+
 const PARENT_FALLBACK_COLORS = ["#1D3557", "#E76F51", "#2A9D8F", "#6A4C93"];
 
 /**
@@ -56,8 +60,14 @@ export function useCalendarDays(
   const { t } = useLanguage();
   const formerPeople = useFormerPeople();
   const deleted = useDeletedAccounts();
-  const { children, events, recurringActivities, custodySchedules, guardians, overrides } = data;
-  const requests = useCustodyOverrideRequests(children.map((child) => child.id)).data;
+  const { children, events, recurringActivities, guardians } = data;
+  // Kept in the database, for whoever goes back to living apart.
+  const { hasCustody } = useHousehold();
+  const custodySchedules = hasCustody ? data.custodySchedules : NO_SCHEDULES;
+  const overrides = hasCustody ? data.overrides : NO_OVERRIDES;
+  const requests = useCustodyOverrideRequests(
+    hasCustody ? children.map((child) => child.id) : [],
+  ).data;
   const exceptions = useMemo(() => indexOccurrenceExceptions(data.exceptions), [data.exceptions]);
 
   const childColorMap = useMemo(() => {

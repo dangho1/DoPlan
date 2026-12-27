@@ -18,6 +18,7 @@ import { useIsOffline } from "@/lib/network";
 import { useIsKid, useKidChildIds } from "@/hooks/queries/useKids";
 import { useFamilySearch } from "@/hooks/queries/useTodayFamily";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { useHousehold } from "@/hooks/useHousehold";
 import { useTheme } from "@/hooks/useTheme";
 import { PERSONAL_ID } from "@/lib/calendar/personal";
 import {
@@ -80,6 +81,7 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
   const router = useRouter();
   const { data: user } = useCurrentUser();
   const isKid = useIsKid(childId);
+  const { hasCustody } = useHousehold();
 
   const [selectedDate, setSelectedDate] = useState(
     () => parseLocalDateInput(date ?? "") ?? new Date(),
@@ -472,7 +474,7 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
                 openTodos();
               }}
             />
-            {hasChildren ? (
+            {hasChildren && hasCustody ? (
               <Button
                 label={t("packing.all")}
                 icon="bag-handle-outline"
@@ -485,7 +487,7 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
             ) : null}
             {isKid ? null : (
               <>
-                {hasChildren ? (
+                {hasChildren && hasCustody ? (
                   <Button
                     label={t("calendar.custodyTitle")}
                     icon="people-outline"

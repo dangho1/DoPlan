@@ -1,6 +1,7 @@
 import { ChoiceRow, formatDateRange } from "@/components/ui";
 import { useChildren } from "@/hooks/queries/useChildren";
 import { useIsKid } from "@/hooks/queries/useKids";
+import { useHousehold } from "@/hooks/useHousehold";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import type { OverrideRange } from "@/lib/calendar/overrideRange";
 import { useLanguage } from "@/lib/i18n";
@@ -27,8 +28,8 @@ export type AddFormKind = (typeof ADD_CHOICES)[number]["kind"];
  * A child's own account neither changes the schedule nor adds costs, and both
  * are about children, so without any there is nothing to change.
  */
-export const getAddChoices = (isKid: boolean, hasChildren: boolean) =>
-  ADD_CHOICES.filter(
+export const getAddChoices = (isKid: boolean, hasChildren: boolean, hasCustody: boolean) =>
+  ADD_CHOICES.filter(({ kind }) => hasCustody || kind !== "responsibility").filter(
     ({ kind }) => (!isKid && hasChildren) || kind === "event" || kind === "todo",
   );
 
@@ -42,11 +43,12 @@ export function DayChoices({
 }) {
   const { t } = useLanguage();
   const isKid = useIsKid();
+  const { hasCustody } = useHousehold();
   const { data: user } = useCurrentUser();
   const { data: children } = useChildren(user?.id);
   return (
     <ChoiceRow
-      choices={getAddChoices(isKid, children?.length !== 0).map(({ kind, icon, label }) => ({
+      choices={getAddChoices(isKid, children?.length !== 0, hasCustody).map(({ kind, icon, label }) => ({
         key: kind,
         icon,
         label: t(label),

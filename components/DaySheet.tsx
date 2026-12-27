@@ -7,6 +7,7 @@ import { useKidChildIds } from "@/hooks/queries/useKids";
 import { useTodos } from "@/hooks/queries/useTodos";
 import { useFamilyDays } from "@/hooks/useFamilyDays";
 import { useHoldToCancel } from "@/hooks/useCancelEvent";
+import { useHousehold } from "@/hooks/useHousehold";
 import { useTheme } from "@/hooks/useTheme";
 import { isAllDay } from "@/lib/calendar/eventDays";
 import { formatLocalDateKey } from "@/lib/calendar/utils";
@@ -43,6 +44,8 @@ export function DaySheet({
     useFamilyDays(userId, date);
   const { todos } = useTodos(userId);
   const kidOf = useKidChildIds();
+  const { hasCustody } = useHousehold();
+  const childrenWithDays = hasCustody ? children : [];
   const holdToCancel = useHoldToCancel();
   const dateKey = formatLocalDateKey(date);
   const dueTodos = todos.filter((todo) => todo.due_date === dateKey);
@@ -73,8 +76,8 @@ export function DaySheet({
       }
     >
       <View style={{ gap: spacing.sm }}>
-        {children.length > 0 ? heading(t("home.whoHasChildren")) : null}
-        {children.map((child) => {
+        {childrenWithDays.length > 0 ? heading(t("home.whoHasChildren")) : null}
+        {childrenWithDays.map((child) => {
           const { custody, handovers, waiting } = getCustodyText(date, [child]);
           const lines = [
             ...custody.map((line) => line.text),

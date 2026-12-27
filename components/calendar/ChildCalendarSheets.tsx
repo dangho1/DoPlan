@@ -143,6 +143,7 @@ import {
   sameHandover,
   type HandoverRule,
 } from "@/lib/calendar/handover";
+import { useHousehold } from "@/hooks/useHousehold";
 import { PERSONAL_ID } from "@/lib/calendar/personal";
 import { sharedGuardianIds, toggleChild } from "@/lib/calendar/severalChildren";
 import {
@@ -428,6 +429,7 @@ export function ChildCalendarSheets({
   /** A child with an account of their own: they suggest, and guardians decide. */
   const kidHere = useIsKid(initialChild?.id);
   const isKid = kidHere && !personal;
+  const { hasCustody } = useHousehold();
   const [overrideRequestBusy, setOverrideRequestBusy] = useState(false);
   const [custodyOverridesUnavailable, setCustodyOverridesUnavailable] =
     useState(false);
@@ -569,7 +571,7 @@ export function ChildCalendarSheets({
     <View style={{ marginBottom: spacing.sm }}>
       <Segmented
         fitLabels
-        options={getAddChoices(isKid, childOptions.length > 0).map(({ kind, label }) => ({
+        options={getAddChoices(isKid, childOptions.length > 0, hasCustody).map(({ kind, label }) => ({
           value: kind,
           label: translate(label),
         }))}
@@ -4851,7 +4853,7 @@ export function ChildCalendarSheets({
                 }
                 style={{ paddingTop: insets.top + spacing.sm }}
               />
-              {renderDayCustodyBanner()}
+              {hasCustody ? renderDayCustodyBanner() : null}
               <View style={styles.dayViewContentViewport}>
                 <Animated.View
                   style={[

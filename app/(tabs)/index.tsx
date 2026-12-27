@@ -33,6 +33,7 @@ import { PhoneCalendarPrompt } from "../../components/PhoneCalendarPrompt";
 import { RestOfTimePrompt } from "../../components/RestOfTimePrompt";
 import { TodaySummary } from "../../components/TodaySummary";
 import { usePullToRefresh } from "@/hooks/usePullToRefresh";
+import { useHousehold } from "@/hooks/useHousehold";
 import { useFamilySearch } from "@/hooks/queries/useTodayFamily";
 
 export default function HomeScreen() {
@@ -48,6 +49,7 @@ export default function HomeScreen() {
   const { data: loadedChildren, refetch } = useChildren(userId);
   const children = loadedChildren ?? [];
 
+  const { household, hasCustody } = useHousehold();
   const { data: seenTip } = useSeenTip("home", userId);
 
   const [searchOpen, setSearchOpen] = useState(false);
@@ -141,7 +143,7 @@ export default function HomeScreen() {
         {/* Invitations need an answer, so they go above everything (DOP-193). */}
         <CoParentInvites />
 
-        <RestOfTimePrompt userId={userId} />
+        {hasCustody ? <RestOfTimePrompt userId={userId} /> : null}
 
         {/* One thing at a time. */}
         {!loadedChildren ? null : seenTip === false ? (
@@ -152,7 +154,8 @@ export default function HomeScreen() {
 
         <TodaySummary userId={userId} />
 
-        <MyChildren userId={userId} onlyWhenEmpty />
+        {/* Whoever said they have no children finds it under Profile. */}
+        {household === "none" ? null : <MyChildren userId={userId} onlyWhenEmpty />}
       </ScrollView>
 
       <Sheet

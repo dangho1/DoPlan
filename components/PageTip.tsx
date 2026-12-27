@@ -4,6 +4,7 @@ import { useChildren } from "@/hooks/queries/useChildren";
 import { useIsKid } from "@/hooks/queries/useKids";
 import { useMarkTipSeen, useSeenTip, type Tip } from "@/hooks/queries/useSeenTip";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { useHousehold } from "@/hooks/useHousehold";
 import { useTheme } from "@/hooks/useTheme";
 import { useLanguage, type TranslationKey } from "@/lib/i18n";
 import { Ionicons } from "@expo/vector-icons";
@@ -14,8 +15,8 @@ type Row = {
   text: TranslationKey;
   /** Not for a child's own account, which can't do it. */
   adult?: boolean;
-  /** Only means something to whoever has children in the app. */
-  family?: boolean;
+  /** Only means something to whoever shares the children with somebody who lives apart. */
+  custody?: boolean;
 } & ({ icon: keyof typeof Ionicons.glyphMap } | { sign: CalendarSignKind });
 
 /** The same icons as on the page, so that they are easy to find there. */
@@ -31,9 +32,9 @@ const PAGES: Record<Exclude<Tip, "guide">, { title: TranslationKey; rows: Row[] 
   calendar: {
     title: "guide.readTitle",
     rows: [
-      { sign: "line", text: "guide.line", adult: true, family: true },
+      { sign: "line", text: "guide.line", adult: true, custody: true },
       { sign: "dot", text: "guide.dot" },
-      { sign: "handover", text: "guide.handover", family: true },
+      { sign: "handover", text: "guide.handover", custody: true },
       { icon: "hand-left-outline", text: "tip.calendarTap" },
     ],
   },
@@ -118,6 +119,7 @@ export function PageTip({
   const { colors, spacing } = useTheme();
   const { data: user } = useCurrentUser();
   const isKid = useIsKid();
+  const { hasCustody } = useHousehold();
   const { data: children } = useChildren(user?.id);
   const { data: seen } = useSeenTip(tip, user?.id);
   const markSeen = useMarkTipSeen(tip, user?.id);
@@ -131,7 +133,7 @@ export function PageTip({
         {t(title)}
       </AppText>
       {rows
-        .filter(({ adult, family }) => (!adult || !isKid) && (!family || children?.length !== 0))
+        .filter(({ adult, custody }) => (!adult || !isKid) && (!custody || (hasCustody && children?.length !== 0)))
         .map((row) => (
           <View
             key={row.text}

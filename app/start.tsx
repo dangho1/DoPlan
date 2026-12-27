@@ -4,10 +4,12 @@ import { useAddChild, useChildren } from "@/hooks/queries/useChildren";
 import { useSaveMySchedule } from "@/hooks/queries/useStartGuide";
 import { useUserProfile } from "@/hooks/queries/useUserProfile";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { useHousehold } from "@/hooks/useHousehold";
 import { useTheme } from "@/hooks/useTheme";
 import { getIsoWeekNumber } from "@/lib/calendar/utils";
 import { useLanguage } from "@/lib/i18n";
 import { useIsOffline } from "@/lib/network";
+import { startSteps } from "@/lib/household";
 import { addName, doubledWeek, isAnswered, livingDraft, type Living } from "@/lib/startGuide";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
@@ -20,9 +22,10 @@ const DAYS = [
   "day.mon", "day.tue", "day.wed", "day.thu", "day.fri", "day.sat", "day.sun",
 ] as const;
 
-const STEPS = 3;
-
-/** Three questions for a new family: which children, when with you, and who else. */
+/**
+ * For a new family: which children, when with you, and who else. The last two
+ * only where there is something to ask.
+ */
 export default function StartScreen() {
   const router = useRouter();
   const { t } = useLanguage();
@@ -35,7 +38,12 @@ export default function StartScreen() {
   const addChild = useAddChild(user?.id);
   const saveSchedule = useSaveMySchedule(user?.id);
 
+  const { household } = useHousehold();
+  const steps = startSteps(household);
   const [step, setStep] = useState(0);
+  const current = steps[step];
+  /** The step that ends with everything so far being saved. */
+  const saves = steps[step + 1] !== "living" && current !== "parent";
   const [typed, setTyped] = useState("");
   const [names, setNames] = useState<string[]>([]);
   const [living, setLiving] = useState<Living | null>(null);
@@ -70,27 +78,33 @@ export default function StartScreen() {
     return next;
   };
 
-  const save = async () => {
-    if (saving || !user || !isAnswered(living)) return;
+  const finish = () => {
+    leave();
+    showToast(t("start.done"));
+  };
+
+  const save = async (all: string[]) => {
+    if (saving || !user || (current === "living" && !isAnswered(living))) return;
     setSaving(true);
     setError(null);
     try {
       const ids = { ...created };
-      for (const name of names) {
+      for (const name of all) {
         if (ids[name]) continue;
         const child = await addChild.mutateAsync({ name, dateOfBirth: "" });
         ids[name] = child.id;
         setCreated({ ...ids });
       }
-      const draft = livingDraft(living, new Date());
+      const draft = current === "living" && living ? livingDraft(living, new Date()) : null;
       if (draft) {
         await saveSchedule.mutateAsync({
-          childIds: names.map((name) => ids[name]),
+          childIds: all.map((name) => ids[name]),
           draft,
           color: profile?.color || colors.primary,
         });
       }
-      setStep(2);
+      if (step + 1 < steps.length) setStep(step + 1);
+      else finish();
     } catch {
       setError(t("start.saveFailed"));
     } finally {
@@ -99,14 +113,15 @@ export default function StartScreen() {
   };
 
   const next = () => {
-    if (step === 0) {
+    if (current === "children") {
       const all = addTyped();
-      if (all && all.length > 0) setStep(1);
-    } else if (step === 1) {
-      void save();
+      if (!all || all.length === 0) return;
+      if (saves) void save(all);
+      else setStep(step + 1);
+    } else if (current === "living") {
+      void save(names);
     } else {
-      leave();
-      showToast(t("start.done"));
+      finish();
     }
   };
 
@@ -159,16 +174,29 @@ export default function StartScreen() {
     );
   };
 
-  const title = [t("start.childrenTitle"), t("start.livingTitle", { name: who }), t("start.parentTitle")][step];
-  const body = [t("start.childrenBody"), t(names.length === 1 ? "start.livingBodyOne" : "start.livingBody"), t("start.parentBody")][step];
+  const { title, body } = {
+    children: {
+      title: t("start.childrenTitle"),
+      body: t(household === "alone" ? "start.childrenBodyAlone" : "start.childrenBody"),
+    },
+    living: {
+      title: t("start.livingTitle", { name: who }),
+      body: t(names.length === 1 ? "start.livingBodyOne" : "start.livingBody"),
+    },
+    parent: { title: t("start.parentTitle"), body: t("start.parentBody") },
+  }[current];
 
   const page = (
     <Screen>
       <ScreenHeader
-        title={t("start.step", { step: String(step + 1), of: String(STEPS) })}
+        title={
+          steps.length > 1
+            ? t("start.step", { step: String(step + 1), of: String(steps.length) })
+            : t("home.addChild")
+        }
         hideBell
-        // What the first two steps say is saved by the third, so no way back.
-        showBack={step < 2}
+        // What the steps before say is saved by the last one, so no way back.
+        showBack={current !== "parent"}
         onBack={() => {
           setError(null);
           if (step === 0) leave();
@@ -176,7 +204,7 @@ export default function StartScreen() {
         }}
       />
       <View style={{ flexDirection: "row", gap: spacing.xs, paddingHorizontal: spacing.lg }}>
-        {Array.from({ length: STEPS }, (_, index) => (
+        {steps.length < 2 ? null : steps.map((_, index) => (
           <View
             key={index}
             style={{
@@ -210,7 +238,7 @@ export default function StartScreen() {
           {body}
         </AppText>
 
-        {step === 0 ? (
+        {current === "children" ? (
           <>
             {names.map((name) => (
               <View
@@ -269,7 +297,7 @@ export default function StartScreen() {
           </>
         ) : null}
 
-        {step === 1 ? (
+        {current === "living" ? (
           <View accessibilityRole="radiogroup">
             {choice(
               "alternating",
@@ -364,7 +392,7 @@ export default function StartScreen() {
           </View>
         ) : null}
 
-        {step === 2 ? (
+        {current === "parent" ? (
           <>
             {invited.map((name) => (
               <Card key={name} style={{ marginBottom: spacing.lg }}>
@@ -399,30 +427,34 @@ export default function StartScreen() {
           alignSelf: "center",
         }}
       >
-        {error || (offline && step === 1) ? (
+        {error || (offline && saves) ? (
           <AppText variant="footnote" tone={error ? "danger" : "secondary"} style={{ marginBottom: spacing.sm }}>
             {error ?? t("start.offline")}
           </AppText>
         ) : null}
         <Button
           label={t(
-            step === 0
-              ? "start.next"
-              : step === 1
-                ? "start.save"
-                : hasInvited
+            current !== "parent"
+              ? !saves
+                ? "start.next"
+                : step + 1 < steps.length
+                  ? "start.save"
+                  : "common.save"
+              : hasInvited
                   ? "common.done"
                   : "start.skipInvite",
           )}
-          variant={step === 2 && !hasInvited ? "secondary" : "primary"}
+          variant={current === "parent" && !hasInvited ? "secondary" : "primary"}
           size="lg"
           loading={saving}
           disabled={
-            step === 0 ? names.length === 0 && !typed.trim() : step === 1 && (!isAnswered(living) || offline)
+            (saves && offline) ||
+            (current === "children" && names.length === 0 && !typed.trim()) ||
+            (current === "living" && !isAnswered(living))
           }
           onPress={next}
         />
-        {step === 0 && names.length === 0 ? (
+        {current === "children" && names.length === 0 ? (
           <Button label={t("start.noChildren")} variant="ghost" onPress={leave} style={{ marginTop: spacing.sm }} />
         ) : null}
       </View>

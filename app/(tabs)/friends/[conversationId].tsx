@@ -40,6 +40,7 @@ import { SharedListCard } from "@/components/lists/SharedListCard";
 import { SharedListForm } from "@/components/lists/SharedListForm";
 import { SharedListSheet } from "@/components/lists/SharedListSheet";
 import { ChildCalendarSheets, type AddedEvent } from "@/components/calendar/ChildCalendarSheets";
+import { useHousehold } from "@/hooks/useHousehold";
 import { useCareRequests } from "@/hooks/queries/useCareRequests";
 import { usePolls } from "@/hooks/queries/usePolls";
 import { useSharedLists } from "@/hooks/queries/useSharedLists";
@@ -369,7 +370,8 @@ export default function ChatConversationScreen() {
   // A new key for each time, so that the form always starts empty.
   const [eventForm, setEventForm] = useState(0);
   const kidOf = useKidChildIds();
-  const careChildren = myChildren.filter((child) => !kidOf.includes(child.id));
+  const { hasCustody } = useHousehold();
+  const careChildren = !hasCustody ? [] : myChildren.filter((child) => !kidOf.includes(child.id));
   const payerName = (id: string) => (memberNames.get(id) || t("chat.unknown")).trim();
   const typing = useKeyboardState((state) => state.isVisible);
   // What has taken the place of the keyboard.
