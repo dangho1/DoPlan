@@ -15,7 +15,7 @@ import { Alert, View } from "react-native";
 
 /** The icon and colour that go with where a payment stands. */
 export const paymentStatusLook = (status: PaymentStatus, colors: ThemeColors) =>
-  status === "confirmed" || status === "pending"
+  status === "confirmed" || status === "pending" || status === "unconfirmed"
     ? ({ icon: "checkmark-circle", color: colors.success } as const)
     : status === "requested"
       ? ({ icon: "time-outline", color: colors.inkSecondary } as const)

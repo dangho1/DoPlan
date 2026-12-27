@@ -9,7 +9,8 @@
 --   costs, payments, the custody schedule and the list of changes. It used to take
 --   them along, or stop at the events. Chats stay too, also what the deleted
 --   account wrote. It no longer says who it was: former_people() and
---   `conversations.departures` tell that the account is deleted.
+--   `conversations.departures` tell that the account is deleted. A payment to them
+--   that they had not confirmed is closed as 'unconfirmed', and counts as paid.
 -- * A chat can be deleted only by the last one in it. Others leave it.
 -- * Asking to be somebody's friend no longer shows their e-mail, phone number
 --   and birthday before they have said yes. Nobody can be put in a chat, made a
@@ -17,8 +18,8 @@
 --
 -- Replaces delete_child() from child_accounts.sql, delete_my_account() from
 -- account_cleanup.sql and can_view_profile() from profile_privacy.sql, and uses
--- leave_conversation() from chat_leave.sql: run this again after re-running any
--- of them. Run last. Idempotent.
+-- leave_conversation() from chat_leave.sql, and changes what expense_payments.sql
+-- says about payments: run this again after re-running any of them. Run last. Idempotent.
 
 begin;
 
@@ -209,6 +210,61 @@ begin
 end;
 $$;
 
+-- A payment that whoever got the money never confirmed, and no longer can. It is
+-- final, and counts as paid just as 'pending' does: the payer says it is paid,
+-- and nobody has said that the money did not come. Taking it out of the balance
+-- would make them owe the same money again.
+alter table public.expense_settlements drop constraint if exists expense_settlements_status_check;
+alter table public.expense_settlements
+    add constraint expense_settlements_status_check
+    check (status in ('requested', 'refused', 'cancelled', 'pending', 'confirmed', 'declined',
+                      'unconfirmed'));
+
+-- Also when the payer says so only after the account is gone.
+create or replace function public.close_unconfirmed_payment()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+    if new.status = 'pending'
+       and not exists (select 1 from auth.users account where account.id = new.to_user_id) then
+        new.status := 'unconfirmed';
+        new.answered_at := now();
+    end if;
+    return new;
+end;
+$$;
+revoke all on function public.close_unconfirmed_payment() from public, anon, authenticated;
+
+-- Triggers go by name: this one comes after set_payment_status.
+drop trigger if exists z_close_unconfirmed_payment on public.expense_settlements;
+create trigger z_close_unconfirmed_payment
+before insert or update of status on public.expense_settlements
+for each row execute function public.close_unconfirmed_payment();
+
+-- The payer is not told that the money never arrived.
+drop trigger if exists notify_on_payment on public.expense_settlements;
+create trigger notify_on_payment
+after insert or update of status on public.expense_settlements
+for each row when (new.status <> 'unconfirmed')
+execute function public.notify_on_payment();
+
+-- As with a confirmed one, only the payer can take it back.
+drop policy if exists "Creators delete settlements" on public.expense_settlements;
+create policy "Creators delete settlements"
+on public.expense_settlements for delete
+to authenticated
+using (
+    case when status in ('confirmed', 'unconfirmed') then from_user_id else created_by end = auth.uid()
+);
+
+update public.expense_settlements payment
+   set status = 'unconfirmed', answered_at = now()
+ where payment.status = 'pending'
+   and not exists (select 1 from auth.users account where account.id = payment.to_user_id);
+
 -- What was asked but never answered stays to be seen. It is closed ('lapsed'),
 -- so that it does not stand in the way of a new request for the same day.
 do $$
@@ -371,6 +427,9 @@ begin
      where requested_by = account_id and status = 'open';
     update public.expense_settlements set status = 'cancelled'
      where account_id in (from_user_id, to_user_id) and status = 'requested';
+    -- Paid to them, and never confirmed. It still counts as paid.
+    update public.expense_settlements set status = 'unconfirmed', answered_at = now()
+     where to_user_id = account_id and status = 'pending';
     -- One they pay themselves does not go on.
     delete from public.recurring_expenses
      where payer_user_id = account_id or (user_id = account_id and payer_user_id is null);

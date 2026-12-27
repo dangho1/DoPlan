@@ -1,11 +1,18 @@
 import { CountryField } from "@/components/CountryField";
 import { AppText, Button, DateField, LogoMark } from "@/components/ui";
+import {
+  useCompleteOnboarding,
+  useLetInBefore,
+  useOnboarding,
+  useRememberLetIn,
+} from "@/hooks/queries/useOnboarding";
 import { useUpdateUserProfile } from "@/hooks/queries/useUserProfile";
 import { useTheme } from "@/hooks/useTheme";
 import { deleteCurrentUserAccount } from "@/lib/accountService";
 import { calculateAge } from "@/lib/dateUtils";
 import { getCountry, readCountry, setCountry } from "@/lib/country";
 import { useLanguage } from "@/lib/i18n";
+import { getGateStep } from "@/lib/onboarding";
 import { minimumAge } from "@/lib/minimumAge";
 import { useIsOffline } from "@/lib/network";
 import { supabase } from "@/lib/supabase";
@@ -15,37 +22,115 @@ import { Alert, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 /**
- * Asks for the country once, when the account has none: accounts from before
- * it was asked for, and those made with Apple or Google. It decides how to pay.
- * Those two do not tell the birthday either, so it is asked for here.
+ * Asks for the country and the birthday once, when the server does not have
+ * both: accounts made with Apple or Google, which tell neither. The country
+ * decides how to pay and how old somebody has to be. Accounts from before that
+ * are only asked for the country, if they have none.
  */
 export function CountryGate({ user, children }: { user: User; children: React.ReactNode }) {
+  const { t } = useLanguage();
   const offline = useIsOffline();
   const country = readCountry(user.user_metadata?.country);
   setCountry(country);
-  // Without internet it can't be saved. The phone's own region does until then.
-  return country || offline ? <>{children}</> : <CountryScreen user={user} />;
+  const { data: letInBefore } = useLetInBefore(user.id);
+  const {
+    data: onboarding,
+    isError,
+    refetch,
+  } = useOnboarding(user.id, letInBefore === false);
+  const step = getGateStep({ letInBefore, onboarding, failed: isError, offline, country });
+  // Once in, always in: the cache is emptied when the app wakes up, and looking
+  // it up again must not close the page somebody is on.
+  const [openFor, setOpenFor] = useState<string | null>(null);
+  const isOpen = step === "open" || openFor === user.id;
+  useEffect(() => {
+    if (isOpen) setOpenFor(user.id);
+  }, [isOpen, user.id]);
+  useRememberLetIn(user.id, isOpen);
+
+  // Answered on another phone, or the last step of it did not get through here.
+  const answered = onboarding?.state === "done" ? readCountry(onboarding.country) : null;
+  const [copyFailed, setCopyFailed] = useState(false);
+  const copies = step === "askCountry" && !!answered && !copyFailed;
+  useEffect(() => {
+    if (!copies) return;
+    void supabase.auth.updateUser({ data: { country: answered } }).then(
+      ({ error }) => setCopyFailed(!!error),
+      () => setCopyFailed(true),
+    );
+  }, [answered, copies]);
+
+  if (isOpen) return <>{children}</>;
+  if (step === "wait" || copies) return <GateMessage />;
+  if (step === "offline" || step === "retry") {
+    return (
+      <GateMessage
+        text={t(step === "offline" ? "gate.offline" : "gate.failed")}
+        onRetry={step === "retry" ? () => void refetch() : undefined}
+      />
+    );
+  }
+  return <CountryScreen user={user} step={step} />;
 }
 
-function CountryScreen({ user }: { user: User }) {
+function GateMessage({ text, onRetry }: { text?: string; onRetry?: () => void }) {
+  const { t } = useLanguage();
+  const { colors, spacing } = useTheme();
+  return (
+    <View
+      style={{
+        flex: 1,
+        alignItems: "center",
+        justifyContent: "center",
+        gap: spacing.lg,
+        padding: spacing.xl,
+        backgroundColor: colors.canvas,
+      }}
+    >
+      <LogoMark size={64} />
+      {text ? (
+        <AppText variant="body" tone="secondary" align="center">
+          {text}
+        </AppText>
+      ) : null}
+      {onRetry ? <Button label={t("common.retry")} onPress={onRetry} /> : null}
+    </View>
+  );
+}
+
+function CountryScreen({
+  user,
+  step,
+}: {
+  user: User;
+  step: "ask" | "askCountry" | "askOld";
+}) {
   const { t } = useLanguage();
   const { colors, spacing } = useTheme();
   const insets = useSafeAreaInsets();
   const [value, setValue] = useState(getCountry);
-  const [birthDate, setBirthDate] = useState("");
+  const saved: unknown = user.user_metadata?.birth_date;
+  const [birthDate, setBirthDate] = useState(
+    step === "ask" && typeof saved === "string" && calculateAge(saved) !== null ? saved : "",
+  );
+  const complete = useCompleteOnboarding(user.id);
   const [birthDateError, setBirthDateError] = useState<string | null>(null);
   const updateProfile = useUpdateUserProfile(user.id);
   const asksBirthDate =
-    !user.user_metadata?.birth_date &&
-    ["apple", "google"].includes(user.app_metadata?.provider ?? "");
+    step === "ask" ||
+    (step === "askOld" &&
+      !user.user_metadata?.birth_date &&
+      ["apple", "google"].includes(user.app_metadata?.provider ?? ""));
   const [tooYoung, setTooYoung] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [checking, setChecking] = useState(true);
+  // With "ask", the server has just said that nothing is answered.
+  const [checking, setChecking] = useState(step !== "ask");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // It may already be chosen on another phone. Then this one only has to hear it.
   useEffect(() => {
+    if (step === "ask") return;
     let cancelled = false;
     void (async () => {
       const { data } = await supabase.auth.getUser().catch(() => ({ data: { user: null } }));
@@ -58,7 +143,7 @@ function CountryScreen({ user }: { user: User }) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [step]);
 
   const save = async () => {
     if (!value) return setError(t("country.need"));
@@ -73,6 +158,23 @@ function CountryScreen({ user }: { user: User }) {
     }
     setSaving(true);
     setError(null);
+    if (step === "ask") {
+      try {
+        const answer = await complete.mutateAsync({ country: value, birthDate });
+        if (answer === "too_young") {
+          setTooYoung(true);
+          setBirthDateError(t("auth.tooYoung", { age: String(minimumAge(value)) }));
+        } else if (answer === "invalid_birth_date") setBirthDateError(t("auth.invalidDob"));
+        else if (answer === "invalid_country") setError(t("country.need"));
+        else {
+          // For the app itself. If this fails, the country is copied from the server.
+          await supabase.auth.updateUser({ data: { country: value, birth_date: birthDate } });
+        }
+      } catch {
+        setError(t("country.saveFailed"));
+      }
+      return setSaving(false);
+    }
     if (age) {
       try {
         await updateProfile.mutateAsync({ birth_date: birthDate, age });

@@ -16,7 +16,7 @@ const SHOWN = 5;
 
 /** What has been paid between them, or was said to be. */
 export const isInHistory = (payment: ExpenseSettlement) =>
-  ["pending", "confirmed", "declined"].includes(getPaymentStatus(payment));
+  ["pending", "confirmed", "declined", "unconfirmed"].includes(getPaymentStatus(payment));
 
 export function PaymentHistory({
   payments,
@@ -71,7 +71,9 @@ export function PaymentHistory({
         // Only who paid can take it back, and what they were asked for once it is confirmed.
         const removable =
           payment.from_user_id === userId &&
-          (status === "confirmed" || (isInHistory(payment) && payment.created_by === userId));
+          (status === "confirmed" ||
+            status === "unconfirmed" ||
+            (isInHistory(payment) && payment.created_by === userId));
         const asked = payment.to_user_id === userId;
         const ids = getPaymentChildren(payment);
         const about = childList.filter(({ id }) => ids.includes(id));

@@ -8,9 +8,14 @@
 -- * A code is for one person, for thirty days, and can be taken back. The other
 --   parent need not start at the same time.
 -- * Guessing is stopped: ten wrong codes in an hour, and that account has to wait.
+-- * An invite is only good while whoever sent it is still a guardian. When they
+--   leave the child, their invites and codes for it are taken back, and it is
+--   checked once more when the invite is accepted.
 --
 -- After child_guardian_invites.sql, username_uniqueness.sql and
--- child_accounts.sql. Idempotent.
+-- child_accounts.sql. Replaces respond_child_guardian_invite() from
+-- child_guardian_invites.sql: run this again after re-running that file.
+-- Idempotent.
 
 begin;
 
@@ -199,6 +204,107 @@ end;
 $$;
 revoke all on function public.use_invite_code(text) from public, anon;
 grant execute on function public.use_invite_code(text) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- When whoever invited has left
+-- ---------------------------------------------------------------------------
+
+create or replace function public.take_back_invites()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+    if exists (select 1 from public.user_children link
+                where link.child_id = old.child_id and link.user_id = old.user_id
+                  and link.role = 'guardian') then
+        return null;
+    end if;
+    update public.child_guardian_invites
+       set status = 'revoked', responded_at = now()
+     where child_id = old.child_id and invited_by = old.user_id and status = 'pending';
+    -- A code for several children goes on for the others.
+    update public.invite_codes
+       set revoked_at = case when cardinality(child_ids) = 1 then now() end,
+           child_ids = case when cardinality(child_ids) = 1 then child_ids
+                            else array_remove(child_ids, old.child_id) end
+     where created_by = old.user_id and old.child_id = any (child_ids)
+       and used_at is null and revoked_at is null;
+    return null;
+end;
+$$;
+revoke all on function public.take_back_invites() from public, anon, authenticated;
+
+drop trigger if exists take_back_invites on public.user_children;
+create trigger take_back_invites
+after delete on public.user_children
+for each row execute function public.take_back_invites();
+
+-- From those who had left before this file.
+update public.child_guardian_invites invite
+   set status = 'revoked', responded_at = now()
+ where invite.status = 'pending'
+   and not exists (select 1 from public.user_children link
+                    where link.child_id = invite.child_id and link.user_id = invite.invited_by
+                      and link.role = 'guardian');
+
+create or replace function public.respond_child_guardian_invite(p_invite uuid, p_accept boolean)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+    me uuid := auth.uid();
+    invite public.child_guardian_invites%rowtype;
+    is_from_guardian boolean;
+begin
+    if me is null then
+        return jsonb_build_object('status', 'not_authenticated');
+    end if;
+
+    select * into invite from public.child_guardian_invites
+     where id = p_invite and invited_user_id = me;
+    -- The link before the invite, in the same order as when somebody leaves. If
+    -- they are leaving right now, this waits and then finds that they are gone.
+    perform 1 from public.user_children link
+      where link.child_id = invite.child_id and link.user_id = invite.invited_by
+        and link.role = 'guardian'
+        for share;
+    is_from_guardian := found;
+
+    select * into invite from public.child_guardian_invites
+     where id = p_invite and invited_user_id = me and status = 'pending'
+       for update;
+    if invite.id is null then
+        return jsonb_build_object('status', 'not_found');
+    end if;
+
+    if not coalesce(p_accept, false) then
+        update public.child_guardian_invites set status = 'declined', responded_at = now()
+         where id = p_invite;
+        return jsonb_build_object('status', 'declined');
+    end if;
+
+    if not is_from_guardian then
+        update public.child_guardian_invites set status = 'revoked', responded_at = now()
+         where id = p_invite;
+        return jsonb_build_object('status', 'not_found');
+    end if;
+
+    -- The role is read from the invite while it is still pending.
+    insert into public.user_children (user_id, child_id)
+    select me, invite.child_id
+     where not exists (select 1 from public.user_children link
+                        where link.user_id = me and link.child_id = invite.child_id);
+    update public.child_guardian_invites set status = 'accepted', responded_at = now()
+     where id = p_invite;
+    return jsonb_build_object('status', 'accepted', 'child_id', invite.child_id);
+end;
+$$;
+revoke all on function public.respond_child_guardian_invite(uuid, boolean) from public, anon;
+grant execute on function public.respond_child_guardian_invite(uuid, boolean) to authenticated;
 
 commit;
 

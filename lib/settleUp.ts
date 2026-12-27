@@ -13,6 +13,8 @@ const PAYMENT_STATUSES = [
   "pending",
   "confirmed",
   "declined",
+  // Paid to somebody who deleted their account before saying that it arrived.
+  "unconfirmed",
 ] as const;
 export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
 
@@ -55,10 +57,11 @@ export const isLapsedPayment = (payment: { status?: string | null; answered_at: 
 
 /**
  * Whether it counts as paid. It does as soon as the payer has paid: the receiver
- * has nothing to confirm, but can say that the money never came.
+ * has nothing to confirm, but can say that the money never came. Nobody can any
+ * more when the receiver's account is deleted, so then it stays paid.
  */
 export const isPaid = (payment: Parameters<typeof getPaymentStatus>[0]) =>
-  ["pending", "confirmed"].includes(getPaymentStatus(payment));
+  ["pending", "confirmed", "unconfirmed"].includes(getPaymentStatus(payment));
 
 /** Whether whoever paid for it has said that the others have paid their part. */
 export const isExpenseSettled = (

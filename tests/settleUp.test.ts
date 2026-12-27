@@ -171,6 +171,11 @@ describe("who splits an expense", () => {
     assert.deepEqual(debts(["a", "b"], [{ ...payment, status: "requested" }]), ["Bo>Ada 150"]);
     assert.deepEqual(debts(["a", "b"], [{ ...payment, status: "pending" }]), []);
     assert.deepEqual(debts(["a", "b"], [{ ...payment, status: "declined" }]), ["Bo>Ada 150"]);
+    // Whoever got it deleted their account before confirming: not owed again.
+    assert.deepEqual(
+      debts(["a", "b"], [{ ...payment, status: "unconfirmed" }]),
+      debts(["a", "b"], [{ ...payment, status: "confirmed" }]),
+    );
     assert.deepEqual(debts(["a", "b"], [{ ...payment, status: "confirmed" }]), []);
   });
 

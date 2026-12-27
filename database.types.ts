@@ -157,6 +157,18 @@ export type Database = {
         Update: never
         Relationships: []
       }
+      account_onboarding: {
+        Row: {
+          completed_at: string
+          country: string | null
+          exempt: boolean
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: never
+        Update: never
+        Relationships: []
+      }
       invite_codes: {
         Row: {
           child_ids: string[]
@@ -1972,6 +1984,10 @@ export type Database = {
       }
       accept_friend_request: {
         Args: { friendship_uuid: string }
+        Returns: Json
+      }
+      complete_onboarding: {
+        Args: { p_birth_date: string; p_country: string }
         Returns: Json
       }
       activity_needs_approval: {
