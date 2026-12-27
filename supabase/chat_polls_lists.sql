@@ -455,11 +455,11 @@ begin
         if public.owns_shared_list(p_id) then return p_id; end if;
         raise exception 'List not found or access denied';
     end if;
-    insert into public.shared_list_items (list_id, title)
-    select p_id, btrim(item.title)
+    -- A time of its own for each, or they could be shown in any order.
+    insert into public.shared_list_items (list_id, title, created_at)
+    select p_id, btrim(item.title), clock_timestamp() + item.place * interval '1 millisecond'
       from unnest(p_items) with ordinality item(title, place)
-     where btrim(item.title) <> ''
-     order by item.place;
+     where btrim(item.title) <> '';
     perform public.set_shared_list_people(p_id, p_people);
     return p_id;
 end;
