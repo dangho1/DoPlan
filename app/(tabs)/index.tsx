@@ -1,7 +1,11 @@
+import { PageTip } from "@/components/PageTip";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { ConnectParents } from "@/components/ConnectParents";
+import { useChildGuardians } from "@/hooks/queries/useChildInvites";
 import { useChildren } from "@/hooks/queries/useChildren";
 import { useQueryClient } from "@tanstack/react-query";
 import { useUserProfile } from "@/hooks/queries/useUserProfile";
+import { useMarkTipSeen, useSeenTip } from "@/hooks/queries/useSeenTip";
 import { useTheme } from "@/hooks/useTheme";
 import { getLocale, useLanguage } from "@/lib/i18n";
 import { formatLocalDateKey } from "@/lib/calendar/utils";
@@ -29,8 +33,10 @@ import { OfflineBar } from "../../components/OfflineBar";
 import { NotificationBell } from "../../components/NotificationBell";
 import { PhoneCalendarPrompt } from "../../components/PhoneCalendarPrompt";
 import { RestOfTimePrompt } from "../../components/RestOfTimePrompt";
+import { ScheduleTalks } from "../../components/ScheduleTalks";
 import { TodaySummary } from "../../components/TodaySummary";
 import { usePullToRefresh } from "@/hooks/usePullToRefresh";
+import { useHousehold } from "@/hooks/useHousehold";
 import { useFamilySearch } from "@/hooks/queries/useTodayFamily";
 
 export default function HomeScreen() {
@@ -43,7 +49,22 @@ export default function HomeScreen() {
   const userId = currentUser?.id;
   const { data: profile } = useUserProfile(userId);
 
-  const { data: children = [], refetch, isRefetching } = useChildren(userId);
+  const { data: loadedChildren, refetch } = useChildren(userId);
+  const children = loadedChildren ?? [];
+
+  const { household, hasCustody } = useHousehold();
+  const addsChildren =
+    loadedChildren?.length === 0 && household !== null && household !== "none";
+  const { data: seenTip } = useSeenTip("home", userId);
+
+  // It is still under Profile when it has been put away here.
+  const { data: seenConnect } = useSeenTip("connect", userId);
+  const dismissConnect = useMarkTipSeen("connect", userId);
+  const { data: guardians } = useChildGuardians(children.map(({ id }) => id));
+  const connects =
+    seenConnect === false &&
+    (household === "apart" || household === "together") &&
+    children.some(({ id }) => guardians?.[id]?.filter((person) => !person.isKid).length === 1);
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
@@ -57,7 +78,7 @@ export default function HomeScreen() {
   );
 
   const queryClient = useQueryClient();
-  const pull = usePullToRefresh(isRefetching, () => {
+  const pull = usePullToRefresh(() => {
     void queryClient.invalidateQueries({ queryKey: ["familyCalendar"] });
     void queryClient.invalidateQueries({ queryKey: ["childInvites"] });
     void queryClient.invalidateQueries({ queryKey: ["todos"] });
@@ -97,14 +118,17 @@ export default function HomeScreen() {
           </AppText>
         </View>
         <View style={{ flexDirection: "row", gap: spacing.sm }}>
-          <IconButton
-            icon="search"
-            label={t("home.searchFamily")}
-            onPress={() => {
-              setSearchTerm("");
-              setSearchOpen(true);
-            }}
-          />
+          {/* It looks through what the children have. */}
+          {children.length > 0 ? (
+            <IconButton
+              icon="search"
+              label={t("home.searchFamily")}
+              onPress={() => {
+                setSearchTerm("");
+                setSearchOpen(true);
+              }}
+            />
+          ) : null}
           <NotificationBell />
         </View>
       </View>
@@ -113,6 +137,8 @@ export default function HomeScreen() {
 
       <ScrollView
         style={{ flex: 1 }}
+        // The sheets below sit in it: without this, the first tap in them only hides the keyboard.
+        keyboardShouldPersistTaps="handled"
         contentContainerStyle={{
           paddingHorizontal: spacing.page,
           paddingBottom: tabBarHeight + 24,
@@ -131,13 +157,31 @@ export default function HomeScreen() {
         {/* Invitations need an answer, so they go above everything (DOP-193). */}
         <CoParentInvites />
 
-        <RestOfTimePrompt userId={userId} />
+        {hasCustody ? <ScheduleTalks userId={userId} /> : null}
+        {hasCustody ? <RestOfTimePrompt userId={userId} /> : null}
 
-        {children.length > 0 ? <PhoneCalendarPrompt userId={userId} /> : null}
+        {/* First of all, for whoever has children to add. */}
+        {addsChildren ? <MyChildren userId={userId} onlyWhenEmpty /> : null}
+
+        {/* One thing at a time. */}
+        {!loadedChildren || addsChildren ? null : seenTip === false ? (
+          <PageTip tip="home" style={{ marginBottom: spacing.xl }} />
+        ) : connects ? (
+          <ConnectParents
+            userId={userId}
+            onDismiss={() => dismissConnect.mutate()}
+            style={{ marginBottom: spacing.xl }}
+          />
+        ) : (
+          <PhoneCalendarPrompt userId={userId} />
+        )}
 
         <TodaySummary userId={userId} />
 
-        <MyChildren userId={userId} onlyWhenEmpty />
+        {/* Whoever said they have no children finds it under Profile. */}
+        {household === "none" || addsChildren ? null : (
+          <MyChildren userId={userId} onlyWhenEmpty />
+        )}
       </ScrollView>
 
       <Sheet

@@ -1,3 +1,4 @@
+import { FADED } from "@/constants/theme";
 import { CalendarSheet } from "@/components/calendar/CalendarSheet";
 import { describeRequestDays } from "@/components/calendar/requestText";
 import { AppText, Button } from "@/components/ui";
@@ -28,12 +29,15 @@ export function CareRequestCard({
   care,
   userId,
   memberIds,
+  requesterDeleted,
   nameOf,
 }: {
   care: CareRequest;
   userId: string | undefined;
   /** Everyone in the chat. */
   memberIds: readonly string[];
+  /** Whoever asked has deleted their account, so nobody can answer. */
+  requesterDeleted: boolean;
   nameOf: (userId: string) => string;
 }) {
   const { t } = useLanguage();
@@ -51,6 +55,8 @@ export function CareRequestCard({
     kidOf,
     today: formatLocalDateKey(new Date()),
   });
+
+  const lapsed = view.state === "cancelled" && requesterDeleted;
 
   const answer = (value: CareAnswer) => {
     if (isOffline()) {
@@ -85,14 +91,16 @@ export function CareRequestCard({
       text: `${accepted}. ${t("care.waiting")}`,
     },
     rejected: { icon: "close-circle", color: colors.danger, text: t("care.rejected") },
-    cancelled: { icon: "close-circle", color: colors.inkSecondary, text: t("care.cancelled") },
+    cancelled: lapsed
+      ? { icon: "time-outline", color: colors.inkSecondary, text: t("inbox.lapsed") }
+      : { icon: "close-circle", color: colors.inkSecondary, text: t("care.cancelled") },
     past: { icon: "time-outline", color: colors.inkSecondary, text: t("care.past") },
   }[view.state] as { icon: React.ComponentProps<typeof Ionicons>["name"]; color: string; text: string };
   const canAnswer = view.state === "open" && view.canAnswer;
   const saidNo = view.state === "open" && view.saidNo;
 
   return (
-    <View style={{ gap: spacing.sm, minWidth: 220 }}>
+    <View style={{ gap: spacing.sm, minWidth: 220, opacity: lapsed ? FADED : 1 }}>
       <View>
         <AppText variant="subhead">
           {!mine

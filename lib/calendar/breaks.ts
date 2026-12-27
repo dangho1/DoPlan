@@ -16,8 +16,9 @@ export const isBreak = (event: Typed) => BREAK_TYPES.includes(event.event_type ?
 export const pausesActivities = (event: Typed) => event.event_type === PAUSING_BREAK_TYPE;
 
 /** Whether somebody shown is off that day, which gives it a red number. */
-export const isDayOff = (events: readonly { isBreak?: boolean; isDeclined?: boolean }[]) =>
-  events.some((event) => !!event.isBreak && !event.isDeclined);
+export const isDayOff = (
+  events: readonly { isBreak?: boolean; isDeclined?: boolean; isLapsed?: boolean }[],
+) => events.some((event) => !!event.isBreak && !event.isDeclined && !event.isLapsed);
 
 /**
  * What the breaks cancel, as if each day had been cancelled by hand. Worked out
@@ -36,6 +37,7 @@ export const pausedOccurrences = (
           activity_id: activity.id,
           occurrence_date: day,
           is_cancelled: true,
+          paused: true,
           activity_name: null,
           start_time: null,
           end_time: null,

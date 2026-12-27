@@ -170,12 +170,35 @@ export function useSavePackingLists(userId: string | undefined) {
   })
 }
 
+/**
+ * Takes a child away from this user. The others keep the child and everything
+ * about it; only when no other guardian is left is it deleted.
+ */
 export function useDeleteChild(userId: string | undefined) {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: async (childId: string) => {
-      const { error } = await supabase.rpc('delete_child', { child_uuid: childId })
+    // What the user was told: that others keep the child, or that it is deleted.
+    mutationFn: async ({ childId, isShared }: { childId: string; isShared: boolean }) => {
+      const { data: others, error: othersError } = await supabase
+        .from('user_children')
+        .select('user_id')
+        .eq('child_id', childId)
+        .eq('role', 'guardian')
+        .neq('user_id', userId!)
+      if (othersError) throw othersError
+      // Somebody joined or left since then, so it is not what they agreed to.
+      if (others.length > 0 !== isShared) throw new Error('guardians-changed')
+
+      // An older database deletes the child for everyone in delete_child().
+      const { error } =
+        others.length > 0
+          ? await supabase
+              .from('user_children')
+              .delete()
+              .eq('child_id', childId)
+              .eq('user_id', userId!)
+          : await supabase.rpc('delete_child', { child_uuid: childId })
       if (error) throw error
     },
     onSuccess: () => {

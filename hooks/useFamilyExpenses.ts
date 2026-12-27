@@ -8,7 +8,7 @@ import {
 import { calculateChildBalances, getReasons } from "@/hooks/useChildBalances";
 import { DEFAULT_CURRENCY, isCurrencyCode } from "@/lib/currency";
 import { getFamilyDebts } from "@/lib/familyExpenses";
-import { getShares, isOwedToChild, withSharers } from "@/lib/settleUp";
+import { getAmountInside, getShares, isOwedToChild, withSharers } from "@/lib/settleUp";
 import type { Child } from "@/lib/types";
 import { useQueries, type UseQueryResult } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef } from "react";
@@ -19,7 +19,6 @@ function combine<T>(results: UseQueryResult<T>[]) {
   return {
     data: loaded.length === results.length ? loaded : undefined,
     failed: results.some(({ data, isError }) => isError && data === undefined),
-    refetching: results.some(({ isRefetching }) => isRefetching),
     refetch: () => Promise.all(results.map(({ refetch }) => refetch())),
   };
 }
@@ -99,7 +98,7 @@ export function useFamilyExpenses(
               expense,
               child,
               currency: perChild[index].currency,
-              myPart: expense.amount * (mine?.part ?? 0),
+              myPart: getAmountInside(expense) * (mine?.part ?? 0),
               /** Nobody owes anybody for it any more. */
               paid:
                 !perChild[index].openExpenses.has(expense.id) && !isOwedToChild(expense, child),
@@ -113,7 +112,6 @@ export function useFamilyExpenses(
   return {
     family,
     failed: expenses.failed || parents.failed || payments.failed,
-    refetching: expenses.refetching || payments.refetching,
     refetch: () => Promise.all([expenses.refetch(), parents.refetch(), payments.refetch()]),
   };
 }

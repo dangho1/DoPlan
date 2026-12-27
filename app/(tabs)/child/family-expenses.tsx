@@ -1,3 +1,4 @@
+import { PageTip } from "@/components/PageTip";
 import { DebtRow } from "@/components/payments/DebtRow";
 import { PaymentHistory } from "@/components/payments/PaymentHistory";
 import { PeriodPicker, SPENT_KEYS } from "@/components/payments/PeriodPicker";
@@ -16,6 +17,7 @@ import { useMyPayments, usePaymentNames, type ExpenseSettlement } from "@/hooks/
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { getPayerName } from "@/hooks/useChildBalances";
 import { useFamilyExpenses } from "@/hooks/useFamilyExpenses";
+import { useFreshExpenses } from "@/hooks/useFreshExpenses";
 import { usePullToRefresh } from "@/hooks/usePullToRefresh";
 import { useTheme } from "@/hooks/useTheme";
 import { DEFAULT_CURRENCY, formatMoney } from "@/lib/currency";
@@ -23,6 +25,7 @@ import {
   getLooseRequests,
   getPersonTotal,
   getPeriodStart,
+  getWaitingExpenses,
   groupByPerson,
   isOwnCost,
   sumByCurrency,
@@ -56,12 +59,13 @@ export default function FamilyExpensesScreen() {
   const { data: currentUser } = useCurrentUser();
   const userId = currentUser?.id;
   const { data: children = NO_CHILDREN } = useChildren(userId);
-  const { family, failed, refetching, refetch } = useFamilyExpenses(children, userId, {
+  const { family, failed, refetch } = useFamilyExpenses(children, userId, {
     addDue: isPro,
   });
   // Also what is asked for in a chat without being about a child.
   const { data: myPayments = NO_PAYMENTS, refetch: refetchMine } = useMyPayments(userId);
-  const pull = usePullToRefresh(refetching, () => Promise.all([refetch(), refetchMine()]));
+  useFreshExpenses();
+  const pull = usePullToRefresh(() => Promise.all([refetch(), refetchMine()]));
   const [period, setPeriod] = useState<Period>("month");
 
   const [view, setView] = useState<"toPay" | "paid" | "all">("toPay");
@@ -93,10 +97,13 @@ export default function FamilyExpensesScreen() {
   const { visible, listed, payments } = useMemo(() => {
     const start = getPeriodStart(period, new Date());
     const all = family?.expenses ?? [];
+    const waiting = getWaitingExpenses(allPayments);
     const explained = new Set(
       family?.debts.flatMap(({ reasons }) => reasons.map(({ id }) => id)) ?? [],
     );
-    const visible = all.filter(({ expense }) => expense.date >= start);
+    const visible = all
+      .filter(({ expense }) => expense.date >= start)
+      .map((item) => ({ ...item, paid: item.paid && !waiting.has(item.expense.id) }));
     return {
       visible,
       // What is not paid is there until it is, however old.
@@ -113,7 +120,8 @@ export default function FamilyExpensesScreen() {
     };
   }, [allPayments, family, period, view]);
   const paidPayments = payments.filter(isPaid);
-  const ownCosts = payments.filter(isOwnCost);
+  const listedIds = new Set(family?.expenses.map(({ expense }) => expense.id));
+  const ownCosts = payments.filter((payment) => isOwnCost(payment, listedIds));
 
   const ensurePro = () => {
     if (isPro) return true;
@@ -181,6 +189,7 @@ export default function FamilyExpensesScreen() {
 
   const summary = family ? (
     <>
+      <PageTip tip="familyExpenses" style={{ marginBottom: spacing.lg }} />
       <Card style={{ marginBottom: spacing.lg }}>
         <AppText variant="footnote" tone="secondary">
           {t(SPENT_KEYS[period])}

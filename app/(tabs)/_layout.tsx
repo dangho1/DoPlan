@@ -10,6 +10,7 @@ import { useCalendarRealtime } from "@/hooks/useCalendarRealtime";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { usePackingReminders } from "@/hooks/usePackingReminders";
 import { useSwishReturn } from "@/hooks/useSwishReturn";
+import { useSharedListUpdates } from "@/hooks/queries/useSharedLists";
 import { useTodoReminders } from "@/hooks/useTodoReminders";
 import { useTheme } from "@/hooks/useTheme";
 import { useLanguage } from "@/lib/i18n";
@@ -47,6 +48,7 @@ export default function TabLayout() {
   useOutboxSync(user?.id);
   usePrepareOffline(user?.id);
   useTodoReminders(user?.id);
+  useSharedListUpdates(user?.id);
   usePackingReminders(user?.id);
   useActivityReminders(user?.id);
   useSwishReturn(user?.id);

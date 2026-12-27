@@ -1,20 +1,29 @@
-import type { AgendaEvent, CustodyLine, HandoverLine } from "@/components/calendar/DayAgenda";
+import type { AgendaEvent, CustodyLine, HandoverLine, WaitingLine } from "@/components/calendar/DayAgenda";
 import { getHandoverSummary } from "@/components/calendar/HandoverEditor";
 import { formatDateRange } from "@/components/ui";
 import { getChildCalendarColor } from "@/constants/ChildColors";
 import type { FamilyCalendarData, FamilyChild } from "@/hooks/queries/useFamilyCalendar";
+import { useCustodyOverrideRequests } from "@/hooks/queries/useCustodyOverrideRequests";
+import { useDeletedAccounts, useFormerPeople } from "@/hooks/queries/useFormerPeople";
+import { useHousehold } from "@/hooks/useHousehold";
 import { useTheme } from "@/hooks/useTheme";
 import {
   describeCustodyDay,
+  getAskedOwners,
   getCustodySlots,
   getHandoverRule,
   NO_ONE_ID,
   OTHER_PREFIX,
 } from "@/lib/calendar/custodyDay";
 import { isBreak, pausesActivities } from "@/lib/calendar/breaks";
+import { isCancelled } from "@/lib/calendar/cancelled";
 import { eventsTogether } from "@/lib/calendar/eventsTogether";
 import { getEventOnDay, getEventRange } from "@/lib/calendar/eventDays";
-import { indexOccurrenceExceptions, resolveOccurrence } from "@/lib/calendar/exceptions";
+import {
+  indexOccurrenceExceptions,
+  resolveCancelled,
+  resolveOccurrence,
+} from "@/lib/calendar/exceptions";
 import { PERSONAL_ID } from "@/lib/calendar/personal";
 import type { HandoverRule } from "@/lib/calendar/handover";
 import {
@@ -29,6 +38,9 @@ import { parseBirthDate } from "@/lib/dateUtils";
 import { getHolidayForDate } from "@/lib/holidays";
 import { useLanguage } from "@/lib/i18n";
 import { useMemo } from "react";
+
+const NO_SCHEDULES: FamilyCalendarData["custodySchedules"] = [];
+const NO_OVERRIDES: FamilyCalendarData["overrides"] = [];
 
 const PARENT_FALLBACK_COLORS = ["#1D3557", "#E76F51", "#2A9D8F", "#6A4C93"];
 
@@ -46,7 +58,16 @@ export function useCalendarDays(
 ) {
   const { colors } = useTheme();
   const { t } = useLanguage();
-  const { children, events, recurringActivities, custodySchedules, guardians, overrides } = data;
+  const formerPeople = useFormerPeople();
+  const deleted = useDeletedAccounts();
+  const { children, events, recurringActivities, guardians } = data;
+  // Kept in the database, for whoever goes back to living apart.
+  const { hasCustody } = useHousehold();
+  const custodySchedules = hasCustody ? data.custodySchedules : NO_SCHEDULES;
+  const overrides = hasCustody ? data.overrides : NO_OVERRIDES;
+  const requests = useCustodyOverrideRequests(
+    hasCustody ? children.map((child) => child.id) : [],
+  ).data;
   const exceptions = useMemo(() => indexOccurrenceExceptions(data.exceptions), [data.exceptions]);
 
   const childColorMap = useMemo(() => {
@@ -101,6 +122,10 @@ export function useCalendarDays(
       };
     };
 
+    // Nobody can say yes to it any more.
+    const isLapsed = (row: { approval_status?: string | null; user_id?: string | null }) =>
+      row.approval_status === "pending" && !!row.user_id && deleted.includes(row.user_id);
+
     const oneOff = events
       .filter((event) => isVisible(event.child_id))
       .flatMap((event) => {
@@ -119,8 +144,10 @@ export function useCalendarDays(
         isBreak: isBreak(event),
         // Not until the other guardian has said yes.
         pausesActivities: pausesActivities(event) && event.approval_status === "approved",
-        isPending: event.approval_status === "pending",
+        isPending: event.approval_status === "pending" && !isLapsed(event),
+        isLapsed: isLapsed(event),
         isDeclined: event.approval_status === "declined",
+        isCancelled: isCancelled(event),
         isWaiting: event.waiting,
         source: {
           ...event,
@@ -133,16 +160,14 @@ export function useCalendarDays(
       .filter((activity) => isVisible(activity.child_id) && activityOccursOnDate(activity, day))
       .flatMap((activity): AgendaEvent[] => {
         // A repeating activity cancelled (or changed) for this date only.
-        const occurrence = resolveOccurrence(
-          activity.id,
-          dateKey,
-          {
-            name: activity.activity_name,
-            start: activity.start_time.slice(0, 5),
-            end: activity.end_time.slice(0, 5),
-          },
-          exceptions,
-        );
+        const base = {
+          name: activity.activity_name,
+          start: activity.start_time.slice(0, 5),
+          end: activity.end_time.slice(0, 5),
+        };
+        const calledOff = resolveCancelled(activity.id, dateKey, base, exceptions);
+        const occurrence =
+          calledOff ?? resolveOccurrence(activity.id, dateKey, base, exceptions);
         if (!occurrence) return [];
 
         const id = `recurring-${activity.id}-${dateKey}`;
@@ -155,8 +180,10 @@ export function useCalendarDays(
             endLabel: occurrence.end,
             location: activity.location,
             isRecurring: true,
-            isPending: activity.approval_status === "pending",
+            isPending: activity.approval_status === "pending" && !isLapsed(activity),
+            isLapsed: isLapsed(activity),
             isDeclined: activity.approval_status === "declined",
+            isCancelled: !!calledOff,
             isWaiting: activity.waiting,
             source: {
               id,
@@ -167,6 +194,7 @@ export function useCalendarDays(
               isRecurring: true,
               recurringActivityId: activity.id,
               recurrenceDate: dateKey,
+              isCancelled: !!calledOff,
             },
           },
         ];
@@ -183,7 +211,7 @@ export function useCalendarDays(
     if (owner === userId) return t("custody.you");
     if (owner === NO_ONE_ID) return t("custody.noOne");
     if (owner.startsWith(OTHER_PREFIX)) return owner.slice(OTHER_PREFIX.length);
-    return guardianColorMap[owner]?.name || t("child.guardian");
+    return guardianColorMap[owner]?.name || formerPeople[owner] || t("child.guardian");
   };
 
   const joinNames = (names: string[]) =>
@@ -194,11 +222,50 @@ export function useCalendarDays(
   const ownerNames = (owners: string[]) =>
     joinNames([...owners].sort((a) => (a === userId ? -1 : 1)).map(ownerName));
 
+  /** "Both with you", or the names when it is not about all of them. */
+  const childrenWith = (names: string[], total: number, who: string) =>
+    names.length < total
+      ? t("custody.someWith", { names: joinNames(names), who })
+      : total === 1
+        ? t("custody.with", { who })
+        : t(total === 2 ? "custody.bothWith" : "custody.allWith", { who });
+
+  /** Changes of the day that nobody has answered: they do not apply yet. */
+  const getWaiting = (day: Date, of: readonly FamilyChild[]): WaitingLine[] => {
+    const dateKey = formatLocalDateKey(day);
+    const groups = new Map<string, { names: string[]; owners: string[]; from: string; until: string }>();
+    of.forEach((child) => {
+      const request = requests?.find(
+        (item) => item.child_id === child.id && item.date.slice(0, 10) === dateKey,
+      );
+      if (!request) return;
+      const asked = {
+        owners: getAskedOwners(request, day, custodySchedules),
+        from: request.start_time?.slice(0, 5) ?? "00:00",
+        until: request.end_time?.slice(0, 5) ?? "00:00",
+      };
+      const key = JSON.stringify(asked);
+      groups.set(key, { ...asked, names: [...(groups.get(key)?.names ?? []), child.name.trim()] });
+    });
+    return [...groups].map(([key, { names, owners, from, until }]) => {
+      const text = childrenWith(names, of.length, ownerNames(owners));
+      const when =
+        from === until
+          ? text
+          : until === "00:00"
+            ? t("custody.from", { text, time: from })
+            : from === "00:00"
+              ? t("custody.until", { text, time: until })
+              : t("custody.between", { text, from, until });
+      return { key, text: t("calendar.waitingDay", { text: when }) };
+    });
+  };
+
   /** Children in the same situation share one line, e.g. "Both with you". */
   const getCustodyText = (
     day: Date,
     of: readonly FamilyChild[] = visibleChildren,
-  ): { custody: CustodyLine[]; handovers: HandoverLine[] } => {
+  ): { custody: CustodyLine[]; handovers: HandoverLine[]; waiting: WaitingLine[] } => {
     const yesterday = getShiftedDate(day, "prev");
     const groups = new Map<
       string,
@@ -234,13 +301,7 @@ export function useCalendarDays(
     const total = of.length;
     return {
       custody: [...groups].map(([key, { ids, names, info, rule }]) => {
-        const who = ownerNames(info.owners);
-        const base =
-          names.length < total
-            ? t("custody.someWith", { names: joinNames(names), who })
-            : total === 1
-              ? t("custody.with", { who })
-              : t(total === 2 ? "custody.bothWith" : "custody.allWith", { who });
+        const base = childrenWith(names, total, ownerNames(info.owners));
         const text =
           info.from !== null && info.until !== null
             ? t("custody.between", { text: base, from: formatMinutes(info.from), until: formatMinutes(info.until) })
@@ -290,6 +351,7 @@ export function useCalendarDays(
           text: names.length < total ? `${joinNames(names)}: ${text}` : text,
         };
       }),
+      waiting: getWaiting(day, of),
     };
   };
 
@@ -311,7 +373,13 @@ export function useCalendarDays(
     ];
   };
 
+  /** In any month, so it is explained also when another one is scrolled to. */
+  const anyWaiting = !!requests?.some((request) =>
+    visibleChildren.some((child) => child.id === request.child_id),
+  );
+
   return {
+    anyWaiting,
     childColorMap,
     slotsFor,
     getEventsForDate,

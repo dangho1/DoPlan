@@ -157,6 +157,55 @@ export type Database = {
         Update: never
         Relationships: []
       }
+      account_onboarding: {
+        Row: {
+          completed_at: string
+          country: string | null
+          exempt: boolean
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: never
+        Update: never
+        Relationships: []
+      }
+      invite_codes: {
+        Row: {
+          child_ids: string[]
+          code: string
+          created_at: string
+          created_by: string
+          expires_at: string
+          revoked_at: string | null
+          role: string
+          used_at: string | null
+          used_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          child_ids: string[]
+          code: string
+          created_at?: string
+          created_by: string
+          expires_at?: string
+          revoked_at?: string | null
+          role?: string
+          used_at?: string | null
+          used_by?: string | null
+        }
+        Update: {
+          child_ids?: string[]
+          code?: string
+          created_at?: string
+          created_by?: string
+          expires_at?: string
+          revoked_at?: string | null
+          role?: string
+          used_at?: string | null
+          used_by?: string | null
+        }
+        Relationships: []
+      }
       care_requests: {
         Row: {
           accepted_by: string | null
@@ -874,6 +923,7 @@ export type Database = {
           date: string
           description: string
           id: string
+          outside_amount: number
           paid: boolean | null
           paid_confirmed_by: string | null
           payer: string
@@ -895,6 +945,7 @@ export type Database = {
           date: string
           description: string
           id?: string
+          outside_amount?: number
           paid?: boolean | null
           paid_confirmed_by?: string | null
           payer: string
@@ -915,6 +966,7 @@ export type Database = {
           date?: string
           description?: string
           id?: string
+          outside_amount?: number
           paid?: boolean | null
           paid_confirmed_by?: string | null
           payer?: string
@@ -1060,9 +1112,11 @@ export type Database = {
           created_at: string | null
           deleted_at: string | null
           id: string
+          list_id: string | null
           payment_id: string | null
           pinned_at: string | null
           pinned_by: string | null
+          poll_id: string | null
           reactions: NonNullable<Json>
           read: boolean | null
           receiver_id: string | null
@@ -1081,9 +1135,11 @@ export type Database = {
           created_at?: string | null
           deleted_at?: string | null
           id?: string
+          list_id?: string | null
           payment_id?: string | null
           pinned_at?: string | null
           pinned_by?: string | null
+          poll_id?: string | null
           reactions?: NonNullable<Json>
           read?: boolean | null
           receiver_id?: string | null
@@ -1101,9 +1157,11 @@ export type Database = {
           created_at?: string | null
           deleted_at?: string | null
           id?: string
+          list_id?: string | null
           payment_id?: string | null
           pinned_at?: string | null
           pinned_by?: string | null
+          poll_id?: string | null
           reactions?: NonNullable<Json>
           read?: boolean | null
           receiver_id?: string | null
@@ -1120,13 +1178,6 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
-            foreignKeyName: "messages_receiver_id_fkey"
-            columns: ["receiver_id"]
-            isOneToOne: false
-            referencedRelation: "users_with_profiles"
-            referencedColumns: ["auth_id"]
-          },
-          {
             foreignKeyName: "messages_reply_to_id_fkey"
             columns: ["reply_to_id"]
             isOneToOne: false
@@ -1139,13 +1190,6 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "messages"
             referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "messages_sender_id_fkey"
-            columns: ["sender_id"]
-            isOneToOne: false
-            referencedRelation: "users_with_profiles"
-            referencedColumns: ["auth_id"]
           },
         ]
       }
@@ -1190,6 +1234,42 @@ export type Database = {
             referencedColumns: ["auth_id"]
           },
         ]
+      }
+      poll_votes: {
+        Row: {
+          choices: number[]
+          poll_id: string
+          user_id: string
+          voted_at: string
+        }
+        ComputedFields: never
+        Insert: never
+        Update: never
+        Relationships: [
+          {
+            foreignKeyName: "poll_votes_poll_id_fkey"
+            columns: ["poll_id"]
+            isOneToOne: false
+            referencedRelation: "polls"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      polls: {
+        Row: {
+          closed_at: string | null
+          conversation_id: string
+          created_at: string
+          created_by: string | null
+          id: string
+          multiple: boolean
+          options: string[]
+          question: string
+        }
+        ComputedFields: never
+        Insert: never
+        Update: never
+        Relationships: []
       }
       push_tokens: {
         Row: {
@@ -1493,6 +1573,56 @@ export type Database = {
           },
         ]
       }
+      shared_list_items: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          done: boolean
+          done_at: string | null
+          done_by: string | null
+          id: string
+          list_id: string
+          title: string
+        }
+        ComputedFields: never
+        Insert: {
+          id?: string
+          list_id: string
+          title: string
+        }
+        Update: {
+          done?: boolean
+          title?: string
+        }
+        Relationships: []
+      }
+      shared_list_members: {
+        Row: {
+          list_id: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: never
+        Update: never
+        Relationships: []
+      }
+      shared_lists: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          done: boolean
+          done_by: string | null
+          due_date: string
+          id: string
+          notes: string | null
+          start_date: string
+          title: string
+        }
+        ComputedFields: never
+        Insert: never
+        Update: never
+        Relationships: []
+      }
       todos: {
         Row: {
           child_id: string | null
@@ -1753,20 +1883,6 @@ export type Database = {
         }
         ComputedFields: never
         Relationships: [
-          {
-            foreignKeyName: "messages_receiver_id_fkey"
-            columns: ["receiver_id"]
-            isOneToOne: false
-            referencedRelation: "users_with_profiles"
-            referencedColumns: ["auth_id"]
-          },
-          {
-            foreignKeyName: "messages_sender_id_fkey"
-            columns: ["sender_id"]
-            isOneToOne: false
-            referencedRelation: "users_with_profiles"
-            referencedColumns: ["auth_id"]
-          },
         ]
       }
       friendships_with_profiles: {
@@ -1870,6 +1986,10 @@ export type Database = {
         Args: { friendship_uuid: string }
         Returns: Json
       }
+      complete_onboarding: {
+        Args: { p_birth_date: string; p_country: string }
+        Returns: Json
+      }
       activity_needs_approval: {
         Args: { p_author: string; p_child_id: string }
         Returns: boolean
@@ -1894,6 +2014,10 @@ export type Database = {
         Returns: string
       }
       child_guardian_count: { Args: { target_child: string }; Returns: number }
+      close_poll: {
+        Args: { p_id: string }
+        Returns: undefined
+      }
       conversation_overview: {
         Args: Record<PropertyKey, never>
         Returns: {
@@ -1914,9 +2038,29 @@ export type Database = {
         }
         Returns: string
       }
+      create_poll: {
+        Args: { p_conversation: string; p_message: string; p_multiple: boolean; p_options: string[]; p_question: string }
+        Returns: string
+      }
+      create_shared_list: {
+        Args: {
+          p_due: string
+          p_id: string
+          p_items: string[]
+          p_notes: string | null
+          p_people: string[]
+          p_start: string
+          p_title: string
+        }
+        Returns: string
+      }
       decline_friend_request: {
         Args: { friendship_uuid: string }
         Returns: Json
+      }
+      former_people: {
+        Args: Record<PropertyKey, never>
+        Returns: { user_id: string; name: string | null; deleted: boolean }[]
       }
       delete_child: { Args: { child_uuid: string }; Returns: undefined }
       delete_my_account: {
@@ -1925,6 +2069,15 @@ export type Database = {
       }
       doplan_is_valid_birth_date: { Args: { value: string }; Returns: boolean }
       family_pro_status: { Args: Record<PropertyKey, never>; Returns: Json }
+      find_profile_by_username: {
+        Args: { candidate_username: string }
+        Returns: {
+          avatar_url: string
+          display_name: string
+          user_id: string
+          username: string
+        }[]
+      }
       find_profile_for_invite: {
         Args: { candidate_email: string }
         Returns: {
@@ -1956,11 +2109,59 @@ export type Database = {
         Args: { user1_id: string; user2_id: string }
         Returns: string
       }
+      get_shared_lists: {
+        Args: never
+        Returns: {
+          created_at: string
+          done: boolean
+          done_by: string | null
+          due_date: string
+          id: string
+          in_chat: boolean
+          is_member: boolean
+          is_owner: boolean
+          items: Json
+          member_ids: string[]
+          notes: string | null
+          people: Json
+          start_date: string
+          title: string
+        }[]
+      }
       has_block_with_any: { Args: { p_user_ids: string[] }; Returns: boolean }
       invite_child_guardian: {
         Args: { p_child: string; p_email: string }
         Returns: Json
       }
+      create_invite_code: {
+        Args: { p_children: string[]; p_role?: string }
+        Returns: Json
+      }
+      leave_shared_list: {
+        Args: { p_list: string }
+        Returns: undefined
+      }
+      change_shared_list: {
+        Args: {
+          p_due: string
+          p_list: string
+          p_notes: string | null
+          p_people: string[]
+          p_start: string
+          p_title: string
+        }
+        Returns: undefined
+      }
+      revoke_invite_code: { Args: { p_code: string }; Returns: undefined }
+      send_list_in_chat: {
+        Args: { p_conversation: string; p_list: string; p_message: string }
+        Returns: undefined
+      }
+      set_shared_list_done: {
+        Args: { p_done: boolean; p_list: string }
+        Returns: undefined
+      }
+      use_invite_code: { Args: { p_code: string }; Returns: Json }
       invite_child_guardian_by_user: {
         Args: { p_child: string; p_user: string }
         Returns: Json
@@ -2135,6 +2336,10 @@ export type Database = {
           p_store?: string
         }
         Returns: undefined
+      }
+      vote_poll: {
+        Args: { p_choices: number[]; p_id: string }
+        Returns: string
       }
     }
     Enums: {

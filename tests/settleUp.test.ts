@@ -4,6 +4,7 @@ import { currencyForRegion } from "../lib/currency";
 import { regionOf } from "../lib/region";
 import {
   applyPayments,
+  isLapsedPayment,
   getBalances,
   getDebts,
   getOthersShare,
@@ -11,6 +12,7 @@ import {
   getChildPart,
   getOpenExpenses,
   getOpenPayments,
+  getAmountInside,
   getPaymentChildren,
   getRemainder,
   getRest,
@@ -169,6 +171,11 @@ describe("who splits an expense", () => {
     assert.deepEqual(debts(["a", "b"], [{ ...payment, status: "requested" }]), ["Bo>Ada 150"]);
     assert.deepEqual(debts(["a", "b"], [{ ...payment, status: "pending" }]), []);
     assert.deepEqual(debts(["a", "b"], [{ ...payment, status: "declined" }]), ["Bo>Ada 150"]);
+    // Whoever got it deleted their account before confirming: not owed again.
+    assert.deepEqual(
+      debts(["a", "b"], [{ ...payment, status: "unconfirmed" }]),
+      debts(["a", "b"], [{ ...payment, status: "confirmed" }]),
+    );
     assert.deepEqual(debts(["a", "b"], [{ ...payment, status: "confirmed" }]), []);
   });
 
@@ -467,4 +474,23 @@ describe("a child who paid without an account", () => {
     assert.equal(isOwedToChild({ ...expense, payer: "Farmor" }, morgan), false);
     assert.equal(isOwedToChild({ ...expense, payer_user_id: "thai" }, morgan), false);
   });
+});
+
+test("nobody who shares the child owes what someone else was asked for", () => {
+  assert.equal(getAmountInside({ amount: 100 }), 100);
+  const amount = getAmountInside({ amount: 100, outside_amount: 33.33 });
+  assert.equal(amount, 66.67);
+  assert.equal(getAmountInside({ amount: 20, outside_amount: 33.33 }), 0);
+  const balances = getBalances(
+    [{ userId: "me", name: "Me" }, { userId: "andy", name: "Andy" }],
+    [{ amount, paid: false, payerId: "me", share_weights: { me: 33.34, andy: 33.33 } }],
+    [],
+  );
+  assert.equal(getDebts(balances)[0].amount, 33.33);
+});
+
+test("a request lapses with the account, not when it is taken back", () => {
+  assert.equal(isLapsedPayment({ status: "cancelled", answered_at: null }), true);
+  assert.equal(isLapsedPayment({ status: "cancelled", answered_at: "2026-12-27T10:00:00Z" }), false);
+  assert.equal(isLapsedPayment({ status: "requested", answered_at: null }), false);
 });

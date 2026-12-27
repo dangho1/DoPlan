@@ -15,6 +15,8 @@ type ShownEvent = {
   isRecurring: boolean;
   isPending: boolean;
   isDeclined?: boolean;
+  isCancelled?: boolean;
+  isLapsed?: boolean;
   isWaiting?: boolean;
   /** When it was added: the same for all rows added in one go. */
   sentAt?: string | null;
@@ -39,7 +41,9 @@ export function eventsTogether<T extends ShownEvent>(events: readonly T[]): T[] 
           event.source.notes?.trim() ?? "",
           event.isRecurring,
           !!event.isDeclined,
+          !!event.isCancelled,
           !!event.isWaiting,
+          !!event.isLapsed,
         ])
       : null,
   ).flatMap((together) => {

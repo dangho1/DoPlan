@@ -1,3 +1,4 @@
+import { fetchFormerPeople } from '@/hooks/queries/useFormerPeople'
 import { formatLocalDateKey } from '@/lib/calendar/utils'
 import { shownNames } from '@/lib/names'
 import { supabase } from '@/lib/supabase'
@@ -389,6 +390,20 @@ export function useCanPayForSeveral(enabled: boolean) {
   })
 }
 
+/** Whether a cost can be added to a child that not everyone who is asked shares. */
+export function useCanAskOutside(enabled: boolean) {
+  return useQuery({
+    queryKey: ['canAskOutside'],
+    queryFn: async () => {
+      const { error } = await supabase.from('expenses').select('outside_amount').limit(1)
+      if (error && !isNotInstalled(error)) throw error
+      return !error
+    },
+    enabled,
+    staleTime: 60 * 1000,
+  })
+}
+
 export function useRecordSettlement() {
   const queryClient = useQueryClient()
 
@@ -481,9 +496,13 @@ export function usePaymentNames(payments: readonly ExpenseSettlement[]) {
         .in('user_id', ids)
       if (error) throw error
       const names = shownNames(data ?? [])
-      return Object.fromEntries(
-        (data ?? []).map((row) => [row.user_id, names.get(row.user_id) || row.display_name]),
-      )
+      const gone = (data ?? []).length < ids.length ? (await fetchFormerPeople()).names : {}
+      return {
+        ...gone,
+        ...Object.fromEntries(
+          (data ?? []).map((row) => [row.user_id, names.get(row.user_id) || row.display_name]),
+        ),
+      }
     },
     enabled: ids.length > 0,
     staleTime: 5 * 60 * 1000,

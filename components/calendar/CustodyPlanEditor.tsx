@@ -37,10 +37,10 @@ import {
   type HandoverRule,
 } from "@/lib/calendar/handover";
 import { useLanguage } from "@/lib/i18n";
-import { CustodyWeek } from "./CustodyWeek";
+import { CustodyWeek, type WeekGuardian } from "./CustodyWeek";
 import { HandoverEditor } from "./HandoverEditor";
 
-type Guardian = { id: string; name: string; color: string };
+type Guardian = WeekGuardian;
 
 interface CustodyPlanEditorProps {
   childName: string;

@@ -52,3 +52,11 @@ test("an empty chat still says who left", () => {
   const only = left("a", "2026-12-04T10:00:00Z");
   assert.deepEqual(placeDepartures([], [only], false).last, [only]);
 });
+
+test("somebody who has deleted their account has no name", () => {
+  const [gone] = readDepartures([
+    { user_id: "a", name: null, at: "2026-12-01T10:00:00Z", kind: "deleted" },
+  ])!;
+  assert.deepEqual([gone.kind, gone.name], ["deleted", null]);
+  assert.equal(readDepartures([gone])![0].kind, "deleted");
+});

@@ -15,7 +15,7 @@ import { useOpenChat } from "@/hooks/useOpenChat";
 import { useTheme } from "@/hooks/useTheme";
 import { matchesSearch } from "@/lib/chat/chatSearch";
 import { useLanguage } from "@/lib/i18n";
-import { searchProfiles } from "@/lib/profileSearch";
+import { findPerson } from "@/lib/profileSearch";
 import type { FriendWithMessages, UserSearchResult } from "@/lib/types";
 import { Ionicons } from "@expo/vector-icons";
 import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
@@ -60,7 +60,8 @@ export default function PeopleScreen() {
     setSearching(true);
     setSearchError(null);
     try {
-      setSearchResults(await searchProfiles(query, userId));
+      const found = await findPerson(query, userId);
+      setSearchResults(found ? [found] : []);
     } catch {
       setSearchError(t("messages.searchFailed"));
     } finally {

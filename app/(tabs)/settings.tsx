@@ -5,11 +5,15 @@ import { useUpdateCurrency } from "@/hooks/queries/useExpenses";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { CurrencySheet } from "@/components/payments/CurrencySheet";
 import { commonCurrency } from "@/lib/currency";
+import { HOUSEHOLD_TEXT, HouseholdChoices } from "@/components/HouseholdChoices";
+import { useIsKid } from "@/hooks/queries/useKids";
+import { useHousehold, useSaveHousehold } from "@/hooks/useHousehold";
+import { HOUSEHOLDS, shownHousehold } from "@/lib/household";
 import { useTheme } from "@/hooks/useTheme";
 import { version } from "@/app-version";
 import { router } from "expo-router";
 import React, { useState } from "react";
-import { Alert, Linking, Pressable, View } from "react-native";
+import { Alert, Linking, Modal, Pressable, View } from "react-native";
 import { KeyboardAwareScrollView, KeyboardToolbar } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
@@ -27,9 +31,11 @@ import { getAuthRedirectUrl } from "../../lib/authRedirect";
 import { PRIVACY_URL, SUPPORT_EMAIL, TERMS_URL } from "../../lib/appLinks";
 import { useLanguage } from "../../lib/i18n";
 import { useSubscription } from "../../lib/subscription";
+import { WelcomeGuide } from "../../components/WelcomeGuide";
 import { BlockedUsersSheet } from "../../components/chat/BlockedUsersSheet";
 
-const DELETE_CONFIRMATION = "DELETE";
+/** Taken in both languages, in small or capital letters. */
+const DELETE_WORDS = ["DELETE", "RADERA"];
 
 export default function SettingsScreen() {
   const { colors, spacing } = useTheme();
@@ -39,9 +45,17 @@ export default function SettingsScreen() {
   const [loading, setLoading] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [blockedOpen, setBlockedOpen] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
   const [currencyOpen, setCurrencyOpen] = useState(false);
   const { data: user } = useCurrentUser();
   const { data: children = [] } = useChildren(user?.id);
+  const isKid = useIsKid();
+  const { household: answered } = useHousehold();
+  const household = shownHousehold(answered, children.length > 0);
+  const saveHousehold = useSaveHousehold((next) => {
+    if (next !== "none" && children.length === 0) router.push("/start");
+  });
+  const [householdOpen, setHouseholdOpen] = useState(false);
   const updateCurrency = useUpdateCurrency();
   const currency = commonCurrency(children);
   const [confirmation, setConfirmation] = useState("");
@@ -81,8 +95,8 @@ export default function SettingsScreen() {
   };
 
   const handleDeleteAccount = async () => {
-    if (confirmation.trim().toUpperCase() !== DELETE_CONFIRMATION) {
-      setError(t("settings.typeToConfirm", { word: DELETE_CONFIRMATION }));
+    if (!DELETE_WORDS.includes(confirmation.trim().toUpperCase())) {
+      setError(t("settings.typeToConfirm", { word: t("settings.deleteWord") }));
       return;
     }
 
@@ -92,6 +106,7 @@ export default function SettingsScreen() {
     setLoading(false);
 
     if (deleteError) {
+      console.warn("[account] could not delete it:", deleteError);
       setError(t("settings.deleteError"));
       return;
     }
@@ -188,6 +203,49 @@ export default function SettingsScreen() {
 
         <Section title={t("settings.preferences")}>
           <Card padded={false}>
+            {isKid ? null : (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${t("household.title")}, ${t(HOUSEHOLD_TEXT[household].label)}`}
+                onPress={() => setHouseholdOpen(true)}
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: spacing.md,
+                  padding: spacing.lg,
+                  borderBottomWidth: 1,
+                  borderBottomColor: colors.line,
+                }}
+              >
+                <Ionicons name="home-outline" size={20} color={colors.ink} />
+                <View style={{ flex: 1 }}>
+                  <AppText variant="callout">{t("household.title")}</AppText>
+                  <AppText variant="caption" tone="secondary">
+                    {t(HOUSEHOLD_TEXT[household].label)}
+                  </AppText>
+                </View>
+                <Ionicons name="chevron-forward" size={18} color={colors.inkTertiary} />
+              </Pressable>
+            )}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t("guide.title")}
+              onPress={() => setGuideOpen(true)}
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: spacing.md,
+                padding: spacing.lg,
+                borderBottomWidth: 1,
+                borderBottomColor: colors.line,
+              }}
+            >
+              <Ionicons name="help-circle-outline" size={20} color={colors.ink} />
+              <AppText variant="callout" style={{ flex: 1 }}>
+                {t("guide.title")}
+              </AppText>
+              <Ionicons name="chevron-forward" size={18} color={colors.inkTertiary} />
+            </Pressable>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={t("settings.notifications")}
@@ -323,6 +381,26 @@ export default function SettingsScreen() {
         </AppText>
       </KeyboardAwareScrollView>
 
+      <Sheet
+        visible={householdOpen}
+        onClose={() => setHouseholdOpen(false)}
+        title={t("household.title")}
+        subtitle={t("household.changeHint")}
+      >
+        <HouseholdChoices
+          options={HOUSEHOLDS.filter((option) => option !== "none" || children.length === 0)}
+          value={household}
+          saving={saveHousehold.isPending ? saveHousehold.variables : undefined}
+          onChoose={(next) => {
+            if (next === answered) return setHouseholdOpen(false);
+            saveHousehold.mutate(next, {
+              onSuccess: () => setHouseholdOpen(false),
+              onError: () => Alert.alert(t("household.saveFailed")),
+            });
+          }}
+        />
+      </Sheet>
+
       <CurrencySheet
         visible={currencyOpen}
         onClose={() => setCurrencyOpen(false)}
@@ -340,6 +418,10 @@ export default function SettingsScreen() {
         }}
       />
 
+      <Modal visible={guideOpen} animationType="slide" onRequestClose={() => setGuideOpen(false)}>
+        <WelcomeGuide again onDone={() => setGuideOpen(false)} />
+      </Modal>
+
       <BlockedUsersSheet visible={blockedOpen} onClose={() => setBlockedOpen(false)} />
 
       <Sheet
@@ -353,7 +435,7 @@ export default function SettingsScreen() {
               label={t("settings.deleteForever")}
               variant="danger"
               loading={loading}
-              disabled={confirmation.trim().toUpperCase() !== DELETE_CONFIRMATION}
+              disabled={!DELETE_WORDS.includes(confirmation.trim().toUpperCase())}
               onPress={handleDeleteAccount}
             />
             <Button label={t("settings.keepAccount")} variant="ghost" onPress={() => setDeleteOpen(false)} />
@@ -361,7 +443,7 @@ export default function SettingsScreen() {
         }
       >
         <Field
-          label={t("settings.typeToConfirm", { word: DELETE_CONFIRMATION })}
+          label={t("settings.typeToConfirm", { word: t("settings.deleteWord") })}
           value={confirmation}
           onChangeText={(value) => {
             setConfirmation(value);
@@ -370,7 +452,7 @@ export default function SettingsScreen() {
           error={error}
           autoCapitalize="characters"
           autoCorrect={false}
-          placeholder={DELETE_CONFIRMATION}
+          placeholder={t("settings.deleteWord")}
         />
       </Sheet>
 

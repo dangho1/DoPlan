@@ -18,6 +18,8 @@ export interface CalendarEvent {
   location?: string;
   color?: string;
   isRecurring?: boolean;
+  /** One day of what repeats, called off. */
+  isCancelled?: boolean;
 }
 
 export interface DayTimeRange {
@@ -83,7 +85,8 @@ export interface CustodyOverrideRequest {
   end_time: string | null;
   note: string | null;
   requested_by: string | null;
-  status: "pending" | "approved" | "rejected";
+  /** Lapsed: whoever asked deleted their account before anybody answered. */
+  status: "pending" | "approved" | "rejected" | "lapsed";
   created_at: string | null;
   /** Only read for answered requests. */
   reviewed_by?: string | null;

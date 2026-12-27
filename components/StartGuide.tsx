@@ -1,0 +1,530 @@
+import { CodeSheet } from "@/components/CodeSheet";
+import { CoParentInviteForm } from "@/components/CoParentInviteForm";
+import { CustodyPlanEditor } from "@/components/calendar/CustodyPlanEditor";
+import { CustodyMonth } from "@/components/calendar/CustodyMonth";
+import {
+  AppText,
+  Button,
+  Card,
+  Chip,
+  Field,
+  Screen,
+  ScreenHeader,
+  Segmented,
+} from "@/components/ui";
+import { CUSTODY_OVERRIDE_THIRD_PARTY_COLOR } from "@/constants/ParentColors";
+import { useAddChild, useChildren } from "@/hooks/queries/useChildren";
+import { useCodesReady } from "@/hooks/queries/useInviteCodes";
+import { useSaveMySchedule } from "@/hooks/queries/useStartGuide";
+import { useUserProfile } from "@/hooks/queries/useUserProfile";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { useHousehold } from "@/hooks/useHousehold";
+import { useTheme } from "@/hooks/useTheme";
+import { draftRows } from "@/lib/calendar/custodyMonth";
+import { DEFAULT_HANDOVER } from "@/lib/calendar/handover";
+import type { CustodyDraft } from "@/lib/calendar/types";
+import { formatLocalDateKey } from "@/lib/calendar/utils";
+import { useLanguage } from "@/lib/i18n";
+import { useIsOffline } from "@/lib/network";
+import { startSteps } from "@/lib/household";
+import { addName, mySchedule, otherParentId, type ChosenSchedule } from "@/lib/startGuide";
+import { Ionicons } from "@expo/vector-icons";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { KeyboardAvoidingView, Platform, Pressable, View } from "react-native";
+import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+type Plan = ChosenSchedule & {
+  /** The answer that there is no schedule yet. */
+  none?: boolean;
+  /** Filled in with what goes for all, but not looked at for this child. */
+  unseen?: boolean;
+};
+const NO_PLAN: Plan = { drafts: {}, rolling: null, handover: DEFAULT_HANDOVER };
+/** The key of the plan that goes for all the children. */
+const ALL = "";
+
+/**
+ * For a new family: which children, when with you, and who else. The last two
+ * only where there is something to ask.
+ */
+export function StartGuide({
+  onDone,
+  onBack,
+}: {
+  onDone: () => void;
+  /** From the first step. */
+  onBack: () => void;
+}) {
+  const { t } = useLanguage();
+  const { colors, radius, spacing } = useTheme();
+  const insets = useSafeAreaInsets();
+  const offline = useIsOffline();
+  const { data: user } = useCurrentUser();
+  const { data: profile } = useUserProfile(user?.id);
+  const { data: children = [] } = useChildren(user?.id);
+  const addChild = useAddChild(user?.id);
+  const saveSchedule = useSaveMySchedule(user?.id);
+
+  const { household } = useHousehold();
+  const steps = startSteps(household);
+  const [step, setStep] = useState(0);
+  const current = steps[step];
+  /** The step that ends with everything so far being saved. */
+  const saves = steps[step + 1] !== "living" && current !== "parent";
+  const [typed, setTyped] = useState("");
+  const [names, setNames] = useState<string[]>([]);
+  /** By the child's name, or ALL. */
+  const [plans, setPlans] = useState<Record<string, Plan>>({});
+  /** Whose plan is on the screen. */
+  const [planOf, setPlanOf] = useState(ALL);
+  // Name to id. Kept when saving stops halfway, so trying again makes no doubles.
+  const [created, setCreated] = useState<Record<string, string>>({});
+  const [invited, setInvited] = useState<string[]>([]);
+  const [codeOpen, setCodeOpen] = useState(false);
+  const [usedCode, setUsedCode] = useState(false);
+  const [codeSent, setCodeSent] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const codesReady = useCodesReady(user?.id);
+
+  // The other parent has no account yet, but is in the schedule all the same.
+  const people = useMemo(
+    () => [
+      { id: user?.id ?? "", name: "", color: profile?.color || colors.primary },
+      {
+        id: otherParentId(t("start.withOther")),
+        name: t("start.withOther"),
+        short: t("start.otherShort"),
+        color: CUSTODY_OVERRIDE_THIRD_PARTY_COLOR,
+      },
+    ],
+    [colors.primary, profile?.color, t, user?.id],
+  );
+  const scheduleIn = (plan: Plan | undefined) =>
+    user && plan ? mySchedule(plan, user.id, formatLocalDateKey(new Date())) : null;
+  const plan = plans[planOf] ?? NO_PLAN;
+  const mine = scheduleIn(plan);
+  const isEach = planOf !== ALL;
+  const isAnswered = (item: Plan | undefined) =>
+    !item?.unseen && (!!item?.none || !!scheduleIn(item));
+  /** The next child without an answer, when each has their own. */
+  const nextWithout = (all: Record<string, Plan>) =>
+    isEach ? names.find((name) => name !== planOf && !isAnswered(all[name])) : undefined;
+  const change = (part: Partial<Plan>) =>
+    setPlans((before) => ({
+      ...before,
+      [planOf]: { ...(before[planOf] ?? NO_PLAN), ...part, none: false },
+    }));
+  const shownRows = useMemo(
+    () => draftRows(plan.rolling && mine ? { [people[0].id]: mine } : plan.drafts),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [plan, people],
+  );
+
+  // Another child or step begins at the top.
+  const scroller = useRef<React.ComponentRef<typeof KeyboardAwareScrollView>>(null);
+  useEffect(() => {
+    scroller.current?.scrollTo({ y: 0, animated: false });
+  }, [step, planOf]);
+
+  const showPlanOf = (name: string) => {
+    setPlans((before) => ({
+      ...before,
+      [name]: { ...(before[name] ?? NO_PLAN), unseen: false },
+    }));
+    setPlanOf(name);
+  };
+  const setIsEach = (each: boolean) => {
+    if (each === isEach) return;
+    if (each) {
+      // What is chosen for all is where each of them begins.
+      const start = plans[ALL] ?? NO_PLAN;
+      setPlans((before) => ({
+        ...before,
+        ...Object.fromEntries(names.map((name) => [name, before[name] ?? { ...start, unseen: true }])),
+      }));
+      showPlanOf(names[0]);
+    } else {
+      setPlans(({ [ALL]: shared, ...rest }) => ({ ...rest, [ALL]: shared ?? plan }));
+      setPlanOf(ALL);
+    }
+  };
+
+  // The children came with the code, so there is nothing left to ask.
+  const cameWithCode = usedCode && !codeOpen && names.length === 0 && children.length > 0;
+  useEffect(() => {
+    if (cameWithCode) onDone();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cameWithCode]);
+
+  /** The names with what is in the field, or null when that can't be added. */
+  const withTyped = () => {
+    const taken = children
+      .map((child) => child.name)
+      .filter((name) => !names.includes(name.trim()));
+    const next = addName([...taken, ...names], typed);
+    if (next === "duplicate") {
+      setError(t("home.duplicate"));
+      return null;
+    }
+    return next.slice(taken.length);
+  };
+
+  const addTyped = () => {
+    const next = withTyped();
+    if (!next) return null;
+    setNames(next);
+    setTyped("");
+    setError(null);
+    return next;
+  };
+
+  const save = async (all: string[], schedules: { of: string[]; draft: CustodyDraft }[] = []) => {
+    if (saving || !user) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const ids = { ...created };
+      for (const name of all) {
+        if (ids[name]) continue;
+        const child = await addChild.mutateAsync({ name, dateOfBirth: "" });
+        ids[name] = child.id;
+        setCreated({ ...ids });
+      }
+      for (const { of, draft } of schedules) {
+        await saveSchedule.mutateAsync({
+          childIds: of.map((name) => ids[name]),
+          draft,
+          color: profile?.color || colors.primary,
+        });
+      }
+      if (step + 1 < steps.length) setStep(step + 1);
+      else onDone();
+    } catch {
+      setError(t("start.saveFailed"));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  /** On to the next child without an answer, or everything is saved. */
+  const goOn = (all: Record<string, Plan>) => {
+    const without = nextWithout(all);
+    if (without) return showPlanOf(without);
+    const groups = isEach ? names.map((name) => [name]) : [names];
+    void save(
+      names,
+      groups.flatMap((of) => {
+        const draft = scheduleIn(all[isEach ? of[0] : ALL]);
+        return draft ? [{ of, draft }] : [];
+      }),
+    );
+  };
+
+  const next = () => {
+    if (current === "children") {
+      const all = addTyped();
+      if (!all || all.length === 0) return;
+      if (saves) void save(all);
+      else {
+        // The names may have changed since the last time here.
+        if (isEach && (all.length < 2 || !all.includes(planOf))) setPlanOf(ALL);
+        setStep(step + 1);
+      }
+    } else if (current === "living") {
+      if (isAnswered(plan)) goOn(plans);
+    } else {
+      onDone();
+    }
+  };
+
+  const who = names.length === 1 ? names[0] : t("start.theChildren");
+  const hasInvited = codeSent || invited.length > 0;
+  const childIds = names.map((name) => created[name]).filter(Boolean);
+
+  const { title, body } = {
+    children: {
+      title: t("start.childrenTitle"),
+      body: t(household === "alone" || !codesReady ? "start.childrenBodyAlone" : "start.childrenBody"),
+    },
+    living: {
+      title: t("start.livingTitle", { name: isEach ? planOf : who }),
+      body: null,
+    },
+    parent: { title: t("start.parentTitle"), body: null },
+  }[current];
+
+  const page = (
+    <Screen>
+      <ScreenHeader
+        title={
+          steps.length > 1
+            ? t("start.step", { step: String(step + 1), of: String(steps.length) })
+            : t("home.addChild")
+        }
+        hideBell
+        // What the steps before say is saved by the last one, so no way back.
+        showBack={current !== "parent"}
+        onBack={() => {
+          setError(null);
+          if (step === 0) onBack();
+          else setStep(0);
+        }}
+      />
+      <View style={{ flexDirection: "row", gap: spacing.xs, paddingHorizontal: spacing.lg }}>
+        {steps.length < 2 ? null : steps.map((_, index) => (
+          <View
+            key={index}
+            style={{
+              flex: 1,
+              height: 4,
+              borderRadius: 2,
+              backgroundColor: index <= step ? colors.primary : colors.line,
+            }}
+          />
+        ))}
+      </View>
+
+      <KeyboardAwareScrollView
+        ref={scroller}
+        style={{ flex: 1 }}
+        bottomOffset={24}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{
+          paddingHorizontal: spacing.lg,
+          paddingTop: spacing.xl,
+          paddingBottom: spacing.xxl,
+          maxWidth: 640,
+          width: "100%",
+          alignSelf: "center",
+        }}
+      >
+        <AppText variant="headline" accessibilityRole="header">
+          {title}
+        </AppText>
+        {body ? (
+          <AppText variant="body" tone="secondary" style={{ marginTop: spacing.xs }}>
+            {body}
+          </AppText>
+        ) : null}
+        <View style={{ height: body ? spacing.xl : spacing.md }} />
+
+        {current === "children" ? (
+          <>
+            {names.map((name) => (
+              <View
+                key={name}
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: spacing.md,
+                  minHeight: 52,
+                  paddingHorizontal: spacing.lg,
+                  marginBottom: spacing.sm,
+                  borderRadius: radius.md,
+                  borderWidth: 1,
+                  borderColor: colors.line,
+                  backgroundColor: colors.surface,
+                }}
+              >
+                <AppText variant="callout" weight="600" style={{ flex: 1 }}>
+                  {name}
+                </AppText>
+                {created[name] ? null : (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={t("common.deleteItem", { name })}
+                    hitSlop={12}
+                    onPress={() => setNames(names.filter((item) => item !== name))}
+                  >
+                    <Ionicons name="close" size={20} color={colors.inkSecondary} />
+                  </Pressable>
+                )}
+              </View>
+            ))}
+            <Field
+              label={t("home.firstName")}
+              value={typed}
+              onChangeText={(value) => {
+                setTyped(value);
+                setError(null);
+              }}
+              autoCapitalize="words"
+              autoCorrect={false}
+              autoFocus
+              returnKeyType="done"
+              // Stays in the field, ready for the next child.
+              submitBehavior="submit"
+              onSubmitEditing={addTyped}
+              containerStyle={{ marginBottom: spacing.md, marginTop: names.length > 0 ? spacing.sm : 0 }}
+            />
+            {/* One place for both: a code is instead of typing names. */}
+            {names.length === 0 && !typed.trim() && codesReady ? (
+              <Button
+                label={t("invite.haveCode")}
+                icon="ticket-outline"
+                variant="ghost"
+                onPress={() => {
+                  setCodeOpen(true);
+                  setUsedCode(true);
+                }}
+              />
+            ) : (
+              <Button
+                label={t("start.addName")}
+                icon="add"
+                variant="ghost"
+                disabled={!typed.trim()}
+                onPress={addTyped}
+              />
+            )}
+          </>
+        ) : null}
+
+        {current === "living" ? (
+          <>
+            {names.length > 1 ? (
+              <View style={{ gap: spacing.md, marginBottom: spacing.lg }}>
+                <Segmented
+                  value={isEach ? "each" : "all"}
+                  onChange={(value) => setIsEach(value === "each")}
+                  options={[
+                    { value: "all", label: t("start.sameForAll") },
+                    { value: "each", label: t("start.eachChild") },
+                  ]}
+                />
+                {isEach ? (
+                  <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
+                    {names.map((name) => (
+                      <Chip
+                        key={name}
+                        label={name}
+                        selected={name === planOf}
+                        icon={
+                          isAnswered(plans[name]) ? (
+                            <Ionicons name="checkmark" size={16} color={colors.primary} />
+                          ) : undefined
+                        }
+                        onPress={() => showPlanOf(name)}
+                      />
+                    ))}
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
+            <CustodyMonth
+              userId={user?.id}
+              guardians={people.map((person) =>
+                person.id === user?.id ? { ...person, name: t("custody.youLabel") } : person,
+              )}
+              schedules={shownRows}
+              startsOn={plan.rolling?.start}
+            />
+            <CustodyPlanEditor
+              // Each child opens with nothing unfolded.
+              key={planOf}
+              childName={isEach ? planOf : who}
+              guardians={people}
+              currentUserId={user?.id}
+              drafts={plan.drafts}
+              onChange={(drafts) => change({ drafts })}
+              rolling={plan.rolling}
+              onRollingChange={(rolling) => change({ rolling })}
+              handover={plan.handover}
+              onHandoverChange={(handover) => change({ handover })}
+            />
+          </>
+        ) : null}
+
+        {current === "parent" ? (
+          <>
+            {invited.map((name) => (
+              <Card key={name} style={{ marginBottom: spacing.lg }}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
+                  <Ionicons name="checkmark-circle" size={24} color={colors.primary} />
+                  <AppText variant="callout" style={{ flex: 1 }}>
+                    {t("start.invited", { name, children: who })}
+                  </AppText>
+                </View>
+              </Card>
+            ))}
+            <CoParentInviteForm
+              simple
+              userId={user?.id}
+              childId={childIds[0]}
+              moreChildIds={childIds.slice(1)}
+              onCodeSent={() => setCodeSent(true)}
+              onInvited={(name) => setInvited((current) => [...new Set([...current, name])])}
+            />
+          </>
+        ) : null}
+      </KeyboardAwareScrollView>
+
+      <View
+        style={{
+          paddingHorizontal: spacing.lg,
+          paddingTop: spacing.md,
+          paddingBottom: Math.max(insets.bottom, spacing.md),
+          borderTopWidth: 1,
+          borderTopColor: colors.line,
+          maxWidth: 640,
+          width: "100%",
+          alignSelf: "center",
+        }}
+      >
+        {error || (offline && saves) ? (
+          <AppText variant="footnote" tone={error ? "danger" : "secondary"} style={{ marginBottom: spacing.sm }}>
+            {error ?? t("start.offline")}
+          </AppText>
+        ) : null}
+        <Button
+          label={t(
+            current !== "parent"
+              ? !saves || (current === "living" && nextWithout(plans))
+                ? "start.next"
+                : step + 1 < steps.length
+                  ? "start.save"
+                  : "common.save"
+              : hasInvited
+                  ? "common.done"
+                  : "start.skipInvite",
+          )}
+          variant={current === "parent" && !hasInvited ? "secondary" : "primary"}
+          size="lg"
+          loading={saving}
+          disabled={
+            (saves && offline) ||
+            (current === "children" && names.length === 0 && !typed.trim()) ||
+            (current === "living" && !isAnswered(plan))
+          }
+          onPress={next}
+        />
+        {/* Not everybody has agreed on one, and nobody should have to make one up. */}
+        {current === "living" && !mine ? (
+          <Button
+            label={t("start.noSchedule")}
+            variant="ghost"
+            disabled={saving || offline}
+            onPress={() => {
+              const all = { ...plans, [planOf]: { ...NO_PLAN, none: true } };
+              setPlans(all);
+              goOn(all);
+            }}
+            style={{ marginTop: spacing.sm }}
+          />
+        ) : null}
+      </View>
+      <CodeSheet visible={codeOpen} onClose={() => setCodeOpen(false)} />
+    </Screen>
+  );
+
+  // Keeps the button above the keyboard.
+  return (
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      {page}
+    </KeyboardAvoidingView>
+  );
+}

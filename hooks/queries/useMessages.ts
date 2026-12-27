@@ -227,6 +227,8 @@ export function useSendMessage(
         reply_to_id: outgoing.replyToId ?? null,
         payment_id: null,
         care_request_id: null,
+        poll_id: null,
+        list_id: null,
         deleted_at: null,
         pinned_at: null,
         pinned_by: null,

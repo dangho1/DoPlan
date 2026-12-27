@@ -4,6 +4,7 @@ import { useAnsweredOverrideRequests } from "@/hooks/queries/useCustodyOverrideR
 import { useChildren } from "@/hooks/queries/useChildren";
 import { useMyPayments, type ExpenseSettlement } from "@/hooks/queries/useExpenses";
 import { useFriendRequests, useSentRequests } from "@/hooks/queries/useFriendships";
+import { useLapsedRequests } from "@/hooks/queries/useLapsedRequests";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import type { ReminderKind } from "@/lib/reminders";
 import {
@@ -11,7 +12,13 @@ import {
   groupOverrideRequests,
   type OverrideRequestGroup,
 } from "@/lib/calendar/custodyRequests";
-import { getPaymentChildren, getPaymentStatus, isPaid, isPaymentToAnswer } from "@/lib/settleUp";
+import {
+  getPaymentChildren,
+  getPaymentStatus,
+  isLapsedPayment,
+  isPaid,
+  isPaymentToAnswer,
+} from "@/lib/settleUp";
 import { activityKey, groupSentTogether, isNewAnswer } from "@/lib/sentTogether";
 import { getChanges, type Change, type ChangeRow } from "@/lib/changes";
 import { supabase } from "@/lib/supabase";
@@ -155,7 +162,8 @@ function useAnswers(
   const answered = [...answeredRequests, ...answeredPayments].sort(
     (a, b) => Date.parse(b.answeredAt) - Date.parse(a.answeredAt),
   );
-  return { answered, answeredDays, answeredGroups, dayRequests, payments };
+  const lapsedPayments = allPayments.filter(isLapsedPayment);
+  return { answered, answeredDays, answeredGroups, dayRequests, payments, lapsedPayments };
 }
 
 /** Everything the notifications page lists, for all children. */
@@ -172,6 +180,7 @@ export function useInbox() {
   const { data: sentInvites = [] } = useSentChildInvites(user?.id);
   const { data: reminders = {} } = useRequestReminders(user?.id);
   const changes = useChanges(user?.id);
+  const lapsed = useLapsedRequests(childIds);
 
   return {
     user,
@@ -185,6 +194,7 @@ export function useInbox() {
     ...answers,
     reminders,
     changes,
+    lapsed,
   };
 }
 

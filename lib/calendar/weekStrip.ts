@@ -30,6 +30,13 @@ export const monthOfWeek = (week: number): Date => {
   return new Date(thursday.getFullYear(), thursday.getMonth(), 1);
 };
 
+/** How many weeks a month needs to be seen whole. Five, except for a few that need six. */
+export const weeksToShow = (month: Date): number => {
+  const first = new Date(month.getFullYear(), month.getMonth(), 1);
+  const last = new Date(month.getFullYear(), month.getMonth() + 1, 0);
+  return Math.max(5, weekOf(last) - weekOf(first) + 1);
+};
+
 /** The day under a finger, when the list is scrolled this far. */
 export const dayInStrip = (
   point: { x: number; y: number },

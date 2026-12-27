@@ -1,4 +1,5 @@
 import { EmojiPanel } from "@/components/chat/EmojiPanel";
+import { useDraftText, type Draft } from "@/hooks/useDraft";
 import { PhotoCropper } from "@/components/chat/PhotoCropper";
 import { PhotoDrawing } from "@/components/chat/PhotoDrawing";
 import { AppText } from "@/components/ui/AppText";
@@ -92,7 +93,7 @@ type PhotoEditorProps = {
   index: number;
   /** Everything that waits to be sent. */
   count: number;
-  caption: string;
+  draft: Draft;
   onCaption: (text: string) => void;
   onCancel: () => void;
   /** `next` is another picture to go on with, or "send" to send them all. */
@@ -124,7 +125,7 @@ function EditorPage({
   photos,
   index,
   count,
-  caption,
+  draft,
   onCaption,
   onCancel,
   onDone,
@@ -147,6 +148,7 @@ function EditorPage({
   });
   const [stickerId, setStickerId] = useState<string | null>(null);
   const [writing, setWriting] = useState<PhotoText | null>(null);
+  const caption = useDraftText(draft);
   const [captioning, setCaptioning] = useState(false);
   const { texts, strokes, uri, size } = look;
   const frame = size ? fitInside(size, box) : { width: 0, height: 0 };

@@ -13,6 +13,7 @@ import { getRegion } from "../../lib/region";
 import { supabase } from "../../lib/supabase";
 import { getAuthRedirectUrl } from "../../lib/authRedirect";
 import { track } from "../../lib/analytics";
+import { minimumAge } from "../../lib/minimumAge";
 import { calculateAge } from "../../lib/userProfileService";
 
 interface AuthFormProps {
@@ -155,6 +156,10 @@ export default function AuthForm({
     const age = calculateAge(birthDate);
     if (age < 1 || age > 120) {
       setErrors({ birthDate: t("auth.invalidDob") });
+      return;
+    }
+    if (age < minimumAge(country)) {
+      setErrors({ birthDate: t("auth.tooYoung", { age: String(minimumAge(country)) }) });
       return;
     }
 
@@ -400,6 +405,8 @@ export default function AuthForm({
                 onChange={(code) => {
                   setCountry(code);
                   clearError("country");
+                  // How old you have to be depends on it.
+                  clearError("birthDate");
                 }}
                 error={errors.country}
               />

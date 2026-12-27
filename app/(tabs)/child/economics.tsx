@@ -1,3 +1,4 @@
+import { PageTip } from "@/components/PageTip";
 import { WaitingRows } from "@/components/WaitingRows";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { getLocale, useLanguage } from "@/lib/i18n";
@@ -10,6 +11,7 @@ import { useChild, useChildren } from "@/hooks/queries/useChildren";
 import {
   useExpenses,
   useMaterialiseRecurringExpenses,
+  useMyPayments,
   useRecurringExpenses,
   useToggleExpensePaid,
   useUpdateCurrency,
@@ -21,10 +23,12 @@ import {
   isCurrencyCode,
   type CurrencyCode,
 } from "@/lib/currency";
+import { useFormerPeople } from "@/hooks/queries/useFormerPeople";
 import { useIsKid } from "@/hooks/queries/useKids";
 import { getCountry } from "@/lib/country";
 import { usesSwish } from "@/lib/paymentMethod";
 import {
+  getAmountInside,
   getOthersShare,
   getShares,
   withSharers,
@@ -34,7 +38,7 @@ import {
   getRest,
 } from "@/lib/settleUp";
 import { PeriodPicker, SPENT_KEYS } from "@/components/payments/PeriodPicker";
-import { getPeriodStart, type Period } from "@/lib/familyExpenses";
+import { getPeriodStart, getWaitingExpenses, type Period } from "@/lib/familyExpenses";
 import { useIntervalText } from "@/components/payments/RepeatField";
 import { CurrencySheet } from "@/components/payments/CurrencySheet";
 import { DebtRow } from "@/components/payments/DebtRow";
@@ -42,6 +46,7 @@ import { ExpenseSheet } from "@/components/payments/ExpenseSheet";
 import { openReceipt } from "@/lib/receipts";
 import { isInHistory, PaymentHistory } from "@/components/payments/PaymentHistory";
 import { findPayerId, getParentName, getPayerName, getReasons, useChildBalances } from "@/hooks/useChildBalances";
+import { useFreshExpenses } from "@/hooks/useFreshExpenses";
 import type { Expense } from "@/lib/types";
 import { useSubscription } from "@/lib/subscription";
 import { ProUpsellCard } from "@/components/billing/ProUpsellCard";
@@ -73,6 +78,7 @@ interface EconomicsProps {
 
 export default function Economics({ childName, childId, onBack }: EconomicsProps) {
   const { t } = useLanguage();
+  const formerPeople = useFormerPeople();
   const router = useRouter();
   const { colors, spacing, radius } = useTheme();
   const insets = useSafeAreaInsets();
@@ -108,6 +114,10 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
     debts,
     openExpenses,
   } = useChildBalances(resolvedChildId);
+  useFreshExpenses();
+  // Someone in a chat who does not share the child can have been asked for a part.
+  const { data: myPayments } = useMyPayments(userId);
+  const waiting = useMemo(() => getWaitingExpenses(myPayments ?? []), [myPayments]);
   const memberIds = parents.map((parent) => parent.user_id);
   const defaultSharers = getDefaultSharers(parents, formatDateInput(new Date()));
   const { data: child } = useChild(resolvedChildId);
@@ -150,7 +160,9 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
   const isDone = (expense: Expense) =>
     isPaid(expense) ||
     (!openExpenses.has(expense.id) &&
-      getOthersShare({ ...withSharers(expense, parents), payerId: getPayerId(expense) }, memberIds) > 0 &&
+      !waiting.has(expense.id) &&
+      (expense.outside_amount > 0 ||
+        getOthersShare({ ...withSharers(expense, parents), payerId: getPayerId(expense) }, memberIds) > 0) &&
       memberIds.includes(getPayerId(expense) ?? ""));
 
   const filteredByPeriod = useMemo(() => {
@@ -167,7 +179,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
           : expenses;
     return [...list].sort((a, b) => (a.date < b.date ? 1 : -1));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [expenses, paidFilter, parents, openExpenses]);
+  }, [expenses, paidFilter, parents, openExpenses, waiting]);
 
   const formatCurrency = (value: number) => formatMoney(value, currency, getLocale());
 
@@ -181,7 +193,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
     const payerId = getPayerId(expense);
     const mine = getShares(withSharers(expense, parents), memberIds).find(({ id }) => id === userId);
     if (!payerId || !mine || isDone(expense)) return total;
-    return total + expense.amount * mine.part;
+    return total + getAmountInside(expense) * mine.part;
   }, 0);
 
   const swish = usesSwish(getCountry());
@@ -229,7 +241,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
     // Someone outside the app paid: nobody owes anybody anything.
     if (getPayerId(expense) !== userId) return save();
     const share = getOthersShare(
-      { ...withSharers(expense, parents), payerId: userId },
+      { ...withSharers(expense, parents), amount: getAmountInside(expense), payerId: userId },
       memberIds,
     );
     if (share === 0) return save();
@@ -259,8 +271,18 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
 
   /** "Andy pays all of it", or nothing when everyone splits it. */
   const shareText = (
-    expense: Pick<Expense, "amount"> & Partial<Pick<Expense, "shared_with" | "share_weights">>,
+    expense: Pick<Expense, "amount"> &
+      Partial<Pick<Expense, "shared_with" | "share_weights" | "outside_amount">>,
   ) => {
+    const amount = getAmountInside(expense);
+    if (expense.outside_amount) {
+      return [
+        t("expenses.outsidePart", { amount: formatCurrency(expense.outside_amount) }),
+        ...getShares(expense, memberIds)
+          .filter(() => amount > 0)
+          .map(({ id, part }) => `${settlementName(id)} ${formatCurrency(amount * part)}`),
+      ].join(", ");
+    }
     const everyone = !expense.shared_with && !expense.share_weights;
     const people = everyone
       ? defaultSharers.map((id) => ({ id, part: 1 / defaultSharers.length }))
@@ -302,7 +324,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
 
   const settlementName = (id: string) => {
     const parent = parents.find((entry) => entry.user_id === id);
-    return parent ? getParentName(parent) : t("child.guardian");
+    return parent ? getParentName(parent) : formerPeople[id] || t("child.guardian");
   };
 
   const handleCurrency = (code: CurrencyCode) => {
@@ -356,6 +378,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
           }}
           showsVerticalScrollIndicator={false}
         >
+          <PageTip tip="expenses" style={{ marginBottom: spacing.lg }} />
           <WaitingRows table="expenses" childId={resolvedChildId} loaded={expenses} />
           {!isPro && !checkingPro ? <ProUpsellCard /> : null}
 
@@ -448,40 +471,43 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
                 </AppText>
 
                 <View style={{ gap: spacing.sm, marginTop: spacing.md }}>
-                  {debts.length === 0 ? (
+                  {expenses.some(({ id }) => waiting.has(id)) ? (
+                    <AppText variant="callout" tone="secondary">
+                      {t("expenses.waitingOutside")}
+                    </AppText>
+                  ) : debts.length === 0 ? (
                     <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                       <Ionicons name="checkmark-circle" size={18} color={colors.success} />
                       <AppText variant="callout" tone="primary">
                         {t("expenses.allSettled")}
                       </AppText>
                     </View>
-                  ) : (
-                    debts.map((debt) => {
-                      const open = getOpenPayments(settlementsHistory, debt, resolvedChildId);
-                      const rest = getRest(debt, open, resolvedChildId);
-                      return (
-                        <DebtRow
-                          key={`${debt.from.userId}-${debt.to.userId}`}
-                          debt={debt}
-                          reasons={getReasons(
-                            resolvedChildId,
-                            { parents, expenses, openExpenses },
-                            debt,
-                          )}
-                          open={open}
-                          rest={{
-                            ...rest,
-                            parts: [{ childId: resolvedChildId, amount: rest.amount }],
-                          }}
-                          currency={currency}
-                          userId={userId}
-                          parents={parents}
-                          childList={allChildren}
-                          ensurePro={ensurePro}
-                        />
-                      );
-                    })
-                  )}
+                  ) : null}
+                  {debts.map((debt) => {
+                    const open = getOpenPayments(settlementsHistory, debt, resolvedChildId);
+                    const rest = getRest(debt, open, resolvedChildId);
+                    return (
+                      <DebtRow
+                        key={`${debt.from.userId}-${debt.to.userId}`}
+                        debt={debt}
+                        reasons={getReasons(
+                          resolvedChildId,
+                          { parents, expenses, openExpenses },
+                          debt,
+                        )}
+                        open={open}
+                        rest={{
+                          ...rest,
+                          parts: [{ childId: resolvedChildId, amount: rest.amount }],
+                        }}
+                        currency={currency}
+                        userId={userId}
+                        parents={parents}
+                        childList={allChildren}
+                        ensurePro={ensurePro}
+                      />
+                    );
+                  })}
                   {swish && currency !== "SEK" && debts.length > 0 ? (
                     <AppText
                       variant="caption"

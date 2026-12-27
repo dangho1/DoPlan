@@ -1,5 +1,6 @@
 import { useChildren } from "@/hooks/queries/useChildren";
 import { useFamilyCalendar } from "@/hooks/queries/useFamilyCalendar";
+import { isCancelled } from "@/lib/calendar/cancelled";
 import { indexOccurrenceExceptions, resolveOccurrence } from "@/lib/calendar/exceptions";
 import { fetchOccurrenceExceptions } from "@/lib/calendar/exceptionsApi";
 import { formatLocalDateKey, nextOccurrence } from "@/lib/calendar/utils";
@@ -34,7 +35,15 @@ export function useActivityReminders(userId: string | undefined) {
 
     const plan = async () => {
       if (isOffline() || !(await ensureNotificationPermission(false))) return;
-      const reminders = (await getPersistedReminders()).activities;
+      const { activities: reminders, events } = await getPersistedReminders();
+      // Called off, perhaps on somebody else's phone.
+      if (Object.keys(events).length > 0) {
+        const { data } = await supabase
+          .from("calendar_events")
+          .select("id, event_type")
+          .in("id", Object.keys(events));
+        for (const event of data ?? []) if (isCancelled(event)) await cancelEventAlert(event.id);
+      }
       const ids = Object.keys(reminders);
       if (ids.length === 0) return;
       const enabled = await eventAlertsEnabled();

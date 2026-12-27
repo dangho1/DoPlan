@@ -1,3 +1,4 @@
+import { FADED } from "@/constants/theme";
 import { DayChoices, type AddFormKind } from "@/components/calendar/AddChoices";
 import type { AgendaEvent } from "@/components/calendar/DayAgenda";
 import { TodoRows } from "@/components/todos/TodoRows";
@@ -5,6 +6,8 @@ import type { FamilyChild } from "@/hooks/queries/useFamilyCalendar";
 import { useKidChildIds } from "@/hooks/queries/useKids";
 import { useTodos } from "@/hooks/queries/useTodos";
 import { useFamilyDays } from "@/hooks/useFamilyDays";
+import { useHoldToCancel } from "@/hooks/useCancelEvent";
+import { useHousehold } from "@/hooks/useHousehold";
 import { useTheme } from "@/hooks/useTheme";
 import { isAllDay } from "@/lib/calendar/eventDays";
 import { formatLocalDateKey } from "@/lib/calendar/utils";
@@ -12,7 +15,7 @@ import { getLocale, useLanguage } from "@/lib/i18n";
 import { Ionicons } from "@expo/vector-icons";
 import React from "react";
 import { Pressable, View } from "react-native";
-import { AppText, Sheet } from "./ui";
+import { AppText, Sheet, useHold } from "./ui";
 
 /** One day with everything on it; a tap on a row changes that very thing. */
 export function DaySheet({
@@ -41,6 +44,9 @@ export function DaySheet({
     useFamilyDays(userId, date);
   const { todos } = useTodos(userId);
   const kidOf = useKidChildIds();
+  const { hasCustody } = useHousehold();
+  const childrenWithDays = hasCustody ? children : [];
+  const holdToCancel = useHoldToCancel();
   const dateKey = formatLocalDateKey(date);
   const dueTodos = todos.filter((todo) => todo.due_date === dateKey);
   const events = getEventsForDate(date);
@@ -70,12 +76,13 @@ export function DaySheet({
       }
     >
       <View style={{ gap: spacing.sm }}>
-        {children.length > 0 ? heading(t("home.whoHasChildren")) : null}
-        {children.map((child) => {
-          const { custody, handovers } = getCustodyText(date, [child]);
+        {childrenWithDays.length > 0 ? heading(t("home.whoHasChildren")) : null}
+        {childrenWithDays.map((child) => {
+          const { custody, handovers, waiting } = getCustodyText(date, [child]);
           const lines = [
             ...custody.map((line) => line.text),
             ...handovers.map((handover) => `${handover.timeLabel} ${handover.text}`),
+            ...waiting.map((line) => line.text),
           ];
           return (
             <Row
@@ -96,16 +103,20 @@ export function DaySheet({
             key={event.id}
             color={event.childColor}
             title={event.title}
-            struck={event.isDeclined}
+            struck={event.isDeclined || event.isCancelled}
+            faded={event.isLapsed}
             detail={[
               isAllDay(event) ? t("calendar.allDay") : `${event.startLabel}–${event.endLabel}`,
               event.childName,
               event.isWaiting && t("offline.waitingShort"),
+              event.isCancelled && t("calendar.cancelled"),
               event.isDeclined && t("calendar.declined"),
               event.isPending && t("calendar.notApproved"),
+              event.isLapsed && t("calendar.lapsed"),
             ]
               .filter(Boolean)
               .join(" · ")}
+            hold={holdToCancel(event)}
             onPress={() => onOpenEvent(event)}
           />
         ))}
@@ -127,19 +138,25 @@ function Row({
   title,
   detail,
   struck = false,
+  faded = false,
+  hold,
   onPress,
 }: {
   color?: string;
   title: string;
   detail: string;
   struck?: boolean;
+  faded?: boolean;
+  hold?: Parameters<typeof useHold>[0];
   /** Left out when there is nothing to change. */
   onPress?: () => void;
 }) {
   const { colors, radius, spacing } = useTheme();
   const { t } = useLanguage();
+  const { pressProps, fill } = useHold(hold);
   return (
     <Pressable
+      {...pressProps}
       disabled={!onPress}
       accessibilityRole="button"
       accessibilityLabel={`${t("common.edit")}: ${title}, ${detail}`}
@@ -155,9 +172,11 @@ function Row({
         borderWidth: 1,
         borderColor: colors.line,
         backgroundColor: colors.surface,
-        opacity: pressed ? 0.7 : 1,
+        overflow: "hidden",
+        opacity: faded ? FADED : pressed ? 0.7 : 1,
       })}
     >
+      {fill}
       <View
         style={{
           width: 8,

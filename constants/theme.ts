@@ -164,3 +164,6 @@ export const elevation = {
     elevation: 2,
   },
 } as const;
+
+/** How strong something is shown that is only kept to be looked at. */
+export const FADED = 0.6;

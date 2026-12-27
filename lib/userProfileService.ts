@@ -150,50 +150,6 @@ export async function updateCurrentUserProfile(
   }
 }
 
-export type ProfileSummary = {
-  user_id: string
-  display_name: string
-  username: string
-  avatar_url: string | null
-}
-
-/**
- * Name search through `profile_directory` (DOP-91). The directory exposes
- * names and avatars only, so this can never be used to harvest e-mail
- * addresses. Use `find_profile_for_invite` for an exact address.
- */
-export async function searchUsersByName(
-  searchTerm: string,
-): Promise<{ data: ProfileSummary[] | null; error: any }> {
-  try {
-    const { data, error } = await supabase
-      .from('profile_directory')
-      .select('user_id, display_name, username, avatar_url')
-      .ilike('display_name', `%${searchTerm}%`)
-      .order('display_name')
-
-    if (error) {
-      console.error('Error searching users:', error)
-      return { data: null, error }
-    }
-
-    return {
-      data: (data ?? [])
-        .filter((profile) => !!profile.user_id)
-        .map((profile) => ({
-          user_id: profile.user_id as string,
-          display_name: profile.display_name ?? "",
-          username: profile.username ?? "",
-          avatar_url: profile.avatar_url,
-        })),
-      error: null,
-    }
-  } catch (error) {
-    console.error('Unexpected error searching users:', error)
-    return { data: null, error }
-  }
-}
-
 export async function currentUserHasProfile(): Promise<boolean> {
   try {
     const {
@@ -240,48 +196,6 @@ export async function deleteCurrentUserProfile(): Promise<{ error: any }> {
   } catch (error) {
     console.error('Unexpected error deleting profile:', error)
     return { error }
-  }
-}
-
-export async function getSearchableProfiles(
-  limit = 50,
-): Promise<{ data: ProfileSummary[] | null; error: any }> {
-  try {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
-
-    let query = supabase
-      .from('profile_directory')
-      .select('user_id, display_name, username, avatar_url')
-      .limit(limit)
-      .order('display_name')
-
-    if (user) {
-      query = query.neq('user_id', user.id)
-    }
-
-    const { data, error } = await query
-
-    if (error) {
-      console.error('Error fetching searchable profiles:', error)
-      return { data: null, error }
-    }
-
-    return {
-      data: (data ?? [])
-        .filter((profile) => !!profile.user_id)
-        .map((profile) => ({
-          user_id: profile.user_id as string,
-          display_name: profile.display_name ?? "",
-          username: profile.username ?? "",
-          avatar_url: profile.avatar_url,
-        })),
-      error: null,
-    }
-  } catch (error) {
-    console.error('Unexpected error fetching searchable profiles:', error)
-    return { data: null, error }
   }
 }
 

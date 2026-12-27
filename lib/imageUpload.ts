@@ -1,5 +1,6 @@
 import type { ImagePickerAsset } from "expo-image-picker";
 import { translate } from "@/lib/i18n";
+import { withoutPlace } from "@/lib/preparePhoto";
 
 /**
  * Avatar/image upload guardrails (DOP-110).
@@ -66,7 +67,7 @@ export async function prepareImageUpload(
 
   let bytes: ArrayBuffer;
   try {
-    const response = await fetch(asset.uri);
+    const response = await fetch((await withoutPlace(asset)).uri);
     bytes = await response.arrayBuffer();
   } catch {
     throw new ImageUploadError("read-failed");
@@ -80,17 +81,5 @@ export async function prepareImageUpload(
     throw new ImageUploadError("read-failed");
   }
 
-  const fromName = asset.fileName?.split(".").pop()?.toLowerCase();
-  const extension =
-    fromName && fromName.length <= 5
-      ? fromName
-      : contentType === "image/png"
-        ? "png"
-        : contentType === "image/webp"
-          ? "webp"
-          : contentType.includes("heic") || contentType.includes("heif")
-            ? "heic"
-            : "jpg";
-
-  return { bytes, contentType, extension };
+  return { bytes, contentType: "image/jpeg", extension: "jpg" };
 }

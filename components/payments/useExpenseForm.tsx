@@ -4,6 +4,7 @@ import { useChildren } from "@/hooks/queries/useChildren";
 import {
   childParentsQuery,
   isNotInstalled,
+  useCanAskOutside,
   useDeleteExpense,
   useDeleteRecurringExpense,
   useSaveExpense,
@@ -227,13 +228,16 @@ export function useExpenseForm({
   const involved = [
     ...new Set([...split.sharers, ...(payerId && isPerson(payerId) ? [payerId] : [])]),
   ];
-  // Everyone has to share the child for it to be added to Expenses. Otherwise the
-  // child is only named in the request.
+  // Before expense_outside_people.sql has been run, a child that not everyone shares
+  // is only named in the request.
   const notShared = chat
     ? about.filter((child) => involved.some((id) => !isMemberOf(child.id, id)))
     : [];
   const outside = involved.filter((id) => notShared.some((child) => !isMemberOf(child.id, id)));
-  const isExpense = about.length > 0 && notShared.length === 0;
+  // Whoever does not share the child can still be asked for a part of what it cost.
+  const { data: canAskOutside = false } = useCanAskOutside(asking && outside.length > 0);
+  const isExpense =
+    about.length > 0 && (notShared.length === 0 || (asking && kind === "cost" && canAskOutside));
 
   const total = parseAmount(amount);
   /** What each of those who are asked pays, and what is left for you. */
@@ -320,7 +324,7 @@ export function useExpenseForm({
               date,
               sharedWith,
               weights:
-                uneven && sharedWith.length > 1
+                (uneven || outside.length > 0) && sharedWith.length > 1
                   ? { ...(request.mine ? { [userId]: request.mine } : {}), ...request.amounts }
                   : undefined,
               receipts: receipts.filter((path): path is string => !!path),
@@ -329,7 +333,8 @@ export function useExpenseForm({
       },
       () => {
         onClose();
-        if (photo && !isNew) chat?.onSendPhoto(photo);
+        // Who does not share the child cannot open the one that is saved.
+        if (photo && (!isNew || outside.length > 0)) chat?.onSendPhoto(photo);
       },
     );
   };
@@ -693,7 +698,10 @@ export function useExpenseForm({
           : chat && isExpense && kind !== "debt"
             ? caption(t("payments.alsoInExpenses"))
             : null}
-        {outside.length > 0
+        {editing && editing.outside_amount > 0
+          ? caption(t("expenses.outsidePart", { amount: money(editing.outside_amount) }))
+          : null}
+        {outside.length > 0 && !isExpense
           ? caption(
               t("payments.childNotShared", {
                 child: notShared.map((child) => child.name.trim()).join(", "),

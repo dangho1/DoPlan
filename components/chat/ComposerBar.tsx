@@ -1,4 +1,5 @@
 import { AppText } from "@/components/ui";
+import { useDraftText, type Draft } from "@/hooks/useDraft";
 import { useTheme } from "@/hooks/useTheme";
 import type { TextSelection } from "@/lib/chat/composer";
 import { useLanguage } from "@/lib/i18n";
@@ -10,7 +11,7 @@ type IconName = React.ComponentProps<typeof Ionicons>["name"];
 
 type ComposerBarProps = {
   inputRef: React.RefObject<TextInput | null>;
-  value: string;
+  draft: Draft;
   onChangeText: (value: string) => void;
   onSelectionChange: (selection: TextSelection) => void;
   onFocus: () => void;
@@ -40,7 +41,7 @@ type ComposerBarProps = {
  */
 export function ComposerBar({
   inputRef,
-  value,
+  draft,
   onChangeText,
   onSelectionChange,
   onFocus,
@@ -61,6 +62,7 @@ export function ComposerBar({
 }: ComposerBarProps) {
   const { t } = useLanguage();
   const { colors } = useTheme();
+  const value = useDraftText(draft);
   const writing = value.trim().length > 0;
   const hasMedia = mediaCount > 0;
 

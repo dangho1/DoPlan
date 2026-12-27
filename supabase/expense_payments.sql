@@ -63,7 +63,9 @@ alter table public.expense_settlements alter column status set not null;
 alter table public.expense_settlements drop constraint if exists expense_settlements_status_check;
 alter table public.expense_settlements
     add constraint expense_settlements_status_check
-    check (status in ('requested', 'refused', 'cancelled', 'pending', 'confirmed', 'declined'));
+    -- 'unconfirmed' is set by family_safety.sql, which is run after this file.
+    check (status in ('requested', 'refused', 'cancelled', 'pending', 'confirmed', 'declined',
+                      'unconfirmed'));
 
 -- What the receiver confirms is the whole amount, so the parts must add up to it.
 create or replace function public.payment_parts_fit(p_children uuid[], p_parts jsonb, p_amount numeric)

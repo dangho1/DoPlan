@@ -1,0 +1,92 @@
+import { useAnswerSchedule, useScheduleTalks, type ScheduleTalk } from "@/hooks/queries/useScheduleTalks";
+import { useTheme } from "@/hooks/useTheme";
+import { useLanguage } from "@/lib/i18n";
+import { useIsOffline } from "@/lib/network";
+import { Ionicons } from "@expo/vector-icons";
+import React, { useEffect, useRef, useState } from "react";
+import { View } from "react-native";
+import { ScheduleAnswerSheet } from "./ScheduleAnswerSheet";
+import { AppText, Button, Card } from "./ui";
+
+/**
+ * On Home until two parents have agreed on their first schedule: what the other
+ * one suggests, to say yes to or to answer with something else.
+ */
+export function ScheduleTalks({ userId }: { userId: string | undefined }) {
+  const { t } = useLanguage();
+  const { colors, spacing } = useTheme();
+  const talks = useScheduleTalks(userId).filter((talk) => talk.isFirst);
+  const [open, setOpen] = useState<ScheduleTalk | null>(null);
+  const talk = talks.find((item) => !item.isAgreed);
+  const name = talk?.other.name || t("child.guardian");
+
+  return (
+    <>
+      {talks.filter((item) => item.isAgreed).map((item) => (
+        <AutomaticApproval
+          key={item.requestIds.slice().sort().join(",")}
+          talk={item}
+        />
+      ))}
+      {talk ? (
+        <Card style={{ marginBottom: spacing.xl }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
+            <Ionicons name="calendar-outline" size={24} color={colors.primary} />
+            <View style={{ flex: 1 }}>
+              <AppText variant="callout" weight="600">
+                {t("talk.title", { name })}
+              </AppText>
+              <AppText variant="caption" tone="secondary">
+                {t("talk.body", { children: talk.children.map((child) => child.name).join(", ") })}
+              </AppText>
+            </View>
+          </View>
+          <Button
+            label={t("talk.look")}
+            size="sm"
+            style={{ marginTop: spacing.md }}
+            onPress={() => setOpen(talk)}
+          />
+        </Card>
+      ) : null}
+      {open ? (
+        <ScheduleAnswerSheet
+          userId={userId}
+          talk={open}
+          visible
+          onClose={() => setOpen(null)}
+        />
+      ) : null}
+    </>
+  );
+}
+
+/** Each set of requests has its own mutation and can be retried independently. */
+function AutomaticApproval({ talk }: { talk: ScheduleTalk }) {
+  const { t } = useLanguage();
+  const { spacing } = useTheme();
+  const offline = useIsOffline();
+  const { mutate, isError } = useAnswerSchedule(talk.me.userId);
+  const started = useRef(false);
+  useEffect(() => {
+    if (offline || started.current) return;
+    started.current = true;
+    mutate({ talk, answer: "yes" });
+  }, [mutate, offline, talk]);
+
+  if (!isError) return null;
+  return (
+    <Card style={{ marginBottom: spacing.xl }}>
+      <AppText variant="callout" tone="danger">
+        {t("talk.approvalFailed", { children: talk.children.map((child) => child.name).join(", ") })}
+      </AppText>
+      <Button
+        label={t("common.retry")}
+        size="sm"
+        style={{ marginTop: spacing.md }}
+        disabled={offline}
+        onPress={() => mutate({ talk, answer: "yes" })}
+      />
+    </Card>
+  );
+}

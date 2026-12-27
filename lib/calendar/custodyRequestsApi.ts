@@ -20,8 +20,16 @@ export const isMissingRequestsTableError = (error: unknown) => {
  * list when the migration has not been applied yet, so the calendar keeps
  * working without it.
  */
-export async function fetchPendingOverrideRequests(
+export const fetchPendingOverrideRequests = (childIds: readonly string[]) =>
+  fetchUnansweredRequests(childIds, "pending");
+
+/** Those nobody can answer any more, since whoever asked deleted their account. */
+export const fetchLapsedOverrideRequests = (childIds: readonly string[]) =>
+  fetchUnansweredRequests(childIds, "lapsed");
+
+async function fetchUnansweredRequests(
   childIds: readonly string[],
+  status: "pending" | "lapsed",
 ): Promise<CustodyOverrideRequest[]> {
   if (childIds.length === 0) return [];
 
@@ -29,7 +37,7 @@ export async function fetchPendingOverrideRequests(
     .from("custody_override_requests")
     .select(REQUEST_COLUMNS)
     .in("child_id", [...childIds])
-    .eq("status", "pending")
+    .eq("status", status)
     .order("date", { ascending: true });
 
   if (error) {
@@ -50,7 +58,7 @@ export async function fetchAnsweredOverrideRequests(
     .from("custody_override_requests")
     .select(`${REQUEST_COLUMNS}, reviewed_by, reviewed_at`)
     .in("child_id", [...childIds])
-    .neq("status", "pending")
+    .in("status", ["approved", "rejected"])
     .gte("reviewed_at", since.toISOString());
 
   if (error) {

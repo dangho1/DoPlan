@@ -8,15 +8,17 @@ import { MINUTES_PER_DAY, type CustodySlot } from "@/lib/calendar/custodyDay";
 import { isInRange, type OverrideRange } from "@/lib/calendar/overrideRange";
 import { PERSONAL_ID } from "@/lib/calendar/personal";
 import { formatLocalDateKey, getIsoWeekNumber } from "@/lib/calendar/utils";
-import { dayInStrip, dayInWeek, monthOfWeek, WEEK_COUNT, weekOf } from "@/lib/calendar/weekStrip";
+import { dayInStrip, dayInWeek, monthOfWeek, WEEK_COUNT, weekOf, weeksToShow } from "@/lib/calendar/weekStrip";
 import { isDayOff } from "@/lib/calendar/breaks";
 import { getHolidayForDate } from "@/lib/holidays";
 import { useLanguage } from "@/lib/i18n";
 import { Ionicons } from "@expo/vector-icons";
 import { useQueries } from "@tanstack/react-query";
 import React, {
+  createContext,
   memo,
   useCallback,
+  useContext,
   useEffect,
   useImperativeHandle,
   useRef,
@@ -31,11 +33,12 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from "react-native";
+import { waitingDayStyle } from "./waitingDay";
 
 const MAX_CUSTODY_LANES = 3;
 const ROW_HEIGHT = 48;
-/** Enough for the longest month, so a month is always seen whole. */
-const ROWS = 6;
+/** Drawn from the start, enough for the longest month. */
+const MOST_ROWS = 6;
 export const WEEK_NUMBER_WIDTH = 24;
 /** Closer than this the list rolls there; further away it is simply there. */
 const ROLL_WEEKS = 14;
@@ -49,6 +52,9 @@ const WEEKS = Array.from({ length: WEEK_COUNT }, (_, week) => week);
 const { Provider: OwnScroll } = (
   ScrollView as unknown as { Context: React.Context<unknown> }
 ).Context;
+
+/** The first moment of the month in the title. */
+const BrightMonth = createContext(0);
 
 const monthOf = (day: Date) => new Date(day.getFullYear(), day.getMonth(), 1);
 /** The month most of what is seen belongs to. */
@@ -128,6 +134,9 @@ export function MonthStrip({
     if (settling.current) clearTimeout(settling.current);
   }, []);
 
+  // Once it has come to rest, so the page does not move under a finger.
+  const rows = weeksToShow(new Date(settled));
+
   // The month in sight and those next to it; the weeks only read what is there.
   const middle = new Date(settled);
   useQueries({
@@ -177,7 +186,7 @@ export function MonthStrip({
 
   const dayDrag = useDayDrag({
     dayAt: (point, width) =>
-      dayInStrip(point, { width, rowHeight: ROW_HEIGHT, rows: ROWS, offset: offset.current }),
+      dayInStrip(point, { width, rowHeight: ROW_HEIGHT, rows, offset: offset.current }),
     inset: WEEK_NUMBER_WIDTH,
     sidewaysOnly: true,
     // From the edge or the week numbers a swipe brings in the to-do list.
@@ -202,10 +211,6 @@ export function MonthStrip({
       const first = formatLocalDateKey(dayInWeek(week, 0));
       const last = formatLocalDateKey(dayInWeek(week, 6));
       const has = (day: string) => day >= first && day <= last;
-      const month = new Date(bright);
-      const hasBright =
-        first <= formatLocalDateKey(new Date(month.getFullYear(), month.getMonth() + 1, 0)) &&
-        last >= formatLocalDateKey(month);
       const touched = !!pickedRange && pickedRange.from <= last && pickedRange.to >= first;
       return (
         <Week
@@ -213,7 +218,6 @@ export function MonthStrip({
           userId={userId}
           childId={childId}
           shownChildIds={shownChildIds}
-          brightMonth={hasBright ? month.getMonth() : null}
           range={touched ? pickedRange : null}
           selectedKey={!pickedRange && has(selectedKey) ? selectedKey : null}
           todayKey={has(todayKey) ? todayKey : null}
@@ -222,39 +226,65 @@ export function MonthStrip({
         />
       );
     },
-    [bright, childId, locale, pickedRange, selectedKey, shownChildIds, tapDay, todayKey, userId],
+    [childId, locale, pickedRange, selectedKey, shownChildIds, tapDay, todayKey, userId],
   );
 
   return (
     <View
       ref={dayDrag.ref}
       collapsable={false}
-      style={{ height: ROWS * ROW_HEIGHT, overflow: "hidden" }}
+      style={{ height: rows * ROW_HEIGHT, overflow: "hidden" }}
       {...dayDrag.panHandlers}
     >
-      <OwnScroll value={null}>
-        <FlatList
-          ref={list}
-          data={WEEKS}
-          keyExtractor={String}
-          renderItem={renderWeek}
-          getItemLayout={(_, index) => ({ length: ROW_HEIGHT, offset: ROW_HEIGHT * index, index })}
-          initialScrollIndex={firstWeek}
-          initialNumToRender={ROWS}
-          maxToRenderPerBatch={ROWS}
-          updateCellsBatchingPeriod={16}
-          windowSize={9}
-          scrollEnabled={!dragging}
-          nestedScrollEnabled
-          // Rolls out as usual, but never stops in the middle of a week.
-          snapToInterval={ROW_HEIGHT}
-          onScroll={onScroll}
-          scrollEventThrottle={16}
-          showsVerticalScrollIndicator={false}
-          // A tap on the clock would otherwise go to the year 2000.
-          scrollsToTop={false}
-        />
-      </OwnScroll>
+      <BrightMonth value={bright}>
+        <OwnScroll value={null}>
+          <FlatList
+            ref={list}
+            data={WEEKS}
+            keyExtractor={String}
+            renderItem={renderWeek}
+            getItemLayout={(_, index) => ({ length: ROW_HEIGHT, offset: ROW_HEIGHT * index, index })}
+            initialScrollIndex={firstWeek}
+            initialNumToRender={MOST_ROWS}
+            // A few at a time, so a tap gets through while the rest is drawn.
+            maxToRenderPerBatch={3}
+            updateCellsBatchingPeriod={16}
+            windowSize={5}
+            scrollEnabled={!dragging}
+            nestedScrollEnabled
+            // Rolls out as usual, but never stops in the middle of a week.
+            snapToInterval={ROW_HEIGHT}
+            onScroll={onScroll}
+            scrollEventThrottle={16}
+            showsVerticalScrollIndicator={false}
+            // A tap on the clock would otherwise go to the year 2000.
+            scrollsToTop={false}
+          />
+        </OwnScroll>
+      </BrightMonth>
+    </View>
+  );
+}
+
+/**
+ * The month in the title stands out from the days around it. Only this is drawn
+ * again when another month rolls in, and not everything that is in the days.
+ */
+function DayBox({
+  month,
+  marked,
+  children,
+}: {
+  month: number;
+  marked: boolean;
+  children: React.ReactNode;
+}) {
+  const bright = useContext(BrightMonth);
+  return (
+    <View
+      style={{ flex: 1, height: ROW_HEIGHT, padding: 2, opacity: month === bright || marked ? 1 : 0.3 }}
+    >
+      {children}
     </View>
   );
 }
@@ -264,8 +294,6 @@ interface WeekProps {
   userId: string | undefined;
   childId?: string;
   shownChildIds: readonly string[];
-  /** The month in the title, when any of it is in this week. */
-  brightMonth: number | null;
   /** The picked days, when any of them is in this week. */
   range: OverrideRange | null;
   selectedKey: string | null;
@@ -279,7 +307,6 @@ const Week = memo(function Week({
   userId,
   childId,
   shownChildIds,
-  brightMonth,
   range,
   selectedKey,
   todayKey,
@@ -317,13 +344,14 @@ const Week = memo(function Week({
       ({ spans }) =>
         spans.reduce((sum, slot) => sum + slot.end - slot.start, 0) >= MINUTES_PER_DAY,
     );
+    const isWaiting = custodyText.waiting.length > 0;
     const events = days.getEventsForDate(day);
     const dayOff = isDayOff(events);
     const dotChildIds = [
       ...new Set([
         ...events
           // The red number says that already.
-          .filter((event) => !event.isBreak)
+          .filter((event) => !event.isBreak && !event.isCancelled)
           .flatMap((event) => event.people.map((person) => person.childId)),
         ...days
           .getTodosDueOn(dateKey)
@@ -333,16 +361,7 @@ const Week = memo(function Week({
     ];
 
     return (
-      <View
-        key={weekday}
-        style={{
-          flex: 1,
-          height: ROW_HEIGHT,
-          padding: 2,
-          // The month in the title stands out from the days around it.
-          opacity: day.getMonth() === brightMonth || isSelected || inRange ? 1 : 0.3,
-        }}
-      >
+      <DayBox key={weekday} month={monthOf(day).getTime()} marked={isSelected || inRange}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={[
@@ -351,6 +370,7 @@ const Week = memo(function Week({
             dayOff ? t("calendar.break") : null,
             isHandover ? t("calendar.handover") : null,
             ...custodyText.custody.map((line) => line.text),
+            ...custodyText.waiting.map((line) => line.text),
           ].filter(Boolean).join(", ")}
           accessibilityState={{ selected: isSelected || inRange }}
           onPress={() => onTapDay(dateKey)}
@@ -358,17 +378,22 @@ const Week = memo(function Week({
             flex: 1,
             alignItems: "center",
             justifyContent: "flex-end",
-            paddingBottom: 4,
+            // The edge takes room, and the numbers stay in line.
+            paddingBottom: isWaiting ? 2.5 : 4,
             borderRadius: 10,
+            ...(isWaiting ? waitingDayStyle(colors.warning) : { borderWidth: 0 }),
             backgroundColor: isSelected
               ? colors.primary
               : inRange
                 ? `${colors.primary}40`
-                : hasWholeDay
+                : isWaiting
+                  ? waitingDayStyle(colors.warning).backgroundColor
+                  : hasWholeDay
                   ? colors.primarySoft
                   : "transparent",
-            borderWidth: isToday && !isSelected ? 1.5 : 0,
-            borderColor: colors.primary,
+            ...(isToday && !isSelected
+              ? { borderWidth: 1.5, borderStyle: "solid", borderColor: colors.primary }
+              : null),
             overflow: "hidden",
           }}
         >
@@ -450,7 +475,7 @@ const Week = memo(function Week({
             ))}
           </View>
         </Pressable>
-      </View>
+      </DayBox>
     );
   };
 

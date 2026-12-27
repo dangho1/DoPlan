@@ -1,8 +1,11 @@
+import { PageTip } from "@/components/PageTip";
 import { OfflineBar } from "@/components/OfflineBar";
+import { SharedLists } from "@/components/lists/SharedLists";
 import { TodoRows } from "@/components/todos/TodoRows";
 import { TodoSheet } from "@/components/todos/TodoSheet";
 import { AppText, Card, EmptyState, IconButton, Screen, ScreenHeader } from "@/components/ui";
 import { useChildren } from "@/hooks/queries/useChildren";
+import { useSharedLists } from "@/hooks/queries/useSharedLists";
 import { useTodos } from "@/hooks/queries/useTodos";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { usePullToRefresh } from "@/hooks/usePullToRefresh";
@@ -21,11 +24,24 @@ export function TodoPage({ onBack }: { onBack?: () => void }) {
   const insets = useSafeAreaInsets();
   const { data: user } = useCurrentUser();
   const { data: children = [] } = useChildren(user?.id);
-  const { todos, unavailable, isPending, isError, isRefetching, refetch } = useTodos(user?.id);
-  const pull = usePullToRefresh(isRefetching, refetch);
+  const { todos, unavailable, isPending, isError, refetch } = useTodos(user?.id);
+  const lists = useSharedLists(user?.id);
+  const pull = usePullToRefresh(() =>
+    Promise.all([refetch(), lists.refetch()]),
+  );
   const [adding, setAdding] = useState({ key: 0, visible: false });
   const groups = groupTodos(todos, formatLocalDateKey(new Date()));
   const openForm = () => setAdding(({ key }) => ({ key: key + 1, visible: true }));
+
+  const renderGroup = (group: "now" | "later" | "done") =>
+    groups[group].length > 0 ? (
+      <Card key={group}>
+        <AppText variant="subhead" style={{ marginBottom: spacing.xs }}>
+          {t(`todo.${group}`)}
+        </AppText>
+        <TodoRows todos={groups[group]} />
+      </Card>
+    ) : null;
 
   return (
     <Screen>
@@ -52,6 +68,7 @@ export function TodoPage({ onBack }: { onBack?: () => void }) {
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl {...pull} />}
       >
+        <PageTip tip="todos" />
         {todos.length === 0 ? (
           unavailable ? (
             <EmptyState
@@ -78,17 +95,10 @@ export function TodoPage({ onBack }: { onBack?: () => void }) {
             />
           )
         ) : (
-          (["now", "later", "done"] as const).map((group) =>
-            groups[group].length > 0 ? (
-              <Card key={group}>
-                <AppText variant="subhead" style={{ marginBottom: spacing.xs }}>
-                  {t(`todo.${group}`)}
-                </AppText>
-                <TodoRows todos={groups[group]} />
-              </Card>
-            ) : null,
-          )
+          (["now", "later"] as const).map(renderGroup)
         )}
+        <SharedLists userId={user?.id} />
+        {renderGroup("done")}
       </ScrollView>
       {adding.key > 0 ? (
         <TodoSheet

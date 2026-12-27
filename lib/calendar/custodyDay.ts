@@ -6,7 +6,12 @@ import {
 } from "./custodyRequests";
 import { getRollingOwner } from "./custodyRolling";
 import { readHandover, type HandoverRule } from "./handover";
-import type { CustodyOverride, DayTimeRanges, WeekPattern } from "./types";
+import type {
+  CustodyOverride,
+  CustodyOverrideRequest,
+  DayTimeRanges,
+  WeekPattern,
+} from "./types";
 import {
   formatLocalDateKey,
   getDayOfWeekMondayIndex,
@@ -21,6 +26,14 @@ export const MINUTES_PER_DAY = 24 * 60;
 export const NO_ONE_ID = "override:no-one";
 /** Prefix of the stand-in owner for someone who is not a guardian in the app. */
 export const OTHER_PREFIX = "override:label:";
+
+const getOverrideOwner = (
+  override: Pick<CustodyOverride, "assigned_user_id" | "assigned_label">,
+): string => {
+  const assignee = getOverrideAssignee(override, () => undefined);
+  if (assignee.kind === "parent") return assignee.userId;
+  return assignee.kind === "other" ? `${OTHER_PREFIX}${assignee.name}` : NO_ONE_ID;
+};
 
 type Schedule = {
   child_id: string;
@@ -151,14 +164,7 @@ export function getCustodySlots(
 
   for (const override of overrides) {
     if (override.child_id !== childId || override.date.slice(0, 10) !== dateKey) continue;
-    const assignee = getOverrideAssignee(override, () => undefined);
-    const owner =
-      assignee.kind === "parent"
-        ? assignee.userId
-        : assignee.kind === "other"
-          ? `${OTHER_PREFIX}${assignee.name}`
-          : NO_ONE_ID;
-    spans = applyOverrideToSpans(spans, getOverrideSpans(override), owner);
+    spans = applyOverrideToSpans(spans, getOverrideSpans(override), getOverrideOwner(override));
   }
 
   // Cut the day wherever somebody starts or stops, then join equal neighbours.
@@ -182,6 +188,24 @@ export function getCustodySlots(
     else slots.push({ start, end, owners });
   }
   return slots;
+}
+
+/**
+ * Who would have the child if a change nobody has answered yet is approved.
+ * Until then the calendar goes by what already applies.
+ */
+export function getAskedOwners(
+  request: Pick<
+    CustodyOverrideRequest,
+    "child_id" | "is_removal" | "assigned_user_id" | "assigned_label"
+  >,
+  date: Date,
+  schedules: readonly Schedule[],
+): string[] {
+  if (!request.is_removal) return [getOverrideOwner(request)];
+  // Back to the regular schedule.
+  const slots = getCustodySlots(request.child_id, date, schedules, []);
+  return slots.length > 0 ? [...new Set(slots.flatMap(({ owners }) => owners))] : [NO_ONE_ID];
 }
 
 /** The day in words-ready form. `previous` is the day before, for handovers. */

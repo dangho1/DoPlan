@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import {
   describeCustodyDay,
+  getAskedOwners,
   getCurrentHolders,
   getCustodySlots,
   getHandoverRule,
@@ -32,6 +33,23 @@ const alternating = [
   { child_id: "c", user_id: "me", days_of_week: ALL, week_pattern: "odd" as const },
   { child_id: "c", user_id: "erik", days_of_week: ALL, week_pattern: "even" as const },
 ];
+
+describe("getAskedOwners", () => {
+  const ask = { child_id: "c", is_removal: false, assigned_user_id: null, assigned_label: null };
+
+  test("whoever is asked for, also when it is nobody or somebody else", () => {
+    assert.deepEqual(getAskedOwners({ ...ask, assigned_user_id: "me" }, MONDAY, alternating), ["me"]);
+    assert.deepEqual(getAskedOwners(ask, MONDAY, alternating), [NO_ONE_ID]);
+    assert.deepEqual(getAskedOwners({ ...ask, assigned_label: "Mormor" }, MONDAY, alternating), [
+      `${OTHER_PREFIX}Mormor`,
+    ]);
+  });
+
+  test("taking a change away gives the day back to the schedule", () => {
+    assert.deepEqual(getAskedOwners({ ...ask, is_removal: true }, MONDAY, alternating), ["erik"]);
+    assert.deepEqual(getAskedOwners({ ...ask, is_removal: true }, MONDAY, []), [NO_ONE_ID]);
+  });
+});
 
 describe("getCustodySlots", () => {
   test("00:00–23:59 from the form is the whole day", () => {

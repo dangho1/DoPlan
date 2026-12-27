@@ -1,9 +1,13 @@
-import { readDepartures } from '@/lib/chat/departures'
+import { readDepartures, type Departure } from '@/lib/chat/departures'
+import { translate } from '@/lib/i18n'
 import { findMainChat } from '@/lib/chat/mainChat'
 import { shownNames } from '@/lib/names'
 import { supabase } from '@/lib/supabase'
 import type { ConversationDetails, ConversationWithDetails } from '@/lib/types'
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+
+const departedName = (departure: Departure, name: string | undefined) =>
+  departure.kind === 'deleted' ? translate('chat.deletedAccount') : name || departure.name
 
 export function useConversations(userId: string | undefined) {
   return useQuery({
@@ -103,7 +107,7 @@ export function useConversations(userId: string | undefined) {
         const summary = overviewById.get(conversation.id)
         const departed = readDepartures(conversation.departures)?.at(-1)
         const lastDeparture = departed
-          ? { ...departed, name: profilesById.get(departed.user_id)?.display_name ?? departed.name }
+          ? { ...departed, name: departedName(departed, profilesById.get(departed.user_id)?.display_name) }
           : null
         const lastTime = summary?.last_message_time
 
@@ -281,7 +285,7 @@ export const conversationQuery = (
         ...(departures && {
           departures: departures.map((item) => ({
             ...item,
-            name: names.get(item.user_id) || item.name,
+            name: departedName(item, names.get(item.user_id)),
           })),
         }),
         members: (profiles ?? [])
@@ -402,30 +406,6 @@ export function useLeaveConversation(userId: string | undefined) {
       })
 
       if (error) throw error
-    },
-    onSuccess: (_data, conversationId) => {
-      queryClient.removeQueries({ queryKey: ['conversation', conversationId] })
-      queryClient.removeQueries({ queryKey: ['messages', conversationId] })
-      queryClient.invalidateQueries({ queryKey: ['conversations', userId] })
-    },
-  })
-}
-
-/** Deletes a chat and its messages for everyone. Only admins may (DOP-183). */
-export function useDeleteConversation(userId: string | undefined) {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: async (conversationId: string) => {
-      const { data, error } = await supabase
-        .from('conversations')
-        .delete()
-        .eq('id', conversationId)
-        .select('id')
-
-      if (error) throw error
-      // RLS turns a refused delete into "nothing deleted", not an error.
-      if (!data?.length) throw new Error('Only a chat admin can delete this chat')
     },
     onSuccess: (_data, conversationId) => {
       queryClient.removeQueries({ queryKey: ['conversation', conversationId] })

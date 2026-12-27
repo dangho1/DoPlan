@@ -3,12 +3,12 @@ import { ageLabel, formatBirthDate, isValidBirthDate } from "@/lib/dateUtils";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useTheme } from "@/hooks/useTheme";
 import { useLanguage } from "@/lib/i18n";
-import { useDeleteChild } from "@/hooks/queries/useChildren";
 import {
   useChildGuardianInvites,
   useRevokeChildInvite,
 } from "@/hooks/queries/useChildInvites";
 import type { Child } from "@/lib/types";
+import { LeaveChildSheet } from "@/components/LeaveChildSheet";
 import { CoParentInviteForm } from "@/components/CoParentInviteForm";
 import { useQueryClient } from "@tanstack/react-query";
 import { Ionicons } from "@expo/vector-icons";
@@ -45,7 +45,11 @@ interface Parent {
   first_name: string;
   last_name: string;
   isKid: boolean;
+  linkedAt: string;
 }
+
+const DAY = 24 * 60 * 60 * 1000;
+const isJustLinked = (linkedAt: string) => Date.now() - Date.parse(linkedAt) < DAY;
 
 interface ChildSettingsProps {
   childName?: string;
@@ -72,7 +76,7 @@ export default function ChildSettings({
   const handleBack = onBack ?? (() => router.back());
 
   const { data: currentUser } = useCurrentUser();
-  const deleteChild = useDeleteChild(currentUser?.id);
+  const [leaveOpen, setLeaveOpen] = useState(false);
   const queryClient = useQueryClient();
   const { data: pendingInvites = [] } = useChildGuardianInvites(resolvedChildId);
   const revokeInvite = useRevokeChildInvite(resolvedChildId);
@@ -129,9 +133,11 @@ export default function ChildSettings({
       .select("user_id, email, display_name, first_name, last_name")
       .in("user_id", userIds);
 
-    const kids = (links ?? []).filter(({ role }) => role === "child").map((row) => row.user_id);
     setParents(
-      (profiles ?? []).map((profile) => ({ ...profile, isKid: kids.includes(profile.user_id) })),
+      (profiles ?? []).map((profile) => {
+        const link = links?.find((row) => row.user_id === profile.user_id);
+        return { ...profile, isKid: link?.role === "child", linkedAt: link?.created_at ?? "" };
+      }),
     );
     setLoading(false);
   };
@@ -253,12 +259,23 @@ export default function ChildSettings({
     onChildUpdated?.();
   };
 
-  const handleRemoveParent = (parent: Parent) => {
-    if (!parent.isKid && parents.filter(({ isKid }) => !isKid).length <= 1) {
-      Alert.alert(t("childSettings.lastParent"), t("childSettings.lastParentBody"));
-      return;
-    }
+  const otherGuardians = parents.filter(
+    ({ isKid, user_id }) => !isKid && user_id !== currentUser?.id,
+  );
+  const amKid = !!parents.find(({ user_id }) => user_id === currentUser?.id)?.isKid;
+  // Guardians leave themselves, with the button below. They can take somebody else
+  // away only right after, in case it was the wrong person.
+  const canRemove = (parent: Parent) =>
+    parent.user_id === currentUser?.id
+      ? amKid
+      : !amKid && (parent.isKid || isJustLinked(parent.linkedAt));
 
+  const joinNames = (names: string[]) =>
+    names.length > 1
+      ? t("custody.and", { first: names.slice(0, -1).join(", "), last: names[names.length - 1] })
+      : names[0];
+
+  const handleRemoveParent = (parent: Parent) => {
     Alert.alert(
       t("childSettings.removeAccessTitle"),
       t("childSettings.removeAccessBody", {
@@ -282,25 +299,6 @@ export default function ChildSettings({
             }
             fetchParents();
           },
-        },
-      ],
-    );
-  };
-
-  const handleDeleteChild = () => {
-    Alert.alert(
-      t("childSettings.deleteTitle", { name: currentChildName }),
-      t("childSettings.deleteBody"),
-      [
-        { text: t("common.cancel"), style: "cancel" },
-        {
-          text: t("common.delete"),
-          style: "destructive",
-          onPress: () =>
-            deleteChild.mutate(resolvedChildId, {
-              onSuccess: () => router.replace("/(tabs)"),
-              onError: () => Alert.alert(t("childSettings.deleteFailed"), t("common.tryAgain")),
-            }),
         },
       ],
     );
@@ -506,13 +504,13 @@ export default function ChildSettings({
                       {shownName(parent)}
                       {parent.user_id === currentUser?.id ? t("childSettings.you") : ""}
                     </AppText>
-                    <AppText variant="caption" tone="secondary" numberOfLines={1}>
-                      {[parent.isKid && t("invite.asChild"), parent.email]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </AppText>
+                    {parent.isKid || parent.user_id === currentUser?.id ? (
+                      <AppText variant="caption" tone="secondary" numberOfLines={1}>
+                        {parent.isKid ? t("invite.asChild") : parent.email}
+                      </AppText>
+                    ) : null}
                   </View>
-                  {parents.length > 1 ? (
+                  {canRemove(parent) ? (
                     <IconButtonTrash
                       label={t("childSettings.removeAccess")}
                       onPress={() => handleRemoveParent(parent)}
@@ -590,16 +588,36 @@ export default function ChildSettings({
           </Card>
         </Section>
 
-        <Section title={t("childSettings.removeChild")}>
-          <Button
-            label={t("common.deleteItem", { name: currentChildName })}
-            variant="danger"
-            icon="trash-outline"
-            loading={deleteChild.isPending}
-            onPress={handleDeleteChild}
-          />
-        </Section>
+        {loading || amKid ? null : (
+          <Section
+            title={t(
+              otherGuardians.length > 0 ? "childSettings.leaveSection" : "childSettings.removeChild",
+            )}
+          >
+            <Button
+              label={t(
+                otherGuardians.length > 0 ? "childSettings.leaveChild" : "common.deleteItem",
+                { name: currentChildName },
+              )}
+              variant="ghost"
+              icon={otherGuardians.length > 0 ? "exit-outline" : "trash-outline"}
+              onPress={() => setLeaveOpen(true)}
+            />
+          </Section>
+        )}
       </KeyboardAwareScrollView>
+
+      <LeaveChildSheet
+        userId={currentUser?.id}
+        child={{ id: resolvedChildId, name: currentChildName }}
+        others={otherGuardians.length > 0 ? joinNames(otherGuardians.map(shownName)) : ""}
+        visible={leaveOpen}
+        onClose={() => {
+          setLeaveOpen(false);
+          void fetchParents();
+        }}
+        onDone={() => router.replace("/(tabs)")}
+      />
 
       <KeyboardToolbar />
     </View>

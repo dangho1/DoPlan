@@ -1,6 +1,8 @@
+import { PageTip } from "@/components/PageTip";
 import { Colors } from "@/constants/Colors";
 import { getLocale, translate } from "@/lib/i18n";
 import { getChildCalendarColor } from "@/constants/ChildColors";
+import { useSetCancelled } from "@/hooks/useCancelEvent";
 import { useChildrenCustody } from "@/hooks/queries/useChildrenCustody";
 import { useChildrenGuardians } from "@/hooks/queries/useChildrenGuardians";
 import { useChild } from "@/hooks/queries/useChildren";
@@ -10,6 +12,8 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { suggestActivities, type PastActivity } from "@/lib/calendar/pastActivities";
 import { useQueryClient } from "@tanstack/react-query";
 import type { ChildGuardian } from "@/hooks/queries/useChildInvites";
+import { useLapsedRequests } from "@/hooks/queries/useLapsedRequests";
+import { useFormerPeople } from "@/hooks/queries/useFormerPeople";
 import { familyCalendarKey, useFamilyCalendar, type FamilyCalendarData } from "@/hooks/queries/useFamilyCalendar";
 import { isOffline } from "@/lib/network";
 import { newId, type OutboxTable } from "@/lib/outbox";
@@ -71,6 +75,7 @@ import {
   Chip,
   Field,
   formatDateRange,
+  HoldButton,
   IconButton,
   ScreenHeader,
   Segmented,
@@ -91,6 +96,7 @@ import { CustodyDayTimes } from "@/components/calendar/CustodyDayTimes";
 import { CustodyMonth } from "@/components/calendar/CustodyMonth";
 import { CustodyPlanEditor } from "@/components/calendar/CustodyPlanEditor";
 import { draftRows } from "@/lib/calendar/custodyMonth";
+import { toChosen } from "@/lib/scheduleTalk";
 import { withDistinctColors } from "@/lib/calendar/guardianColors";
 import { DayTimeline } from "@/components/calendar/DayTimeline";
 import {
@@ -105,6 +111,7 @@ import {
   needsOverrideApproval,
   splitOverDays,
 } from "@/lib/calendar/custodyRequests";
+import { isCancelled } from "@/lib/calendar/cancelled";
 import { fetchPausedOccurrences } from "@/lib/calendar/exceptionsApi";
 import {
   AlreadyDecidedError,
@@ -120,6 +127,7 @@ import {
   getRepeatDays,
   moveEventToRange,
 } from "@/lib/calendar/eventDays";
+import { otherParentId, withOtherParent } from "@/lib/startGuide";
 import { getCurrentHolders, getCustodySlots, NO_ONE_ID, OTHER_PREFIX } from "@/lib/calendar/custodyDay";
 import {
   getDraftsHandover,
@@ -137,6 +145,7 @@ import {
   sameHandover,
   type HandoverRule,
 } from "@/lib/calendar/handover";
+import { useHousehold } from "@/hooks/useHousehold";
 import { PERSONAL_ID } from "@/lib/calendar/personal";
 import { sharedGuardianIds, toggleChild } from "@/lib/calendar/severalChildren";
 import {
@@ -180,6 +189,8 @@ type RecurringActivityException = {
   end_time: string | null;
   location: string | null;
   notes: string | null;
+  /** By a break, and not called off by hand. */
+  paused?: boolean;
 };
 
 /** What the add sheet shows for one of its forms. */
@@ -251,7 +262,20 @@ interface ChildCalendarSheetsProps {
   event?: CalendarEvent;
   /** Called before going to another page, for a sheet these are shown in. */
   onLeave?: () => void;
+  /** From a chat: only events, and what was added is told there. */
+  onEventAdded?: (event: AddedEvent) => void;
 }
+
+export type AddedEvent = {
+  name: string;
+  childNames: string;
+  range: OverrideRange;
+  /** From when to when, unless it is the whole day. */
+  times: string | null;
+  /** "Every week", when it repeats. */
+  repeat: string | null;
+  location: string;
+};
 
 /**
  * Everything you can do in one child's calendar: the event forms, the day view
@@ -265,14 +289,17 @@ export function ChildCalendarSheets({
   initialDate,
   initialRange,
   initialExtraChildIds = [],
-  personal = false,
+  personal: askedPersonal = false,
   offerPersonal = false,
   mode,
   initialForm = "event",
   event: initialEvent,
   onLeave,
+  onEventAdded,
 }: ChildCalendarSheetsProps) {
   const router = useRouter();
+  // Without children there is nobody but you to add anything for.
+  const personal = askedPersonal || (offerPersonal && childOptions.length === 0);
   const [target, setTarget] = useState(initialChild);
   const resolvedChildId = target?.id ?? "";
   const resolvedChildName = target?.name.trim() ?? (personal ? translate("custody.you") : "");
@@ -325,6 +352,7 @@ export function ChildCalendarSheets({
     name: string;
     start: string;
     end: string;
+    cancelled: boolean;
   } | null>(null);
   const [newEventName, setNewEventName] = useState("");
   const [newEventLocation, setNewEventLocation] = useState("");
@@ -350,9 +378,51 @@ export function ChildCalendarSheets({
   const [copying, setCopying] = useState(false);
   /** The days of a copied series, which need not follow each other. */
   const [copiedDays, setCopiedDays] = useState<number[] | null>(null);
-  const [parents, setParents] = useState<
+  const [linkedGuardians, setLinkedGuardians] = useState<
     { id: string; name: string; color: string }[]
   >([]);
+  const { data: authUser } = useCurrentUser();
+  const formerPeople = useFormerPeople();
+  const { days: lapsedDays } = useLapsedRequests(resolvedChildId ? [resolvedChildId] : []);
+  // Somebody who has left DoPlan can still have the child on some of the days.
+  const parents = useMemo(
+    () =>
+      linkedGuardians.length === 0
+        ? linkedGuardians
+        : withDistinctColors(
+            [
+              ...linkedGuardians,
+              ...custodySchedules
+                .filter(
+                  ({ user_id }) =>
+                    formerPeople[user_id] && !linkedGuardians.some(({ id }) => id === user_id),
+                )
+                .map(({ user_id, color }) => ({ id: user_id, name: formerPeople[user_id], color })),
+            ],
+            authUser?.id,
+            colors.primary,
+          ),
+    [authUser?.id, colors.primary, custodySchedules, formerPeople, linkedGuardians],
+  );
+  const joinedParent = parents.find(({ id }) => id !== authUser?.id);
+  // The start guide could only say "the other parent". Now they have a name.
+  const knownRolling = withOtherParent(savedRolling, joinedParent?.id);
+  /** The same questions, whether or not the other parent has joined. */
+  const custodyPeople = useMemo(() => {
+    if (parents.length !== 1) return parents;
+    const name = translate("start.withOther");
+    return [
+      ...parents,
+      {
+        id:
+          savedRolling?.turns.find(({ guardianId }) => guardianId.startsWith(OTHER_PREFIX))
+            ?.guardianId ?? otherParentId(name),
+        name,
+        short: translate("start.otherShort"),
+        color: CUSTODY_OVERRIDE_THIRD_PARTY_COLOR,
+      },
+    ];
+  }, [parents, savedRolling]);
   const [transitionDate, setTransitionDate] = useState<Date | null>(null);
   const [custodyDrafts, setCustodyDrafts] = useState<
     Record<string, CustodyDraft>
@@ -361,6 +431,8 @@ export function ChildCalendarSheets({
     CustodyScheduleChangeRequest[]
   >([]);
   const [ownPendingProposal, setOwnPendingProposal] = useState(false);
+  /** The proposal I am answering with one of my own. */
+  const [counteringId, setCounteringId] = useState<string | null>(null);
   /** The answer to the last schedule I proposed, while it is still news. */
   const [ownProposalAnswer, setOwnProposalAnswer] = useState<{
     approved: boolean;
@@ -375,12 +447,12 @@ export function ChildCalendarSheets({
     CustodyOverrideRequest[]
   >([]);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
-  const { data: authUser } = useCurrentUser();
   const repeating =
     useFamilyCalendar(authUser?.id, undefined, new Date()).data?.recurringActivities ?? [];
   /** A child with an account of their own: they suggest, and guardians decide. */
   const kidHere = useIsKid(initialChild?.id);
   const isKid = kidHere && !personal;
+  const { hasCustody } = useHousehold();
   const [overrideRequestBusy, setOverrideRequestBusy] = useState(false);
   const [custodyOverridesUnavailable, setCustodyOverridesUnavailable] =
     useState(false);
@@ -522,7 +594,7 @@ export function ChildCalendarSheets({
     <View style={{ marginBottom: spacing.sm }}>
       <Segmented
         fitLabels
-        options={getAddChoices(isKid).map(({ kind, label }) => ({
+        options={getAddChoices(isKid, childOptions.length > 0, hasCustody).map(({ kind, label }) => ({
           value: kind,
           label: translate(label),
         }))}
@@ -569,7 +641,7 @@ export function ChildCalendarSheets({
   const chooseOverrideChild = (option: ChildRef) => {
     if (option.id === target?.id) return;
     // Drop the previous child's data so it can never end up in this request.
-    setParents([]);
+    setLinkedGuardians([]);
     setCustodySchedules([]);
     setCustodyOverrides([]);
     setOverrideRequests([]);
@@ -633,7 +705,7 @@ export function ChildCalendarSheets({
   /** Back to before any child was chosen. */
   const clearChildren = () => {
     setExtraChildIds([]);
-    setParents([]);
+    setLinkedGuardians([]);
     setCustodySchedules([]);
     setCustodyOverrides([]);
     setOverrideRequests([]);
@@ -784,7 +856,7 @@ export function ChildCalendarSheets({
       .getQueriesData<Record<string, ChildGuardian[]>>({ queryKey: ["childGuardians"] })
       .map(([, byChild]) => byChild?.[resolvedChildId])
       .find((list) => list?.length);
-    setParents(withDistinctColors(
+    setLinkedGuardians(withDistinctColors(
       (guardians ?? []).map((guardian, index) => {
         const name =
           guardian.name || translate("custody.guardianNumber", { number: `${index + 1}` });
@@ -840,7 +912,7 @@ export function ChildCalendarSheets({
 
       if (!userChildrenData || userChildrenData.length === 0) {
         console.log("No parents found for child:", resolvedChildId);
-        setParents([]);
+        setLinkedGuardians([]);
         return;
       }
 
@@ -907,8 +979,7 @@ export function ChildCalendarSheets({
         },
       );
 
-      console.log("Parent list created:", parentList);
-      setParents(withDistinctColors(parentList, user?.id, colors.primary));
+      setLinkedGuardians(withDistinctColors(parentList, user?.id, colors.primary));
     } catch (error) {
       console.error("Error fetching parents:", error);
     }
@@ -1074,17 +1145,17 @@ export function ChildCalendarSheets({
         since.setDate(since.getDate() - PROPOSAL_ANSWER_DAYS);
         const { data: answered } = await supabase
           .from("custody_schedule_change_requests")
-          .select("status, created_at, reviewed_at")
+          .select("requested_by, status, created_at, reviewed_at")
           .eq("child_id", resolvedChildId)
-          .eq("requested_by", currentUserId)
           .in("status", ["approved", "rejected"])
           .gte("reviewed_at", since.toISOString())
           .order("reviewed_at", { ascending: false })
           .limit(1);
         const answer = answered?.[0];
         setOwnProposalAnswer(
+          // An answer to somebody else's proposal since then is what counts now.
           // The same moment: nobody was asked.
-          answer?.reviewed_at && answer.reviewed_at !== answer.created_at
+          answer?.requested_by === currentUserId && answer?.reviewed_at && answer.reviewed_at !== answer.created_at
             ? { approved: answer.status === "approved", date: answer.reviewed_at }
             : null,
         );
@@ -1190,7 +1261,7 @@ export function ChildCalendarSheets({
             item.occurrence_date === dateStr,
         );
 
-        if (exception?.is_cancelled) return [];
+        if (exception?.paused) return [];
 
         return [
           {
@@ -1204,6 +1275,7 @@ export function ChildCalendarSheets({
             color: activity.color,
             recurringActivityId: activity.id,
             recurrenceDate: dateStr,
+            isCancelled: !!exception?.is_cancelled,
             location: exception?.location ?? activity.location ?? undefined,
             notes: exception?.notes ?? activity.notes ?? undefined,
           },
@@ -1237,6 +1309,7 @@ export function ChildCalendarSheets({
 
   const getParentNameForUser = (userId: string | null) =>
     (userId ? parents.find((parent) => parent.id === userId)?.name : undefined) ??
+    (userId ? formerPeople[userId] : undefined) ??
     translate("child.guardian");
 
   const getCustodyOverrideForDate = (date: Date | null) => {
@@ -1360,7 +1433,7 @@ export function ChildCalendarSheets({
     );
 
   const hasUnsavedCustodyChanges = () =>
-    !sameRolling(rollingPlan, savedRolling) ||
+    !sameRolling(rollingPlan, knownRolling) ||
     ((rollingPlan !== null || hasOnlyWholeDays(custodyDrafts)) &&
       !sameHandover(handoverRule, savedHandover)) ||
     JSON.stringify(normalizeCustodyDraftsForComparison(custodyDrafts)) !==
@@ -1390,8 +1463,9 @@ export function ChildCalendarSheets({
   };
 
   const initializeCustodyDrafts = () => {
+    setCounteringId(null);
     setCustodyDrafts(buildInitialCustodyDrafts());
-    setRollingPlan(plainRolling(savedRolling));
+    setRollingPlan(plainRolling(knownRolling));
     setHandoverRule(savedHandover ?? DEFAULT_HANDOVER);
   };
 
@@ -1636,7 +1710,7 @@ export function ChildCalendarSheets({
             rollingPlan,
             parents.map((parent) => parent.id),
             buildInitialCustodyDrafts(),
-            savedRolling,
+            knownRolling,
             formatLocalDateKey(new Date()),
           )
         : custodyDrafts,
@@ -1665,8 +1739,7 @@ export function ChildCalendarSheets({
       }
 
       const requiresApproval =
-        parents.length > 1 &&
-        parents.some((parent) => parent.id !== currentUserId);
+        linkedGuardians.some((parent) => parent.id !== currentUserId);
 
       if (requiresApproval) {
         // Replace any proposal I still have pending, so the other guardian
@@ -1690,6 +1763,14 @@ export function ChildCalendarSheets({
           .single();
 
         if (error) throw error;
+        if (counteringId) {
+          const { error: answerError } = await supabase
+            .from("custody_schedule_change_requests")
+            .update({ status: "rejected", reviewed_at: new Date().toISOString() })
+            .eq("id", counteringId)
+            .eq("status", "pending");
+          if (answerError) throw answerError;
+        }
 
         await fetchCustodyChangeRequests();
         // It already applies when nobody else wants to approve it.
@@ -1747,6 +1828,21 @@ export function ChildCalendarSheets({
       .join("\n");
   };
 
+  /** Puts their proposal in the form, to change it and send it back. */
+  const suggestSomethingElse = (request: CustodyScheduleChangeRequest) => {
+    const { drafts, rolling, handover } = toChosen(request.proposed_schedules);
+    setCustodyDrafts({ ...buildInitialCustodyDrafts(), ...drafts });
+    setRollingPlan(rolling);
+    setHandoverRule(handover);
+    setCounteringId(request.id);
+  };
+
+  /** Nothing more to do here, unless there is another proposal for the child. */
+  const closeWhenAnswered = (message: string) => {
+    if (custodyChangeRequests.length <= 1) setCustodyModalVisible(false);
+    showToast(message);
+  };
+
   const approveCustodyChangeRequest = async (
     request: CustodyScheduleChangeRequest,
   ) => {
@@ -1793,6 +1889,7 @@ export function ChildCalendarSheets({
             fetchCustodyChangeRequests(),
           ]);
           refreshFamilyViews();
+          setCustodyModalVisible(false);
           return;
         }
         if (status !== "approved") {
@@ -1802,7 +1899,7 @@ export function ChildCalendarSheets({
 
       await Promise.all([fetchCustodySchedules(), fetchCustodyChangeRequests()]);
       refreshFamilyViews();
-      Alert.alert(translate("custody.approvedTitle"), translate("custody.approvedBody"));
+      closeWhenAnswered(translate("custody.approvedBody"));
     } catch (error) {
       console.error("Error approving custody change request:", error);
       if (isMissingWeekPatternColumnError(error)) {
@@ -1830,6 +1927,7 @@ export function ChildCalendarSheets({
       if (error) throw error;
       await fetchCustodyChangeRequests();
       refreshFamilyViews();
+      closeWhenAnswered(translate("custody.rejectedBody"));
     } catch (error) {
       console.error("Error rejecting custody change request:", error);
       Alert.alert(translate("common.error"), translate("custody.rejectFailed"));
@@ -1853,21 +1951,21 @@ export function ChildCalendarSheets({
     }
   };
 
-  const getPendingRequestForDate = (date: Date | null) => {
+  const getPendingRequestForDate = (date: Date | null, requests = overrideRequests) => {
     if (!date) return null;
     const dateKey = formatLocalDateKey(date);
     return (
-      overrideRequests.find(
+      requests.find(
         (request) =>
           request.child_id === resolvedChildId && request.date.slice(0, 10) === dateKey,
       ) ?? null
     );
   };
 
-  const approvalNeeded = needsOverrideApproval(parents.length);
+  const approvalNeeded = needsOverrideApproval(linkedGuardians.length);
 
   const otherGuardianNames = () =>
-    parents
+    linkedGuardians
       .filter((parent) => parent.id !== currentUserId)
       .map((parent) => parent.name)
       .join(", ") || translate("custody.otherGuardian");
@@ -2373,41 +2471,23 @@ export function ChildCalendarSheets({
 
       if (!activityId || !dateKey) return;
 
-      Alert.alert(
-        event.activity_name || translate("calendar.recurringActivity"),
-        translate("calendar.repeatsBody"),
-        [
-          { text: translate("common.cancel"), style: "cancel" },
-          {
-            text: translate("calendar.editSeries"),
-            onPress: () => {
-              // The modal would otherwise stay on top of the activities.
-              setDayVisible(false);
-              onLeave?.();
-              router.push({
-                pathname: "/child/activities",
-                params: {
-                  childId: resolvedChildId,
-                  childName: resolvedChildName,
-                },
-              });
-            },
-          },
-          {
-            text: translate("calendar.thisDate"),
-            onPress: () => openOccurrenceEditor(event, activityId, dateKey),
-          },
-          {
-            text: translate("calendar.copyEvent"),
-            onPress: () => void copySeries(activityId, dateKey),
-          },
-        ],
-      );
+      openOccurrenceEditor(event, activityId, dateKey);
       return;
     }
 
     setSelectedEvent(event);
     setEditEventModalVisible(true);
+  };
+
+  const openSeries = () => {
+    // The modal would otherwise stay on top of the activities.
+    setOccurrenceDraft(null);
+    setDayVisible(false);
+    onLeave?.();
+    router.push({
+      pathname: "/child/activities",
+      params: { childId: resolvedChildId, childName: resolvedChildName },
+    });
   };
 
   const openOccurrenceEditor = (
@@ -2422,10 +2502,20 @@ export function ChildCalendarSheets({
       name: event.activity_name,
       start: event.start_time.slice(0, 5),
       end: event.end_time.slice(0, 5),
+      cancelled: !!event.isCancelled,
     });
   };
 
-  const saveOccurrence = async (skip: boolean) => {
+  const saveCancelled = useSetCancelled();
+  const setCancelled = (what: Parameters<typeof saveCancelled>[0], cancelled: boolean) =>
+    saveCancelled(what, cancelled, () => {
+      setOccurrenceDraft(null);
+      closeEditEvent();
+      void fetchEvents();
+      void fetchRecurringActivities();
+    });
+
+  const saveOccurrence = async () => {
     if (!occurrenceDraft) return;
 
     const { data: userData } = await supabase.auth.getUser();
@@ -2439,10 +2529,10 @@ export function ChildCalendarSheets({
           activity_id: rowId,
           occurrence_date: occurrenceDraft.date,
           user_id: userId,
-          is_cancelled: skip,
-          activity_name: skip ? null : occurrenceDraft.name.trim(),
-          start_time: skip ? null : `${occurrenceDraft.start}:00`,
-          end_time: skip ? null : `${occurrenceDraft.end}:00`,
+          is_cancelled: false,
+          activity_name: occurrenceDraft.name.trim(),
+          start_time: `${occurrenceDraft.start}:00`,
+          end_time: `${occurrenceDraft.end}:00`,
           location: null,
           notes: null,
         })),
@@ -2911,6 +3001,23 @@ export function ChildCalendarSheets({
 
       setAddEventModalVisible(false);
       resetAddEventForm();
+      onEventAdded?.({
+        name: eventName,
+        childNames: chosen.map((item) => item.name).join(", "),
+        range: overrideRange,
+        times: allDay ? null : `${startTime}–${endTime}`,
+        repeat:
+          repeat === "none"
+            ? null
+            : translate(
+                repeat === "weekly"
+                  ? "calendar.everyWeek"
+                  : repeat === "biweekly"
+                    ? "calendar.biweekly"
+                    : "calendar.monthly",
+              ),
+        location: newEventLocation.trim(),
+      });
       showToast(translate(queued ? "offline.saved" : addingBreak ? "calendar.breakAdded" : "calendar.eventAdded"));
       refreshFamilyViews();
       // The day view loads its own child again when the form was for another.
@@ -3134,6 +3241,45 @@ export function ChildCalendarSheets({
   );
 
   const editingBreak = !!selectedEvent && isBreak(selectedEvent);
+  const selectedCancelled = !!selectedEvent && isCancelled(selectedEvent);
+  // A break is deleted instead, and what nobody has said yes to is not on yet.
+  const canCancel =
+    !!selectedEvent && !editingBreak && (selectedEvent.approval_status ?? "approved") === "approved";
+  const cancelSelected = (cancelled: boolean) =>
+    void setCancelled(
+      {
+        name: selectedEvent.activity_name,
+        ids: getChosenPeople(selectedEvent.id).map(({ rowId }) => rowId),
+        type: storedEvent(selectedEvent).event_type,
+      },
+      cancelled,
+    );
+  const renderTakeBack = (onChange: (cancelled: boolean) => void) => (
+    <HoldButton
+      label={translate("calendar.holdToResume")}
+      icon="refresh-outline"
+      tone="primary"
+      onHeld={() => onChange(false)}
+    />
+  );
+  const renderCancelledNote = () => (
+    <View
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: spacing.sm,
+        padding: spacing.md,
+        marginBottom: spacing.md,
+        borderRadius: 12,
+        backgroundColor: theme.dangerSoft,
+      }}
+    >
+      <Ionicons name="ban-outline" size={19} color={theme.danger} />
+      <AppText variant="callout" weight="600" tone="danger">
+        {translate("calendar.cancelled")}
+      </AppText>
+    </View>
+  );
   const getEditForm = (): AddForm => ({
     onClose: closeEditEvent,
     // For several, the names are the first thing in the form.
@@ -3142,14 +3288,25 @@ export function ChildCalendarSheets({
         ? translate("calendar.editEvent")
         : `${translate("calendar.editEvent")} · ${personal ? translate("personal.me") : resolvedChildName}`,
     subtitle: translate(personal ? "personal.hint" : "calendar.editEventSubtitle"),
-    footer: (
+    footer: selectedCancelled ? (
+        renderTakeBack(cancelSelected)
+    ) : (
         <View style={{ flexDirection: "row", gap: spacing.md }}>
-          <Button
-            label={translate("common.delete")}
-            variant="danger"
-            style={{ flex: 1 }}
-            onPress={handleDeleteEvent}
-          />
+          {canCancel ? (
+            <HoldButton
+              label={translate("calendar.holdToCancel")}
+              icon="ban-outline" tone="danger"
+              style={{ flex: 3 }}
+              onHeld={() => cancelSelected(true)}
+            />
+          ) : (
+            <Button
+              label={translate("common.delete")}
+              variant="danger"
+              style={{ flex: 1 }}
+              onPress={handleDeleteEvent}
+            />
+          )}
           <Button
             label={translate("common.save")}
             style={{ flex: 2 }}
@@ -3159,6 +3316,7 @@ export function ChildCalendarSheets({
     ),
     children: (
       <>
+      {selectedCancelled ? renderCancelledNote() : null}
       {selectedEvent?.id ? (
         <WhoToChange
           people={getPeople(selectedEvent.id)}
@@ -3287,6 +3445,15 @@ export function ChildCalendarSheets({
           >
             {translate("calendar.copyEventHint")}
           </AppText>
+          {canCancel ? (
+            <Button
+              label={translate("common.delete")}
+              variant="ghost"
+              icon="trash-outline"
+              style={{ marginBottom: spacing.sm }}
+              onPress={handleDeleteEvent}
+            />
+          ) : null}
           {selectedEvent?.id && !String(selectedEvent.id).startsWith("recurring-") ? (
             <Button
               label={translate("calendar.shareLink")}
@@ -3312,7 +3479,7 @@ export function ChildCalendarSheets({
     if (!date) return null;
 
     const override = getCustodyOverrideForDate(date);
-    const pendingRequest = getPendingRequestForDate(date);
+    const pendingRequest = getPendingRequestForDate(date) ?? getPendingRequestForDate(date, lapsedDays);
     const recurringNames = getRecurringCustodySchedulesForDate(date).map(
       (schedule) => getParentNameForUser(schedule.user_id),
     );
@@ -3368,11 +3535,7 @@ export function ChildCalendarSheets({
             onPress={openCustodyOverrideModal}
             accessibilityRole="button"
             accessibilityLabel={
-              override
-                ? translate("custody.editDayHint")
-                : approvalNeeded
-                  ? translate("custody.requestDayHint")
-                  : translate("custody.overrideDayHint")
+              translate("custody.changeResponsibility")
             }
           >
             <Text
@@ -3381,7 +3544,7 @@ export function ChildCalendarSheets({
                 { color: theme.tint },
               ]}
             >
-              {override ? translate("custody.editDay") : approvalNeeded ? translate("custody.requestChange") : translate("custody.overrideDay")}
+              {translate("custody.changeResponsibility")}
             </Text>
           </TouchableOpacity>
         </View>
@@ -3431,8 +3594,19 @@ export function ChildCalendarSheets({
     const hasException = recurringExceptions.some(
       (item) =>
         item.activity_id === occurrenceDraft.activityId &&
-        item.occurrence_date === occurrenceDraft.date,
+        item.occurrence_date === occurrenceDraft.date &&
+        !!(item.activity_name || item.start_time || item.end_time),
     );
+    const { activityId, date, cancelled } = occurrenceDraft;
+    const cancelDay = (next: boolean) =>
+      void setCancelled(
+        {
+          name: occurrenceDraft.name,
+          ids: getChosenPeople(activityId).map(({ rowId }) => rowId),
+          date,
+        },
+        next,
+      );
 
     return (
       <Sheet
@@ -3453,21 +3627,26 @@ export function ChildCalendarSheets({
           }),
         })}
         footer={
+          cancelled ? (
+            renderTakeBack(cancelDay)
+          ) : (
           <View style={{ flexDirection: "row", gap: spacing.md }}>
-            <Button
-              label={translate("calendar.skipDay")}
-              variant="secondary"
+            <HoldButton
+              label={translate("calendar.holdToCancel")}
+              icon="ban-outline" tone="danger"
               style={{ flex: 3 }}
-              onPress={() => saveOccurrence(true)}
+              onHeld={() => cancelDay(true)}
             />
             <Button
               label={translate("common.save")}
               style={{ flex: 2 }}
-              onPress={() => saveOccurrence(false)}
+              onPress={saveOccurrence}
             />
           </View>
+          )
         }
       >
+        {cancelled ? renderCancelledNote() : null}
         <WhoToChange
           people={getPeople(occurrenceDraft.activityId)}
           leftOut={leftOut}
@@ -3509,8 +3688,30 @@ export function ChildCalendarSheets({
             label={translate("calendar.resetSeries")}
             variant="ghost"
             onPress={resetOccurrence}
+            style={{ marginBottom: spacing.sm }}
           />
         ) : null}
+        <View style={{ flexDirection: "row", gap: spacing.md }}>
+          <Button
+            label={translate("calendar.editSeries")}
+            variant="ghost"
+            size="sm"
+            icon="repeat-outline"
+            style={{ flex: 1 }}
+            onPress={openSeries}
+          />
+          <Button
+            label={translate("common.copy")}
+            variant="ghost"
+            size="sm"
+            icon="copy-outline"
+            style={{ flex: 1 }}
+            onPress={() => {
+              setOccurrenceDraft(null);
+              void copySeries(activityId, date);
+            }}
+          />
+        </View>
       </Sheet>
     );
   };
@@ -3518,7 +3719,8 @@ export function ChildCalendarSheets({
   const renderPendingRequestCard = (request: CustodyOverrideRequest) => {
     const mine = request.requested_by === currentUserId;
     // Days asked for together are answered together.
-    const group = groupOverrideRequests(overrideRequests).find(({ requests }) =>
+    const lapsed = request.status === "lapsed";
+    const group = groupOverrideRequests(lapsed ? lapsedDays : overrideRequests).find(({ requests }) =>
       requests.some(({ id }) => id === request.id),
     );
     if (!group) return null;
@@ -3526,7 +3728,7 @@ export function ChildCalendarSheets({
     return (
       <OverrideRequestCard
         group={group}
-        mode={mine ? "outgoing" : "incoming"}
+        mode={lapsed ? "lapsed" : mine ? "outgoing" : "incoming"}
         childName={group.childIds
           .map(
             (id) => childOptions.find((option) => option.id === id)?.name.trim() ?? resolvedChildName,
@@ -3562,7 +3764,7 @@ export function ChildCalendarSheets({
   };
 
   const renderChildChoice = (withMe = false) =>
-    childOptions.length > 1 || withMe ? (
+    childOptions.length > 1 || (withMe && childOptions.length > 0) ? (
       <View style={{ marginBottom: spacing.sm }}>
         <AppText variant="label" tone="secondary" style={{ marginBottom: 4 }}>
           {translate(
@@ -3813,16 +4015,14 @@ export function ChildCalendarSheets({
     return {
       onClose: () => setOverrideModalVisible(false),
       title:
-        overrideFromAdd
-          ? translate("custody.changeResponsibility")
-          : (asksFirst ? translate("custody.requestTitle") : translate("custody.changeTitle")) +
-            (severalChildren
-              ? ` · ${chosenChildren.map((option) => option.name.trim()).join(", ")}`
-              : target
-                ? ` · ${resolvedChildName}`
-                : ""),
-      // The days are in the form.
-      subtitle: overrideFromAdd ? undefined : translate("custody.temporaryHint"),
+        translate("custody.changeResponsibility") +
+        (overrideFromAdd
+          ? ""
+          : severalChildren
+            ? ` · ${chosenChildren.map((option) => option.name.trim()).join(", ")}`
+            : target
+              ? ` · ${resolvedChildName}`
+              : ""),
       footer: (
           <View style={{ flexDirection: "row", gap: spacing.md }}>
             {existingOverride ? (
@@ -3858,6 +4058,9 @@ export function ChildCalendarSheets({
       children: (
         <>
         {overrideFromAdd ? renderAddChoice("responsibility") : null}
+        <AppText variant="footnote" tone="secondary" style={{ marginBottom: spacing.sm }}>
+          {translate("custody.temporaryHint")}
+        </AppText>
         {renderChildChoice()}
         <View
           pointerEvents={overrideReady ? "auto" : "none"}
@@ -3905,7 +4108,7 @@ export function ChildCalendarSheets({
             />
           ))}
         </View>
-        {sharedIds && sharedIds.length < parents.length ? (
+        {sharedIds && sharedIds.length < linkedGuardians.length ? (
           <AppText variant="footnote" tone="secondary" style={{ marginTop: spacing.sm }}>
             {translate("custody.sharedGuardiansOnly")}
           </AppText>
@@ -4118,7 +4321,12 @@ export function ChildCalendarSheets({
       ),
       children: (
         <>
-        {copying ? null : renderAddChoice("event")}
+        {copying || onEventAdded ? null : renderAddChoice("event")}
+        {onEventAdded ? (
+          <AppText variant="caption" tone="secondary" style={{ marginBottom: spacing.sm }}>
+            {translate("chat.eventHint")}
+          </AppText>
+        ) : null}
         {renderChildChoice(offerPersonal)}
 
         <DateRangeField
@@ -4419,17 +4627,17 @@ export function ChildCalendarSheets({
             ? undefined
             : parents.length === 0
             ? translate("calendar.noGuardians")
-            : parents.length > 1
+            : linkedGuardians.length > 1
               ? translate("calendar.proposalsInfo")
               : translate("calendar.assignDays")
         }
         footer={
           // Somebody waits for an answer, and this button does not give it.
           custodyLoading ||
-          (custodyChangeRequests.length > 0 && !hasUnsavedCustodyChanges()) ? undefined : (
+          (custodyChangeRequests.length > 0 && !counteringId && !hasUnsavedCustodyChanges()) ? undefined : (
             <Button
               label={
-                parents.length > 1
+                linkedGuardians.length > 1
                   ? translate("calendar.sendProposal")
                   : translate("calendar.saveSchedule")
               }
@@ -4507,7 +4715,13 @@ export function ChildCalendarSheets({
               </View>
             ) : null}
 
-            {(custodyLoading ? [] : custodyChangeRequests).map((request) => (
+            {counteringId ? (
+              <AppText variant="footnote" tone="secondary" style={{ marginBottom: spacing.md }}>
+                {translate("talk.changeHint")}
+              </AppText>
+            ) : null}
+
+            {(custodyLoading || counteringId ? [] : custodyChangeRequests).map((request) => (
               <View
                 key={request.id}
                 style={{
@@ -4538,10 +4752,10 @@ export function ChildCalendarSheets({
                 ) : null}
                 <View style={{ flexDirection: "row", gap: spacing.sm }}>
                   <Button
-                    label={translate("custody.reject")}
+                    label={translate("talk.suggestOther")}
                     variant="secondary"
                     disabled={custodyRequestBusy}
-                    onPress={() => rejectCustodyChangeRequest(request.id)}
+                    onPress={() => suggestSomethingElse(request)}
                     style={{ flex: 1 }}
                   />
                   <Button
@@ -4551,6 +4765,13 @@ export function ChildCalendarSheets({
                     style={{ flex: 1 }}
                   />
                 </View>
+                <Button
+                  label={translate("custody.reject")}
+                  variant="ghost"
+                  size="sm"
+                  disabled={custodyRequestBusy}
+                  onPress={() => rejectCustodyChangeRequest(request.id)}
+                />
               </View>
             ))}
 
@@ -4571,12 +4792,13 @@ export function ChildCalendarSheets({
               </View>
             ) : (
               <View>
-                {parents.length > 1 ? (
+                {custodyPeople.length > 1 ? (
                   <>
+                    <PageTip tip="custody" style={{ marginBottom: spacing.md }} />
                     <CustodyMonth
                       userId={viewerId}
                       childId={resolvedChildId}
-                      guardians={parents.map((person) => ({
+                      guardians={custodyPeople.map((person) => ({
                         ...person,
                         name:
                           person.id === viewerId
@@ -4589,7 +4811,7 @@ export function ChildCalendarSheets({
                     />
                     <CustodyPlanEditor
                       childName={resolvedChildName.trim()}
-                      guardians={parents}
+                      guardians={custodyPeople}
                       currentUserId={viewerId}
                       drafts={custodyDrafts}
                       onChange={setCustodyDrafts}
@@ -4619,7 +4841,7 @@ export function ChildCalendarSheets({
                     )}
                   </>
                 ) : null}
-                {((custodyDetailsOpen && !rollingPlan) || parents.length === 1 ? parents : []).map((parent) => {
+                {(custodyDetailsOpen && !rollingPlan ? parents : []).map((parent) => {
                   const draft = custodyDrafts[parent.id] || {
                     days: [],
                     dayTimeRanges: {},
@@ -4693,7 +4915,7 @@ export function ChildCalendarSheets({
                 }
                 style={{ paddingTop: insets.top + spacing.sm }}
               />
-              {renderDayCustodyBanner()}
+              {hasCustody ? renderDayCustodyBanner() : null}
               <View style={styles.dayViewContentViewport}>
                 <Animated.View
                   style={[

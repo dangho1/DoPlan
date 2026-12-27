@@ -1,9 +1,11 @@
+import { ConnectParents } from "@/components/ConnectParents";
+import { useCodesReady } from "@/hooks/queries/useInviteCodes";
 import { ChildActions } from "@/components/ChildActions";
+import { CodeSheet } from "@/components/CodeSheet";
 import { CoParentInviteForm } from "@/components/CoParentInviteForm";
 import { CopyFromChildSheet } from "@/components/CopyFromChildSheet";
 import { getChildCalendarColor } from "@/constants/ChildColors";
 import {
-  useChildGuardianInvites,
   useChildGuardians,
   useMyChildInvites,
   type ChildGuardian,
@@ -11,6 +13,7 @@ import {
 import { useAddChild, useChildren } from "@/hooks/queries/useChildren";
 import { useUpcomingEvents } from "@/hooks/queries/useUpcomingEvents";
 import { useIsKid } from "@/hooks/queries/useKids";
+import { useHousehold } from "@/hooks/useHousehold";
 import { useTheme } from "@/hooks/useTheme";
 import { ageLabel, isValidBirthDate, toDate } from "@/lib/dateUtils";
 import { getLocale, useLanguage } from "@/lib/i18n";
@@ -24,7 +27,6 @@ import {
   AppText,
   Avatar,
   Button,
-  Card,
   DateField,
   EmptyState,
   ErrorState,
@@ -218,7 +220,7 @@ export function MyChildren({
   onlyWhenEmpty?: boolean;
 }) {
   const router = useRouter();
-  const { colors, spacing } = useTheme();
+  const { spacing } = useTheme();
   const { t } = useLanguage();
   const offline = useIsOffline();
   const isKid = useIsKid();
@@ -242,6 +244,8 @@ export function MyChildren({
     setOpenId((current) => (current === id ? null : id));
   };
 
+  const codesReady = useCodesReady(userId);
+  const [codeOpen, setCodeOpen] = useState(false);
   const [sheetVisible, setSheetVisible] = useState(false);
   const [name, setName] = useState("");
   const [birthDate, setBirthDate] = useState("");
@@ -255,8 +259,10 @@ export function MyChildren({
   const [newChild, setNewChild] = useState<Child | null>(null);
   const [copying, setCopying] = useState(false);
 
-  const childWithoutCoParent = children.find((child) => guardians[child.id]?.length === 1);
-  const { data: pending = [] } = useChildGuardianInvites(childWithoutCoParent?.id);
+  const { household } = useHousehold();
+  // Whoever has the children alone is not asked for another parent. The way to
+  // share a child is still in the child's settings.
+  const invites = household !== "alone";
 
   const openAddChild = () => {
     setName("");
@@ -284,8 +290,12 @@ export function MyChildren({
           setName("");
           setBirthDate("");
           if (child) {
-            openInvite(child as Child);
-            if (children.length > 0) setNewChild(child as Child);
+            if (invites) openInvite(child as Child);
+            if (children.length > 0) {
+              setNewChild(child as Child);
+              // Otherwise it comes after the invite.
+              if (!invites) setTimeout(() => setCopying(true), 450);
+            }
           }
         },
         onError: (error) => {
@@ -344,10 +354,12 @@ export function MyChildren({
         ) : children.length === 0 ? (
           <EmptyState
             icon="people-outline"
-            title={t("start.welcome")}
-            message={t("start.welcomeBody")}
-            actionLabel={t("start.begin")}
+            title={t(household && household !== "none" ? "home.addYourChildren" : "start.welcome")}
+            message={t(household && household !== "none" ? "home.addYourChildrenBody" : "start.welcomeBody")}
+            actionLabel={t("home.addChild")}
             onAction={() => router.push("/start")}
+            otherLabel={codesReady ? t("invite.haveCode") : undefined}
+            onOther={() => setCodeOpen(true)}
           />
         ) : onlyWhenEmpty ? null : (
           <>
@@ -401,44 +413,9 @@ export function MyChildren({
           </>
         )}
 
-        {!isPending && !onlyWhenEmpty && childWithoutCoParent && !isKid ? (
-          <Card style={{ marginTop: spacing.md }}>
-            <View
-              style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}
-            >
-              <View
-                style={{
-                  width: 44,
-                  height: 44,
-                  borderRadius: 22,
-                  backgroundColor: colors.primarySoft,
-                  alignItems: "center",
-                  justifyContent: "center",
-                }}
-              >
-                <Ionicons name="people-outline" size={22} color={colors.primary} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <AppText variant="callout" weight="600">
-                  {t("home.shareWith", { name: childWithoutCoParent.name })}
-                </AppText>
-                <AppText variant="caption" tone="secondary">
-                  {pending.length ? t("childSettings.invitePending") : t("home.shareBody")}
-                </AppText>
-              </View>
-            </View>
-            <Button
-              label={pending.length ? t("childSettings.title") : t("home.sendInvite")}
-              variant="secondary"
-              onPress={() => pending.length
-                ? router.push({ pathname: "/child/child-settings", params: {
-                    childId: childWithoutCoParent.id, childName: childWithoutCoParent.name,
-                  } })
-                : openInvite(childWithoutCoParent)}
-              style={{ marginTop: spacing.md }}
-            />
-          </Card>
-        ) : null}
+        {isPending || onlyWhenEmpty ? null : (
+          <ConnectParents userId={userId} style={{ marginTop: spacing.md }} />
+        )}
 
       <Sheet
         visible={sheetVisible}
@@ -479,12 +456,27 @@ export function MyChildren({
           hint={t("home.birthHint")}
         />
 
+        {codesReady ? (
+          <Button
+            label={t("invite.haveCode")}
+            icon="ticket-outline"
+            variant="ghost"
+            onPress={() => {
+              setSheetVisible(false);
+              // iOS shows one sheet at a time, so let this one slide away first.
+              setTimeout(() => setCodeOpen(true), 450);
+            }}
+          />
+        ) : null}
+
         {formError ? (
           <AppText variant="footnote" tone="danger">
             {formError}
           </AppText>
         ) : null}
       </Sheet>
+
+      <CodeSheet visible={codeOpen} onClose={() => setCodeOpen(false)} />
 
       <Sheet
         visible={!!inviteChild}
@@ -504,6 +496,7 @@ export function MyChildren({
           </AppText>
         ) : inviteChild ? (
           <CoParentInviteForm
+            simple
             userId={userId}
             childId={inviteChild.id}
             onInvited={setInviteSent}

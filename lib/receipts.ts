@@ -1,11 +1,12 @@
 import { translate } from "@/lib/i18n";
 import { newId } from "@/lib/outbox";
+import { withoutPlace } from "@/lib/preparePhoto";
 import { supabase } from "@/lib/supabase";
 import { Alert, Linking } from "react-native";
 
 /** Saves a photo where those who share the child can see it, and says where. */
 export async function uploadReceipt(childId: string, uri: string): Promise<string> {
-  const bytes = await (await fetch(uri)).arrayBuffer();
+  const bytes = await (await fetch((await withoutPlace({ uri })).uri)).arrayBuffer();
   const path = `${childId}/${newId()}.jpg`;
   const { error } = await supabase.storage
     .from("receipts")

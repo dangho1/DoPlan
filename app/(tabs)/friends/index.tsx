@@ -1,6 +1,8 @@
+import { PageTip } from "@/components/PageTip";
 import { ChatRow } from "@/components/chat/ChatRow";
 import { useOpenChat } from "@/hooks/useOpenChat";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { usePullToRefresh } from "@/hooks/usePullToRefresh";
 import { useTheme } from "@/hooks/useTheme";
 import { useLanguage } from "@/lib/i18n";
 import { useFriendRequests, useFriends } from "@/hooks/queries/useFriendships";
@@ -49,13 +51,11 @@ export default function FriendshipsScreen() {
     isLoading: loadingConversations,
     isError: conversationsFailed,
     refetch: refetchConversations,
-    isRefetching: refetchingConversations,
   } = useConversations(userId);
   const {
     data: friends = [],
     isLoading: loadingFriends,
     refetch: refetchFriends,
-    isRefetching: refetchingFriends,
   } = useFriends(userId);
   const { data: requests = [], refetch: refetchRequests } = useFriendRequests(userId);
 
@@ -71,7 +71,6 @@ export default function FriendshipsScreen() {
   const [selectedFriendIds, setSelectedFriendIds] = useState<string[]>([]);
   const [chatTitle, setChatTitle] = useState("");
 
-  const refreshing = refetchingConversations || refetchingFriends;
   const loading = loadingConversations || loadingFriends;
 
   useEffect(() => {
@@ -99,9 +98,9 @@ export default function FriendshipsScreen() {
     };
   }, [queryClient, userId]);
 
-  const onRefresh = async () => {
-    await Promise.all([refetchConversations(), refetchFriends(), refetchRequests()]);
-  };
+  const pull = usePullToRefresh(() =>
+    Promise.all([refetchConversations(), refetchFriends(), refetchRequests()]),
+  );
 
   const openPeople = () => router.push("/friends/people");
 
@@ -244,7 +243,7 @@ export default function FriendshipsScreen() {
         }}
         showsVerticalScrollIndicator={false}
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />
+          <RefreshControl {...pull} tintColor={colors.primary} />
         }
       >
         {hasUnread ? (
@@ -284,6 +283,7 @@ export default function FriendshipsScreen() {
           />
         ) : (
           <>
+            <PageTip tip="messages" style={{ marginBottom: spacing.lg }} />
             {pinnedChats.length > 0 ? (
               <View style={{ marginBottom: spacing.lg }}>
                 <AppText variant="label" tone="secondary" style={{ paddingHorizontal: spacing.sm, marginBottom: spacing.sm }}>

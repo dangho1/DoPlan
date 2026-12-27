@@ -4,6 +4,7 @@ import {
   describeReasons,
   getFamilyDebts,
   getLooseRequests,
+  getWaitingExpenses,
   getPeriodStart,
   getPersonTotal,
   getUnexplained,
@@ -146,6 +147,25 @@ describe("requests in the overview of the family", () => {
     assert.equal(isOwnCost({ ...request, status: "refused" }), false);
     assert.equal(isOwnCost({ ...request, status: "cancelled" }), false);
     assert.equal(isOwnCost({ ...request, child_id: "a" }), false);
+  });
+
+  test("one for a cost that is listed for a child is not counted again", () => {
+    const outside = { ...request, expense_ids: ["shoes"] };
+    assert.equal(isOwnCost(outside, new Set(["shoes"])), false);
+    // They do not see the child's costs, or it has been deleted.
+    assert.equal(isOwnCost(outside, new Set(["other"])), true);
+    assert.equal(isOwnCost(request, new Set(["shoes"])), true);
+  });
+
+  test("a cost waits until those who do not share the child have paid", () => {
+    const outside = { ...request, expense_ids: ["shoes"] };
+    const waits = (payment: typeof outside & { child_id?: string }) =>
+      getWaitingExpenses([payment]).has("shoes");
+    assert.equal(waits(outside), true);
+    assert.equal(waits({ ...outside, status: "declined" }), true);
+    assert.equal(waits({ ...outside, status: "pending" }), false);
+    assert.equal(waits({ ...outside, status: "refused" }), false);
+    assert.equal(waits({ ...outside, child_id: "a" }), false);
   });
 
   test("what is not paid is there once, with the debt or by itself", () => {

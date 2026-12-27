@@ -1,0 +1,83 @@
+import type { InviteRole } from "@/hooks/queries/useChildInvites";
+import { track } from "@/lib/analytics";
+import { supabase } from "@/lib/supabase";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+
+const KEY = ["inviteCodes"];
+
+/** The codes this user has out: not used, taken back or too old. Null when there can be none yet. */
+export function useMyInviteCodes(userId: string | undefined) {
+  return useQuery({
+    queryKey: [...KEY, userId],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("invite_codes")
+        .select("code, child_ids, role, expires_at")
+        .eq("created_by", userId!)
+        .is("used_at", null)
+        .is("revoked_at", null)
+        .gt("expires_at", new Date().toISOString())
+        .order("expires_at", { ascending: false });
+      // invite_codes.sql has not been run yet.
+      if (error && ["42P01", "PGRST205"].includes(error.code)) return null;
+      if (error) throw error;
+      return data;
+    },
+    enabled: !!userId,
+    staleTime: 30 * 1000,
+    meta: { persist: false },
+  });
+}
+
+/** False when the database has no codes yet, so that none is offered. */
+export const useCodesReady = (userId: string | undefined) =>
+  useMyInviteCodes(userId).data !== null;
+
+/** Makes a code for these children, or gives the one that is already out. */
+export function useCreateInviteCode() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async ({ childIds, role }: { childIds: string[]; role: InviteRole }) => {
+      const { data, error } = await supabase.rpc("create_invite_code", {
+        p_children: childIds,
+        p_role: role,
+      });
+      if (error) throw error;
+      const made = data as { status: string; code?: string; expires_at?: string };
+      if (!made.code || !made.expires_at) throw new Error(made.status);
+      track("co_parent_invite_sent");
+      return { code: made.code, expires_at: made.expires_at };
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: KEY }),
+  });
+}
+
+export function useRevokeInviteCode() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (code: string) => {
+      const { error } = await supabase.rpc("revoke_invite_code", { p_code: code });
+      if (error) throw error;
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: KEY }),
+  });
+}
+
+export type CodeStatus = "opened" | "own" | "already_guardian" | "not_found" | "too_many";
+
+/** Turns a code into ordinary invites, to say yes or no to. */
+export function useOpenInviteCode() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (code: string) => {
+      const { data, error } = await supabase.rpc("use_invite_code", { p_code: code });
+      if (error) throw error;
+      return (data as { status: CodeStatus }).status;
+    },
+    // Done when the invites are on screen.
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["childInvites"] }),
+  });
+}

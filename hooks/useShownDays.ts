@@ -26,6 +26,7 @@ export function useShownDays({ userId, childId, month, shownChildIds, load }: Sh
   const lastLoaded = useRef(EMPTY_CALENDAR);
   if (calendar.data) lastLoaded.current = calendar.data;
   const known = lastLoaded.current;
+  const hasLoaded = known !== EMPTY_CALENDAR;
   const loaded = useMemo(
     () => calendar.data ?? { ...known, events: [], recurringActivities: [], exceptions: [], overrides: [] },
     [calendar.data, known],
@@ -58,6 +59,8 @@ export function useShownDays({ userId, childId, month, shownChildIds, load }: Sh
   return {
     ...days,
     calendar,
+    /** Whether any month has been loaded, so that a new one does not empty the page. */
+    hasLoaded,
     children,
     pickedPersonal,
     showsAll,

@@ -1,3 +1,4 @@
+import { FADED } from "@/constants/theme";
 import React from "react";
 import { View } from "react-native";
 import { AppText, Button, Card } from "@/components/ui";
@@ -14,8 +15,11 @@ interface OverrideRequestCardProps {
   requesterName: string;
   /** Resolves a guardian id to a display name. */
   nameOf: (userId: string) => string | undefined;
-  /** `incoming`: the other guardian asked, I decide. `outgoing`: I asked. */
-  mode: "incoming" | "outgoing";
+  /**
+   * `incoming`: the other guardian asked, I decide. `outgoing`: I asked.
+   * `lapsed`: whoever asked has deleted their account.
+   */
+  mode: "incoming" | "outgoing" | "lapsed";
   busy?: boolean;
   onApprove?: () => void;
   onDecline?: () => void;
@@ -54,7 +58,7 @@ export function OverrideRequestCard({
   const windowLabel = times ? ` · ${times}` : "";
 
   const title =
-    mode === "incoming"
+    mode !== "outgoing"
       ? t("custody.requestIncoming", { name: requesterName, child: childName, date: dateLabel })
       : t("custody.requestOutgoing", { child: childName, date: dateLabel });
 
@@ -64,7 +68,11 @@ export function OverrideRequestCard({
 
   return (
     <Card
-      style={{ borderColor: colors.primary, backgroundColor: colors.primarySoft }}
+      style={
+        mode === "lapsed"
+          ? { opacity: FADED }
+          : { borderColor: colors.primary, backgroundColor: colors.primarySoft }
+      }
       accessibilityLabel={`${title}. ${detail}`}
     >
       <AppText variant="callout" weight="600">
@@ -79,6 +87,11 @@ export function OverrideRequestCard({
         </AppText>
       ) : null}
 
+      {mode === "lapsed" ? (
+        <AppText variant="caption" tone="secondary" style={{ marginTop: 4 }}>
+          {t("inbox.lapsed")}
+        </AppText>
+      ) : (
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm, marginTop: spacing.md }}>
         {mode === "incoming" ? (
           <>
@@ -119,6 +132,7 @@ export function OverrideRequestCard({
           />
         )}
       </View>
+      )}
     </Card>
   );
 }

@@ -1,13 +1,14 @@
+import { FADED } from "@/constants/theme";
 import { EventPeople } from "@/components/calendar/EventPeople";
 import type { AgendaEvent, HandoverLine } from "@/components/calendar/DayAgenda";
 import { useDayActions } from "@/components/calendar/useDayActions";
 import { QuickActions } from "@/components/QuickActions";
 import { openTodos } from "@/components/TodoSwipe";
-import { TodoCard } from "@/components/todos/TodoCard";
 import { TodoRows } from "@/components/todos/TodoRows";
 import { useChildren } from "@/hooks/queries/useChildren";
 import { useTodos } from "@/hooks/queries/useTodos";
 import { useFamilyDays } from "@/hooks/useFamilyDays";
+import { useHoldToCancel } from "@/hooks/useCancelEvent";
 import { useTheme } from "@/hooks/useTheme";
 import { isAllDay } from "@/lib/calendar/eventDays";
 import { PERSONAL_ID } from "@/lib/calendar/personal";
@@ -17,7 +18,7 @@ import { todosForDay, todosTogether, type Todo } from "@/lib/todos";
 import { Ionicons } from "@expo/vector-icons";
 import React from "react";
 import { Pressable, View } from "react-native";
-import { AppText, Card } from "./ui";
+import { AppText, Card, useHold } from "./ui";
 
 /** Today, tomorrow and then up to a week from today. */
 const DAYS_AHEAD = 7;
@@ -41,9 +42,6 @@ export function TodaySummary({ userId }: { userId: string | undefined }) {
     { length: DAYS_AHEAD },
     (_, index) => new Date(today.getFullYear(), today.getMonth(), today.getDate() + index),
   );
-
-  // The days are about the children: without any there is only the list.
-  if (children?.length === 0) return <TodoCard userId={userId} />;
 
   return (
     <>
@@ -94,14 +92,14 @@ function DaySummary({
   footer?: React.ReactNode;
 }) {
   const { colors, spacing } = useTheme();
-  const { children, childColorMap, getEventsForDate, getCustodyText, getNotesForDate } =
+  const { hasLoaded, children, childColorMap, getEventsForDate, getCustodyText, getNotesForDate } =
     useFamilyDays(userId, date);
-  if (children.length === 0) return null;
+  if (!hasLoaded) return null;
 
   const events = getEventsForDate(date);
   const notes = getNotesForDate(date);
   const people = [
-    { id: PERSONAL_ID, custody: [], handovers: [] },
+    { id: PERSONAL_ID, custody: [], handovers: [], waiting: [] },
     ...children.map((child) => ({ id: child.id, ...getCustodyText(date, [child]) })),
   ]
     .map((person) => ({
@@ -112,7 +110,8 @@ function DaySummary({
     }))
     // Whoever has nothing on is left out, you too, to keep the card short.
     .filter(
-      ({ events, custody, handovers }) => events.length + custody.length + handovers.length > 0,
+      ({ events, custody, handovers, waiting }) =>
+        events.length + custody.length + handovers.length + waiting.length > 0,
     );
 
   return (
@@ -157,6 +156,9 @@ function DaySummary({
                 icon="home-outline"
                 text={line.text}
               />
+            ))}
+            {person.waiting.map((line) => (
+              <IconLine key={line.key} icon="hourglass-outline" text={line.text} />
             ))}
             <DayInOrder
               events={person.events}
@@ -227,7 +229,7 @@ function ComingDays({
   const days = dates
     .map((date) => {
       const month = date.getMonth() === dates[0].getMonth() ? first : last;
-      const { custody, handovers } = month.getCustodyText(date);
+      const { custody, handovers, waiting } = month.getCustodyText(date);
       return {
         date,
         events: month.getEventsForDate(date),
@@ -235,6 +237,7 @@ function ComingDays({
         // Who has the children is news on the day it changes.
         changes: custody.filter((line) => line.changed),
         handovers,
+        waiting,
         todos: dueOn(date),
       };
     })
@@ -244,6 +247,7 @@ function ComingDays({
           day.notes.length +
           day.changes.length +
           day.handovers.length +
+          day.waiting.length +
           day.todos.length >
         0,
     );
@@ -281,6 +285,9 @@ function ComingDays({
               icon="swap-horizontal"
               text={line.text}
             />
+          ))}
+          {day.waiting.map((line) => (
+            <IconLine key={line.key} icon="hourglass-outline" text={line.text} />
           ))}
           <DayInOrder
             events={day.events}
@@ -371,12 +378,14 @@ function Dot({ color, style }: { color?: string; style?: object }) {
   );
 }
 
-function IconLine({ icon, text }: { icon: "home-outline" | "swap-horizontal"; text: string }) {
+function IconLine({ icon, text }: { icon: "home-outline" | "swap-horizontal" | "hourglass-outline"; text: string }) {
   const { colors } = useTheme();
+  // The same colour as the days that wait in the calendar.
+  const color = icon === "hourglass-outline" ? colors.warning : colors.inkSecondary;
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-      <Ionicons name={icon} size={13} color={colors.inkSecondary} />
-      <AppText variant="footnote" tone="secondary" style={{ flex: 1 }}>
+      <Ionicons name={icon} size={13} color={color} />
+      <AppText variant="footnote" style={{ flex: 1, color }}>
         {text}
       </AppText>
     </View>
@@ -393,17 +402,24 @@ function EventLine({
   showName?: boolean;
 }) {
   const { t } = useLanguage();
+  const holdToCancel = useHoldToCancel();
+  const { pressProps, fill } = useHold(holdToCancel(event));
   const showAll = showName && event.people.length > 1;
   const status = event.isWaiting
     ? t("offline.waitingShort")
+    : event.isCancelled
+    ? t("calendar.cancelled")
     : event.isDeclined
     ? t("calendar.declined")
     : event.isPending
       ? t("calendar.notApproved")
-      : null;
+      : event.isLapsed
+        ? t("calendar.lapsed")
+        : null;
 
   return (
     <Pressable
+      {...pressProps}
       accessibilityRole="button"
       onPress={onPress}
       hitSlop={{ top: 2, bottom: 2 }}
@@ -411,9 +427,12 @@ function EventLine({
         flexDirection: "row",
         alignItems: showAll ? "flex-start" : "center",
         gap: 6,
-        opacity: pressed ? 0.5 : 1,
+        borderRadius: 4,
+        overflow: "hidden",
+        opacity: event.isLapsed ? FADED : pressed ? 0.5 : 1,
       })}
     >
+      {fill}
       <AppText variant="footnote" tone="secondary">
         {isAllDay(event) ? t("calendar.allDay") : `${event.startLabel}–${event.endLabel}`}
       </AppText>
@@ -421,14 +440,14 @@ function EventLine({
         <AppText
           variant="footnote"
           numberOfLines={1}
-          style={event.isDeclined ? { textDecorationLine: "line-through" } : undefined}
+          style={event.isDeclined || event.isCancelled ? { textDecorationLine: "line-through" } : undefined}
         >
           {event.title}
         </AppText>
         {showAll ? <EventPeople people={event.people} /> : null}
       </View>
       {status ? (
-        <AppText variant="caption" tone={event.isDeclined ? "danger" : "muted"}>
+        <AppText variant="caption" tone={event.isDeclined || event.isCancelled ? "danger" : "muted"}>
           {status}
         </AppText>
       ) : null}

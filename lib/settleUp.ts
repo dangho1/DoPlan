@@ -13,6 +13,8 @@ const PAYMENT_STATUSES = [
   "pending",
   "confirmed",
   "declined",
+  // Paid to somebody who deleted their account before saying that it arrived.
+  "unconfirmed",
 ] as const;
 export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
 
@@ -49,12 +51,17 @@ export function getPaymentStatus(payment: {
   return payment.created_by === payment.to_user_id ? "confirmed" : "pending";
 }
 
+/** One of the two deleted their account before it was answered. Taken back by hand has a time. */
+export const isLapsedPayment = (payment: { status?: string | null; answered_at: string | null }) =>
+  payment.status === "cancelled" && !payment.answered_at;
+
 /**
  * Whether it counts as paid. It does as soon as the payer has paid: the receiver
- * has nothing to confirm, but can say that the money never came.
+ * has nothing to confirm, but can say that the money never came. Nobody can any
+ * more when the receiver's account is deleted, so then it stays paid.
  */
 export const isPaid = (payment: Parameters<typeof getPaymentStatus>[0]) =>
-  ["pending", "confirmed"].includes(getPaymentStatus(payment));
+  ["pending", "confirmed", "unconfirmed"].includes(getPaymentStatus(payment));
 
 /** Whether whoever paid for it has said that the others have paid their part. */
 export const isExpenseSettled = (
@@ -210,6 +217,13 @@ export function getSharers(
   const sharers = memberIds.filter((id) => sharedWith?.includes(id));
   return sharers.length > 0 ? sharers : memberIds;
 }
+
+/**
+ * The part of an expense that those who share the child stand for. Someone else in
+ * a chat can have been asked for the rest, and nobody here owes that.
+ */
+export const getAmountInside = (expense: { amount: number; outside_amount?: number | null }): number =>
+  Math.max(0, Math.round((expense.amount - (expense.outside_amount ?? 0)) * 100) / 100);
 
 /** How much of an expense each of them stands for, as parts of 1. */
 export function getShares(

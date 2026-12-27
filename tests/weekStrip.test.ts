@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { formatLocalDateKey } from "../lib/calendar/utils";
-import { dayInStrip, dayInWeek, monthOfWeek, WEEK_COUNT, weekOf } from "../lib/calendar/weekStrip";
+import { dayInStrip, dayInWeek, monthOfWeek, WEEK_COUNT, weekOf, weeksToShow } from "../lib/calendar/weekStrip";
 
 const key = formatLocalDateKey;
 
@@ -33,4 +33,10 @@ describe("the calendar as one list of weeks", () => {
     assert.equal(key(dayInStrip({ x: 900, y: 900 }, strip)), "2027-01-31");
     assert.equal(key(dayInStrip({ x: 0, y: 30 }, { ...strip, offset: strip.offset + 24 })), "2026-12-28");
   });
+});
+
+test("a month gets five weeks, and six only when it needs them", () => {
+  assert.equal(weeksToShow(new Date(2027, 1, 1)), 5); // four whole weeks
+  assert.equal(weeksToShow(new Date(2027, 0, 1)), 5);
+  assert.equal(weeksToShow(new Date(2027, 7, 1)), 6); // starts on a Sunday
 });

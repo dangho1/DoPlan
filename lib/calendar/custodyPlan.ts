@@ -59,9 +59,12 @@ export function rollingToDrafts(
     ...(previous ? { previous } : {}),
     ...(nothingBefore ? { nothingBefore: true as const } : {}),
   };
+  // The first turn can be for somebody who has not joined yet.
+  const first = plan.turns[0].guardianId;
+  const holder = guardianIds.includes(first) ? first : guardianIds[0];
   const days: CustodyDrafts = isEmptyCustodyPlan(current)
     ? planToDrafts(
-        { kind: "weekdays", owners: ALL_DAYS.map(() => plan.turns[0].guardianId) },
+        { kind: "weekdays", owners: ALL_DAYS.map(() => holder) },
         guardianIds,
       )
     : current;

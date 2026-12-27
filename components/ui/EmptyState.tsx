@@ -11,6 +11,9 @@ interface EmptyStateProps {
   message?: string;
   actionLabel?: string;
   onAction?: () => void;
+  /** Another way on, just as good. */
+  otherLabel?: string;
+  onOther?: () => void;
 }
 
 /** Empty screens are an invitation to act, not a dead end. */
@@ -20,6 +23,8 @@ export function EmptyState({
   message,
   actionLabel,
   onAction,
+  otherLabel,
+  onOther,
 }: EmptyStateProps) {
   const { colors, spacing } = useTheme();
 
@@ -59,6 +64,16 @@ export function EmptyState({
           size="sm"
           fullWidth={false}
           style={{ alignSelf: "center", marginTop: spacing.lg }}
+        />
+      ) : null}
+      {otherLabel && onOther ? (
+        <Button
+          label={otherLabel}
+          onPress={onOther}
+          variant="secondary"
+          size="sm"
+          fullWidth={false}
+          style={{ alignSelf: "center", marginTop: spacing.sm }}
         />
       ) : null}
     </View>

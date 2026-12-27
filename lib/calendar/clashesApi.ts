@@ -1,6 +1,7 @@
 import { Alert } from "react-native";
 import { getLocale, translate } from "@/lib/i18n";
 import { supabase } from "@/lib/supabase";
+import { NOT_CANCELLED } from "./cancelled";
 import { clashWindow, findClashes, type Clash, type ClashCandidate } from "./clashes";
 import { fetchOccurrenceExceptions } from "./exceptionsApi";
 import { formatLocalDateKey } from "./utils";
@@ -23,6 +24,7 @@ export async function fetchClashes(
       .select("id, activity_name, start_time, end_time")
       .eq("child_id", childId)
       .neq("approval_status", "declined")
+      .or(NOT_CANCELLED)
       .lt("start_time", to.toISOString())
       .gt("end_time", from.toISOString());
     if (exclude.eventId) eventsQuery = eventsQuery.neq("id", exclude.eventId);
