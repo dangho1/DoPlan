@@ -24,9 +24,9 @@ const PAGES: Record<Exclude<Tip, "guide" | "connect">, { title: TranslationKey; 
   home: {
     title: "tip.homeTitle",
     rows: [
-      { icon: "add-circle-outline", text: "tip.homeAdd" },
+      { icon: "calendar-outline", text: "tip.homeAdd" },
+      { icon: "home-outline", text: "tip.homeWith", custody: true },
       { icon: "create-outline", text: "tip.homeChange" },
-      { icon: "hand-left-outline", text: "tip.homeHold", adult: true },
     ],
   },
   calendar: {
