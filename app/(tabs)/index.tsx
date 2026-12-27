@@ -33,6 +33,7 @@ import { OfflineBar } from "../../components/OfflineBar";
 import { NotificationBell } from "../../components/NotificationBell";
 import { PhoneCalendarPrompt } from "../../components/PhoneCalendarPrompt";
 import { RestOfTimePrompt } from "../../components/RestOfTimePrompt";
+import { ScheduleTalks } from "../../components/ScheduleTalks";
 import { TodaySummary } from "../../components/TodaySummary";
 import { usePullToRefresh } from "@/hooks/usePullToRefresh";
 import { useHousehold } from "@/hooks/useHousehold";
@@ -156,6 +157,7 @@ export default function HomeScreen() {
         {/* Invitations need an answer, so they go above everything (DOP-193). */}
         <CoParentInvites />
 
+        {hasCustody ? <ScheduleTalks userId={userId} /> : null}
         {hasCustody ? <RestOfTimePrompt userId={userId} /> : null}
 
         {/* First of all, for whoever has children to add. */}

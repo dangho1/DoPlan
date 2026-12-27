@@ -3,6 +3,7 @@ import {
   requestsAwaitingMe,
   requestsSentByMe,
 } from '@/lib/calendar/custodyRequests'
+import { proposalKey } from '@/lib/scheduleTalk'
 import { activityKey, groupSentTogether } from '@/lib/sentTogether'
 import { useCustodyOverrideRequests } from './useCustodyOverrideRequests'
 import { useCustodyScheduleProposals } from './useCustodyScheduleProposals'
@@ -17,6 +18,8 @@ import { usePendingActivities } from './usePendingActivities'
 export function useCalendarInbox(childIds: readonly string[], userId: string | undefined) {
   const allProposals = useCustodyScheduleProposals(childIds, userId).data ?? []
   const proposals = allProposals.filter((proposal) => proposal.requested_by !== userId)
+  // The same schedule for several children is one thing to answer.
+  const questions = new Set(proposals.map(proposalKey)).size
   const sentProposals = allProposals.filter((proposal) => proposal.requested_by === userId)
   const requests = useCustodyOverrideRequests(childIds).data ?? []
   const allPending = usePendingActivities(childIds).data ?? { events: [], series: [] }
@@ -54,7 +57,7 @@ export function useCalendarInbox(childIds: readonly string[], userId: string | u
     incomingRequests,
     outgoingRequests,
     /** Things only this user can answer. */
-    toAnswer: proposals.length + incomingRequests.length + pendingItems.length - myPendingItems,
+    toAnswer: questions + incomingRequests.length + pendingItems.length - myPendingItems,
     /** Things this user sent that a co-parent has not answered. */
     waitingForOthers: outgoingRequests.length + sentProposals.length + myPendingItems,
   }

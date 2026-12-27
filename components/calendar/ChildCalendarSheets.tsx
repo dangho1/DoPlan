@@ -96,6 +96,7 @@ import { CustodyDayTimes } from "@/components/calendar/CustodyDayTimes";
 import { CustodyMonth } from "@/components/calendar/CustodyMonth";
 import { CustodyPlanEditor } from "@/components/calendar/CustodyPlanEditor";
 import { draftRows } from "@/lib/calendar/custodyMonth";
+import { toChosen } from "@/lib/scheduleTalk";
 import { withDistinctColors } from "@/lib/calendar/guardianColors";
 import { DayTimeline } from "@/components/calendar/DayTimeline";
 import {
@@ -430,6 +431,8 @@ export function ChildCalendarSheets({
     CustodyScheduleChangeRequest[]
   >([]);
   const [ownPendingProposal, setOwnPendingProposal] = useState(false);
+  /** The proposal I am answering with one of my own. */
+  const [counteringId, setCounteringId] = useState<string | null>(null);
   /** The answer to the last schedule I proposed, while it is still news. */
   const [ownProposalAnswer, setOwnProposalAnswer] = useState<{
     approved: boolean;
@@ -1460,6 +1463,7 @@ export function ChildCalendarSheets({
   };
 
   const initializeCustodyDrafts = () => {
+    setCounteringId(null);
     setCustodyDrafts(buildInitialCustodyDrafts());
     setRollingPlan(plainRolling(knownRolling));
     setHandoverRule(savedHandover ?? DEFAULT_HANDOVER);
@@ -1759,6 +1763,14 @@ export function ChildCalendarSheets({
           .single();
 
         if (error) throw error;
+        if (counteringId) {
+          const { error: answerError } = await supabase
+            .from("custody_schedule_change_requests")
+            .update({ status: "rejected", reviewed_at: new Date().toISOString() })
+            .eq("id", counteringId)
+            .eq("status", "pending");
+          if (answerError) throw answerError;
+        }
 
         await fetchCustodyChangeRequests();
         // It already applies when nobody else wants to approve it.
@@ -1814,6 +1826,15 @@ export function ChildCalendarSheets({
     ]
       .filter(Boolean)
       .join("\n");
+  };
+
+  /** Puts their proposal in the form, to change it and send it back. */
+  const suggestSomethingElse = (request: CustodyScheduleChangeRequest) => {
+    const { drafts, rolling, handover } = toChosen(request.proposed_schedules);
+    setCustodyDrafts({ ...buildInitialCustodyDrafts(), ...drafts });
+    setRollingPlan(rolling);
+    setHandoverRule(handover);
+    setCounteringId(request.id);
   };
 
   /** Nothing more to do here, unless there is another proposal for the child. */
@@ -4613,7 +4634,7 @@ export function ChildCalendarSheets({
         footer={
           // Somebody waits for an answer, and this button does not give it.
           custodyLoading ||
-          (custodyChangeRequests.length > 0 && !hasUnsavedCustodyChanges()) ? undefined : (
+          (custodyChangeRequests.length > 0 && !counteringId && !hasUnsavedCustodyChanges()) ? undefined : (
             <Button
               label={
                 linkedGuardians.length > 1
@@ -4694,7 +4715,13 @@ export function ChildCalendarSheets({
               </View>
             ) : null}
 
-            {(custodyLoading ? [] : custodyChangeRequests).map((request) => (
+            {counteringId ? (
+              <AppText variant="footnote" tone="secondary" style={{ marginBottom: spacing.md }}>
+                {translate("talk.changeHint")}
+              </AppText>
+            ) : null}
+
+            {(custodyLoading || counteringId ? [] : custodyChangeRequests).map((request) => (
               <View
                 key={request.id}
                 style={{
@@ -4725,10 +4752,10 @@ export function ChildCalendarSheets({
                 ) : null}
                 <View style={{ flexDirection: "row", gap: spacing.sm }}>
                   <Button
-                    label={translate("custody.reject")}
+                    label={translate("talk.suggestOther")}
                     variant="secondary"
                     disabled={custodyRequestBusy}
-                    onPress={() => rejectCustodyChangeRequest(request.id)}
+                    onPress={() => suggestSomethingElse(request)}
                     style={{ flex: 1 }}
                   />
                   <Button
@@ -4738,6 +4765,13 @@ export function ChildCalendarSheets({
                     style={{ flex: 1 }}
                   />
                 </View>
+                <Button
+                  label={translate("custody.reject")}
+                  variant="ghost"
+                  size="sm"
+                  disabled={custodyRequestBusy}
+                  onPress={() => rejectCustodyChangeRequest(request.id)}
+                />
               </View>
             ))}
 

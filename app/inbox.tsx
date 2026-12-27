@@ -47,6 +47,8 @@ import { getEventRange } from "@/lib/calendar/eventDays";
 import { formatLocalDateKey, nextOccurrence, parseLocalDateInput } from "@/lib/calendar/utils";
 import { DEFAULT_CURRENCY, formatMoney } from "@/lib/currency";
 import { getLocale, useLanguage } from "@/lib/i18n";
+import { ScheduleAnswerSheet } from "@/components/ScheduleAnswerSheet";
+import { useScheduleTalks, type ScheduleTalk } from "@/hooks/queries/useScheduleTalks";
 import { activityKey, groupSentTogether, isNewAnswer } from "@/lib/sentTogether";
 import { getReminderStatus } from "@/lib/reminders";
 import { getPaymentChildren, isPaymentToAnswer } from "@/lib/settleUp";
@@ -121,6 +123,8 @@ export default function InboxScreen() {
   // Kept apart from `reply`, so the sheet has its content while it closes.
   const [replyOpen, setReplyOpen] = useState(false);
 
+  const talks = useScheduleTalks(user?.id);
+  const [talkOpen, setTalkOpen] = useState<ScheduleTalk | null>(null);
   /** The proposed schedule being looked at. */
   const [schedule, setSchedule] = useState<{ key: number; childId: string; date: Date } | null>(
     null,
@@ -374,11 +378,14 @@ export default function InboxScreen() {
         ),
       };
     }),
-    ...calendar.proposals.map(
-      (proposal): Item => ({
+    ...calendar.proposals.flatMap((proposal): Item | [] => {
+      const talk = talks.find(({ requestIds }) => requestIds.includes(proposal.id));
+      // The same schedule for several children is one question.
+      if (talk && talk.requestIds[0] !== proposal.id) return [];
+      return {
         kind: "custody_schedule",
         id: proposal.id,
-        title: childName(proposal.child_id),
+        title: talk ? talk.children.map((child) => child.name).join(", ") : childName(proposal.child_id),
         detail: t("inbox.newSchedule"),
         createdAt: proposal.created_at,
         who: personName(proposal.requested_by),
@@ -388,16 +395,18 @@ export default function InboxScreen() {
             size="sm"
             style={{ flex: 1 }}
             onPress={() =>
-              setSchedule((opened) => ({
-                key: (opened?.key ?? 0) + 1,
-                childId: proposal.child_id,
-                date: new Date(),
-              }))
+              talk
+                ? setTalkOpen(talk)
+                : setSchedule((opened) => ({
+                    key: (opened?.key ?? 0) + 1,
+                    childId: proposal.child_id,
+                    date: new Date(),
+                  }))
             }
           />
         ),
-      }),
-    ),
+      };
+    }),
     ...activities
       .filter(({ row }) => row.user_id !== user?.id)
       .map(
@@ -835,6 +844,15 @@ export default function InboxScreen() {
             ],
           )}
           approvers={othersFor(reply.request.childIds)}
+        />
+      ) : null}
+      {talkOpen ? (
+        <ScheduleAnswerSheet
+          key={talkOpen.key}
+          userId={user?.id}
+          talk={talkOpen}
+          visible
+          onClose={() => setTalkOpen(null)}
         />
       ) : null}
       {schedule ? (
