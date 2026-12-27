@@ -180,13 +180,14 @@ begin
     for kept in
         select * from (values
             ('messages', 'sender_id'), ('messages', 'receiver_id'),
-            ('calendar_events', 'user_id'),
-            ('recurring_activities', 'user_id'),
+            ('calendar_events', 'user_id'), ('calendar_events', 'decided_by'),
+            ('recurring_activities', 'user_id'), ('recurring_activities', 'decided_by'),
             ('recurring_activity_exceptions', 'user_id'),
             ('custody_schedules', 'user_id'),
             ('custody_overrides', 'assigned_user_id'),
             ('custody_override_requests', 'assigned_user_id'),
             ('custody_override_requests', 'requested_by'),
+            ('custody_override_requests', 'reviewed_by'),
             ('custody_schedule_change_requests', 'requested_by'),
             ('care_requests', 'requested_by'), ('care_requests', 'accepted_by'),
             ('expenses', 'user_id'), ('recurring_expenses', 'user_id'),
@@ -207,6 +208,55 @@ begin
     end loop;
 end;
 $$;
+
+-- What was asked but never answered stays to be seen. It is closed ('lapsed'),
+-- so that it does not stand in the way of a new request for the same day.
+do $$
+declare
+    tbl text;
+    rule text;
+begin
+    foreach tbl in array array['custody_override_requests', 'custody_schedule_change_requests'] loop
+        for rule in
+            select con.conname from pg_constraint con
+              join pg_attribute att on att.attrelid = con.conrelid and att.attnum = any (con.conkey)
+             where con.conrelid = to_regclass('public.' || tbl) and con.contype = 'c'
+               and att.attname = 'status'
+        loop
+            execute format('alter table public.%I drop constraint %I', tbl, rule);
+        end loop;
+        execute format('alter table public.%I add constraint %I
+                        check (status in (''pending'', ''approved'', ''rejected'', ''lapsed''))',
+                       tbl, tbl || '_status_check');
+    end loop;
+end;
+$$;
+
+-- Activities stay pending, but nobody can answer them any more.
+create or replace function public.no_answer_to_deleted_account()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+    if old.approval_status = 'pending' and new.approval_status is distinct from 'pending'
+       and not exists (select 1 from auth.users account where account.id = old.user_id) then
+        raise exception 'The account that asked is deleted';
+    end if;
+    return new;
+end;
+$$;
+revoke all on function public.no_answer_to_deleted_account() from public, anon, authenticated;
+
+drop trigger if exists no_answer_to_deleted_account on public.calendar_events;
+create trigger no_answer_to_deleted_account
+before update on public.calendar_events
+for each row execute function public.no_answer_to_deleted_account();
+drop trigger if exists no_answer_to_deleted_account on public.recurring_activities;
+create trigger no_answer_to_deleted_account
+before update on public.recurring_activities
+for each row execute function public.no_answer_to_deleted_account();
 
 -- Approving a schedule takes the colour from the profile, which may be gone.
 create or replace function public.keep_schedule_color()
@@ -241,11 +291,14 @@ as $$
     ),
     seen (id, child_id) as (
         select r.user_id, r.child_id from public.calendar_events r
+        union select r.decided_by, r.child_id from public.calendar_events r
         union select r.user_id, r.child_id from public.recurring_activities r
+        union select r.decided_by, r.child_id from public.recurring_activities r
         union select r.user_id, r.child_id from public.custody_schedules r
         union select r.assigned_user_id, r.child_id from public.custody_overrides r
         union select r.requested_by, r.child_id from public.custody_override_requests r
         union select r.assigned_user_id, r.child_id from public.custody_override_requests r
+        union select r.reviewed_by, r.child_id from public.custody_override_requests r
         union select r.requested_by, r.child_id from public.custody_schedule_change_requests r
         union select r.user_id, r.child_id from public.expenses r
         union select r.user_id, r.child_id from public.change_log r
@@ -306,18 +359,17 @@ begin
         perform public.erase_child(child);
     end loop;
 
-    -- What still waits for an answer goes, and what was only their own.
-    delete from public.calendar_events
-     where user_id = account_id and (child_id is null or approval_status <> 'approved');
-    delete from public.recurring_activities
-     where user_id = account_id and approval_status <> 'approved';
-    delete from public.custody_override_requests
+    -- What was only their own.
+    delete from public.calendar_events where user_id = account_id and child_id is null;
+    -- What nobody has answered can still be seen, but not answered. Taken back
+    -- by hand has a time in answered_at, and this has not.
+    update public.custody_override_requests set status = 'lapsed'
      where requested_by = account_id and status = 'pending';
-    delete from public.custody_schedule_change_requests
+    update public.custody_schedule_change_requests set status = 'lapsed'
      where requested_by = account_id and status = 'pending';
     update public.care_requests set status = 'cancelled'
      where requested_by = account_id and status = 'open';
-    delete from public.expense_settlements
+    update public.expense_settlements set status = 'cancelled'
      where account_id in (from_user_id, to_user_id) and status = 'requested';
     -- One they pay themselves does not go on.
     delete from public.recurring_expenses

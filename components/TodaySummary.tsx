@@ -1,3 +1,4 @@
+import { FADED } from "@/constants/theme";
 import { EventPeople } from "@/components/calendar/EventPeople";
 import type { AgendaEvent, HandoverLine } from "@/components/calendar/DayAgenda";
 import { useDayActions } from "@/components/calendar/useDayActions";
@@ -405,7 +406,9 @@ function EventLine({
     ? t("calendar.declined")
     : event.isPending
       ? t("calendar.notApproved")
-      : null;
+      : event.isLapsed
+        ? t("calendar.lapsed")
+        : null;
 
   return (
     <Pressable
@@ -419,7 +422,7 @@ function EventLine({
         gap: 6,
         borderRadius: 4,
         overflow: "hidden",
-        opacity: pressed ? 0.5 : 1,
+        opacity: event.isLapsed ? FADED : pressed ? 0.5 : 1,
       })}
     >
       {fill}

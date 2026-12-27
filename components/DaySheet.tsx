@@ -1,3 +1,4 @@
+import { FADED } from "@/constants/theme";
 import { DayChoices, type AddFormKind } from "@/components/calendar/AddChoices";
 import type { AgendaEvent } from "@/components/calendar/DayAgenda";
 import { TodoRows } from "@/components/todos/TodoRows";
@@ -99,6 +100,7 @@ export function DaySheet({
             color={event.childColor}
             title={event.title}
             struck={event.isDeclined || event.isCancelled}
+            faded={event.isLapsed}
             detail={[
               isAllDay(event) ? t("calendar.allDay") : `${event.startLabel}–${event.endLabel}`,
               event.childName,
@@ -106,6 +108,7 @@ export function DaySheet({
               event.isCancelled && t("calendar.cancelled"),
               event.isDeclined && t("calendar.declined"),
               event.isPending && t("calendar.notApproved"),
+              event.isLapsed && t("calendar.lapsed"),
             ]
               .filter(Boolean)
               .join(" · ")}
@@ -131,6 +134,7 @@ function Row({
   title,
   detail,
   struck = false,
+  faded = false,
   hold,
   onPress,
 }: {
@@ -138,6 +142,7 @@ function Row({
   title: string;
   detail: string;
   struck?: boolean;
+  faded?: boolean;
   hold?: Parameters<typeof useHold>[0];
   /** Left out when there is nothing to change. */
   onPress?: () => void;
@@ -164,7 +169,7 @@ function Row({
         borderColor: colors.line,
         backgroundColor: colors.surface,
         overflow: "hidden",
-        opacity: pressed ? 0.7 : 1,
+        opacity: faded ? FADED : pressed ? 0.7 : 1,
       })}
     >
       {fill}

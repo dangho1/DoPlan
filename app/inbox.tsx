@@ -1,3 +1,4 @@
+import { FADED } from "@/constants/theme";
 import { useFormerPeople } from "@/hooks/queries/useFormerPeople";
 import { PaymentActions } from "@/components/payments/PaymentActions";
 import { ChangeList } from "@/components/ChangeList";
@@ -32,6 +33,7 @@ import {
 import { useAnswerActivity } from "@/hooks/useAnswerActivity";
 import { useTheme } from "@/hooks/useTheme";
 import {
+  groupOverrideRequests,
   canAskSomeoneElse,
   getCounteredRequest,
   getOverrideAssignee,
@@ -66,9 +68,12 @@ type Item = {
   actions?: React.ReactNode;
   /** A second row under the main answers. */
   moreActions?: React.ReactNode;
+  /** Whoever asked deleted their account, so it cannot be answered. */
+  lapsed?: boolean;
 };
 
 const INBOX_QUERIES = [
+  "lapsedRequests",
   "custodyOverrideRequests",
   "custodyScheduleProposals",
   "pendingActivities",
@@ -238,8 +243,8 @@ export default function InboxScreen() {
 
   const moment = (value: Date) =>
     value.toLocaleString(getLocale(), { dateStyle: "medium", timeStyle: "short" });
-  const activities = [
-    ...groupSentTogether(calendar.pendingActivities.events, activityKey).map((rows) => {
+  const describeActivities = ({ events, series }: typeof calendar.pendingActivities) => [
+    ...groupSentTogether(events, activityKey).map((rows) => {
       const [event] = rows;
       const range = getEventRange(event);
       return {
@@ -252,20 +257,20 @@ export default function InboxScreen() {
           (range.from === range.to ? "" : ` – ${moment(new Date(event.end_time))}`),
       };
     }),
-    ...groupSentTogether(calendar.pendingActivities.series, activityKey).map((rows) => {
-      const [series] = rows;
-      const next = nextOccurrence(series, () => series.start_time);
+    ...groupSentTogether(series, activityKey).map((rows) => {
+      const [activity] = rows;
+      const next = nextOccurrence(activity, () => activity.start_time);
       return {
-        row: series,
+        row: activity,
         childIds: rows.map((row) => row.child_id),
         kind: "activity" as const,
         table: "recurring_activities" as const,
         detail: [
           next && moment(next),
           t(
-            series.recurrence === "monthly"
+            activity.recurrence === "monthly"
               ? "calendar.monthly"
-              : series.recurrence === "biweekly"
+              : activity.recurrence === "biweekly"
                 ? "calendar.biweekly"
                 : "calendar.everyWeek",
           ),
@@ -275,6 +280,7 @@ export default function InboxScreen() {
       };
     }),
   ];
+  const activities = describeActivities(calendar.pendingActivities);
   const activityTitle = (childIds: string[], name: string) =>
     [childNames(childIds), name].filter(Boolean).join(" · ");
 
@@ -511,6 +517,42 @@ export default function InboxScreen() {
     ),
   ].sort(oldestFirst);
 
+  // Kept to be seen, under what can be answered.
+  const lapsed: Item[] = [
+    ...groupOverrideRequests(inbox.lapsed.days).map(
+      (group): Item => ({
+        kind: "custody_day",
+        id: group.id,
+        ...dayText(group),
+        createdAt: group.requests[0].created_at,
+        who: personName(group.requests[0].requested_by),
+      }),
+    ),
+    ...inbox.lapsed.schedules.map(
+      (proposal): Item => ({
+        kind: "custody_schedule",
+        id: proposal.id,
+        title: childName(proposal.child_id),
+        detail: t("inbox.newSchedule"),
+        createdAt: proposal.created_at,
+        who: personName(proposal.requested_by),
+      }),
+    ),
+    ...describeActivities(calendar.lapsedActivities).map(
+      ({ row, childIds, kind, detail }): Item => ({
+        kind,
+        id: row.id,
+        title: activityTitle(childIds, row.activity_name),
+        detail,
+        createdAt: row.created_at,
+        who: personName(row.user_id),
+      }),
+    ),
+    ...inbox.lapsedPayments.map((payment): Item => ({ ...paymentItem(payment), actions: null })),
+  ]
+    .map((item) => ({ ...item, lapsed: true }))
+    .sort((a, b) => oldestFirst(b, a));
+
   // What was new when the page was opened stays marked until it is left.
   const { data: seenAt } = useSeenAt("answers", user?.id);
   const markSeen = useMarkSeen("answers", user?.id);
@@ -580,7 +622,7 @@ export default function InboxScreen() {
 
   const renderItem = (item: Item, mine: boolean) => {
     const { kind } = item;
-    const remindedAt = reminders[`${item.kind}:${item.id}`];
+    const remindedAt = item.lapsed ? undefined : reminders[`${item.kind}:${item.id}`];
     const status = item.createdAt ? getReminderStatus(item.createdAt, remindedAt, new Date()) : null;
     const long = !!status && status.waitedDays >= LONG_WAIT_DAYS;
     return (
@@ -597,9 +639,12 @@ export default function InboxScreen() {
         ]
           .filter(Boolean)
           .join(" · ")}
-        warn={long}
+        warn={long && !item.lapsed}
+        faded={item.lapsed}
         extra={
-          remindedAt
+          item.lapsed
+            ? t("inbox.lapsed")
+            : remindedAt
             ? t(mine ? "inbox.remindedOn" : "inbox.remindsYou", { date: shortDate(new Date(remindedAt)) })
             : undefined
         }
@@ -696,9 +741,11 @@ export default function InboxScreen() {
           />
         }
       >
-        <AppText variant="footnote" tone="secondary" style={{ paddingHorizontal: spacing.sm }}>
-          {t(`inbox.${tab}Hint`)}
-        </AppText>
+        {tab === "toAnswer" && toAnswer.length === 0 && lapsed.length > 0 ? null : (
+          <AppText variant="footnote" tone="secondary" style={{ paddingHorizontal: spacing.sm }}>
+            {t(`inbox.${tab}Hint`)}
+          </AppText>
+        )}
         {tab === "changes" ? (
           inbox.changes.length > 0 ? (
             <ChangeList
@@ -714,8 +761,8 @@ export default function InboxScreen() {
             empty("checkmark-circle-outline", t("inbox.changesEmpty"))
           )
         ) : tab === "toAnswer"
-          ? toAnswer.length > 0
-            ? toAnswer.map((item) => renderItem(item, false))
+          ? toAnswer.length + lapsed.length > 0
+            ? [...toAnswer, ...lapsed].map((item) => renderItem(item, false))
             : empty("checkmark-circle-outline", t("inbox.toAnswerEmpty"))
           : tab === "waiting"
             ? waiting.length > 0
@@ -810,6 +857,7 @@ function RequestCard({
   note,
   meta,
   warn = false,
+  faded = false,
   extra,
   result,
   isNew = false,
@@ -824,6 +872,8 @@ function RequestCard({
   meta: string;
   /** It has waited for long. */
   warn?: boolean;
+  /** It can only be looked at. */
+  faded?: boolean;
   extra?: string;
   result?: "approved" | "declined" | "countered";
   /** An answer that was not there last time. */
@@ -842,7 +892,9 @@ function RequestCard({
   const hasActions = React.Children.toArray(children).length > 0;
 
   return (
-    <Card style={isNew ? { borderColor: colors.primary } : undefined}>
+    <Card
+      style={faded ? { opacity: FADED } : isNew ? { borderColor: colors.primary } : undefined}
+    >
       <View style={{ flexDirection: "row", gap: spacing.md }}>
         <View
           style={{

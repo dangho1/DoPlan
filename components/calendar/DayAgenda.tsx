@@ -1,3 +1,4 @@
+import { FADED } from "@/constants/theme";
 import { Ionicons } from "@expo/vector-icons";
 import React from "react";
 import { Pressable, View } from "react-native";
@@ -34,6 +35,8 @@ export type AgendaEvent = {
   isDeclined?: boolean;
   /** Called off, but still shown so that everyone knows. */
   isCancelled?: boolean;
+  /** Never answered, and whoever added it has deleted their account. */
+  isLapsed?: boolean;
   /** Added without internet; nobody else sees it yet. */
   isWaiting?: boolean;
   /** What the edit form needs, in the shape it already understands. */
@@ -335,6 +338,7 @@ function EventRow({
     event.isCancelled && t("calendar.cancelled"),
     event.isDeclined && t("calendar.declined"),
     event.isPending && t("calendar.notApproved"),
+    event.isLapsed && t("calendar.lapsed"),
     event.daysLabel,
     event.isRecurring && t("calendar.repeats"),
     event.pausesActivities && t("calendar.activitiesPaused"),
@@ -357,11 +361,11 @@ function EventRow({
         paddingVertical: spacing.sm,
         backgroundColor: event.isDeclined || event.isCancelled
           ? colors.dangerSoft
-          : event.isPending || event.isWaiting
+          : event.isPending || event.isWaiting || event.isLapsed
             ? colors.canvas
             : colors.surface,
         overflow: "hidden",
-        opacity: pressed ? 0.7 : 1,
+        opacity: event.isLapsed ? FADED : pressed ? 0.7 : 1,
       })}
     >
       {fill}

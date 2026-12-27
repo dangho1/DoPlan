@@ -6,6 +6,7 @@ import {
 import { activityKey, groupSentTogether } from '@/lib/sentTogether'
 import { useCustodyOverrideRequests } from './useCustodyOverrideRequests'
 import { useCustodyScheduleProposals } from './useCustodyScheduleProposals'
+import { useDeletedAccounts } from './useFormerPeople'
 import { useKidChildIds } from './useKids'
 import { usePendingActivities } from './usePendingActivities'
 
@@ -23,9 +24,17 @@ export function useCalendarInbox(childIds: readonly string[], userId: string | u
   const kidOf = useKidChildIds()
   const concernsMe = (item: { child_id: string | null; user_id: string | null }) =>
     item.user_id === userId || !item.child_id || !kidOf.includes(item.child_id)
+  const deleted = useDeletedAccounts()
+  const isLapsed = (item: { user_id: string | null }) =>
+    !!item.user_id && deleted.includes(item.user_id)
   const pendingActivities = {
-    events: allPending.events.filter(concernsMe),
-    series: allPending.series.filter(concernsMe),
+    events: allPending.events.filter((item) => concernsMe(item) && !isLapsed(item)),
+    series: allPending.series.filter((item) => concernsMe(item) && !isLapsed(item)),
+  }
+  /** From an account that is deleted: seen, but not answered. */
+  const lapsedActivities = {
+    events: allPending.events.filter(isLapsed),
+    series: allPending.series.filter(isLapsed),
   }
 
   // Several days or children asked for together are one thing to answer.
@@ -41,6 +50,7 @@ export function useCalendarInbox(childIds: readonly string[], userId: string | u
     proposals,
     sentProposals,
     pendingActivities,
+    lapsedActivities,
     incomingRequests,
     outgoingRequests,
     /** Things only this user can answer. */

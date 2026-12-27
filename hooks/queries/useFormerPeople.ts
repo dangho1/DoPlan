@@ -3,32 +3,46 @@ import { translate } from '@/lib/i18n'
 import { supabase } from '@/lib/supabase'
 import { useQuery } from '@tanstack/react-query'
 
-/**
- * What to call those in the history of the family who may not be a guardian any
- * more, by id: their name, or that the account is deleted.
- */
-export async function fetchFormerPeople(): Promise<Record<string, string>> {
-  const { data, error } = await supabase.rpc('former_people')
-  // PGRST202: family_safety.sql has not been run yet.
-  if (error?.code === 'PGRST202') return {}
-  if (error) throw error
-  return Object.fromEntries(
-    data.flatMap(({ user_id, name, deleted }) => {
-      const shown = deleted ? translate('chat.deletedAccount') : name
-      return shown ? [[user_id, shown]] : []
-    }),
-  )
+type FormerPeople = {
+  /** What to call them, by id: their name, or that the account is deleted. */
+  names: Record<string, string>
+  /** Those whose account is deleted. */
+  deleted: string[]
 }
 
-const NOBODY: Record<string, string> = {}
+export const formerPeopleKey = (userId: string | undefined) => ['peopleInHistory', userId]
 
-export function useFormerPeople(): Record<string, string> {
+/** Those in the history of the family, who may not be a guardian any more. */
+export async function fetchFormerPeople(): Promise<FormerPeople> {
+  const { data, error } = await supabase.rpc('former_people')
+  // PGRST202: family_safety.sql has not been run yet.
+  if (error?.code === 'PGRST202') return NOBODY
+  if (error) throw error
+  return {
+    names: Object.fromEntries(
+      data.flatMap(({ user_id, name, deleted }) => {
+        const shown = deleted ? translate('chat.deletedAccount') : name
+        return shown ? [[user_id, shown]] : []
+      }),
+    ),
+    deleted: data.flatMap(({ user_id, deleted }) => (deleted ? [user_id] : [])),
+  }
+}
+
+const NOBODY: FormerPeople = { names: {}, deleted: [] }
+
+function usePeopleInHistory() {
   const { data: user } = useCurrentUser()
   const { data = NOBODY } = useQuery({
-    queryKey: ['formerPeople', user?.id],
+    queryKey: formerPeopleKey(user?.id),
     queryFn: fetchFormerPeople,
     enabled: !!user?.id,
     staleTime: 5 * 60 * 1000,
   })
   return data
 }
+
+export const useFormerPeople = () => usePeopleInHistory().names
+
+/** Whoever deleted their account cannot be answered. */
+export const useDeletedAccounts = () => usePeopleInHistory().deleted

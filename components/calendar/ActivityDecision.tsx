@@ -1,4 +1,4 @@
-import { useFormerPeople } from "@/hooks/queries/useFormerPeople";
+import { useDeletedAccounts, useFormerPeople } from "@/hooks/queries/useFormerPeople";
 import { Ionicons } from "@expo/vector-icons";
 import React from "react";
 import { Alert, View } from "react-native";
@@ -46,6 +46,7 @@ export function ActivityDecision({
   const { colors, spacing, radius } = useTheme();
   const decide = useApproveActivity();
   const formerPeople = useFormerPeople();
+  const deleted = useDeletedAccounts();
 
   const people = [authorId, decidedBy].filter(
     (userId): userId is string => !!userId && userId !== currentUserId && !nameFor?.(userId),
@@ -76,12 +77,16 @@ export function ActivityDecision({
   const when = decidedAt
     ? new Date(decidedAt).toLocaleDateString(getLocale(), { day: "numeric", month: "short" })
     : null;
-  const isPending = status === "pending";
+  // Whoever added it has deleted their account, so there is nobody to answer.
+  const isLapsed = status === "pending" && !!authorId && deleted.includes(authorId);
+  const isPending = status === "pending" && !isLapsed;
   const isDeclined = status === "declined";
   const canAnswer = canDecide && isPending && !!currentUserId && !!authorId && authorId !== currentUserId;
 
   const statusLine = isPending
     ? t("activities.waitingForAnswer")
+    : isLapsed
+    ? t("inbox.lapsed")
     : decidedBy
       ? t(isDeclined ? "activities.declinedBy" : "activities.approvedBy", { name: name(decidedBy) ?? "" })
       : isDeclined
@@ -136,9 +141,9 @@ export function ActivityDecision({
       {statusLine ? (
         <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
           <Ionicons
-            name={isPending ? "time-outline" : isDeclined ? "close-circle-outline" : "checkmark-circle-outline"}
+            name={isPending || isLapsed ? "time-outline" : isDeclined ? "close-circle-outline" : "checkmark-circle-outline"}
             size={16}
-            color={isDeclined ? colors.danger : isPending ? colors.warning : colors.primary}
+            color={isLapsed ? colors.inkSecondary : isDeclined ? colors.danger : isPending ? colors.warning : colors.primary}
           />
           <AppText variant="footnote" weight="600" style={{ flexShrink: 1 }}>
             {[statusLine, !isPending && when].filter(Boolean).join(" · ")}

@@ -1,3 +1,4 @@
+import { FADED } from "@/constants/theme";
 import { AppText, Button } from "@/components/ui";
 import { PaymentActions } from "@/components/payments/PaymentActions";
 import { PaymentReceipt } from "@/components/payments/PaymentReceipt";
@@ -7,7 +8,7 @@ import type { ThemeColors } from "@/constants/theme";
 import { formatMoney } from "@/lib/currency";
 import { getLocale, useLanguage } from "@/lib/i18n";
 import { sendPaymentProof } from "@/lib/sendPaymentProof";
-import { getPaymentStatus, type PaymentStatus } from "@/lib/settleUp";
+import { getPaymentStatus, isLapsedPayment, type PaymentStatus } from "@/lib/settleUp";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useState } from "react";
 import { Alert, View } from "react-native";
@@ -19,6 +20,9 @@ export const paymentStatusLook = (status: PaymentStatus, colors: ThemeColors) =>
     : status === "requested"
       ? ({ icon: "time-outline", color: colors.inkSecondary } as const)
       : ({ icon: "close-circle", color: colors.danger } as const);
+
+const LAPSED_LOOK = (colors: ThemeColors) =>
+  ({ icon: "time-outline", color: colors.inkSecondary }) as const;
 
 /** A payment request inside a chat. It changes as the two answer it. */
 export function PaymentCard({
@@ -41,7 +45,8 @@ export function PaymentCard({
   const { colors, spacing } = useTheme();
   const status = getPaymentStatus(payment);
   const mine = payment.to_user_id === userId;
-  const { icon, color } = paymentStatusLook(status, colors);
+  const lapsed = isLapsedPayment(payment);
+  const { icon, color } = lapsed ? LAPSED_LOOK(colors) : paymentStatusLook(status, colors);
   const [sending, setSending] = useState(false);
   // A picture can help until the receiver has said that the money came.
   const offersProof =
@@ -62,7 +67,7 @@ export function PaymentCard({
   };
 
   return (
-    <View style={{ gap: spacing.sm, minWidth: 220 }}>
+    <View style={{ gap: spacing.sm, minWidth: 220, opacity: lapsed ? FADED : 1 }}>
       <View>
         <AppText variant="caption" tone="secondary">
           {t(mine ? "payments.youAsk" : "payments.asksYou", { name: otherName })}
@@ -78,7 +83,7 @@ export function PaymentCard({
       <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
         <Ionicons name={icon} size={15} color={color} />
         <AppText variant="caption" style={{ color, flexShrink: 1 }}>
-          {t(`payments.${status}`)}
+          {t(lapsed ? "inbox.lapsed" : `payments.${status}`)}
         </AppText>
       </View>
       <PaymentActions

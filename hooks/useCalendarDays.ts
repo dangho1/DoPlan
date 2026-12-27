@@ -3,7 +3,7 @@ import { getHandoverSummary } from "@/components/calendar/HandoverEditor";
 import { formatDateRange } from "@/components/ui";
 import { getChildCalendarColor } from "@/constants/ChildColors";
 import type { FamilyCalendarData, FamilyChild } from "@/hooks/queries/useFamilyCalendar";
-import { useFormerPeople } from "@/hooks/queries/useFormerPeople";
+import { useDeletedAccounts, useFormerPeople } from "@/hooks/queries/useFormerPeople";
 import { useTheme } from "@/hooks/useTheme";
 import {
   describeCustodyDay,
@@ -53,6 +53,7 @@ export function useCalendarDays(
   const { colors } = useTheme();
   const { t } = useLanguage();
   const formerPeople = useFormerPeople();
+  const deleted = useDeletedAccounts();
   const { children, events, recurringActivities, custodySchedules, guardians, overrides } = data;
   const exceptions = useMemo(() => indexOccurrenceExceptions(data.exceptions), [data.exceptions]);
 
@@ -108,6 +109,10 @@ export function useCalendarDays(
       };
     };
 
+    // Nobody can say yes to it any more.
+    const isLapsed = (row: { approval_status?: string | null; user_id?: string | null }) =>
+      row.approval_status === "pending" && !!row.user_id && deleted.includes(row.user_id);
+
     const oneOff = events
       .filter((event) => isVisible(event.child_id))
       .flatMap((event) => {
@@ -126,7 +131,8 @@ export function useCalendarDays(
         isBreak: isBreak(event),
         // Not until the other guardian has said yes.
         pausesActivities: pausesActivities(event) && event.approval_status === "approved",
-        isPending: event.approval_status === "pending",
+        isPending: event.approval_status === "pending" && !isLapsed(event),
+        isLapsed: isLapsed(event),
         isDeclined: event.approval_status === "declined",
         isCancelled: isCancelled(event),
         isWaiting: event.waiting,
@@ -161,7 +167,8 @@ export function useCalendarDays(
             endLabel: occurrence.end,
             location: activity.location,
             isRecurring: true,
-            isPending: activity.approval_status === "pending",
+            isPending: activity.approval_status === "pending" && !isLapsed(activity),
+            isLapsed: isLapsed(activity),
             isDeclined: activity.approval_status === "declined",
             isCancelled: !!calledOff,
             isWaiting: activity.waiting,

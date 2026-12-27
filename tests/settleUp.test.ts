@@ -4,6 +4,7 @@ import { currencyForRegion } from "../lib/currency";
 import { regionOf } from "../lib/region";
 import {
   applyPayments,
+  isLapsedPayment,
   getBalances,
   getDebts,
   getOthersShare,
@@ -481,4 +482,10 @@ test("nobody who shares the child owes what someone else was asked for", () => {
     [],
   );
   assert.equal(getDebts(balances)[0].amount, 33.33);
+});
+
+test("a request lapses with the account, not when it is taken back", () => {
+  assert.equal(isLapsedPayment({ status: "cancelled", answered_at: null }), true);
+  assert.equal(isLapsedPayment({ status: "cancelled", answered_at: "2026-12-27T10:00:00Z" }), false);
+  assert.equal(isLapsedPayment({ status: "requested", answered_at: null }), false);
 });

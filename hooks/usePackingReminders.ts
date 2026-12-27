@@ -1,3 +1,4 @@
+import { formerPeopleKey } from "@/hooks/queries/useFormerPeople";
 import { getHandoverSummary } from "@/components/calendar/HandoverEditor";
 import { useChildren } from "@/hooks/queries/useChildren";
 import {
@@ -59,7 +60,8 @@ export function usePackingReminders(userId: string | undefined) {
       }
       const guardians = [...months.values()].flatMap((data) => data.guardians);
       const formerPeople =
-        queryClient.getQueryData<Record<string, string>>(["formerPeople", userId]) ?? {};
+        queryClient.getQueryData<{ names: Record<string, string> }>(formerPeopleKey(userId))
+          ?.names ?? {};
       const nameOf = (owner: string) =>
         ownerName(owner, userId, guardians, formerPeople, t);
 

@@ -1353,6 +1353,7 @@ export default function ChatConversationScreen() {
                 care={care}
                 userId={currentUserId}
                 memberIds={(conversation?.members ?? []).map((member) => member.user_id)}
+                requesterDeleted={isDeletedAccount(care.requested_by)}
                 nameOf={payerName}
               />
             ) : item.content ? (

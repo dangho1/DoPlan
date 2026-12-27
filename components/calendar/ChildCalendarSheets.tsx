@@ -11,6 +11,7 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { suggestActivities, type PastActivity } from "@/lib/calendar/pastActivities";
 import { useQueryClient } from "@tanstack/react-query";
 import type { ChildGuardian } from "@/hooks/queries/useChildInvites";
+import { useLapsedRequests } from "@/hooks/queries/useLapsedRequests";
 import { useFormerPeople } from "@/hooks/queries/useFormerPeople";
 import { familyCalendarKey, useFamilyCalendar, type FamilyCalendarData } from "@/hooks/queries/useFamilyCalendar";
 import { isOffline } from "@/lib/network";
@@ -362,6 +363,7 @@ export function ChildCalendarSheets({
   >([]);
   const { data: authUser } = useCurrentUser();
   const formerPeople = useFormerPeople();
+  const { days: lapsedDays } = useLapsedRequests(resolvedChildId ? [resolvedChildId] : []);
   // Somebody who has left DoPlan can still have the child on some of the days.
   const parents = useMemo(
     () =>
@@ -1882,11 +1884,11 @@ export function ChildCalendarSheets({
     }
   };
 
-  const getPendingRequestForDate = (date: Date | null) => {
+  const getPendingRequestForDate = (date: Date | null, requests = overrideRequests) => {
     if (!date) return null;
     const dateKey = formatLocalDateKey(date);
     return (
-      overrideRequests.find(
+      requests.find(
         (request) =>
           request.child_id === resolvedChildId && request.date.slice(0, 10) === dateKey,
       ) ?? null
@@ -3393,7 +3395,7 @@ export function ChildCalendarSheets({
     if (!date) return null;
 
     const override = getCustodyOverrideForDate(date);
-    const pendingRequest = getPendingRequestForDate(date);
+    const pendingRequest = getPendingRequestForDate(date) ?? getPendingRequestForDate(date, lapsedDays);
     const recurringNames = getRecurringCustodySchedulesForDate(date).map(
       (schedule) => getParentNameForUser(schedule.user_id),
     );
@@ -3637,7 +3639,8 @@ export function ChildCalendarSheets({
   const renderPendingRequestCard = (request: CustodyOverrideRequest) => {
     const mine = request.requested_by === currentUserId;
     // Days asked for together are answered together.
-    const group = groupOverrideRequests(overrideRequests).find(({ requests }) =>
+    const lapsed = request.status === "lapsed";
+    const group = groupOverrideRequests(lapsed ? lapsedDays : overrideRequests).find(({ requests }) =>
       requests.some(({ id }) => id === request.id),
     );
     if (!group) return null;
@@ -3645,7 +3648,7 @@ export function ChildCalendarSheets({
     return (
       <OverrideRequestCard
         group={group}
-        mode={mine ? "outgoing" : "incoming"}
+        mode={lapsed ? "lapsed" : mine ? "outgoing" : "incoming"}
         childName={group.childIds
           .map(
             (id) => childOptions.find((option) => option.id === id)?.name.trim() ?? resolvedChildName,

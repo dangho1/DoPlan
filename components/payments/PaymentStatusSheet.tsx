@@ -1,3 +1,4 @@
+import { FADED } from "@/constants/theme";
 import { AttachmentMessage } from "@/components/chat/AttachmentMessage";
 import { PaymentActions } from "@/components/payments/PaymentActions";
 import { paymentStatusLook } from "@/components/payments/PaymentCard";
@@ -7,7 +8,7 @@ import { useTheme } from "@/hooks/useTheme";
 import { formatMoney } from "@/lib/currency";
 import { getLocale, useLanguage } from "@/lib/i18n";
 import { splitByPaid } from "@/lib/paymentProof";
-import { getPaymentStatus } from "@/lib/settleUp";
+import { getPaymentStatus, isLapsedPayment } from "@/lib/settleUp";
 import type { Message } from "@/lib/types";
 import { Ionicons } from "@expo/vector-icons";
 import React from "react";
@@ -56,6 +57,7 @@ export function PaymentStatusSheet({
               key={payment.id}
               style={{
                 gap: spacing.sm,
+                opacity: isLapsedPayment(payment) ? FADED : 1,
                 paddingVertical: spacing.sm,
                 borderBottomWidth: 1,
                 borderBottomColor: colors.line,
@@ -68,7 +70,7 @@ export function PaymentStatusSheet({
                     {name}
                   </AppText>
                   <AppText variant="caption" style={{ color }}>
-                    {t(`payments.${status}`)}
+                    {t(isLapsedPayment(payment) ? "inbox.lapsed" : `payments.${status}`)}
                   </AppText>
                 </View>
                 <AppText variant="callout" weight="600">

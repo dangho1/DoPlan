@@ -496,7 +496,7 @@ export function usePaymentNames(payments: readonly ExpenseSettlement[]) {
         .in('user_id', ids)
       if (error) throw error
       const names = shownNames(data ?? [])
-      const gone = (data ?? []).length < ids.length ? await fetchFormerPeople() : {}
+      const gone = (data ?? []).length < ids.length ? (await fetchFormerPeople()).names : {}
       return {
         ...gone,
         ...Object.fromEntries(

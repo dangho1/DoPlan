@@ -74,6 +74,7 @@ export function useHoldToCancel() {
       event.isBreak ||
       event.isPending ||
       event.isDeclined ||
+      event.isLapsed ||
       event.isWaiting ||
       source.phone_event_id ||
       event.people.some(({ childId }) => kidOf.includes(childId))

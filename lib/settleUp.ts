@@ -49,6 +49,10 @@ export function getPaymentStatus(payment: {
   return payment.created_by === payment.to_user_id ? "confirmed" : "pending";
 }
 
+/** One of the two deleted their account before it was answered. Taken back by hand has a time. */
+export const isLapsedPayment = (payment: { status?: string | null; answered_at: string | null }) =>
+  payment.status === "cancelled" && !payment.answered_at;
+
 /**
  * Whether it counts as paid. It does as soon as the payer has paid: the receiver
  * has nothing to confirm, but can say that the money never came.

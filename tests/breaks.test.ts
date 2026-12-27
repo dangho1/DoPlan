@@ -86,3 +86,8 @@ describe("pausing activities", () => {
     assert.deepEqual(namesToPause(all, ["dodo"], { from: "2027-02-24", to: "2027-02-28" }), []);
   });
 });
+
+test("a holiday nobody can say yes to any more is not a day off", () => {
+  assert.equal(isDayOff([{ isBreak: true, isLapsed: true }]), false);
+  assert.equal(isDayOff([{ isBreak: true }]), true);
+});
