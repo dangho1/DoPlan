@@ -1,6 +1,8 @@
 import { CalendarSign } from "@/components/CalendarSign";
 import { HouseholdQuestion } from "@/components/HouseholdQuestion";
+import { StartGuide } from "@/components/StartGuide";
 import { AppText, Button, LogoMark } from "@/components/ui";
+import { useMyChildInvites } from "@/hooks/queries/useChildInvites";
 import { useChildren } from "@/hooks/queries/useChildren";
 import { useIsKid } from "@/hooks/queries/useKids";
 import { tipsInAccount, useMarkTipSeen, useSeenTip } from "@/hooks/queries/useSeenTip";
@@ -11,7 +13,6 @@ import { calculateAge } from "@/lib/dateUtils";
 import { useLanguage } from "@/lib/i18n";
 import { Ionicons } from "@expo/vector-icons";
 import type { User } from "@supabase/supabase-js";
-import { usePathname } from "expo-router";
 import React, { useRef, useState } from "react";
 import { ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -21,8 +22,9 @@ const SIGN_WIDTH = 40;
 const ADULT = 18;
 
 /**
- * Covers the app the first time somebody signs in: with the question of how the
- * children live, then with the guide, which only tells what goes for them.
+ * Covers the app the first time somebody signs in, so that none of it can be
+ * passed by: how the children live, which they are, and then the guide, which
+ * only tells what goes for them.
  * Whoever has already put away the explanation in the calendar is not new.
  */
 export function FirstTimeGuide({ user }: { user: User }) {
@@ -34,7 +36,6 @@ export function FirstTimeGuide({ user }: { user: User }) {
 
   // Whoever has children in the app already can say so in the settings, and a
   // child who is about to join a family has nothing to answer.
-  const pathname = usePathname();
   const { household } = useHousehold();
   const birthDate: unknown = user.user_metadata?.birth_date;
   const age = typeof birthDate === "string" ? calculateAge(birthDate) : null;
@@ -49,11 +50,29 @@ export function FirstTimeGuide({ user }: { user: User }) {
   wasAsking.current = asks;
 
   const isNew = !(inAccount || seen || seenCalendar);
-  if (!asks && !isNew) return null;
-  // The children come before the guide.
-  if (!asks && pathname === "/start") return null;
-  // Not the guide first and then the question.
-  const isWaiting = mayAsk && (isReading || (!children && isFetching));
+
+  // Whoever has children adds them before anything else, also when the app was
+  // closed halfway. Children somebody has invited you to are already added.
+  const { data: invites, isFetching: isFetchingInvites } = useMyChildInvites();
+  const [adding, setAdding] = useState(false);
+  const [hasAdded, setHasAdded] = useState(false);
+  const [asksAgain, setAsksAgain] = useState(false);
+  const hasChildrenToAdd = !!household && household !== "none";
+  const addsLater =
+    isNew && !hasAdded && hasChildrenToAdd && children?.length === 0 && invites?.length === 0;
+  // The first child is saved before the last step is done.
+  const wasAdding = useRef(false);
+  const adds = !asks && !asksAgain && (adding || addsLater || wasAdding.current);
+  wasAdding.current = adds;
+
+  if (!asks && !asksAgain && !adds && !isNew) return null;
+  // Not the guide first and then a question.
+  const isWaiting =
+    !adds &&
+    ((mayAsk && (isReading || (!children && isFetching))) ||
+      (!hasAdded &&
+        hasChildrenToAdd &&
+        ((!children && isFetching) || (!invites && isFetchingInvites))));
 
   return (
     <View
@@ -61,8 +80,25 @@ export function FirstTimeGuide({ user }: { user: User }) {
       style={[StyleSheet.absoluteFill, { backgroundColor: colors.canvas }]}
     >
       {/* Empty for the moment it takes to know, so that Home does not flash by. */}
-      {asks ? (
-        <HouseholdQuestion />
+      {asks || asksAgain ? (
+        <HouseholdQuestion
+          onSaved={(answer) => {
+            setAsksAgain(false);
+            setAdding(answer !== "none" && !invites?.length);
+          }}
+        />
+      ) : adds ? (
+        <StartGuide
+          onBack={() => {
+            setAdding(false);
+            setAsksAgain(true);
+          }}
+          onDone={() => {
+            wasAdding.current = false;
+            setAdding(false);
+            setHasAdded(true);
+          }}
+        />
       ) : isWaiting ? null : seen === false && seenCalendar === false ? (
         <WelcomeGuide onDone={() => markSeen.mutate()} />
       ) : null}
@@ -219,15 +255,6 @@ export function WelcomeGuide({ onDone, again = false }: { onDone: () => void; ag
             pager.current?.scrollTo({ x: (page + 1) * width, animated: true });
           }}
         />
-        {/* Keeps its place on the last page, so the button stays under the finger. */}
-        <View
-          style={{ opacity: isLast ? 0 : 1 }}
-          pointerEvents={isLast ? "none" : "auto"}
-          accessibilityElementsHidden={isLast}
-          importantForAccessibility={isLast ? "no-hide-descendants" : "auto"}
-        >
-          <Button label={t("guide.skip")} variant="ghost" onPress={onDone} />
-        </View>
       </View>
     </View>
   );

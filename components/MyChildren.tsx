@@ -1,3 +1,4 @@
+import { useCodesReady } from "@/hooks/queries/useInviteCodes";
 import { ChildActions } from "@/components/ChildActions";
 import { CodeSheet } from "@/components/CodeSheet";
 import { CoParentInviteForm } from "@/components/CoParentInviteForm";
@@ -244,6 +245,7 @@ export function MyChildren({
     setOpenId((current) => (current === id ? null : id));
   };
 
+  const codesReady = useCodesReady(userId);
   const [codeOpen, setCodeOpen] = useState(false);
   const [sheetVisible, setSheetVisible] = useState(false);
   const [name, setName] = useState("");
@@ -360,7 +362,7 @@ export function MyChildren({
             message={t(household && household !== "none" ? "home.addYourChildrenBody" : "start.welcomeBody")}
             actionLabel={t("home.addChild")}
             onAction={() => router.push("/start")}
-            otherLabel={t("invite.haveCode")}
+            otherLabel={codesReady ? t("invite.haveCode") : undefined}
             onOther={() => setCodeOpen(true)}
           />
         ) : onlyWhenEmpty ? null : (
@@ -493,16 +495,18 @@ export function MyChildren({
           hint={t("home.birthHint")}
         />
 
-        <Button
-          label={t("invite.haveCode")}
-          icon="ticket-outline"
-          variant="ghost"
-          onPress={() => {
-            setSheetVisible(false);
-            // iOS shows one sheet at a time, so let this one slide away first.
-            setTimeout(() => setCodeOpen(true), 450);
-          }}
-        />
+        {codesReady ? (
+          <Button
+            label={t("invite.haveCode")}
+            icon="ticket-outline"
+            variant="ghost"
+            onPress={() => {
+              setSheetVisible(false);
+              // iOS shows one sheet at a time, so let this one slide away first.
+              setTimeout(() => setCodeOpen(true), 450);
+            }}
+          />
+        ) : null}
 
         {formError ? (
           <AppText variant="footnote" tone="danger">

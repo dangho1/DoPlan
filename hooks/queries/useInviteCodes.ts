@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 const KEY = ["inviteCodes"];
 
-/** The codes this user has out: not used, taken back or too old. */
+/** The codes this user has out: not used, taken back or too old. Null when there can be none yet. */
 export function useMyInviteCodes(userId: string | undefined) {
   return useQuery({
     queryKey: [...KEY, userId],
@@ -19,7 +19,7 @@ export function useMyInviteCodes(userId: string | undefined) {
         .gt("expires_at", new Date().toISOString())
         .order("expires_at", { ascending: false });
       // invite_codes.sql has not been run yet.
-      if (error && ["42P01", "PGRST205"].includes(error.code)) return [];
+      if (error && ["42P01", "PGRST205"].includes(error.code)) return null;
       if (error) throw error;
       return data;
     },
@@ -28,6 +28,10 @@ export function useMyInviteCodes(userId: string | undefined) {
     meta: { persist: false },
   });
 }
+
+/** False when the database has no codes yet, so that none is offered. */
+export const useCodesReady = (userId: string | undefined) =>
+  useMyInviteCodes(userId).data !== null;
 
 /** Makes a code for these children, or gives the one that is already out. */
 export function useCreateInviteCode() {

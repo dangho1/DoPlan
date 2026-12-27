@@ -4,11 +4,10 @@ import { useCustodySchedules } from "@/hooks/queries/useCopyToChild";
 import { useCustodyScheduleProposals } from "@/hooks/queries/useCustodyScheduleProposals";
 import { useAskedChildren, useMarkAsked, useProposeSchedules } from "@/hooks/queries/useStartGuide";
 import { useTheme } from "@/hooks/useTheme";
-import type { CustodyDrafts } from "@/lib/calendar/custodyPlan";
 import { scheduleDrafts } from "@/lib/copyChild";
 import { useLanguage } from "@/lib/i18n";
 import { useIsOffline } from "@/lib/network";
-import { restOfTheTime } from "@/lib/startGuide";
+import { withTheRest } from "@/lib/startGuide";
 import React from "react";
 import { View } from "react-native";
 import { AppText, Button, Card, showToast } from "./ui";
@@ -41,11 +40,8 @@ export function RestOfTimePrompt({ userId }: { userId: string | undefined }) {
       schedules.filter((row) => row.child_id === child.id),
       both.map((guardian) => guardian.userId),
     );
-    if (!drafts[userId]?.days.length || drafts[other.userId].days.length > 0) return [];
-    const rest = restOfTheTime(drafts[userId]);
-    if (!rest) return [];
-    const proposed: CustodyDrafts = { ...drafts, [other.userId]: rest };
-    return [{ child, other, drafts: proposed }];
+    const proposed = withTheRest(drafts, userId, other.userId);
+    return proposed ? [{ child, other, drafts: proposed }] : [];
   });
   if (waiting.length === 0) return null;
 

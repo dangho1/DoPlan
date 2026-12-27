@@ -2,7 +2,7 @@ import { HouseholdChoices } from "@/components/HouseholdChoices";
 import { AppText, LogoMark } from "@/components/ui";
 import { useSaveHousehold } from "@/hooks/useHousehold";
 import { useTheme } from "@/hooks/useTheme";
-import { HOUSEHOLDS } from "@/lib/household";
+import { HOUSEHOLDS, type Household } from "@/lib/household";
 import { useLanguage } from "@/lib/i18n";
 import { useIsOffline } from "@/lib/network";
 import React from "react";
@@ -10,12 +10,12 @@ import { ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 /** The first thing a new account is asked, as it decides what the app shows. */
-export function HouseholdQuestion() {
+export function HouseholdQuestion({ onSaved }: { onSaved: (household: Household) => void }) {
   const { t } = useLanguage();
   const { colors, spacing } = useTheme();
   const insets = useSafeAreaInsets();
   const offline = useIsOffline();
-  const save = useSaveHousehold();
+  const save = useSaveHousehold(onSaved);
 
   return (
     <ScrollView

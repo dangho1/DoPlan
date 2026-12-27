@@ -26,10 +26,10 @@ export function InviteCode({
 }) {
   const { t } = useLanguage();
   const { colors, radius, spacing } = useTheme();
-  const { data: codes = [] } = useMyInviteCodes(userId);
+  const { data: codes } = useMyInviteCodes(userId);
   const create = useCreateInviteCode();
   const revoke = useRevokeInviteCode();
-  const open = findCode(codes, childIds, role);
+  const open = findCode(codes ?? [], childIds, role);
 
   const until = (date: string) =>
     new Date(date).toLocaleDateString(getLocale(), { day: "numeric", month: "long" });
@@ -50,6 +50,18 @@ export function InviteCode({
       } else Alert.alert(t("childSettings.inviteFailed"), t("common.tryAgain"));
     }
   };
+
+  // Without codes, whoever is to be invited needs an account first.
+  if (codes === null) {
+    return (
+      <Button
+        label={t("invite.tellAboutApp")}
+        icon="share-outline"
+        variant="secondary"
+        onPress={() => void Share.share({ message: t("start.shareMessage") }).catch(() => {})}
+      />
+    );
+  }
 
   return (
     <View style={{ gap: spacing.sm }}>

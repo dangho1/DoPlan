@@ -52,7 +52,9 @@ export default function SettingsScreen() {
   const isKid = useIsKid();
   const { household: answered } = useHousehold();
   const household = shownHousehold(answered, children.length > 0);
-  const saveHousehold = useSaveHousehold();
+  const saveHousehold = useSaveHousehold((next) => {
+    if (next !== "none" && children.length === 0) router.push("/start");
+  });
   const [householdOpen, setHouseholdOpen] = useState(false);
   const updateCurrency = useUpdateCurrency();
   const currency = commonCurrency(children);

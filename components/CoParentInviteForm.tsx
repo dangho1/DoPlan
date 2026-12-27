@@ -9,6 +9,7 @@ import {
   useInviteChildGuardianById,
 } from "@/hooks/queries/useChildInvites";
 import { useChildren } from "@/hooks/queries/useChildren";
+import { useCodesReady } from "@/hooks/queries/useInviteCodes";
 import { useKidChildIds } from "@/hooks/queries/useKids";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useEffect, useMemo, useState } from "react";
@@ -43,6 +44,7 @@ export function CoParentInviteForm({
   const { data: pending = [] } = useChildGuardianInvites(childId);
   const [role, setRole] = useState<InviteRole>("guardian");
   const { data: allChildren = [] } = useChildren(userId);
+  const codesReady = useCodesReady(userId);
   const kidOf = useKidChildIds();
   // A child has one account of their own, but parents often share several.
   const choices =
@@ -140,6 +142,10 @@ export function CoParentInviteForm({
     const seen = new Set(suggested.map((person) => person.user_id));
     return [...suggested, ...matches.filter((person) => !seen.has(person.user_id))];
   }, [matches, query, suggestions]);
+  const code = (
+    <InviteCode userId={userId} childIds={childIds} role={role} onSent={onCodeSent} />
+  );
+
   return (
     <View style={{ gap: spacing.sm }}>
       <Segmented
@@ -179,11 +185,17 @@ export function CoParentInviteForm({
         </View>
       ) : null}
       <AppText variant="footnote" tone="secondary">
-        {t(role === "child" ? "invite.childHint" : "invite.sendCodeHint")}
+        {t(
+          role === "child"
+            ? "invite.childHint"
+            : codesReady
+              ? "invite.sendCodeHint"
+              : "invite.needsAccount",
+        )}
       </AppText>
-      <InviteCode userId={userId} childIds={childIds} role={role} onSent={onCodeSent} />
+      {codesReady ? code : null}
       <Field
-        label={t("invite.orOnDoPlan")}
+        label={t(codesReady ? "invite.orOnDoPlan" : "invite.onDoPlan")}
         placeholder={t("childSettings.invitePlaceholder")}
         value={input}
         editable={!busy}
@@ -208,6 +220,7 @@ export function CoParentInviteForm({
           onPress={() => void send()}
         />
       ) : null}
+      {codesReady || input.trim() ? null : code}
       {sent ? (
         <AppText variant="footnote" tone="primary">
           {t("childSettings.inviteNotice", { name: sent })}

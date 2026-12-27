@@ -126,6 +126,7 @@ import {
   getRepeatDays,
   moveEventToRange,
 } from "@/lib/calendar/eventDays";
+import { otherParentId, withOtherParent } from "@/lib/startGuide";
 import { getCurrentHolders, getCustodySlots, NO_ONE_ID, OTHER_PREFIX } from "@/lib/calendar/custodyDay";
 import {
   getDraftsHandover,
@@ -402,6 +403,24 @@ export function ChildCalendarSheets({
           ),
     [authUser?.id, colors.primary, custodySchedules, formerPeople, linkedGuardians],
   );
+  const joinedParent = parents.find(({ id }) => id !== authUser?.id);
+  // The start guide could only say "the other parent". Now they have a name.
+  const knownRolling = withOtherParent(savedRolling, joinedParent?.id);
+  /** The same questions, whether or not the other parent has joined. */
+  const custodyPeople = useMemo(() => {
+    if (parents.length !== 1) return parents;
+    const name = translate("start.withOther");
+    return [
+      ...parents,
+      {
+        id:
+          savedRolling?.turns.find(({ guardianId }) => guardianId.startsWith(OTHER_PREFIX))
+            ?.guardianId ?? otherParentId(name),
+        name,
+        color: CUSTODY_OVERRIDE_THIRD_PARTY_COLOR,
+      },
+    ];
+  }, [parents, savedRolling]);
   const [transitionDate, setTransitionDate] = useState<Date | null>(null);
   const [custodyDrafts, setCustodyDrafts] = useState<
     Record<string, CustodyDraft>
@@ -1410,7 +1429,7 @@ export function ChildCalendarSheets({
     );
 
   const hasUnsavedCustodyChanges = () =>
-    !sameRolling(rollingPlan, savedRolling) ||
+    !sameRolling(rollingPlan, knownRolling) ||
     ((rollingPlan !== null || hasOnlyWholeDays(custodyDrafts)) &&
       !sameHandover(handoverRule, savedHandover)) ||
     JSON.stringify(normalizeCustodyDraftsForComparison(custodyDrafts)) !==
@@ -1441,7 +1460,7 @@ export function ChildCalendarSheets({
 
   const initializeCustodyDrafts = () => {
     setCustodyDrafts(buildInitialCustodyDrafts());
-    setRollingPlan(plainRolling(savedRolling));
+    setRollingPlan(plainRolling(knownRolling));
     setHandoverRule(savedHandover ?? DEFAULT_HANDOVER);
   };
 
@@ -1686,7 +1705,7 @@ export function ChildCalendarSheets({
             rollingPlan,
             parents.map((parent) => parent.id),
             buildInitialCustodyDrafts(),
-            savedRolling,
+            knownRolling,
             formatLocalDateKey(new Date()),
           )
         : custodyDrafts,
@@ -4730,13 +4749,13 @@ export function ChildCalendarSheets({
               </View>
             ) : (
               <View>
-                {parents.length > 1 ? (
+                {custodyPeople.length > 1 ? (
                   <>
                     <PageTip tip="custody" style={{ marginBottom: spacing.md }} />
                     <CustodyMonth
                       userId={viewerId}
                       childId={resolvedChildId}
-                      guardians={parents.map((person) => ({
+                      guardians={custodyPeople.map((person) => ({
                         ...person,
                         name:
                           person.id === viewerId
@@ -4749,7 +4768,7 @@ export function ChildCalendarSheets({
                     />
                     <CustodyPlanEditor
                       childName={resolvedChildName.trim()}
-                      guardians={parents}
+                      guardians={custodyPeople}
                       currentUserId={viewerId}
                       drafts={custodyDrafts}
                       onChange={setCustodyDrafts}
@@ -4779,7 +4798,7 @@ export function ChildCalendarSheets({
                     )}
                   </>
                 ) : null}
-                {((custodyDetailsOpen && !rollingPlan) || parents.length === 1 ? parents : []).map((parent) => {
+                {(custodyDetailsOpen && !rollingPlan ? parents : []).map((parent) => {
                   const draft = custodyDrafts[parent.id] || {
                     days: [],
                     dayTimeRanges: {},
