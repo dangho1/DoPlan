@@ -9,7 +9,7 @@ import { useTheme } from "@/hooks/useTheme";
 import { version } from "@/app-version";
 import { router } from "expo-router";
 import React, { useState } from "react";
-import { Alert, Linking, Pressable, View } from "react-native";
+import { Alert, Linking, Modal, Pressable, View } from "react-native";
 import { KeyboardAwareScrollView, KeyboardToolbar } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
@@ -27,6 +27,7 @@ import { getAuthRedirectUrl } from "../../lib/authRedirect";
 import { PRIVACY_URL, SUPPORT_EMAIL, TERMS_URL } from "../../lib/appLinks";
 import { useLanguage } from "../../lib/i18n";
 import { useSubscription } from "../../lib/subscription";
+import { WelcomeGuide } from "../../components/WelcomeGuide";
 import { BlockedUsersSheet } from "../../components/chat/BlockedUsersSheet";
 
 const DELETE_CONFIRMATION = "DELETE";
@@ -39,6 +40,7 @@ export default function SettingsScreen() {
   const [loading, setLoading] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [blockedOpen, setBlockedOpen] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
   const [currencyOpen, setCurrencyOpen] = useState(false);
   const { data: user } = useCurrentUser();
   const { data: children = [] } = useChildren(user?.id);
@@ -190,6 +192,25 @@ export default function SettingsScreen() {
           <Card padded={false}>
             <Pressable
               accessibilityRole="button"
+              accessibilityLabel={t("guide.title")}
+              onPress={() => setGuideOpen(true)}
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: spacing.md,
+                padding: spacing.lg,
+                borderBottomWidth: 1,
+                borderBottomColor: colors.line,
+              }}
+            >
+              <Ionicons name="help-circle-outline" size={20} color={colors.ink} />
+              <AppText variant="callout" style={{ flex: 1 }}>
+                {t("guide.title")}
+              </AppText>
+              <Ionicons name="chevron-forward" size={18} color={colors.inkTertiary} />
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
               accessibilityLabel={t("settings.notifications")}
               onPress={() => router.push("/notifications")}
               style={{
@@ -339,6 +360,10 @@ export default function SettingsScreen() {
           );
         }}
       />
+
+      <Modal visible={guideOpen} animationType="slide" onRequestClose={() => setGuideOpen(false)}>
+        <WelcomeGuide again onDone={() => setGuideOpen(false)} />
+      </Modal>
 
       <BlockedUsersSheet visible={blockedOpen} onClose={() => setBlockedOpen(false)} />
 

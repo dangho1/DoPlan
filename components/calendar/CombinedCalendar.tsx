@@ -4,7 +4,6 @@ import {
   ChildCalendarSheets,
   type ChildCalendarMode,
 } from "@/components/calendar/ChildCalendarSheets";
-import { CalendarTip } from "./CalendarTip";
 import { PickedDaysBar } from "@/components/calendar/PickedDaysBar";
 import { useOpenOutsideEvent } from "@/components/calendar/useDayActions";
 import { PackingSheet } from "@/components/calendar/PackingSheet";
@@ -116,7 +115,7 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
 
   const offline = useIsOffline();
   const shownDays = useShownDays({ userId: user?.id, childId, month: selectedDate, shownChildIds });
-  const { calendar, children, pickedPersonal, showsAll, visibleChildren, showsPersonal, childColorMap } =
+  const { calendar, children, pickedPersonal, showsAll, visibleChildren, showsPersonal } =
     shownDays;
   // One child's calendar shows only that child, but its forms offer them all.
   const { data: allChildren } = useChildren(user?.id);
@@ -326,7 +325,6 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
             showMonthTitle.current?.(month);
           }}
         />
-        <CalendarTip userId={user?.id} color={childColorMap[children[0]?.id]?.color} />
         {daysByMonth(pickedRange ? getRangeDates(pickedRange) : [selectedDate]).map((days) => (
           <DaysOfMonth
             key={`${days[0].getFullYear()}-${days[0].getMonth()}`}

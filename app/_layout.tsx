@@ -11,6 +11,7 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import Auth from "../components/Auth";
 import { CountryGate } from "../components/CountryGate";
+import { FirstTimeGuide } from "../components/WelcomeGuide";
 import { TodoSwipe } from "../components/TodoSwipe";
 import { AppText, LogoMark, ToastHost } from "../components/ui";
 import { Colors } from "../constants/Colors";
@@ -338,6 +339,7 @@ export default function RootLayout() {
                       />
                     </Stack>
                   </TodoSwipe>
+                  <FirstTimeGuide user={session.user} />
                 </SubscriptionProvider>
               </CountryGate>
               <ToastHost />
