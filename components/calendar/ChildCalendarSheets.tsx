@@ -4006,6 +4006,9 @@ export function ChildCalendarSheets({
       children: (
         <>
         {overrideFromAdd ? renderAddChoice("responsibility") : null}
+        <AppText variant="footnote" tone="secondary" style={{ marginBottom: spacing.sm }}>
+          {translate("custody.temporaryHint")}
+        </AppText>
         {renderChildChoice()}
         <View
           pointerEvents={overrideReady ? "auto" : "none"}
@@ -4060,7 +4063,7 @@ export function ChildCalendarSheets({
         ) : null}
         {ready && guardians.length === 0 ? renderSomeoneElse() : null}
         <AppText variant="footnote" tone="secondary" style={{ marginTop: spacing.sm }}>
-          {[translate("custody.temporaryHint"), approval].filter(Boolean).join("\n")}
+          {approval}
         </AppText>
 
         {renderMoreToggle(overrideMore, () => setOverrideMore((previous) => !previous))}

@@ -27,7 +27,10 @@ export function ChoiceRow({
           accessibilityHint={hint}
           onPress={onPress}
           style={({ pressed }) => ({
-            flex: 1,
+            // As wide as its own word needs, so a long one is not made smaller.
+            flexGrow: 1,
+            flexShrink: 1,
+            flexBasis: "auto",
             alignItems: "center",
             justifyContent: "center",
             gap: 2,
