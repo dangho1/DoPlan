@@ -200,20 +200,19 @@ function Months({
         <TodayButton onPress={() => strip.current?.goTo(new Date())} />
       </View>
 
-      {children.length > 0 ? (
-        <ChildFilter
-          shownDays={shownDays}
-          shownChildIds={shownChildIds}
-          onChange={setShownChildIds}
-        />
-      ) : null}
-
       <ScrollView
         scrollEnabled={!dragging}
         style={{ flex: 1 }}
         contentContainerStyle={{ paddingBottom: spacing.md }}
         showsVerticalScrollIndicator={false}
       >
+        {children.length > 0 ? (
+          <ChildFilter
+            shownDays={shownDays}
+            shownChildIds={shownChildIds}
+            onChange={setShownChildIds}
+          />
+        ) : null}
         <MonthCard
           ref={strip}
           shownDays={shownDays}

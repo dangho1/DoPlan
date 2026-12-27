@@ -6,10 +6,9 @@ import { toggleShownChild } from "@/lib/calendar/severalChildren";
 import { getDaysInMonth } from "@/lib/calendar/utils";
 import { useLanguage } from "@/lib/i18n";
 import { useIsOffline } from "@/lib/network";
-import { Ionicons } from "@expo/vector-icons";
 import React, { useImperativeHandle, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, View } from "react-native";
-import { getMyCustodyLanes, MonthStrip, WEEK_NUMBER_WIDTH } from "./MonthStrip";
+import { MonthStrip, WEEK_NUMBER_WIDTH } from "./MonthStrip";
 import { waitingDayStyle } from "./waitingDay";
 
 // What the calendar and the choice of days in a form are both made of, so that
@@ -195,7 +194,7 @@ type MonthCardProps = Omit<React.ComponentProps<typeof MonthStrip>, "daysFromLef
   left: number;
 };
 
-/** The months in one list that rolls, with the weekdays above and what the marks mean below. */
+/** The months in one list that rolls, with the weekdays above. */
 export function MonthCard({
   ref,
   shownDays,
@@ -215,21 +214,7 @@ export function MonthCard({
 }: MonthCardProps) {
   const { colors, radius, spacing } = useTheme();
   const { t } = useLanguage();
-  const { anyWaiting, childColorMap } = shownDays;
   const cells = getDaysInMonth(selectedDate);
-  const anyHandover = cells.some(
-    (cell) =>
-      cell.isCurrentMonth && shownDays.hasHandover(shownDays.getCustodyText(cell.date)),
-  );
-  const childrenWithYou = [
-    ...new Set(
-      cells
-        .filter((cell) => cell.isCurrentMonth)
-        .flatMap((cell) => 
-          getMyCustodyLanes(shownDays, userId, cell.date).map((lane) => lane.childId),
-        ),
-    ),
-  ];
 
   return (
     <View
@@ -270,58 +255,10 @@ export function MonthCard({
         onDragEnd={onDragEnd}
         onShowMonth={onShowMonth}
       />
-      {childrenWithYou.length > 0 || anyHandover || anyWaiting ? (
-        <View
-          style={{
-            flexDirection: "row",
-            flexWrap: "wrap",
-            alignItems: "center",
-            columnGap: spacing.md,
-            rowGap: spacing.xs,
-            marginTop: spacing.xs,
-            paddingHorizontal: spacing.sm,
-          }}
-        >
-          {childrenWithYou.length > 0 ? (
-            <AppText variant="caption" tone="secondary">
-              {t("calendar.withYouLegend")}
-            </AppText>
-          ) : null}
-          {childrenWithYou.map((id) => (
-            <View key={id} style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-              <View
-                style={{
-                  width: 14,
-                  height: 3,
-                  borderRadius: 2,
-                  backgroundColor: childColorMap[id]?.color || colors.primary,
-                }}
-              />
-              <AppText variant="caption" tone="secondary">
-                {childColorMap[id]?.name}
-              </AppText>
-            </View>
-          ))}
-          {anyHandover ? (
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-              <View
-                style={{
-                  width: 13,
-                  height: 13,
-                  borderRadius: 7,
-                  alignItems: "center",
-                  justifyContent: "center",
-                  backgroundColor: colors.primary,
-                }}
-              >
-                <Ionicons name="swap-horizontal" size={10} color={colors.onPrimary} />
-              </View>
-              <AppText variant="caption" tone="secondary">
-                {t("calendar.handover")}
-              </AppText>
-            </View>
-          ) : null}
-          {anyWaiting ? <WaitingLegend /> : null}
+      {/* The colours are those of the names above, and the guide tells the rest. */}
+      {shownDays.anyWaiting ? (
+        <View style={{ marginTop: spacing.xs, paddingHorizontal: spacing.sm }}>
+          <WaitingLegend />
         </View>
       ) : null}
     </View>

@@ -306,6 +306,17 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
         contentContainerStyle={{ paddingHorizontal: spacing.page, paddingBottom: 96 }}
         showsVerticalScrollIndicator={false}
       >
+        {/* Rolls away with the month when you read further down. */}
+        {children.length > 1 || !childId ? (
+          <View style={{ marginHorizontal: -spacing.page }}>
+            <ChildFilter
+              shownDays={shownDays}
+              childId={childId}
+              shownChildIds={shownChildIds}
+              onChange={setShownChildIds}
+            />
+          </View>
+        ) : null}
         <MonthCard
           ref={strip}
           shownDays={shownDays}
@@ -378,10 +389,6 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
           )}
         </ShownMonth>
       </View>
-
-      {children.length > 1 || (children.length > 0 && !childId) ? (
-        <ChildFilter shownDays={shownDays} childId={childId} shownChildIds={shownChildIds} onChange={setShownChildIds} />
-      ) : null}
 
       {children.length === 0 && calendar.isPending && offline ? (
         <EmptyState

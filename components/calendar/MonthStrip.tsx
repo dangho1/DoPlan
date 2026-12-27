@@ -8,7 +8,7 @@ import { MINUTES_PER_DAY, type CustodySlot } from "@/lib/calendar/custodyDay";
 import { isInRange, type OverrideRange } from "@/lib/calendar/overrideRange";
 import { PERSONAL_ID } from "@/lib/calendar/personal";
 import { formatLocalDateKey, getIsoWeekNumber } from "@/lib/calendar/utils";
-import { dayInStrip, dayInWeek, monthOfWeek, WEEK_COUNT, weekOf } from "@/lib/calendar/weekStrip";
+import { dayInStrip, dayInWeek, monthOfWeek, WEEK_COUNT, weekOf, weeksToShow } from "@/lib/calendar/weekStrip";
 import { isDayOff } from "@/lib/calendar/breaks";
 import { getHolidayForDate } from "@/lib/holidays";
 import { useLanguage } from "@/lib/i18n";
@@ -35,8 +35,8 @@ import { waitingDayStyle } from "./waitingDay";
 
 const MAX_CUSTODY_LANES = 3;
 const ROW_HEIGHT = 48;
-/** Enough for the longest month, so a month is always seen whole. */
-const ROWS = 6;
+/** Drawn from the start, enough for the longest month. */
+const MOST_ROWS = 6;
 export const WEEK_NUMBER_WIDTH = 24;
 /** Closer than this the list rolls there; further away it is simply there. */
 const ROLL_WEEKS = 14;
@@ -129,6 +129,9 @@ export function MonthStrip({
     if (settling.current) clearTimeout(settling.current);
   }, []);
 
+  // Once it has come to rest, so the page does not move under a finger.
+  const rows = weeksToShow(new Date(settled));
+
   // The month in sight and those next to it; the weeks only read what is there.
   const middle = new Date(settled);
   useQueries({
@@ -178,7 +181,7 @@ export function MonthStrip({
 
   const dayDrag = useDayDrag({
     dayAt: (point, width) =>
-      dayInStrip(point, { width, rowHeight: ROW_HEIGHT, rows: ROWS, offset: offset.current }),
+      dayInStrip(point, { width, rowHeight: ROW_HEIGHT, rows, offset: offset.current }),
     inset: WEEK_NUMBER_WIDTH,
     sidewaysOnly: true,
     // From the edge or the week numbers a swipe brings in the to-do list.
@@ -230,7 +233,7 @@ export function MonthStrip({
     <View
       ref={dayDrag.ref}
       collapsable={false}
-      style={{ height: ROWS * ROW_HEIGHT, overflow: "hidden" }}
+      style={{ height: rows * ROW_HEIGHT, overflow: "hidden" }}
       {...dayDrag.panHandlers}
     >
       <OwnScroll value={null}>
@@ -241,8 +244,8 @@ export function MonthStrip({
           renderItem={renderWeek}
           getItemLayout={(_, index) => ({ length: ROW_HEIGHT, offset: ROW_HEIGHT * index, index })}
           initialScrollIndex={firstWeek}
-          initialNumToRender={ROWS}
-          maxToRenderPerBatch={ROWS}
+          initialNumToRender={MOST_ROWS}
+          maxToRenderPerBatch={MOST_ROWS}
           updateCellsBatchingPeriod={16}
           windowSize={9}
           scrollEnabled={!dragging}
