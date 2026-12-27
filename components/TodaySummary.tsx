@@ -237,7 +237,8 @@ function ComingDays({
         // Who has the children is news on the day it changes.
         changes: custody.filter((line) => line.changed),
         handovers,
-        waiting,
+        // A whole schedule is not news on each of its days.
+        waiting: waiting.filter((line) => !line.isSchedule),
         todos: dueOn(date),
       };
     })

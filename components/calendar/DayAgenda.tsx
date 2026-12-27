@@ -72,7 +72,12 @@ export type CustodyLine = {
 export type HandoverLine = { key: string; timeLabel: string; text: string; childIds: string[] };
 
 /** A change of who has them that nobody has answered yet. */
-export type WaitingLine = { key: string; text: string };
+export type WaitingLine = {
+  key: string;
+  text: string;
+  /** From a whole schedule, so there is one on most days. */
+  isSchedule?: boolean;
+};
 
 /** What to bring on a handover, and how to change it for who may. */
 export type Packing = { text: string | null; onPress?: () => void };
