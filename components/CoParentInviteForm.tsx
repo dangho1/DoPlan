@@ -30,6 +30,7 @@ export function CoParentInviteForm({
   moreChildIds,
   onInvited,
   onCodeSent,
+  simple = false,
 }: {
   userId: string | undefined;
   childId: string | undefined;
@@ -37,6 +38,8 @@ export function CoParentInviteForm({
   moreChildIds?: string[];
   onInvited?: (displayName: string) => void;
   onCodeSent?: () => void;
+  /** Only for the other parent: the code first, and the rest folded away. */
+  simple?: boolean;
 }) {
   const { t } = useLanguage();
   const { colors, spacing, radius } = useTheme();
@@ -56,6 +59,7 @@ export function CoParentInviteForm({
     choices.length > 1 ? chosen : [childId, ...(moreChildIds ?? [])].filter((id) => id !== undefined);
   const inviteByEmail = useInviteChildGuardian(childIds[0], childIds.slice(1), role);
   const inviteById = useInviteChildGuardianById(childIds[0], childIds.slice(1), role);
+  const [searches, setSearches] = useState(false);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -143,22 +147,32 @@ export function CoParentInviteForm({
     return [...suggested, ...matches.filter((person) => !seen.has(person.user_id))];
   }, [matches, query, suggestions]);
   const code = (
-    <InviteCode userId={userId} childIds={childIds} role={role} onSent={onCodeSent} />
+    <InviteCode
+      userId={userId}
+      childIds={childIds}
+      role={role}
+      onSent={onCodeSent}
+      atOnce={simple}
+    />
   );
+  // Without codes, this is the only way.
+  const showsSearch = !simple || !codesReady || searches;
 
   return (
     <View style={{ gap: spacing.sm }}>
-      <Segmented
-        value={role}
-        onChange={(next) => {
-          setRole(next);
-          setError(null);
-        }}
-        options={[
-          { value: "guardian", label: t("invite.asGuardian") },
-          { value: "child", label: t("invite.asChild") },
-        ]}
-      />
+      {simple ? null : (
+        <Segmented
+          value={role}
+          onChange={(next) => {
+            setRole(next);
+            setError(null);
+          }}
+          options={[
+            { value: "guardian", label: t("invite.asGuardian") },
+            { value: "child", label: t("invite.asChild") },
+          ]}
+        />
+      )}
       {choices.length > 1 ? (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
           <Chip
@@ -194,7 +208,15 @@ export function CoParentInviteForm({
         )}
       </AppText>
       {codesReady ? code : null}
-      <Field
+      {showsSearch ? null : (
+        <Button
+          label={t("invite.alreadyHasDoPlan")}
+          variant="ghost"
+          size="sm"
+          onPress={() => setSearches(true)}
+        />
+      )}
+      {showsSearch ? <Field
         label={t(codesReady ? "invite.orOnDoPlan" : "invite.onDoPlan")}
         placeholder={t("childSettings.invitePlaceholder")}
         value={input}
@@ -210,7 +232,7 @@ export function CoParentInviteForm({
         returnKeyType="send"
         onSubmitEditing={() => void send()}
         containerStyle={{ marginBottom: 0, marginTop: spacing.sm }}
-      />
+      /> : null}
       {input.trim() ? (
         <Button
           label={t("childSettings.sendInvite")}
@@ -226,10 +248,10 @@ export function CoParentInviteForm({
           {t("childSettings.inviteNotice", { name: sent })}
         </AppText>
       ) : null}
-      {!input.trim() && people.length > 0 ? (
+      {showsSearch && !input.trim() && people.length > 0 ? (
         <AppText variant="label" tone="secondary">{t("home.suggestions")}</AppText>
       ) : null}
-      {people.map((suggestion) => {
+      {(showsSearch ? people : []).map((suggestion) => {
         const invited = pending.some((invite) => invite.invited_user_id === suggestion.user_id);
         const detail = invited ? t("childSettings.invitePending") : suggestion.reason && t(suggestion.reason);
         return (

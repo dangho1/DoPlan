@@ -253,7 +253,7 @@ export function StartGuide({
       title: t("start.livingTitle", { name: isEach ? planOf : who }),
       body: null,
     },
-    parent: { title: t("start.parentTitle"), body: t("start.parentBody") },
+    parent: { title: t("start.parentTitle"), body: null },
   }[current];
 
   const page = (
@@ -452,6 +452,7 @@ export function StartGuide({
               </Card>
             ))}
             <CoParentInviteForm
+              simple
               userId={user?.id}
               childId={childIds[0]}
               moreChildIds={childIds.slice(1)}

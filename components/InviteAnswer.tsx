@@ -1,6 +1,13 @@
-import { useRespondChildInvite, type CoParentInvite } from "@/hooks/queries/useChildInvites";
+import {
+  useChildGuardians,
+  useRespondChildInvite,
+  type CoParentInvite,
+} from "@/hooks/queries/useChildInvites";
+import { useChildren, useDeleteChild } from "@/hooks/queries/useChildren";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useTheme } from "@/hooks/useTheme";
 import { useLanguage } from "@/lib/i18n";
+import { findDoubles } from "@/lib/inviteCode";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useState } from "react";
 import { Alert, View } from "react-native";
@@ -24,13 +31,46 @@ export function InviteAnswer({
       ? all.join("")
       : t("custody.and", { first: all.slice(0, -1).join(", "), last: all[all.length - 1] });
 
+  const { data: user } = useCurrentUser();
+  const { data: children = [] } = useChildren(user?.id);
+  const { data: guardians = {} } = useChildGuardians(children.map(({ id }) => id));
+  const deleteChild = useDeleteChild(user?.id);
+
+  /** Asks about one child at a time whether the one you added yourself can go. */
+  const askAboutDoubles = ([child, ...rest]: { id: string; name: string }[]) => {
+    if (!child) return;
+    const name = child.name.trim();
+    Alert.alert(t("invite.doubleTitle", { name }), t("invite.doubleBody"), [
+      { text: t("invite.keepBoth"), style: "cancel", onPress: () => askAboutDoubles(rest) },
+      {
+        text: t("invite.removeMine"),
+        style: "destructive",
+        onPress: async () => {
+          try {
+            await deleteChild.mutateAsync(child.id);
+            askAboutDoubles(rest);
+          } catch {
+            Alert.alert(t("childSettings.deleteFailed"), t("common.tryAgain"));
+          }
+        },
+      },
+    ]);
+  };
+
   const answer = async (accept: boolean) => {
     setAnswering(accept);
+    // Looked up before the answer, while the new ones are not among them.
+    const doubles =
+      accept && !invites[0].asKid
+        ? findDoubles(children, invites.map((invite) => invite.child_name), guardians)
+        : [];
     try {
       for (const { invite_id } of invites) {
         await respond.mutateAsync({ inviteId: invite_id, accept });
       }
       onDone?.(accept);
+      // A dialog on top of a sheet that is sliding away would go with it.
+      if (doubles.length > 0) setTimeout(() => askAboutDoubles(doubles), 700);
     } catch {
       // Those that were answered are gone from the list, and the rest can be tried again.
       Alert.alert(t(accept ? "messages.acceptFailed" : "home.declineFailed"), t("common.tryAgain"));

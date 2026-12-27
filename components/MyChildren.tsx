@@ -1,3 +1,4 @@
+import { ConnectParents } from "@/components/ConnectParents";
 import { useCodesReady } from "@/hooks/queries/useInviteCodes";
 import { ChildActions } from "@/components/ChildActions";
 import { CodeSheet } from "@/components/CodeSheet";
@@ -5,7 +6,6 @@ import { CoParentInviteForm } from "@/components/CoParentInviteForm";
 import { CopyFromChildSheet } from "@/components/CopyFromChildSheet";
 import { getChildCalendarColor } from "@/constants/ChildColors";
 import {
-  useChildGuardianInvites,
   useChildGuardians,
   useMyChildInvites,
   type ChildGuardian,
@@ -27,7 +27,6 @@ import {
   AppText,
   Avatar,
   Button,
-  Card,
   DateField,
   EmptyState,
   ErrorState,
@@ -221,7 +220,7 @@ export function MyChildren({
   onlyWhenEmpty?: boolean;
 }) {
   const router = useRouter();
-  const { colors, spacing } = useTheme();
+  const { spacing } = useTheme();
   const { t } = useLanguage();
   const offline = useIsOffline();
   const isKid = useIsKid();
@@ -264,9 +263,6 @@ export function MyChildren({
   // Whoever has the children alone is not asked for another parent. The way to
   // share a child is still in the child's settings.
   const invites = household !== "alone";
-
-  const childWithoutCoParent = invites ? children.find((child) => guardians[child.id]?.length === 1) : undefined;
-  const { data: pending = [] } = useChildGuardianInvites(childWithoutCoParent?.id);
 
   const openAddChild = () => {
     setName("");
@@ -417,44 +413,9 @@ export function MyChildren({
           </>
         )}
 
-        {!isPending && !onlyWhenEmpty && childWithoutCoParent && !isKid ? (
-          <Card style={{ marginTop: spacing.md }}>
-            <View
-              style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}
-            >
-              <View
-                style={{
-                  width: 44,
-                  height: 44,
-                  borderRadius: 22,
-                  backgroundColor: colors.primarySoft,
-                  alignItems: "center",
-                  justifyContent: "center",
-                }}
-              >
-                <Ionicons name="people-outline" size={22} color={colors.primary} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <AppText variant="callout" weight="600">
-                  {t("home.shareWith", { name: childWithoutCoParent.name })}
-                </AppText>
-                <AppText variant="caption" tone="secondary">
-                  {pending.length ? t("childSettings.invitePending") : t("home.shareBody")}
-                </AppText>
-              </View>
-            </View>
-            <Button
-              label={pending.length ? t("childSettings.title") : t("home.sendInvite")}
-              variant="secondary"
-              onPress={() => pending.length
-                ? router.push({ pathname: "/child/child-settings", params: {
-                    childId: childWithoutCoParent.id, childName: childWithoutCoParent.name,
-                  } })
-                : openInvite(childWithoutCoParent)}
-              style={{ marginTop: spacing.md }}
-            />
-          </Card>
-        ) : null}
+        {isPending || onlyWhenEmpty ? null : (
+          <ConnectParents userId={userId} style={{ marginTop: spacing.md }} />
+        )}
 
       <Sheet
         visible={sheetVisible}
@@ -535,6 +496,7 @@ export function MyChildren({
           </AppText>
         ) : inviteChild ? (
           <CoParentInviteForm
+            simple
             userId={userId}
             childId={inviteChild.id}
             onInvited={setInviteSent}

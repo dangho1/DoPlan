@@ -1,9 +1,11 @@
 import { PageTip } from "@/components/PageTip";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { ConnectParents } from "@/components/ConnectParents";
+import { useChildGuardians } from "@/hooks/queries/useChildInvites";
 import { useChildren } from "@/hooks/queries/useChildren";
 import { useQueryClient } from "@tanstack/react-query";
 import { useUserProfile } from "@/hooks/queries/useUserProfile";
-import { useSeenTip } from "@/hooks/queries/useSeenTip";
+import { useMarkTipSeen, useSeenTip } from "@/hooks/queries/useSeenTip";
 import { useTheme } from "@/hooks/useTheme";
 import { getLocale, useLanguage } from "@/lib/i18n";
 import { formatLocalDateKey } from "@/lib/calendar/utils";
@@ -53,6 +55,15 @@ export default function HomeScreen() {
   const addsChildren =
     loadedChildren?.length === 0 && household !== null && household !== "none";
   const { data: seenTip } = useSeenTip("home", userId);
+
+  // It is still under Profile when it has been put away here.
+  const { data: seenConnect } = useSeenTip("connect", userId);
+  const dismissConnect = useMarkTipSeen("connect", userId);
+  const { data: guardians } = useChildGuardians(children.map(({ id }) => id));
+  const connects =
+    seenConnect === false &&
+    (household === "apart" || household === "together") &&
+    children.some(({ id }) => guardians?.[id]?.filter((person) => !person.isKid).length === 1);
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
@@ -153,6 +164,12 @@ export default function HomeScreen() {
         {/* One thing at a time. */}
         {!loadedChildren || addsChildren ? null : seenTip === false ? (
           <PageTip tip="home" style={{ marginBottom: spacing.xl }} />
+        ) : connects ? (
+          <ConnectParents
+            userId={userId}
+            onDismiss={() => dismissConnect.mutate()}
+            style={{ marginBottom: spacing.xl }}
+          />
         ) : (
           <PhoneCalendarPrompt userId={userId} />
         )}

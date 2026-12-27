@@ -8,8 +8,8 @@ import {
 import { useTheme } from "@/hooks/useTheme";
 import { getLocale, useLanguage } from "@/lib/i18n";
 import { findCode, showCode } from "@/lib/inviteCode";
-import React from "react";
-import { Alert, Share, View } from "react-native";
+import React, { useEffect, useRef } from "react";
+import { ActivityIndicator, Alert, Share, View } from "react-native";
 import { AppText, Button } from "./ui";
 
 /** A code to send to someone who need not have an account yet. */
@@ -18,11 +18,14 @@ export function InviteCode({
   childIds,
   role,
   onSent,
+  atOnce = false,
 }: {
   userId: string | undefined;
   childIds: string[];
   role: InviteRole;
   onSent?: () => void;
+  /** Shows a code without being asked, where inviting is what the page is for. */
+  atOnce?: boolean;
 }) {
   const { t } = useLanguage();
   const { colors, radius, spacing } = useTheme();
@@ -30,6 +33,19 @@ export function InviteCode({
   const create = useCreateInviteCode();
   const revoke = useRevokeInviteCode();
   const open = findCode(codes ?? [], childIds, role);
+
+  // Once: a code that was taken back is not followed by a new one.
+  const hasMade = useRef(false);
+  const isOut = !!open;
+  const makes = atOnce && !!codes && !isOut && childIds.length > 0;
+  const { mutate: make } = create;
+  useEffect(() => {
+    if (isOut) hasMade.current = true;
+    if (!makes || hasMade.current) return;
+    hasMade.current = true;
+    make({ childIds, role });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [makes, isOut]);
 
   const until = (date: string) =>
     new Date(date).toLocaleDateString(getLocale(), { day: "numeric", month: "long" });
@@ -87,9 +103,16 @@ export function InviteCode({
             {t("invite.codeUntil", { date: until(open.expires_at) })}
           </AppText>
         </View>
+      ) : atOnce && create.isPending ? (
+        // As tall as the code, so that nothing moves when it is there.
+        <View
+          style={{ height: 82, justifyContent: "center", borderRadius: radius.lg, backgroundColor: colors.primarySoft }}
+        >
+          <ActivityIndicator color={colors.primary} />
+        </View>
       ) : null}
       <Button
-        label={t(open ? "invite.sendAgain" : "invite.sendCode")}
+        label={t(open ? "invite.sendTheCode" : "invite.sendCode")}
         icon="share-outline"
         loading={create.isPending}
         disabled={childIds.length === 0}

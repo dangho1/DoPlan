@@ -5,7 +5,8 @@
 -- like. Whoever types it in gets an ordinary invite, which shows who it is from
 -- and which children it is about, and nothing is shared until they accept it.
 --
--- * A code is for one person, for seven days, and can be taken back.
+-- * A code is for one person, for thirty days, and can be taken back. The other
+--   parent need not start at the same time.
 -- * Guessing is stopped: ten wrong codes in an hour, and that account has to wait.
 --
 -- After child_guardian_invites.sql, username_uniqueness.sql and
@@ -19,11 +20,13 @@ create table if not exists public.invite_codes (
     child_ids uuid[] not null check (cardinality(child_ids) > 0),
     role text not null default 'guardian' check (role in ('guardian', 'child')),
     created_at timestamptz not null default now(),
-    expires_at timestamptz not null default now() + interval '7 days',
+    expires_at timestamptz not null default now() + interval '30 days',
     used_by uuid references auth.users(id) on delete set null,
     used_at timestamptz,
     revoked_at timestamptz
 );
+-- It was seven days at first.
+alter table public.invite_codes alter column expires_at set default now() + interval '30 days';
 create index if not exists invite_codes_creator_idx on public.invite_codes (created_by);
 
 alter table public.invite_codes enable row level security;

@@ -15,6 +15,7 @@ export type Tip =
   | "familyExpenses"
   | "todos"
   | "inbox"
+  | "connect"
   | "custody";
 
 const storageKey = (tip: Tip, userId: string) => `doplan-tip-${tip}-${userId}`;
