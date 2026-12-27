@@ -16,7 +16,7 @@ import { formatLocalDateKey } from "@/lib/calendar/utils";
 import { sameDrafts } from "@/lib/copyChild";
 import { useLanguage } from "@/lib/i18n";
 import { useIsOffline } from "@/lib/network";
-import { fromChosen, toChosen } from "@/lib/scheduleTalk";
+import { fromChosen, ScheduleChanged, toChosen } from "@/lib/scheduleTalk";
 import type { ChosenSchedule } from "@/lib/startGuide";
 import React, { useState } from "react";
 import { View } from "react-native";
@@ -77,7 +77,12 @@ export function ScheduleAnswerSheet({
     send.mutate(
       { talk, ...given },
       {
-        onError: () => setFailed(true),
+        onError: (error) => {
+          if (error instanceof ScheduleChanged) {
+            close();
+            showToast(t("talk.changed"));
+          } else setFailed(true);
+        },
         onSuccess: (result) => {
           close();
           showToast(

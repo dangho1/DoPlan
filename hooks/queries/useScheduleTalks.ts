@@ -3,8 +3,8 @@ import { useChildren } from "@/hooks/queries/useChildren";
 import { proposeSchedule, useCustodySchedules } from "@/hooks/queries/useCopyToChild";
 import { useCustodyScheduleProposals } from "@/hooks/queries/useCustodyScheduleProposals";
 import type { CustodyDrafts } from "@/lib/calendar/custodyPlan";
-import { sameDrafts, scheduleDrafts } from "@/lib/copyChild";
-import { firstSchedule, isFirstSchedule, proposalKey } from "@/lib/scheduleTalk";
+import { scheduleDrafts } from "@/lib/copyChild";
+import { checkScheduleRequest, firstSchedule, isFirstSchedule, scheduleGroup, ScheduleChanged } from "@/lib/scheduleTalk";
 import { supabase } from "@/lib/supabase";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
@@ -14,7 +14,7 @@ export type ScheduleTalk = {
   other: ChildGuardian;
   me: ChildGuardian;
   proposal: CustodyDrafts;
-  children: { id: string; name: string; saved: CustodyDrafts }[];
+  children: { id: string; requestId?: string; name: string; saved: CustodyDrafts }[];
   /** The proposals that were sent. None when the other parent only filled in their start guide. */
   requestIds: string[];
   /** Nothing has been agreed on before. */
@@ -53,7 +53,7 @@ export function useScheduleTalks(userId: string | undefined): ScheduleTalk[] {
       ? ((theirs.proposed_schedules ?? {}) as unknown as CustodyDrafts)
       : first!.drafts;
     const isFirst = isFirstSchedule(saved, userId, other.userId);
-    const key = `${isFirst} ${!!theirs} ${proposalKey({ requested_by: other.userId, proposed_schedules: proposal })}`;
+    const { key, isAgreed } = scheduleGroup(first, userId, other.userId, proposal, isFirst, !!theirs);
     const talk = talks.get(key) ?? {
       key,
       me,
@@ -62,10 +62,11 @@ export function useScheduleTalks(userId: string | undefined): ScheduleTalk[] {
       children: [],
       requestIds: [],
       isFirst,
-      isAgreed: !!theirs && first?.by === userId && sameDrafts(first.drafts, proposal),
+      isAgreed,
     };
     talk.children.push({
       id: child.id,
+      requestId: theirs?.id,
       name: child.name.trim(),
       // With names in it, also for what applied before the new one starts.
       saved: first?.drafts ?? saved,
@@ -93,17 +94,20 @@ const approve = async (id: string) => {
   });
   if (error) throw error;
   const { status } = (data ?? {}) as { status?: string };
-  // Not found: it was answered already.
-  if (status !== "approved" && status !== "not_found") throw new Error(status);
+  if (status === "not_found") throw new ScheduleChanged();
+  if (status !== "approved") throw new Error(status);
 };
 
 const decline = async (id: string) => {
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from("custody_schedule_change_requests")
     .update({ status: "rejected", reviewed_at: new Date().toISOString() })
     .eq("id", id)
-    .eq("status", "pending");
+    .eq("status", "pending")
+    .select("id")
+    .maybeSingle();
   if (error) throw error;
+  if (!data) throw new ScheduleChanged();
 };
 
 export type ScheduleAnswer =
@@ -118,28 +122,28 @@ export function useAnswerSchedule(userId: string | undefined) {
 
   return useMutation({
     mutationFn: async ({ talk, ...answer }: { talk: ScheduleTalk } & ScheduleAnswer) => {
+      // Check the whole group before changing any child. Every write below
+      // targets the request shown in the sheet, even if a replacement arrives.
+      await Promise.all(
+        talk.children.map(async ({ id, requestId }) => {
+          const pending = await pendingFrom(id, talk.other.userId);
+          checkScheduleRequest(requestId, talk.proposal, pending);
+        }),
+      );
       let isSent = answer.answer === "other";
-      for (const { id } of talk.children) {
-        const theirs = await pendingFrom(id, talk.other.userId);
+      for (const { id, requestId } of talk.children) {
         if (answer.answer === "other") {
-          // First the new one, so that something is always waiting for an answer.
           await proposeSchedule(id, userId!, answer.proposalFor(id));
-          for (const old of theirs) await decline(old.id);
-          continue;
         }
-        if (answer.answer === "no") {
-          for (const old of theirs) await decline(old.id);
-          continue;
-        }
-        const same = theirs.find((sent) =>
-          sameDrafts(sent.proposed_schedules as unknown as CustodyDrafts, talk.proposal),
-        );
-        if (same) await approve(same.id);
-        else if (talk.requestIds.length === 0) {
-          // They never sent it, so my yes goes to them. Their app takes it as agreed.
+        if (answer.answer !== "yes") {
+          if (requestId) await decline(requestId);
+        } else if (requestId) {
+          await approve(requestId);
+        } else {
+          // A yes to a start guide suggestion goes back to the other parent.
           await proposeSchedule(id, userId!, talk.proposal);
           isSent = true;
-        } else throw new Error("changed");
+        }
       }
       return isSent ? ("sent" as const) : ("done" as const);
     },

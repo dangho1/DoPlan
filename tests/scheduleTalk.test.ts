@@ -12,6 +12,9 @@ import { everyOtherWeek } from "../lib/calendar/custodyRolling";
 import { DEFAULT_HANDOVER } from "../lib/calendar/handover";
 import { sameDrafts, scheduleDrafts } from "../lib/copyChild";
 import {
+  checkScheduleRequest,
+  ScheduleChanged,
+  scheduleGroup,
   firstSchedule,
   fromChosen,
   isFirstSchedule,
@@ -118,5 +121,36 @@ describe("agreeing on the first schedule", () => {
     const one = { requested_by: "thai", proposed_schedules: drafts };
     assert.equal(proposalKey(one), proposalKey({ ...one }));
     assert.notEqual(proposalKey(one), proposalKey({ ...one, requested_by: "andy" }));
+  });
+});
+
+describe("answering the schedule that was shown", () => {
+  const first = firstSchedule(begun(), "thai", "andy")!;
+  const proposal = first.drafts;
+  const original = { id: "original", proposed_schedules: proposal };
+  const replacement = { ...original, id: "replacement" };
+
+  test("only the child with a matching first schedule is approved automatically", () => {
+    const group = (plan: typeof first | null) =>
+      scheduleGroup(plan, "thai", "andy", proposal, true, true);
+    const matching = group(first);
+    const different = group({ ...first, drafts: { thai: nobody, andy: nobody } });
+    assert.equal(matching.isAgreed, true);
+    assert.equal(different.isAgreed, false);
+    assert.notEqual(matching.key, different.key);
+    assert.equal(group(null).key, different.key);
+    assert.equal(group(first).key, matching.key);
+  });
+
+  test("a replacement, withdrawal or overlapping proposal requires another look", () => {
+    checkScheduleRequest(original.id, proposal, [original]);
+    for (const rows of [[], [replacement], [original, replacement], [{ ...original, proposed_schedules: {} }]]) {
+      assert.throws(() => checkScheduleRequest(original.id, proposal, rows), ScheduleChanged);
+    }
+  });
+
+  test("a start guide answer cannot overwrite a newly arrived proposal", () => {
+    checkScheduleRequest(undefined, proposal, []);
+    assert.throws(() => checkScheduleRequest(undefined, proposal, [original]), ScheduleChanged);
   });
 });

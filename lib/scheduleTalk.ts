@@ -6,6 +6,7 @@ import {
   withHandover,
   type CustodyDrafts,
 } from "./calendar/custodyPlan";
+import { sameDrafts } from "./copyChild";
 import { DEFAULT_HANDOVER } from "./calendar/handover";
 import { plainRolling } from "./calendar/rollingPlan";
 import { withTheRest, type ChosenSchedule } from "./startGuide";
@@ -71,3 +72,36 @@ export const isFirstSchedule = (saved: CustodyDrafts, userId: string, otherId: s
 /** The same schedule from the same person, for several children, is one question. */
 export const proposalKey = (proposal: { requested_by: string | null; proposed_schedules: unknown }) =>
   `${proposal.requested_by} ${JSON.stringify(proposal.proposed_schedules)}`;
+
+/** Only group children whose proposals need the same kind of response. */
+export function scheduleGroup(
+  first: ReturnType<typeof firstSchedule>,
+  userId: string,
+  otherId: string,
+  proposal: CustodyDrafts,
+  isFirst: boolean,
+  sent: boolean,
+) {
+  const isAgreed = sent && first?.by === userId && sameDrafts(first.drafts, proposal);
+  const key = proposalKey({ requested_by: otherId, proposed_schedules: proposal });
+  return { isAgreed, key: `${isFirst} ${sent} ${isAgreed} ${key}` };
+}
+
+export class ScheduleChanged extends Error {}
+
+/** A missing request ID means the suggestion came from the start guide. */
+export function checkScheduleRequest(
+  requestId: string | undefined,
+  proposal: CustodyDrafts,
+  pending: readonly { id: string; proposed_schedules: unknown }[],
+) {
+  if (!requestId && pending.length === 0) return;
+  const [current] = pending;
+  if (
+    pending.length !== 1 ||
+    current.id !== requestId ||
+    !sameDrafts(current.proposed_schedules as CustodyDrafts, proposal)
+  ) {
+    throw new ScheduleChanged();
+  }
+}
