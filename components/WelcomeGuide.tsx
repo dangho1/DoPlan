@@ -13,7 +13,7 @@ import { calculateAge } from "@/lib/dateUtils";
 import { useLanguage } from "@/lib/i18n";
 import { Ionicons } from "@expo/vector-icons";
 import type { User } from "@supabase/supabase-js";
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -40,16 +40,21 @@ export function FirstTimeGuide({ user }: { user: User }) {
   const birthDate: unknown = user.user_metadata?.birth_date;
   const age = typeof birthDate === "string" ? calculateAge(birthDate) : null;
   // What is saved on the phone may be older than an answer on another one.
-  const { data: account, isFetching: isReading } = useCurrentUser();
+  const { data: account, isFetching, refetch } = useCurrentUser();
+  const isNew = !(inAccount || seen || seenCalendar);
+  const [hasChecked, setHasChecked] = useState(false);
+  const checks = isNew && seen === false && seenCalendar === false;
+  useEffect(() => {
+    if (checks) void refetch().finally(() => setHasChecked(true));
+  }, [checks, refetch]);
+  const isReading = isFetching || (isNew && !hasChecked);
   const wasAsking = useRef(false);
   const isRead = wasAsking.current || (!!account && !isReading);
   const mayAsk = !household && (age === null || age >= ADULT);
-  const { data: children, isFetching } = useChildren(user.id);
+  const { data: children, isFetching: isFetchingChildren } = useChildren(user.id);
   const asks = mayAsk && isRead && children?.length === 0;
   // Reading the account again must not take the question away for a moment.
   wasAsking.current = asks;
-
-  const isNew = !(inAccount || seen || seenCalendar);
 
   // Whoever has children adds them before anything else, also when the app was
   // closed halfway. Children somebody has invited you to are already added.
@@ -59,7 +64,12 @@ export function FirstTimeGuide({ user }: { user: User }) {
   const [asksAgain, setAsksAgain] = useState(false);
   const hasChildrenToAdd = !!household && household !== "none";
   const addsLater =
-    isNew && !hasAdded && hasChildrenToAdd && children?.length === 0 && invites?.length === 0;
+    isNew &&
+    isRead &&
+    !hasAdded &&
+    hasChildrenToAdd &&
+    children?.length === 0 &&
+    invites?.length === 0;
   // The first child is saved before the last step is done.
   const wasAdding = useRef(false);
   const adds = !asks && !asksAgain && (adding || addsLater || wasAdding.current);
@@ -69,10 +79,10 @@ export function FirstTimeGuide({ user }: { user: User }) {
   // Not the guide first and then a question.
   const isWaiting =
     !adds &&
-    ((mayAsk && (isReading || (!children && isFetching))) ||
+    ((mayAsk && (isReading || (!children && isFetchingChildren))) ||
       (!hasAdded &&
         hasChildrenToAdd &&
-        ((!children && isFetching) || (!invites && isFetchingInvites))));
+        (isReading || (!children && isFetchingChildren) || (!invites && isFetchingInvites))));
 
   return (
     <View
