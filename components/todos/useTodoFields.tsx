@@ -1,16 +1,19 @@
-import { AppText, DateField, Field } from "@/components/ui";
+import { AppText, DateField, Field, Segmented } from "@/components/ui";
 import { useTheme } from "@/hooks/useTheme";
 import { formatLocalDateKey, parseLocalDateInput } from "@/lib/calendar/utils";
 import { getLocale, useLanguage } from "@/lib/i18n";
 import {
   addDays,
   daysBetween,
+  hasDueDate,
+  NO_DUE_DATE,
   planTodoReminders,
   REMINDER_HOUR,
   suggestStart,
   type TodoStatus,
 } from "@/lib/todos";
 import React, { useState } from "react";
+import { View } from "react-native";
 
 const DEFAULT_DAYS_AHEAD = 7;
 
@@ -37,15 +40,17 @@ export function useTodoFields({
   const [title, setTitle] = useState(initial?.title ?? "");
   const [notes, setNotes] = useState(initial?.notes ?? "");
   const usesPickedDays = !!initialStart && !!initialDue && initialDue >= today;
+  const initialDays = initial && hasDueDate(initial) ? initial : undefined;
+  const [isDated, setIsDated] = useState(!initial || !!initialDays);
   const [due, setDue] = useState(
-    initial?.due_date ??
+    initialDays?.due_date ??
       (initialDue && (usesPickedDays || initialDue > today)
         ? initialDue
         : addDays(today, DEFAULT_DAYS_AHEAD)),
   );
   // Until a start day is picked by hand it follows the due day.
   const [ownStart, setOwnStart] = useState(
-    initial?.start_date ??
+    initialDays?.start_date ??
       (usesPickedDays ? (initialStart < today ? today : initialStart) : undefined),
   );
   const planned = ownStart ?? suggestStart(due, today);
@@ -73,37 +78,54 @@ export function useTodoFields({
     values: {
       title: title.trim(),
       notes: notes.trim() || null,
-      start_date: start,
-      due_date: due,
+      start_date: isDated ? start : initial && !initialDays ? initial.start_date : today,
+      due_date: isDated ? due : NO_DUE_DATE,
     },
-    /** `whoIsReminded` is a line about who the reminders go to. */
+    /** `whoIsReminded` is a line about who the reminders go to. A list has a name instead. */
     renderFields: ({
       whoIsReminded,
       afterTitle,
-    }: { whoIsReminded?: string; afterTitle?: React.ReactNode } = {}) => (
+      isList = false,
+    }: { whoIsReminded?: string; afterTitle?: React.ReactNode; isList?: boolean } = {}) => (
       <>
         <Field
-          label={t("todo.what")}
+          label={t(isList ? "list.name" : "todo.what")}
           value={title}
           onChangeText={setTitle}
-          placeholder={t("todo.whatPlaceholder")}
+          placeholder={t(isList ? "list.namePlaceholder" : "todo.whatPlaceholder")}
           autoCapitalize="sentences"
           maxLength={120}
         />
         {afterTitle}
-        <DateField label={t("todo.start")} value={start} onChange={pickStart} />
-        <DateField
-          label={t("todo.due")}
-          value={due}
-          onChange={setDue}
-          minimumDate={initial ? undefined : new Date()}
-        />
+        <View style={{ marginBottom: spacing.sm }}>
+          <Segmented
+            options={[
+              { value: "dated", label: t("todo.dated") },
+              { value: "undated", label: t("todo.undated") },
+            ]}
+            value={isDated ? "dated" : "undated"}
+            onChange={(value) => setIsDated(value === "dated")}
+          />
+        </View>
+        {isDated ? (
+          <>
+            <DateField label={t("todo.start")} value={start} onChange={pickStart} />
+            <DateField
+              label={t("todo.due")}
+              value={due}
+              onChange={setDue}
+              minimumDate={initial ? undefined : new Date()}
+            />
+          </>
+        ) : null}
         <AppText variant="footnote" tone="secondary" style={{ marginBottom: spacing.sm }}>
-          {reminderDays.length > 0
-            ? [t("todo.reminders", { days: reminderDays.join(" · ") }), whoIsReminded]
-                .filter(Boolean)
-                .join("\n")
-            : t("todo.noReminders")}
+          {!isDated
+            ? t("todo.undatedHint")
+            : reminderDays.length > 0
+              ? [t("todo.reminders", { days: reminderDays.join(" · ") }), whoIsReminded]
+                  .filter(Boolean)
+                  .join("\n")
+              : t("todo.noReminders")}
         </AppText>
         <Field
           label={t("todo.notes")}

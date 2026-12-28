@@ -10,6 +10,7 @@ import { getLocale, useLanguage } from "@/lib/i18n";
 import { isNewAnswer } from "@/lib/sentTogether";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
+import { hasDueDate } from "@/lib/todos";
 import React from "react";
 import { Pressable, View } from "react-native";
 
@@ -72,7 +73,7 @@ export function ChangeList({
       return formatMoney(Number(details.amount ?? 0), currencyOf(childIds[0]), getLocale());
     }
     if (kind === "todo") {
-      return details.due_date
+      return details.due_date && hasDueDate({ due_date: details.due_date })
         ? t("changes.dueBy", { date: day(parseLocalDateInput(details.due_date)) })
         : null;
     }

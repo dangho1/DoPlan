@@ -17,6 +17,7 @@ import {
   addDays,
   canSee,
   daysBetween,
+  hasDueDate,
   planTodoReminders,
   REMINDER_HOUR,
   todosTogether,
@@ -66,7 +67,7 @@ export function useTodoReminders(userId: string | undefined) {
       const now = new Date();
       const today = formatLocalDateKey(now);
       const left = [...todos, ...(lists ?? []).map(listAsTodo)].filter(
-        (todo) => todo.status !== "done" && todo.due_date >= today,
+        (todo) => todo.status !== "done" && hasDueDate(todo) && todo.due_date >= today,
       );
 
       const lastDay = left.reduce((day, todo) => (todo.due_date > day ? todo.due_date : day), today);
