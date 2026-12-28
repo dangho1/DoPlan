@@ -833,6 +833,7 @@ export default function InboxScreen() {
               ? personName(reply.request.requests[0].assigned_user_id)
               : (reply.request.requests[0].assigned_label ?? "")
           }
+          nameOf={personName}
           people={peopleToAsk(
             // Only those who share every child it is about.
             (guardians[reply.request.childIds[0]] ?? []).filter(({ userId }) =>

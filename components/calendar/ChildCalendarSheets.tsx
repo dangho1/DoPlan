@@ -127,7 +127,7 @@ import {
 } from "@/lib/calendar/eventDays";
 import { withJoinedParents } from "@/lib/calendar/joinedParents";
 import { otherParentId, withOtherParent } from "@/lib/startGuide";
-import { getCurrentHolders, getCustodySlots, NO_ONE_ID, OTHER_PREFIX } from "@/lib/calendar/custodyDay";
+import { getCurrentHolders, getCustodySlots, getGivers, NO_ONE_ID, OTHER_PREFIX } from "@/lib/calendar/custodyDay";
 import {
   hasOnlyWholeDays,
   rollingToDrafts,
@@ -3990,9 +3990,16 @@ export function ChildCalendarSheets({
         name: translate("custody.takesOverUnset"),
         color: colors.inkSecondary,
       };
-      const from = soleHolder
-        ? personOf(soleHolder)
-        : { name: translate("custody.asUsual"), color: colors.inkSecondary };
+      const givers = holdersNow
+        ? getGivers(
+            holdersNow,
+            overrideDraft.assignment === "parent" ? overrideDraft.parentId : null,
+          ).map(personOf)
+        : [];
+      const from = {
+        name: givers.map((giver) => giver.name).join(", ") || "–",
+        color: givers.length === 1 ? givers[0].color : colors.inkSecondary,
+      };
       return (
         <View style={{ marginTop: spacing.md, gap: spacing.sm }}>
           <HandoverEditor

@@ -5,6 +5,7 @@ import {
   getAskedOwners,
   getCurrentHolders,
   getCustodySlots,
+  getGivers,
   getHandoverRule,
   NO_ONE_ID,
   OTHER_PREFIX,
@@ -226,5 +227,19 @@ describe("who has the child before a change", () => {
   test("an approved change counts, and an empty schedule has nobody", () => {
     assert.equal(holders([FRIDAY], [override({})]).sole, "erik");
     assert.deepEqual(holders([FRIDAY], [], []), { holders: [], sole: null });
+  });
+});
+
+describe("getGivers", () => {
+  const held = (...holders: string[]) => ({ holders, sole: null });
+
+  test("names whoever has the children, not the one who takes over", () => {
+    assert.deepEqual(getGivers([held("a"), held("a", "b")], "b"), ["a"]);
+    assert.deepEqual(getGivers([held("a"), held("c")], "b"), ["a", "c"]);
+  });
+
+  test("somebody is always named", () => {
+    assert.deepEqual(getGivers([held("b")], "b"), ["b"]);
+    assert.deepEqual(getGivers([held()], "b"), [NO_ONE_ID]);
   });
 });

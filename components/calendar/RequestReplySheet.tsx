@@ -8,10 +8,13 @@ import {
   HandoverEditor,
   readRequestHandover,
 } from "@/components/calendar/HandoverEditor";
+import { useChildrenCustody } from "@/hooks/queries/useChildrenCustody";
 import { useOverrideRequestActions } from "@/hooks/queries/useCustodyOverrideRequests";
 import { useTheme } from "@/hooks/useTheme";
 import { AlreadyDecidedError } from "@/lib/calendar/custodyRequestsApi";
 import { splitOverDays, type OverrideRequestGroup } from "@/lib/calendar/custodyRequests";
+import { getCurrentHolders, getGivers, NO_ONE_ID, OTHER_PREFIX } from "@/lib/calendar/custodyDay";
+import { getRangeDates } from "@/lib/calendar/overrideRange";
 import { addHandoverToNote, DEFAULT_HANDOVER, sameHandover } from "@/lib/calendar/handover";
 import { useLanguage } from "@/lib/i18n";
 
@@ -34,6 +37,7 @@ interface RequestReplySheetProps {
   summary: string;
   /** Who takes over in the request, as they are shown. */
   assignee: string;
+  nameOf: (userId: string) => string;
   /** Adults who can be asked, for `person`. */
   people: ChildGuardian[];
   /** Everyone who can approve what is sent. */
@@ -49,6 +53,7 @@ export function RequestReplySheet({
   childName,
   summary,
   assignee,
+  nameOf,
   people,
   approvers,
 }: RequestReplySheetProps) {
@@ -140,6 +145,23 @@ export function RequestReplySheet({
     );
   };
 
+  const { data: custody } = useChildrenCustody(request.childIds, request.range, visible);
+  const givers = custody
+    ? getGivers(
+        request.childIds.map((id) =>
+          getCurrentHolders(id, getRangeDates(request.range), custody.schedules, custody.overrides),
+        ),
+        mode === "time" ? asked.assigned_user_id : personId,
+      )
+        .map((id) =>
+          id === NO_ONE_ID
+            ? t("custody.nobodyScheduled")
+            : id.startsWith(OTHER_PREFIX)
+              ? id.slice(OTHER_PREFIX.length)
+              : nameOf(id),
+        )
+        .join(", ")
+    : "–";
   const takesOver =
     mode === "time"
       ? assignee
@@ -253,7 +275,7 @@ export function RequestReplySheet({
           timeGiven={!allDay}
           // Keep the time chosen for whole days for when they come back.
           onChange={(rule) => setHandover(allDay ? rule : { ...rule, time: handover.time })}
-          from={{ name: t("custody.asUsual"), color: colors.inkSecondary }}
+          from={{ name: givers, color: colors.inkSecondary }}
           to={{ name: takesOver || t("custody.takesOverUnset"), color: colors.primary }}
           withNote={false}
         />
