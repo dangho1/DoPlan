@@ -101,7 +101,6 @@ import { withDistinctColors } from "@/lib/calendar/guardianColors";
 import { DayTimeline } from "@/components/calendar/DayTimeline";
 import {
   getHandoverLabel,
-  getHandoverSummary,
   getHandoverText,
   HandoverEditor,
 } from "@/components/calendar/HandoverEditor";
@@ -131,14 +130,12 @@ import { withJoinedParents } from "@/lib/calendar/joinedParents";
 import { otherParentId, withOtherParent } from "@/lib/startGuide";
 import { getCurrentHolders, getCustodySlots, NO_ONE_ID, OTHER_PREFIX } from "@/lib/calendar/custodyDay";
 import {
-  getDraftsHandover,
-  getDraftsRolling,
   hasOnlyWholeDays,
   rollingToDrafts,
   withHandover,
 } from "@/lib/calendar/custodyPlan";
 import { plainRolling, readRolling, sameRolling } from "@/lib/calendar/rollingPlan";
-import { describeRolling } from "@/components/calendar/rollingText";
+import { ScheduleInWords } from "@/components/calendar/ScheduleInWords";
 import {
   addHandoverToNote,
   DEFAULT_HANDOVER,
@@ -1818,24 +1815,6 @@ export function ChildCalendarSheets({
       }
       Alert.alert(translate("common.error"), translate("custody.scheduleSaveFailed"));
     }
-  };
-
-  /** What a proposal says about turns and handovers, when that is not what applies now. */
-  const changesIn = (request: CustodyScheduleChangeRequest) => {
-    const turns = getDraftsRolling(request.proposed_schedules);
-    const handover = getDraftsHandover(request.proposed_schedules);
-    return [
-      turns && !sameRolling(turns, savedRolling)
-        ? describeRolling(turns, getParentNameForUser)
-        : null,
-      sameHandover(handover, savedHandover)
-        ? null
-        : `${translate("calendar.handover")}: ${
-            handover ? getHandoverSummary(handover) : translate("custody.handoverNone")
-          }`,
-    ]
-      .filter(Boolean)
-      .join("\n");
   };
 
   /** Puts their proposal in the form, to change it and send it back. */
@@ -4749,6 +4728,11 @@ export function ChildCalendarSheets({
                     name: getParentNameForUser(request.requested_by),
                   })}
                 </AppText>
+                <ScheduleInWords
+                  drafts={request.proposed_schedules}
+                  guardians={parents}
+                  currentUserId={authUser?.id ?? currentUserId ?? undefined}
+                />
                 {loadedChildId === resolvedChildId ? (
                   <ScheduleComparison
                     current={custodySchedules}
@@ -4756,9 +4740,6 @@ export function ChildCalendarSheets({
                     guardians={parents}
                     currentUserId={authUser?.id ?? currentUserId ?? undefined}
                   />
-                ) : null}
-                {changesIn(request) ? (
-                  <AppText variant="footnote">{changesIn(request)}</AppText>
                 ) : null}
                 <View style={{ flexDirection: "row", gap: spacing.sm }}>
                   <Button

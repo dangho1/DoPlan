@@ -1,7 +1,7 @@
 import { CustodyMonth } from "@/components/calendar/CustodyMonth";
 import { CustodyPlanEditor } from "@/components/calendar/CustodyPlanEditor";
-import { getHandoverSummary } from "@/components/calendar/HandoverEditor";
 import { ScheduleComparison } from "@/components/calendar/ScheduleComparison";
+import { ScheduleInWords } from "@/components/calendar/ScheduleInWords";
 import { PARENT_COLOR_FALLBACKS } from "@/constants/ParentColors";
 import {
   useAnswerSchedule,
@@ -10,7 +10,7 @@ import {
 } from "@/hooks/queries/useScheduleTalks";
 import { useTheme } from "@/hooks/useTheme";
 import { draftRows } from "@/lib/calendar/custodyMonth";
-import { getDraftsHandover, isEmptyCustodyPlan } from "@/lib/calendar/custodyPlan";
+import { getDraftsRolling, isEmptyCustodyPlan } from "@/lib/calendar/custodyPlan";
 import { withDistinctColors } from "@/lib/calendar/guardianColors";
 import { formatLocalDateKey } from "@/lib/calendar/utils";
 import { sameDrafts } from "@/lib/copyChild";
@@ -60,7 +60,6 @@ export function ScheduleAnswerSheet({
     fromChosen(schedule, children.find(({ id }) => id === childId)?.saved ?? {}, ids, today);
   const shown = chosen ? asProposal(chosen) : proposal;
   const isChanged = !!chosen && !sameDrafts(asProposal(toChosen(proposal)), shown);
-  const handover = getDraftsHandover(proposal);
   // What applies now is only shown again for a child who has something else.
   const compared = children.filter(
     (child, index) =>
@@ -158,12 +157,15 @@ export function ScheduleAnswerSheet({
           {t("start.restFailed")}
         </AppText>
       ) : null}
+      {chosen ? null : (
+        <ScheduleInWords drafts={proposal} guardians={people} currentUserId={userId} />
+      )}
       {isFirst || chosen ? (
         <CustodyMonth
           userId={userId}
           guardians={people}
           schedules={draftRows(shown)}
-          startsOn={chosen?.rolling?.start}
+          startsOn={getDraftsRolling(shown)?.start}
         />
       ) : (
         compared.map((child) => (
@@ -194,13 +196,7 @@ export function ScheduleAnswerSheet({
           handover={chosen.handover}
           onHandoverChange={(rule) => setChosen((now) => now && { ...now, handover: rule })}
         />
-      ) : (
-        <AppText variant="footnote" tone="secondary" style={{ marginBottom: spacing.md }}>
-          {`${t("calendar.handover")}: ${
-            handover ? getHandoverSummary(handover) : t("custody.handoverNone")
-          }`}
-        </AppText>
-      )}
+      ) : null}
     </Sheet>
   );
 }
