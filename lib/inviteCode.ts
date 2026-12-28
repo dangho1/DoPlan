@@ -52,3 +52,29 @@ export const findDoubles = <T extends { id: string; name: string }>(
   const names = invitedNames.map(plain);
   return mine.filter(({ id, name }) => names.includes(plain(name)) && guardians[id]?.length === 1);
 };
+
+/** Sharing a child with one other adult is free; each one after that is part of Pro. */
+export const FREE_OTHER_ADULTS = 1;
+
+/**
+ * Whether inviting one more adult to any of these children goes past the free
+ * plan. Invitations not answered yet count too, or several could be sent at
+ * once; children with an account of their own never do.
+ */
+export const moreAdultsNeedPro = (
+  childIds: readonly string[],
+  me: string | undefined,
+  guardians: Readonly<Record<string, readonly { userId: string; isKid?: boolean }[] | undefined>>,
+  pending: readonly { child_id: string; invited_user_id: string; role?: string | null }[],
+): boolean =>
+  childIds.some((childId) => {
+    const adults = new Set(
+      (guardians[childId] ?? [])
+        .filter(({ userId, isKid }) => !isKid && userId !== me)
+        .map(({ userId }) => userId),
+    );
+    for (const invite of pending) {
+      if (invite.child_id === childId && invite.role !== "child") adults.add(invite.invited_user_id);
+    }
+    return adults.size >= FREE_OTHER_ADULTS;
+  });

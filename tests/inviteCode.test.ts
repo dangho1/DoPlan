@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cleanCode, findCode, findDoubles, groupInvites, showCode } from "../lib/inviteCode";
+import {
+  cleanCode,
+  findCode,
+  findDoubles,
+  groupInvites,
+  moreAdultsNeedPro,
+  showCode,
+} from "../lib/inviteCode";
 
 test("a code can be typed with small letters, spaces and dashes", () => {
   assert.equal(cleanCode(" k7m-4px "), "K7M4PX");
@@ -30,4 +37,34 @@ test("a child both parents had added is found, but not one that is shared alread
   assert.deepEqual(findDoubles(mine, ["Dag"], guardians), []);
   // Not known who shares it: nothing to remove.
   assert.deepEqual(findDoubles(mine, ["Alva"], {}), []);
+});
+
+test("one other adult is free, a second one is Pro", () => {
+  const me = { userId: "me", isKid: false };
+  const other = { userId: "other", isKid: false };
+  const kid = { userId: "kid", isKid: true };
+  // Alone, or with only a child's own account: the co-parent is free.
+  assert.equal(moreAdultsNeedPro(["a"], "me", { a: [me] }, []), false);
+  assert.equal(moreAdultsNeedPro(["a"], "me", { a: [me, kid] }, []), false);
+  assert.equal(moreAdultsNeedPro(["a"], "me", {}, []), false);
+  // The co-parent is in, or asked.
+  assert.equal(moreAdultsNeedPro(["a"], "me", { a: [me, other] }, []), true);
+  assert.equal(
+    moreAdultsNeedPro(["a"], "me", { a: [me] }, [{ child_id: "a", invited_user_id: "other" }]),
+    true,
+  );
+  // Asking a child to join is not another adult.
+  assert.equal(
+    moreAdultsNeedPro(["a"], "me", { a: [me] }, [
+      { child_id: "a", invited_user_id: "kid", role: "child" },
+    ]),
+    false,
+  );
+  // An invitation to another child does not count for this one.
+  assert.equal(
+    moreAdultsNeedPro(["a"], "me", { a: [me] }, [{ child_id: "b", invited_user_id: "other" }]),
+    false,
+  );
+  // Any of the children chosen is enough.
+  assert.equal(moreAdultsNeedPro(["a", "b"], "me", { a: [me], b: [me, other] }, []), true);
 });

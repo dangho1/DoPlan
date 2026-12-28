@@ -94,7 +94,7 @@ export function usePendingInvites(childIds: readonly string[]) {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("child_guardian_invites")
-        .select("child_id, invited_user_id")
+        .select("child_id, invited_user_id, role")
         .in("child_id", ids)
         .eq("status", "pending");
       if (error) throw error;

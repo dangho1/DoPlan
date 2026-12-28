@@ -28,6 +28,7 @@ const BENEFITS = [
   { icon: "receipt-outline" as const, key: "paywall.benefitReceipts" as const },
   { icon: "swap-horizontal-outline" as const, key: "paywall.benefitSettle" as const },
   { icon: "people-outline" as const, key: "paywall.benefitFamily" as const },
+  { icon: "person-add-outline" as const, key: "paywall.benefitAdults" as const },
 ];
 
 const CADENCE_ORDER: PlanCadence[] = ["yearly", "monthly", "weekly", "other"];
