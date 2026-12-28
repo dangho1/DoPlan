@@ -1,5 +1,4 @@
 import { isAuthRetryableFetchError, Session } from "@supabase/supabase-js";
-import { QueryClient } from "@tanstack/react-query";
 import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
 import { createAsyncStoragePersister } from "@tanstack/query-async-storage-persister";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -23,6 +22,7 @@ import { isRecoveryType, parseAuthLink } from "../lib/authLinking";
 import { initCrashReporting, setCrashReportingUser } from "../lib/crashReporting";
 import { hydrateLanguage, translate } from "../lib/i18n";
 import { trackScreen } from "../lib/analytics";
+import { CACHE_MAX_AGE, queryClient } from "../lib/queryClient";
 import { supabase } from "../lib/supabase";
 import { syncBillingUser } from "../lib/purchases";
 import { SubscriptionProvider } from "../lib/subscription";
@@ -33,27 +33,6 @@ export { ErrorBoundary } from "../components/ErrorBoundary";
 // Start crash reporting before anything else runs so early crashes are caught.
 initCrashReporting();
 hydrateLanguage();
-
-const CACHE_MAX_AGE = 7 * 24 * 60 * 60 * 1000;
-
-// Retry transient failures a couple of times, then show an explicit error
-// state. Queries are kept for a week so a cold start can paint cached data
-// before the network answers (DOP-113).
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      retry: 2,
-      retryDelay: (attempt) => Math.min(1000 * 2 ** attempt, 8000),
-      staleTime: 30 * 1000,
-      // As long as the copy on disk, or it would be thrown away first.
-      gcTime: CACHE_MAX_AGE,
-    },
-    mutations: {
-      // Without internet, say so at once. What can wait goes in the outbox.
-      networkMode: "always",
-    },
-  },
-});
 
 const queryPersister = createAsyncStoragePersister({
   storage: AsyncStorage,
@@ -118,6 +97,8 @@ export default function RootLayout() {
   useEffect(() => {
     let cancelled = false;
     let lastAuthUrl: string | null = null;
+    /** Whose data is in the cache. */
+    let cachedUserId: string | undefined;
     const handleAuthDeepLink = async (url: string) => {
       const { accessToken, refreshToken, code, tokenHash, type } = parseAuthLink(url);
       const hasCredentials = !!(code || tokenHash || (accessToken && refreshToken));
@@ -224,12 +205,12 @@ export default function RootLayout() {
             setIsPasswordRecovery(true);
             void clearPersistedQueryCache();
           } else if (event === "SIGNED_IN") {
-            // Explicit sign-in (supabase-js fires INITIAL_SESSION, not
-            // SIGNED_IN, on cold start, so this does not discard the offline
-            // cache on a normal launch). Wipe anything cached for a prior
-            // account before the new user's data starts loading.
-            void clearPersistedQueryCache();
+            // Wipe anything cached for a prior account before the new user's
+            // data starts loading. Not for the same account again: the pages
+            // that are open would go on showing what was thrown away.
+            if (session?.user.id !== cachedUserId) void clearPersistedQueryCache();
           }
+          cachedUserId = session?.user.id;
 
           setSession(session);
         },
