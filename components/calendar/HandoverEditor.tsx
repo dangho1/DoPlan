@@ -7,11 +7,12 @@ import {
   isMoreHandover,
   MAIN_HANDOVERS,
   MORE_HANDOVERS,
+  readHandoverInNote,
   type HandoverKind,
   type HandoverOption,
   type HandoverRule,
 } from "@/lib/calendar/handover";
-import { translate, useLanguage, type TranslationKey } from "@/lib/i18n";
+import { inEveryLanguage, translate, useLanguage, type TranslationKey } from "@/lib/i18n";
 
 type Person = { name: string; color: string };
 
@@ -62,6 +63,16 @@ export const getHandoverText = (rule: HandoverRule, allDay: boolean, startTime: 
   ]
     .filter(Boolean)
     .join(" ");
+
+/** What was chosen in a request, which is written first in its note. */
+export const readRequestHandover = (note: string) =>
+  readHandoverInNote(
+    note,
+    inEveryLanguage("custody.handoverInNote"),
+    Object.fromEntries(
+      Object.entries(LABELS).map(([kind, key]) => [kind, inEveryLanguage(key)]),
+    ) as Record<HandoverOption, string[]>,
+  );
 
 /** What moves the responsibility, and what that means if the child gets sick at school. */
 export function HandoverEditor({

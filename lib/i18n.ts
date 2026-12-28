@@ -1774,7 +1774,7 @@ const en = {
   "inbox.counterHint": "Your suggestion replaces the request. One approval is enough, from: {names}.",
   "inbox.sendSuggestion": "Send suggestion",
   "inbox.suggestionSent": "Suggestion sent",
-  "inbox.sameTimeAsAsked": "Pick another time than the one you were asked about, or approve the request.",
+  "inbox.sameTimeAsAsked": "Change the time or the handover, or approve the request as it is.",
   "inbox.whoToAsk": "Who can take over?",
   "inbox.whoToAskHint": "Adults in the family who have not been asked yet.",
   "inbox.orWriteName": "Or write a name",
@@ -3670,7 +3670,7 @@ const sv: Record<TranslationKey, string> = {
   "inbox.counterHint": "Ditt förslag ersätter förfrågan. Det räcker att en godkänner: {names}.",
   "inbox.sendSuggestion": "Skicka förslag",
   "inbox.suggestionSent": "Förslaget är skickat",
-  "inbox.sameTimeAsAsked": "Välj en annan tid än den du fick frågan om, eller godkänn förfrågan.",
+  "inbox.sameTimeAsAsked": "Ändra tiden eller överlämningen, eller godkänn förfrågan som den är.",
   "inbox.whoToAsk": "Vem kan ta över?",
   "inbox.whoToAskHint": "Vuxna i familjen som inte har fått frågan än.",
   "inbox.orWriteName": "Eller skriv ett namn",
@@ -3852,6 +3852,10 @@ export function getLanguage(): Language {
 export function getLocale(): string {
   return currentLanguage === "sv" ? "sv-SE" : "en-US";
 }
+
+/** A text as each language has it, to recognise what somebody with another language sent. */
+export const inEveryLanguage = (key: TranslationKey): string[] =>
+  Object.values(dictionaries).map((dictionary) => dictionary[key]);
 
 export function translate(
   key: TranslationKey,

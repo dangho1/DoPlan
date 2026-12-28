@@ -65,6 +65,31 @@ export const addHandoverToNote = (note: string, prefix: string, handover: string
       ].join("\n")
   ).trim();
 
+/**
+ * The other way around: the choice in a note, and the rest of it. `prefixes` and
+ * `labels` are the same words in every language. Null when there is no choice in it.
+ */
+export function readHandoverInNote(
+  note: string,
+  prefixes: readonly string[],
+  labels: Record<HandoverOption, readonly string[]>,
+): { rule: HandoverRule; rest: string } | null {
+  const lines = note.split("\n");
+  const index = lines.findIndex((line) => prefixes.some((prefix) => line.startsWith(prefix)));
+  if (index < 0) return null;
+  const prefix = prefixes.find((start) => lines[index].startsWith(start)) ?? "";
+  const text = lines[index].slice(prefix.length).trim();
+  const kind = [...MAIN_HANDOVERS, ...MORE_HANDOVERS].find((option) =>
+    labels[option].some((label) => text.startsWith(label.split("{time}")[0])),
+  );
+  if (!kind) return null;
+  const time = kind === "custom" ? text.match(/([01]\d|2[0-3]):[0-5]\d/)?.[0] : undefined;
+  return {
+    rule: { ...DEFAULT_HANDOVER, kind, ...(time ? { time } : null) },
+    rest: lines.filter((_, line) => line !== index).join("\n").trim(),
+  };
+}
+
 /** Adds whoever had the child the day before to each day it changes hands. */
 export const splitHandovers = (week: string[][], before: string[]): string[][] =>
   week.map((owners, day) => {

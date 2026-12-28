@@ -828,6 +828,11 @@ export default function InboxScreen() {
           userId={user.id}
           childName={childNames(reply.request.childIds)}
           summary={`${dayText(reply.from).title} · ${timeText(reply.from)}`}
+          assignee={
+            reply.request.requests[0].assigned_user_id
+              ? personName(reply.request.requests[0].assigned_user_id)
+              : (reply.request.requests[0].assigned_label ?? "")
+          }
           people={peopleToAsk(
             // Only those who share every child it is about.
             (guardians[reply.request.childIds[0]] ?? []).filter(({ userId }) =>
