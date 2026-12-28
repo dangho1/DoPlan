@@ -55,7 +55,7 @@ export default function FamilyExpensesScreen() {
   const tabBarHeight = useBottomTabBarHeight();
   const { from } = useLocalSearchParams<{ from?: string }>();
   const offline = useIsOffline();
-  const { isPro, isLoading: checkingPro } = useSubscription();
+  const { isPro } = useSubscription();
   const { data: currentUser } = useCurrentUser();
   const userId = currentUser?.id;
   const { data: children = NO_CHILDREN } = useChildren(userId);
@@ -122,12 +122,6 @@ export default function FamilyExpensesScreen() {
   const paidPayments = payments.filter(isPaid);
   const listedIds = new Set(family?.expenses.map(({ expense }) => expense.id));
   const ownCosts = payments.filter((payment) => isOwnCost(payment, listedIds));
-
-  const ensurePro = () => {
-    if (isPro) return true;
-    if (!checkingPro) router.push("/paywall");
-    return false;
-  };
 
   const money = (amount: number, currency: string) => formatMoney(amount, currency, getLocale());
   /** Usually one sum, but one for each currency when the children have different ones. */
@@ -297,7 +291,6 @@ export default function FamilyExpensesScreen() {
                 parents={family.parents}
                 names={names}
                 childList={children}
-                ensurePro={ensurePro}
               />
             ))}
           </Card>

@@ -175,7 +175,7 @@ export default function SettingsScreen() {
                 <AppText variant="caption" tone="secondary">
                   {coveredBy
                     ? t("settings.proShared", { name: coveredBy })
-                    : t("paywall.benefitCosts")}
+                    : t("paywall.subtitle")}
                 </AppText>
               </View>
               <Ionicons name="chevron-forward" size={18} color={colors.inkTertiary} />

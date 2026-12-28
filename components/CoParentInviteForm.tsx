@@ -1,4 +1,5 @@
 import { isNotInstalled } from "@/hooks/queries/useExpenses";
+import { useOpenPaywall } from "@/hooks/useEnsurePro";
 import { useTheme } from "@/hooks/useTheme";
 import {
   type InviteRole,
@@ -12,7 +13,6 @@ import { useChildren } from "@/hooks/queries/useChildren";
 import { useCodesReady } from "@/hooks/queries/useInviteCodes";
 import { useKidChildIds } from "@/hooks/queries/useKids";
 import { Ionicons } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
 import React, { useState } from "react";
 import { Pressable, View } from "react-native";
 import { useLanguage } from "@/lib/i18n";
@@ -68,7 +68,7 @@ export function CoParentInviteForm({
   const { data: pending = [] } = usePendingInvites(childIds);
   const { data: guardians } = useChildGuardians(childIds);
   const { isPro, isLoading: checkingPro } = useSubscription();
-  const router = useRouter();
+  const openPaywall = useOpenPaywall();
   // The co-parent is free; more adults than that is part of Pro. Nothing is
   // shown until that is known, since a code is made as soon as it is.
   const adultsChecked =
@@ -221,10 +221,7 @@ export function CoParentInviteForm({
             size="sm"
             fullWidth={false}
             style={{ alignSelf: "flex-start" }}
-            onPress={() => {
-              onLeave?.();
-              router.push("/paywall");
-            }}
+            onPress={() => openPaywall(onLeave)}
           />
         </View>
       ) : null}

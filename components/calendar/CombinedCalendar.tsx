@@ -18,6 +18,7 @@ import { useIsOffline } from "@/lib/network";
 import { useIsKid, useKidChildIds } from "@/hooks/queries/useKids";
 import { useFamilySearch } from "@/hooks/queries/useTodayFamily";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { useEnsurePro } from "@/hooks/useEnsurePro";
 import { useHousehold } from "@/hooks/useHousehold";
 import { useTheme } from "@/hooks/useTheme";
 import { PERSONAL_ID } from "@/lib/calendar/personal";
@@ -27,6 +28,7 @@ import {
 } from "@/lib/calendar/utils";
 import { useLanguage } from "@/lib/i18n";
 import { describePacking, itemsOn } from "@/lib/packing";
+import { useSubscription } from "@/lib/subscription";
 import type { Child } from "@/lib/types";
 import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect } from "@react-navigation/native";
@@ -79,6 +81,8 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
   const locale = language === "sv" ? "sv-SE" : "en-GB";
   const insets = useSafeAreaInsets();
   const router = useRouter();
+  const { isPro } = useSubscription();
+  const ensurePro = useEnsurePro();
   const { data: user } = useCurrentUser();
   const isKid = useIsKid(childId);
   const { hasCustody } = useHousehold();
@@ -499,7 +503,10 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
                   label={t("calendar.import")}
                   icon="download-outline"
                   variant="secondary"
-                  onPress={() => selectAction("import")}
+                  onPress={() => {
+                    if (isPro) selectAction("import");
+                    else closeSheetThen(() => void ensurePro());
+                  }}
                 />
               </>
             )}

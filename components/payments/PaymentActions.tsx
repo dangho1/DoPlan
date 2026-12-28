@@ -7,6 +7,7 @@ import {
 import { SwishNumberSheet } from "@/components/payments/SwishNumberSheet";
 import { getCountry } from "@/lib/country";
 import { usesSwish } from "@/lib/paymentMethod";
+import { useEnsurePro } from "@/hooks/useEnsurePro";
 import { useTheme } from "@/hooks/useTheme";
 import { formatMoney } from "@/lib/currency";
 import { getLocale, useLanguage } from "@/lib/i18n";
@@ -34,6 +35,7 @@ export function PaymentActions({
   const { t } = useLanguage();
   const { spacing } = useTheme();
   const answerPayment = useAnswerPayment();
+  const ensurePro = useEnsurePro();
   const [askNumber, setAskNumber] = useState(false);
 
   const answer = (value: PaymentAnswer) =>
@@ -103,7 +105,11 @@ export function PaymentActions({
           label={t("expenses.swish")}
           size="sm"
           disabled={answerPayment.isPending}
-          onPress={() => (number ? openSwish(number) : setAskNumber(true))}
+          onPress={() => {
+            if (!ensurePro()) return;
+            if (number) openSwish(number);
+            else setAskNumber(true);
+          }}
         />
       ) : null}
       {askNumber ? (

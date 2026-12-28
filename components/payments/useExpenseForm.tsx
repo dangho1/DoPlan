@@ -14,6 +14,7 @@ import {
 import { useKidChildIds } from "@/hooks/queries/useKids";
 import { useUserProfile } from "@/hooks/queries/useUserProfile";
 import { findPayerId, getParentName, getReasons, useChildBalances } from "@/hooks/useChildBalances";
+import { useEnsurePro } from "@/hooks/useEnsurePro";
 import { useSendRequest } from "@/hooks/useSendRequest";
 import { useTheme } from "@/hooks/useTheme";
 import { formatLocalDateKey } from "@/lib/calendar/utils";
@@ -39,7 +40,6 @@ import {
   withSharers,
   type SplitChoice,
 } from "@/lib/settleUp";
-import { useSubscription } from "@/lib/subscription";
 import type { Expense } from "@/lib/types";
 import { useQueries } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
@@ -68,6 +68,7 @@ export type ChatForm = {
  */
 export function useExpenseForm({
   onClose,
+  onLeave,
   userId,
   initialChildIds = [],
   initialDate,
@@ -78,6 +79,8 @@ export function useExpenseForm({
   chat,
 }: {
   onClose: () => void;
+  /** Closes what this is on top of too, before going to another page. */
+  onLeave?: () => void;
   userId: string;
   /** Whose it is, or who is chosen from the start. */
   initialChildIds?: string[];
@@ -93,7 +96,11 @@ export function useExpenseForm({
   const { t } = useLanguage();
   const { spacing } = useTheme();
   const router = useRouter();
-  const { isPro, isLoading: checkingPro } = useSubscription();
+  const ensurePro = useEnsurePro();
+  const leave = () => {
+    onClose();
+    onLeave?.();
+  };
   const { data: allChildren = [] } = useChildren(userId);
   const { data: profile } = useUserProfile(userId);
   const kidOf = useKidChildIds();
@@ -347,11 +354,6 @@ export function useExpenseForm({
     if (differ && !editing) return setError(t("payments.currenciesDiffer"));
     // Not before it is known who shares each of them.
     if (loading) return;
-    if (chat && about.length > 0 && !isPro) {
-      onClose();
-      if (!checkingPro) router.push("/paywall");
-      return;
-    }
     setError(null);
     if (asking) {
       const reasons =
@@ -678,6 +680,7 @@ export function useExpenseForm({
           <RepeatField
             value={repeat}
             onChange={(value) => {
+              if (value && !ensurePro({ title: "pro.recurring", close: leave })) return;
               setRepeat(value);
               setError(null);
               // Something that happens once is never in the future.
@@ -689,7 +692,11 @@ export function useExpenseForm({
 
         {isRepeating ? null : (
           <View style={{ marginTop: spacing.md }}>
-            <ReceiptField value={receipt} onChange={setReceipt} />
+            <ReceiptField
+              value={receipt}
+              onChange={setReceipt}
+              canPick={() => ensurePro({ title: "pro.receipts", close: leave })}
+            />
           </View>
         )}
 
