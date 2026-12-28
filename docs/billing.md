@@ -1,7 +1,7 @@
 # Billing — DoPlan Pro
 
 DoPlan is free to join and free to coordinate. **DoPlan Pro** is an optional
-subscription for the shared-money side of a family plan. One purchase covers
+subscription for families who want more help. One purchase covers
 every guardian a child is shared with, so the invited co-parent never hits a
 paywall.
 
@@ -10,14 +10,21 @@ paywall.
 | Family and child calendars | ✓ | ✓ |
 | Custody schedule and overrides | ✓ | ✓ |
 | Activities, contacts | ✓ | ✓ |
-| Chat, invites, push notifications | ✓ | ✓ |
-| View existing expenses and balances | ✓ | ✓ |
-| Add / edit expenses, receipts, recurring costs | | ✓ |
-| Settle up and payment history | | ✓ |
+| Direct chats, push notifications | ✓ | ✓ |
+| Add, split and settle expenses by hand, payment history | ✓ | ✓ |
+| Show the phone's calendars, subscribe to DoPlan's | ✓ | ✓ |
+| Adults per child, you included | 2 | Unlimited |
+| Group chats you have started | 1 | Unlimited |
+| Pay with Swish from the app | | ✓ |
+| Attach receipts, recurring costs | | ✓ |
+| Import calendar files (`.ics`) | | ✓ |
 
 Gating is deliberately soft: viewing never loses data, and only write actions
-open the paywall. The code lives in:
+open the paywall. Groups and adults that are there already stay. The code lives in:
 
+- `hooks/useEnsurePro.ts` — asks for Pro where something needs it.
+- `moreAdultsNeedPro` (`lib/inviteCode.ts`) and `moreGroupsNeedPro`
+  (`lib/chat/mainChat.ts`) — the limits of the free plan (unit tested).
 - `lib/billing.ts` — pure entitlement / plan / error helpers (unit tested).
 - `lib/purchases.ts` — RevenueCat SDK wrapper, safe when no key is configured.
 - `lib/subscription.tsx` — `SubscriptionProvider` / `useSubscription()`; merges
@@ -48,12 +55,12 @@ Scaling note: this is a per-family entitlement, not per seat. A second paying
 guardian cannot "double charge" the family because either live row is enough.
 
 Security note: writes are soft in v1. `sync_family_subscription()` trusts the
-payer's own client, and expenses are gated in the UI rather than in RLS, so a
-determined free user could call the RPC or write expense rows directly. That is
+payer's own client, and Pro features are gated in the UI rather than in RLS, so a
+determined free user could call the RPC or write the rows directly. That is
 a revenue leak inside their own family, not a data-access hole (RLS still
 protects every child, receipt and message). Once the webhook is live and verified
 in production, harden it by revoking the interim RPC and adding
-`is family pro` checks to the expense INSERT/UPDATE policies:
+`is family pro` checks to the policies and functions behind the Pro features:
 
 ```sql
 revoke execute on function
@@ -63,28 +70,37 @@ revoke execute on function
 
 ## One-time setup
 
-### 1. RevenueCat project
+### 1. RevenueCat project (iOS done)
 
-1. Create a project at <https://app.revenuecat.com>.
-2. Add an **App Store** app with bundle id `com.doplan.doplan`, and later a
-   **Play Store** app with package `com.doplan.doplan`.
-3. Create the entitlement **`pro`** (exact id; `PRO_ENTITLEMENT_ID`).
-4. Create an offering with identifier **`default`** (or make another one
-   current in the dashboard — the app falls back to the first offering).
-5. Add packages to the offering:
-   - `$rc_annual` — product `doplan_family_yearly`
-   - `$rc_monthly` — product `doplan_family_monthly`
-6. Attach both products to the `pro` entitlement.
+The DoPlan project exists and is what the app uses. **Reuse these; don't create
+new products**: a product id can't be used again in App Store Connect, even
+after the product is deleted.
+
+| | Identifier |
+|---|---|
+| Entitlement | `pro` (`PRO_ENTITLEMENT_ID`) |
+| Offering | `default`, the current one |
+| Monthly package | `$rc_monthly` → `doplan_family_monthly` |
+| Yearly package | `$rc_annual` → `doplan_family_yearly` |
+
+Both products unlock `pro`. If no offering is marked current, the app falls back
+to the first one. When Android billing is set up, it needs a **Play Store** app
+with package `com.doplan.doplan` and its products in the same packages and
+entitlement.
 
 ### 2. Store products
 
-App Store Connect → Your app → Subscriptions → create one subscription group
-("DoPlan Pro") with:
+App Store Connect → Your app → Subscriptions. Use the two existing products:
 
-| Product id | Duration | Suggested price |
+| Product id | Duration | Intended price |
 |---|---|---|
-| `doplan_family_monthly` | 1 month | 79 SEK |
-| `doplan_family_yearly` | 1 year | 599 SEK |
+| `doplan_family_monthly` | 1 month | 49 SEK |
+| `doplan_family_yearly` | 1 year | 499 SEK |
+
+The price is set in App Store Connect, and the paywall shows whatever the store
+returns. Before launch, check there that both prices match the table and that
+the products are ready to submit. They can't be sold until the Paid Apps
+agreement, tax forms and bank account are active.
 
 Add a free trial (3–14 days) per product if desired; the paywall reads the
 localised trial from StoreKit, so no app change is needed. Add localisations
@@ -94,18 +110,24 @@ Play Console → Monetise → Products → Subscriptions: same ids, same base pl
 
 ### 3. App configuration
 
-Set the public SDK keys (RevenueCat → Project settings → API keys):
+The public iOS key is already set in the EAS `production` environment, so
+production builds have billing on and the free plan's limits apply. It is not set
+in `preview` or `development`, where Pro features stay open. The Android key is
+not set anywhere yet.
+
+For local builds, put the keys in `.env.local` (RevenueCat → Project settings →
+API keys):
 
 ```bash
 EXPO_PUBLIC_REVENUECAT_IOS_KEY=appl_...
 EXPO_PUBLIC_REVENUECAT_ANDROID_KEY=goog_...
 ```
 
-For EAS, create them per environment:
+To add a key to an EAS environment:
 
 ```bash
-eas env:create --name EXPO_PUBLIC_REVENUECAT_IOS_KEY \
-  --value appl_... --environment production --visibility plaintext
+eas env:create --name EXPO_PUBLIC_REVENUECAT_ANDROID_KEY \
+  --value goog_... --environment production --visibility plaintext
 ```
 
 No Expo config plugin is needed. `react-native-purchases` is a normal native
@@ -167,7 +189,7 @@ on conflict (user_id) do update
 ```
 
 - The free tier must be usable on its own; it is (calendar, custody, chat,
-  activities, contacts, read-only expenses).
+  activities, contacts, expenses settled by hand).
 
 ## Testing
 
@@ -181,8 +203,8 @@ select user_id, status, source, store, product_id, expires_at
   from public.family_subscriptions;
 ```
 
-4. Sign in as the co-parent of the same child and open **Expenses**: it is
-   unlocked without a purchase. In the SQL editor, `family_pro_status()` always
+4. Sign in as the co-parent of the same child and open **Expenses → Recurring**:
+   it is unlocked without a purchase. In the SQL editor, `family_pro_status()` always
    returns `active = false` because `auth.uid()` is null there; to inspect the
    row, query `family_subscriptions` directly.
 5. Refund or let the sandbox subscription expire; the next launch (or webhook)

@@ -1,9 +1,11 @@
 import { isNotInstalled } from "@/hooks/queries/useExpenses";
+import { useOpenPaywall } from "@/hooks/useEnsurePro";
 import { useTheme } from "@/hooks/useTheme";
 import {
   type InviteRole,
   useCoParentSuggestions,
   useInviteChildGuardian,
+  useChildGuardians,
   useInviteChildGuardianById,
   usePendingInvites,
 } from "@/hooks/queries/useChildInvites";
@@ -14,7 +16,9 @@ import { Ionicons } from "@expo/vector-icons";
 import React, { useState } from "react";
 import { Pressable, View } from "react-native";
 import { useLanguage } from "@/lib/i18n";
+import { moreAdultsNeedPro } from "@/lib/inviteCode";
 import { findPerson, looksLikeEmail } from "@/lib/profileSearch";
+import { useSubscription } from "@/lib/subscription";
 import type { UserSearchResult } from "@/lib/types";
 import { InviteCode } from "./InviteCode";
 import { AppText, Avatar, Button, Chip, Field, Segmented } from "./ui";
@@ -29,6 +33,7 @@ export function CoParentInviteForm({
   moreChildIds,
   onInvited,
   onCodeSent,
+  onLeave,
   simple = false,
 }: {
   userId: string | undefined;
@@ -37,6 +42,8 @@ export function CoParentInviteForm({
   moreChildIds?: string[];
   onInvited?: (displayName: string) => void;
   onCodeSent?: () => void;
+  /** Closes the sheet it is in before the paywall opens, or it would lie on top. */
+  onLeave?: () => void;
   /** Only for the other parent: the code first, and the rest folded away. */
   simple?: boolean;
 }) {
@@ -59,6 +66,19 @@ export function CoParentInviteForm({
   const childIds =
     choices.length > 1 ? chosen : [childId, ...(moreChildIds ?? [])].filter((id) => id !== undefined);
   const { data: pending = [] } = usePendingInvites(childIds);
+  const { data: guardians } = useChildGuardians(childIds);
+  const { isPro, isLoading: checkingPro } = useSubscription();
+  const openPaywall = useOpenPaywall();
+  // The co-parent is free; more adults than that is part of Pro. Nothing is
+  // shown until that is known, since a code is made as soon as it is.
+  const adultsChecked =
+    isPro || childIds.length === 0 || (!checkingPro && guardians !== undefined);
+  const needsPro =
+    role === "guardian" &&
+    adultsChecked &&
+    !isPro &&
+    moreAdultsNeedPro(childIds, userId, guardians ?? {}, pending);
+  const blocked = role === "guardian" && (!adultsChecked || needsPro);
   const inviteByEmail = useInviteChildGuardian(childIds[0], childIds.slice(1), role);
   const inviteById = useInviteChildGuardianById(childIds[0], childIds.slice(1), role);
   const [searches, setSearches] = useState(false);
@@ -176,6 +196,37 @@ export function CoParentInviteForm({
           ))}
         </View>
       ) : null}
+      {needsPro ? (
+        <View
+          style={{
+            gap: spacing.sm,
+            padding: spacing.md,
+            borderRadius: radius.md,
+            backgroundColor: colors.primarySoft,
+          }}
+        >
+          <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
+            <Ionicons name="sparkles" size={17} color={colors.primary} />
+            <AppText variant="callout" weight="600" style={{ flex: 1 }}>
+              {t("invite.moreAdultsTitle")}
+            </AppText>
+          </View>
+          <AppText variant="footnote" tone="secondary">
+            {t("invite.moreAdultsBody")}
+          </AppText>
+          <Button
+            label={t("settings.proFree")}
+            icon="arrow-forward"
+            iconPosition="right"
+            size="sm"
+            fullWidth={false}
+            style={{ alignSelf: "flex-start" }}
+            onPress={() => openPaywall(onLeave)}
+          />
+        </View>
+      ) : null}
+      {blocked ? null : (
+      <>
       <AppText variant="footnote" tone="secondary">
         {t(
           role === "child"
@@ -284,6 +335,8 @@ export function CoParentInviteForm({
           </Pressable>
         );
       })}
+      </>
+      )}
     </View>
   );
 }

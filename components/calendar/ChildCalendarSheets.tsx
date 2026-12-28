@@ -22,7 +22,6 @@ import { getOutbox, saveOrQueue } from "@/lib/outboxStore";
 import { useColorScheme } from "@/hooks/useColorScheme";
 import { useExpenseForm } from "@/components/payments/useExpenseForm";
 import { useTodoForm } from "@/components/todos/useTodoForm";
-import { useSubscription } from "@/lib/subscription";
 import { getAddChoices, type AddFormKind } from "./AddChoices";
 import { useRouter } from "expo-router";
 import React, { useEffect, useMemo, useLayoutEffect, useRef, useState } from "react";
@@ -571,23 +570,14 @@ export function ChildCalendarSheets({
   // "Add" offers an event, a change of who is responsible, something to do or a
   // cost, in the same sheet.
   const [todoVisible, setTodoVisible] = useState(mode === "add" && initialForm === "todo");
-  const [costChosen, setCostChosen] = useState(mode === "add" && initialForm === "cost");
-  const { isPro, isLoading: checkingPro } = useSubscription();
-  const costVisible = costChosen && isPro;
+  const [costVisible, setCostVisible] = useState(mode === "add" && initialForm === "cost");
   const formOpen = addEventModalVisible || overrideModalVisible || todoVisible || costVisible;
-  // Costs are part of Pro. This is closed first, or it would lie on top of that page.
-  useEffect(() => {
-    if (!costChosen || isPro || checkingPro) return;
-    setCostChosen(false);
-    onLeave?.();
-    router.push("/paywall");
-  }, [costChosen, isPro, checkingPro, onLeave, router]);
   const switchAddForm = (to: AddFormKind) => {
     setOverrideFromAdd(true);
     setAddEventModalVisible(to === "event");
     setOverrideModalVisible(to === "responsibility");
     setTodoVisible(to === "todo");
-    setCostChosen(to === "cost");
+    setCostVisible(to === "cost");
   };
 
   const renderAddChoice = (value: AddFormKind) => (
@@ -689,7 +679,8 @@ export function ChildCalendarSheets({
     userId: authUser?.id ?? "",
     initialChildIds: [...(initialChild ? [initialChild.id] : []), ...initialExtraChildIds],
     initialDate: initialRange?.from ?? formatLocalDateKey(initialDate),
-    onClose: () => setCostChosen(false),
+    onClose: () => setCostVisible(false),
+    onLeave,
   });
 
   const toggleChosenChild = (option: ChildRef) => {
@@ -4571,7 +4562,7 @@ export function ChildCalendarSheets({
   });
 
   const getCostForm = (): AddForm => ({
-    onClose: () => setCostChosen(false),
+    onClose: () => setCostVisible(false),
     doneLabel: translate("common.done"),
     title: costForm.title,
     subtitle: costForm.subtitle,

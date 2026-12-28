@@ -20,13 +20,17 @@ import {
   type PlanCadence,
 } from "../lib/billing";
 import { getLocale, useLanguage } from "../lib/i18n";
+import { getCountry } from "../lib/country";
+import { usesSwish } from "../lib/paymentMethod";
 import { useSubscription } from "../lib/subscription";
 import type { PurchasesPackage } from "react-native-purchases";
 
 const BENEFITS = [
-  { icon: "scale-outline" as const, key: "paywall.benefitCosts" as const },
+  { icon: "phone-portrait-outline" as const, key: "paywall.benefitSwish" as const },
   { icon: "receipt-outline" as const, key: "paywall.benefitReceipts" as const },
-  { icon: "swap-horizontal-outline" as const, key: "paywall.benefitSettle" as const },
+  { icon: "person-add-outline" as const, key: "paywall.benefitAdults" as const },
+  { icon: "chatbubbles-outline" as const, key: "paywall.benefitGroups" as const },
+  { icon: "download-outline" as const, key: "paywall.benefitImport" as const },
   { icon: "people-outline" as const, key: "paywall.benefitFamily" as const },
 ];
 
@@ -201,7 +205,9 @@ export default function PaywallScreen() {
         </AppText>
 
         <View style={{ gap: spacing.md, marginTop: spacing.xxl }}>
-          {BENEFITS.map((benefit) => (
+          {BENEFITS.filter(
+            ({ key }) => key !== "paywall.benefitSwish" || usesSwish(getCountry()),
+          ).map((benefit) => (
             <View
               key={benefit.key}
               style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}

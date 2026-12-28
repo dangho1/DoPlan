@@ -4,7 +4,9 @@ import React from "react";
 import { View } from "react-native";
 import { AppText, Button, Card } from "../ui";
 import { useTheme } from "@/hooks/useTheme";
+import { getCountry } from "@/lib/country";
 import { useLanguage } from "@/lib/i18n";
+import { usesSwish } from "@/lib/paymentMethod";
 
 /**
  * Quiet upsell shown where a Pro feature lives. It never blocks existing data:
@@ -42,7 +44,8 @@ export function ProUpsellCard({ compact = false }: { compact?: boolean }) {
 
       {compact ? null : (
         <AppText variant="footnote" tone="secondary" style={{ marginTop: spacing.sm }}>
-          {t("paywall.benefitCosts")}. {t("paywall.benefitReceipts")}.
+          {usesSwish(getCountry()) ? `${t("paywall.benefitSwish")}. ` : ""}
+          {t("paywall.benefitReceipts")}.
         </AppText>
       )}
 

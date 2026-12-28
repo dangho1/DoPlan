@@ -50,3 +50,17 @@ export function splitChats<T extends ChatIdentity>(
     others: rest.filter((chat) => !isMain(chat)),
   };
 }
+
+/** How many group chats someone can start without Pro. */
+export const FREE_GROUPS = 1;
+
+/**
+ * Whether one more group chat goes past the free plan. Only those you started
+ * count, so being added to somebody else's never uses up your own.
+ */
+export const moreGroupsNeedPro = (
+  chats: readonly { participant_ids: readonly string[]; created_by?: string | null }[],
+  userId: string,
+): boolean =>
+  chats.filter((chat) => chat.participant_ids.length > 2 && chat.created_by === userId).length >=
+  FREE_GROUPS;
