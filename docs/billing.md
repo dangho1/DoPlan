@@ -70,28 +70,37 @@ revoke execute on function
 
 ## One-time setup
 
-### 1. RevenueCat project
+### 1. RevenueCat project (iOS done)
 
-1. Create a project at <https://app.revenuecat.com>.
-2. Add an **App Store** app with bundle id `com.doplan.doplan`, and later a
-   **Play Store** app with package `com.doplan.doplan`.
-3. Create the entitlement **`pro`** (exact id; `PRO_ENTITLEMENT_ID`).
-4. Create an offering with identifier **`default`** (or make another one
-   current in the dashboard — the app falls back to the first offering).
-5. Add packages to the offering:
-   - `$rc_annual` — product `doplan_family_yearly`
-   - `$rc_monthly` — product `doplan_family_monthly`
-6. Attach both products to the `pro` entitlement.
+The DoPlan project exists and is what the app uses. **Reuse these; don't create
+new products**: a product id can't be used again in App Store Connect, even
+after the product is deleted.
+
+| | Identifier |
+|---|---|
+| Entitlement | `pro` (`PRO_ENTITLEMENT_ID`) |
+| Offering | `default`, the current one |
+| Monthly package | `$rc_monthly` → `doplan_family_monthly` |
+| Yearly package | `$rc_annual` → `doplan_family_yearly` |
+
+Both products unlock `pro`. If no offering is marked current, the app falls back
+to the first one. When Android billing is set up, it needs a **Play Store** app
+with package `com.doplan.doplan` and its products in the same packages and
+entitlement.
 
 ### 2. Store products
 
-App Store Connect → Your app → Subscriptions → create one subscription group
-("DoPlan Pro") with:
+App Store Connect → Your app → Subscriptions. Use the two existing products:
 
-| Product id | Duration | Suggested price |
+| Product id | Duration | Intended price |
 |---|---|---|
 | `doplan_family_monthly` | 1 month | 49 SEK |
 | `doplan_family_yearly` | 1 year | 499 SEK |
+
+The price is set in App Store Connect, and the paywall shows whatever the store
+returns. Before launch, check there that both prices match the table and that
+the products are ready to submit. They can't be sold until the Paid Apps
+agreement, tax forms and bank account are active.
 
 Add a free trial (3–14 days) per product if desired; the paywall reads the
 localised trial from StoreKit, so no app change is needed. Add localisations
@@ -101,18 +110,24 @@ Play Console → Monetise → Products → Subscriptions: same ids, same base pl
 
 ### 3. App configuration
 
-Set the public SDK keys (RevenueCat → Project settings → API keys):
+The public iOS key is already set in the EAS `production` environment, so
+production builds have billing on and the free plan's limits apply. It is not set
+in `preview` or `development`, where Pro features stay open. The Android key is
+not set anywhere yet.
+
+For local builds, put the keys in `.env.local` (RevenueCat → Project settings →
+API keys):
 
 ```bash
 EXPO_PUBLIC_REVENUECAT_IOS_KEY=appl_...
 EXPO_PUBLIC_REVENUECAT_ANDROID_KEY=goog_...
 ```
 
-For EAS, create them per environment:
+To add a key to an EAS environment:
 
 ```bash
-eas env:create --name EXPO_PUBLIC_REVENUECAT_IOS_KEY \
-  --value appl_... --environment production --visibility plaintext
+eas env:create --name EXPO_PUBLIC_REVENUECAT_ANDROID_KEY \
+  --value goog_... --environment production --visibility plaintext
 ```
 
 No Expo config plugin is needed. `react-native-purchases` is a normal native
