@@ -33,7 +33,6 @@ import {
   Dimensions,
   Modal,
   Pressable,
-  ScrollView,
   Share,
   StyleSheet,
   Text,
@@ -48,7 +47,6 @@ import {
 } from "react-native-gesture-handler";
 import {
   cancelEventAlert,
-  EVENT_ALERT_OPTIONS,
   formatAlertLabel,
   getPersistedReminders,
   rescheduleEventAlertFromPreference,
@@ -86,6 +84,7 @@ import {
 } from "@/components/ui";
 import { spacing } from "@/constants/theme";
 import { DateRangeField } from "@/components/calendar/DateRangeField";
+import { EventReminder, ReminderChoices } from "@/components/calendar/EventReminder";
 import { ScheduleComparison } from "@/components/calendar/ScheduleComparison";
 import { WhoToChange } from "@/components/calendar/EventPeople";
 import { useFamilyDays } from "@/hooks/useFamilyDays";
@@ -3417,6 +3416,19 @@ export function ChildCalendarSheets({
       </View>
       )}
 
+      {/* The time it is saved with, as the reminder goes by that. */}
+      {selectedEvent?.id && !editingBreak && !selectedCancelled &&
+      new Date(storedEvent(selectedEvent).start_time) > new Date() ? (
+        <EventReminder
+          target={{
+            kind: "event",
+            rows: getPeople(selectedEvent.id).map(({ rowId, name }) => ({ id: rowId, childName: name })),
+            title: storedEvent(selectedEvent).activity_name,
+            startTimeISO: storedEvent(selectedEvent).start_time,
+          }}
+        />
+      ) : null}
+
       {renderMoreToggle(editMore, () => setEditMore((previous) => !previous))}
       {editMore ? (
         <>
@@ -3672,6 +3684,14 @@ export function ChildCalendarSheets({
             />
           </View>
         </View>
+        {cancelled ? null : (
+          <EventReminder
+            target={{
+              kind: "activity",
+              rows: getPeople(activityId).map(({ rowId }) => ({ id: rowId })),
+            }}
+          />
+        )}
         {hasException ? (
           <Button
             label={translate("calendar.resetSeries")}
@@ -4506,36 +4526,7 @@ export function ChildCalendarSheets({
         <AppText variant="label" tone="secondary" style={{ marginTop: 16, marginBottom: 6 }}>
           {translate("calendar.reminder")}
         </AppText>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={{ gap: 8, paddingRight: 12 }}
-              style={{ marginBottom: 8 }}
-            >
-              {EVENT_ALERT_OPTIONS.map((option) => {
-                const selected = option.minutesBefore === newEventAlertMinutes;
-                return (
-                  <Pressable
-                    key={`${option.minutesBefore}`}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected }}
-                    onPress={() => setNewEventAlertMinutes(option.minutesBefore)}
-                    style={{
-                      paddingHorizontal: 14,
-                      paddingVertical: 9,
-                      borderRadius: 999,
-                      borderWidth: 1,
-                      borderColor: selected ? theme.primary : theme.line,
-                      backgroundColor: selected ? theme.primarySoft : theme.surface,
-                    }}
-                  >
-                    <AppText variant="caption" tone={selected ? "primary" : "secondary"}>
-                      {formatAlertLabel(option.minutesBefore)}
-                    </AppText>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
+            <ReminderChoices value={newEventAlertMinutes} onChange={setNewEventAlertMinutes} />
           </>
         ) : null}
           </>

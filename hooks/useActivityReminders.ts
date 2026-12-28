@@ -95,6 +95,7 @@ export function useActivityReminders(userId: string | undefined) {
             startTimeISO: next.toISOString(),
             childName: children.find((child) => child.id === activity.child_id)?.name.trim() ?? "",
             minutesBefore,
+            isSaved: true,
           });
       }
     };

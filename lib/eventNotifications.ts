@@ -143,20 +143,22 @@ const persistReminder = async ({
     const targetColumn = eventId ? "event_id" : "activity_id";
     const targetValue = (eventId ?? activityId)!;
 
-    await supabase
+    const { error } = await supabase
       .from("event_reminders")
       .delete()
       .eq("user_id", userId)
       .eq(targetColumn, targetValue);
+    if (error) throw error;
 
     if (minutesBefore === null) return;
 
-    await supabase.from("event_reminders").insert({
+    const { error: insertError } = await supabase.from("event_reminders").insert({
       user_id: userId,
       event_id: eventId ?? null,
       activity_id: activityId ?? null,
       minutes_before: minutesBefore,
     });
+    if (insertError) throw insertError;
   } catch (error) {
     console.warn("[alerts] could not persist reminder:", error);
   }
@@ -204,7 +206,8 @@ export const getPersistedReminders = async (): Promise<PersistedReminders> => {
   return result;
 };
 
-export const cancelEventAlert = async (eventId: string) => {
+/** Takes the alert off this phone. What was chosen is still saved. */
+const unscheduleAlert = async (eventId: string) => {
   if (!eventId || Platform.OS === "web") return;
 
   const map = await loadEventAlertMap();
@@ -221,7 +224,13 @@ export const cancelEventAlert = async (eventId: string) => {
 
   delete map[eventId];
   await saveEventAlertMap(map);
-  await persistReminder({ eventId, minutesBefore: null });
+};
+
+export const cancelEventAlert = async (eventId: string) => {
+  if (!eventId || Platform.OS === "web") return;
+  await unscheduleAlert(eventId);
+  // What repeats has a key of its own here, and is saved as an activity.
+  if (!eventId.startsWith("activity:")) await persistReminder({ eventId, minutesBefore: null });
 };
 
 export const scheduleEventAlert = async ({
@@ -230,12 +239,15 @@ export const scheduleEventAlert = async ({
   startTimeISO,
   childName,
   minutesBefore,
+  isSaved = false,
 }: {
   eventId: string;
   title: string;
   startTimeISO: string;
   childName: string;
   minutesBefore: number | null;
+  /** It is what the account already remembers. */
+  isSaved?: boolean;
 }) => {
   if (!eventId) return;
 
@@ -244,8 +256,11 @@ export const scheduleEventAlert = async ({
     return;
   }
 
+  // First, so that the choice is kept also when this phone may not show it.
+  if (!isSaved) await persistReminder({ eventId, minutesBefore });
+
   if (!(await eventAlertsEnabled())) {
-    await cancelEventAlert(eventId);
+    await unscheduleAlert(eventId);
     return;
   }
 
@@ -256,7 +271,7 @@ export const scheduleEventAlert = async ({
 
   const triggerMs = eventStartMs - minutesBefore * 60 * 1000;
   if (triggerMs <= Date.now()) {
-    await cancelEventAlert(eventId);
+    await unscheduleAlert(eventId);
     return;
   }
 
@@ -288,7 +303,13 @@ export const scheduleEventAlert = async ({
 
   map[eventId] = { notificationId, minutesBefore };
   await saveEventAlertMap(map);
-  await persistReminder({ eventId, minutesBefore });
+};
+
+/** For what already repeats. `useActivityReminders` then schedules the next time. */
+export const setActivityReminder = async (activityId: string, minutesBefore: number | null) => {
+  if (minutesBefore === null) await unscheduleAlert(`activity:${activityId}`);
+  await persistReminder({ activityId, minutesBefore });
+  if (minutesBefore !== null) await ensureNotificationPermission();
 };
 
 /**
@@ -301,12 +322,15 @@ export const scheduleActivityAlert = async ({
   startTimeISO,
   childName,
   minutesBefore,
+  isSaved = false,
 }: {
   activityId: string;
   title: string;
   startTimeISO: string;
   childName: string;
   minutesBefore: number | null;
+  /** It is what the account already remembers. */
+  isSaved?: boolean;
 }) => {
   const key = `activity:${activityId}`;
 
@@ -315,6 +339,8 @@ export const scheduleActivityAlert = async ({
     await persistReminder({ activityId, minutesBefore: null });
     return;
   }
+
+  if (!isSaved) await persistReminder({ activityId, minutesBefore });
 
   if (!(await eventAlertsEnabled())) {
     await cancelEventAlert(key);
@@ -360,7 +386,6 @@ export const scheduleActivityAlert = async ({
 
   map[key] = { notificationId, minutesBefore };
   await saveEventAlertMap(map);
-  await persistReminder({ activityId, minutesBefore });
 };
 
 export const rescheduleEventAlertFromPreference = async ({
@@ -385,6 +410,7 @@ export const rescheduleEventAlertFromPreference = async ({
     startTimeISO,
     childName,
     minutesBefore,
+    isSaved: true,
   });
 };
 
