@@ -82,10 +82,9 @@ export function CodeSheet({
               key={group[0].invite_id}
               invites={group}
               onDone={(accepted) => {
-                if (accepted) {
-                  showToast(t("start.done"));
-                  onAccepted?.();
-                }
+                // Whoever is told goes on from here, so it is not all done yet.
+                if (accepted && onAccepted) onAccepted();
+                else if (accepted) showToast(t("start.done"));
                 if (groups.length === 1) close();
                 else setGroups(groups.filter((other) => other !== group));
               }}

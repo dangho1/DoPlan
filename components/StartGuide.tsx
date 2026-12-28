@@ -90,6 +90,8 @@ export function StartGuide({
   const [codeOpen, setCodeOpen] = useState(false);
   /** An invite was accepted here, so children come from the other parent. */
   const [cameFromOther, setCameFromOther] = useState(false);
+  /** After that: asks whether there are more children, or they are being added. */
+  const [more, setMore] = useState<"asks" | "adds" | null>(null);
   const [codeSent, setCodeSent] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -161,23 +163,21 @@ export function StartGuide({
     }
   };
 
-  // The children came with the code, so there is nothing left to ask. Those that
-  // were written here as well are not added once more.
+  // Children came with the code. There may be others, with somebody else, so that
+  // is asked. Those that were written here as well are not added once more.
   const hasCome = (name: string) =>
     !created[name] && children.some((child) => sameName(name, child.name));
-  const cameWithCode =
-    cameFromOther &&
-    !codeOpen &&
-    current === "children" &&
-    children.length > 0 &&
-    [...names, typed].every((name) => !name.trim() || hasCome(name));
   useEffect(() => {
-    if (cameWithCode) onDone();
-    else if (cameFromOther && !codeOpen) {
-      setNames((before) => (before.some(hasCome) ? before.filter((name) => !hasCome(name)) : before));
-    }
+    if (!cameFromOther || codeOpen || saving || current !== "children" || !children.length) return;
+    const left = names.filter((name) => !hasCome(name));
+    if (more && left.length === names.length) return;
+    const leftTyped = hasCome(typed) ? "" : typed;
+    setNames(left);
+    setTyped(leftTyped);
+    setMore(left.length === 0 && !leftTyped.trim() ? "asks" : "adds");
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cameWithCode, cameFromOther, codeOpen, children]);
+  }, [cameFromOther, codeOpen, children]);
+  const asksMore = current === "children" && more === "asks";
 
   /** The names with what is in the field, or null when that can't be added. */
   const withTyped = () => {
@@ -266,8 +266,8 @@ export function StartGuide({
 
   const { title, body } = {
     children: {
-      title: t("start.childrenTitle"),
-      body: t("start.childrenBodyAlone"),
+      title: t(asksMore ? "start.moreTitle" : more ? "start.moreNames" : "start.childrenTitle"),
+      body: t(asksMore ? "start.moreBody" : "start.childrenBodyAlone"),
     },
     living: {
       title: t("start.livingTitle", { name: isEach ? planOf : who }),
@@ -286,10 +286,15 @@ export function StartGuide({
         }
         hideBell
         // What the steps before say is saved by the last one, so no way back.
-        showBack={current !== "parent"}
+        showBack={current !== "parent" && !asksMore}
         onBack={() => {
           setError(null);
-          if (step === 0) onBack();
+          if (step === 0 && more) {
+            setNames([]);
+            setTyped("");
+            setNeedsName(false);
+            setMore("asks");
+          } else if (step === 0) onBack();
           else setStep(0);
         }}
       />
@@ -346,6 +351,34 @@ export function StartGuide({
                 />
               </Card>
             ))}
+            {more ? (
+              <RowGroup style={{ marginBottom: spacing.md }}>
+                {children
+                  .filter((child) => !names.some((name) => created[name] === child.id))
+                  .map((child) => (
+                    <View
+                      key={child.id}
+                      style={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: spacing.md,
+                        minHeight: 52,
+                        paddingHorizontal: spacing.lg,
+                      }}
+                    >
+                      <Ionicons name="checkmark-circle" size={22} color={colors.primary} />
+                      <AppText variant="callout" weight="600" style={{ flex: 1 }}>
+                        {child.name}
+                      </AppText>
+                    </View>
+                  ))}
+              </RowGroup>
+            ) : null}
+          </>
+        ) : null}
+
+        {current === "children" && !asksMore ? (
+          <>
             {names.map((name) => (
               <View
                 key={name}
@@ -528,47 +561,63 @@ export function StartGuide({
           alignSelf: "center",
         }}
       >
-        {error || (offline && saves) ? (
-          <AppText variant="footnote" tone={error ? "danger" : "secondary"} style={{ marginBottom: spacing.sm }}>
-            {error ?? t("start.offline")}
-          </AppText>
-        ) : null}
-        <Button
-          label={t(
-            current !== "parent"
-              ? !saves || (current === "living" && nextWithout(plans))
-                ? "start.next"
-                : step + 1 < steps.length
-                  ? "start.save"
-                  : "common.save"
-              : hasInvited
-                  ? "common.done"
-                  : "start.skipInvite",
-          )}
-          variant={current === "parent" && !hasInvited ? "secondary" : "primary"}
-          size="lg"
-          loading={saving}
-          disabled={
-            (saves && offline) ||
-            (current === "children" && names.length === 0 && !typed.trim()) ||
-            (current === "living" && !isAnswered(plan))
-          }
-          onPress={next}
-        />
-        {/* Not everybody has agreed on one, and nobody should have to make one up. */}
-        {current === "living" && !mine ? (
-          <Button
-            label={t("start.noSchedule")}
-            variant="ghost"
-            disabled={saving || offline}
-            onPress={() => {
-              const all = { ...plans, [planOf]: { ...NO_PLAN, none: true } };
-              setPlans(all);
-              goOn(all);
-            }}
-            style={{ marginTop: spacing.sm }}
-          />
-        ) : null}
+        {asksMore ? (
+          <>
+            <Button label={t("start.moreNo")} size="lg" onPress={onDone} />
+            <Button
+              label={t("start.moreYes")}
+              icon="add"
+              variant="secondary"
+              size="lg"
+              onPress={() => setMore("adds")}
+              style={{ marginTop: spacing.sm }}
+            />
+          </>
+        ) : (
+          <>
+            {error || (offline && saves) ? (
+              <AppText variant="footnote" tone={error ? "danger" : "secondary"} style={{ marginBottom: spacing.sm }}>
+                {error ?? t("start.offline")}
+              </AppText>
+            ) : null}
+            <Button
+              label={t(
+                current !== "parent"
+                  ? !saves || (current === "living" && nextWithout(plans))
+                    ? "start.next"
+                    : step + 1 < steps.length
+                      ? "start.save"
+                      : "common.save"
+                  : hasInvited
+                      ? "common.done"
+                      : "start.skipInvite",
+              )}
+              variant={current === "parent" && !hasInvited ? "secondary" : "primary"}
+              size="lg"
+              loading={saving}
+              disabled={
+                (saves && offline) ||
+                (current === "children" && names.length === 0 && !typed.trim()) ||
+                (current === "living" && !isAnswered(plan))
+              }
+              onPress={next}
+            />
+            {/* Not everybody has agreed on one, and nobody should have to make one up. */}
+            {current === "living" && !mine ? (
+              <Button
+                label={t("start.noSchedule")}
+                variant="ghost"
+                disabled={saving || offline}
+                onPress={() => {
+                  const all = { ...plans, [planOf]: { ...NO_PLAN, none: true } };
+                  setPlans(all);
+                  goOn(all);
+                }}
+                style={{ marginTop: spacing.sm }}
+              />
+            ) : null}
+          </>
+        )}
       </View>
       <CodeSheet
         visible={codeOpen}
