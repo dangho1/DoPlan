@@ -1,5 +1,6 @@
 import { CodeSheet } from "@/components/CodeSheet";
 import { CoParentInviteForm } from "@/components/CoParentInviteForm";
+import { InviteAnswer } from "@/components/InviteAnswer";
 import { CustodyPlanEditor } from "@/components/calendar/CustodyPlanEditor";
 import { CustodyMonth } from "@/components/calendar/CustodyMonth";
 import {
@@ -14,6 +15,7 @@ import {
   Segmented,
 } from "@/components/ui";
 import { CUSTODY_OVERRIDE_THIRD_PARTY_COLOR } from "@/constants/ParentColors";
+import { useMyChildInvites } from "@/hooks/queries/useChildInvites";
 import { useAddChild, useChildren } from "@/hooks/queries/useChildren";
 import { useCodesReady } from "@/hooks/queries/useInviteCodes";
 import { useSaveMySchedule } from "@/hooks/queries/useStartGuide";
@@ -26,6 +28,7 @@ import { DEFAULT_HANDOVER } from "@/lib/calendar/handover";
 import type { CustodyDraft } from "@/lib/calendar/types";
 import { formatLocalDateKey } from "@/lib/calendar/utils";
 import { useLanguage } from "@/lib/i18n";
+import { groupInvites } from "@/lib/inviteCode";
 import { useIsOffline } from "@/lib/network";
 import { startSteps } from "@/lib/household";
 import { sameName } from "@/lib/names";
@@ -65,6 +68,7 @@ export function StartGuide({
   const { data: user } = useCurrentUser();
   const { data: profile } = useUserProfile(user?.id);
   const { data: children = [] } = useChildren(user?.id);
+  const { data: invites = [] } = useMyChildInvites();
   const addChild = useAddChild(user?.id);
   const saveSchedule = useSaveMySchedule(user?.id);
 
@@ -84,7 +88,8 @@ export function StartGuide({
   const [created, setCreated] = useState<Record<string, string>>({});
   const [invited, setInvited] = useState<string[]>([]);
   const [codeOpen, setCodeOpen] = useState(false);
-  const [usedCode, setUsedCode] = useState(false);
+  /** An invite was accepted here, so children come from the other parent. */
+  const [cameFromOther, setCameFromOther] = useState(false);
   const [codeSent, setCodeSent] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -161,18 +166,18 @@ export function StartGuide({
   const hasCome = (name: string) =>
     !created[name] && children.some((child) => sameName(name, child.name));
   const cameWithCode =
-    usedCode &&
+    cameFromOther &&
     !codeOpen &&
     current === "children" &&
     children.length > 0 &&
     [...names, typed].every((name) => !name.trim() || hasCome(name));
   useEffect(() => {
     if (cameWithCode) onDone();
-    else if (usedCode && !codeOpen) {
+    else if (cameFromOther && !codeOpen) {
       setNames((before) => (before.some(hasCome) ? before.filter((name) => !hasCome(name)) : before));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cameWithCode, usedCode, codeOpen, children]);
+  }, [cameWithCode, cameFromOther, codeOpen, children]);
 
   /** The names with what is in the field, or null when that can't be added. */
   const withTyped = () => {
@@ -329,6 +334,18 @@ export function StartGuide({
 
         {current === "children" ? (
           <>
+            {/* Somebody has added the children already, so that is answered first. */}
+            {groupInvites(invites).map((group) => (
+              // One by one they are answered, and the card stays the same until all are.
+              <Card key={group[0].invited_by ?? group[0].inviter_name} style={{ marginBottom: spacing.xl }}>
+                <InviteAnswer
+                  invites={group}
+                  onDone={(accepted) => {
+                    if (accepted) setCameFromOther(true);
+                  }}
+                />
+              </Card>
+            ))}
             {names.map((name) => (
               <View
                 key={name}
@@ -372,7 +389,7 @@ export function StartGuide({
               }}
               autoCapitalize="words"
               autoCorrect={false}
-              autoFocus
+              autoFocus={invites.length === 0}
               returnKeyType="done"
               // Stays in the field, ready for the next child.
               submitBehavior="submit"
@@ -394,10 +411,7 @@ export function StartGuide({
               <RowGroup style={{ marginTop: spacing.lg }}>
                 <Pressable
                   accessibilityRole="button"
-                  onPress={() => {
-                    setCodeOpen(true);
-                    setUsedCode(true);
-                  }}
+                  onPress={() => setCodeOpen(true)}
                   style={({ pressed }) => ({
                     flexDirection: "row",
                     alignItems: "center",
@@ -556,7 +570,11 @@ export function StartGuide({
           />
         ) : null}
       </View>
-      <CodeSheet visible={codeOpen} onClose={() => setCodeOpen(false)} />
+      <CodeSheet
+        visible={codeOpen}
+        onClose={() => setCodeOpen(false)}
+        onAccepted={() => setCameFromOther(true)}
+      />
     </Screen>
   );
 

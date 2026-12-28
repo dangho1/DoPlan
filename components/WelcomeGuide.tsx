@@ -69,7 +69,7 @@ export function FirstTimeGuide({ user }: { user: User }) {
   wasAsking.current = asks;
 
   // Whoever has children adds them before anything else, also when the app was
-  // closed halfway. Children somebody has invited you to are already added.
+  // closed halfway. Children somebody has invited you to are there to say yes to.
   const [adding, setAdding] = useState(false);
   const [hasAdded, setHasAdded] = useState(false);
   const [asksAgain, setAsksAgain] = useState(false);
@@ -79,8 +79,7 @@ export function FirstTimeGuide({ user }: { user: User }) {
     isRead &&
     !hasAdded &&
     hasChildrenToAdd &&
-    children?.length === 0 &&
-    invites?.length === 0;
+    children?.length === 0;
   // The first child is saved before the last step is done.
   const wasAdding = useRef(false);
   const adds = !asks && !asksAgain && (adding || addsLater || wasAdding.current);
@@ -105,7 +104,7 @@ export function FirstTimeGuide({ user }: { user: User }) {
         <HouseholdQuestion
           onSaved={(answer) => {
             setAsksAgain(false);
-            setAdding(answer !== "none" && !invites?.length);
+            setAdding(answer !== "none");
           }}
         />
       ) : adds ? (

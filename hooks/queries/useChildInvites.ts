@@ -40,28 +40,32 @@ const statusOf = (result: unknown): InviteStatus => {
   return (status ?? "error") as InviteStatus;
 };
 
+export const MY_INVITES_KEY = ["childInvites", "mine"];
+
+export async function fetchMyChildInvites(): Promise<CoParentInvite[]> {
+  const { data, error } = await supabase.rpc("list_my_child_invites");
+  if (error) throw error;
+  const invites = (data ?? []) as CoParentInvite[];
+  if (invites.length === 0) return invites;
+  // Every column, as `role` is not there until child_accounts.sql has been run.
+  const { data: rows, error: rowsError } = await supabase
+    .from("child_guardian_invites")
+    .select("*")
+    .in("id", invites.map((invite) => invite.invite_id));
+  if (rowsError) throw rowsError;
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  return invites.map((invite) => ({
+    ...invite,
+    invited_by: byId.get(invite.invite_id)?.invited_by,
+    asKid: byId.get(invite.invite_id)?.role === "child",
+  }));
+}
+
 /** Invites addressed to the signed-in user, shown on Home. */
 export function useMyChildInvites() {
   return useQuery({
-    queryKey: ["childInvites", "mine"],
-    queryFn: async () => {
-      const { data, error } = await supabase.rpc("list_my_child_invites");
-      if (error) throw error;
-      const invites = (data ?? []) as CoParentInvite[];
-      if (invites.length === 0) return invites;
-      // Every column, as `role` is not there until child_accounts.sql has been run.
-      const { data: rows, error: rowsError } = await supabase
-        .from("child_guardian_invites")
-        .select("*")
-        .in("id", invites.map((invite) => invite.invite_id));
-      if (rowsError) throw rowsError;
-      const byId = new Map(rows.map((row) => [row.id, row]));
-      return invites.map((invite) => ({
-        ...invite,
-        invited_by: byId.get(invite.invite_id)?.invited_by,
-        asKid: byId.get(invite.invite_id)?.role === "child",
-      }));
-    },
+    queryKey: MY_INVITES_KEY,
+    queryFn: fetchMyChildInvites,
     staleTime: 30 * 1000,
   });
 }

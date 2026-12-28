@@ -32,7 +32,7 @@ export function CoParentInvites() {
         {t("home.sharedWithYou")}
       </AppText>
       {groupInvites(invites).map((group) => (
-        <Card key={group[0].invite_id} style={{ marginBottom: spacing.sm }}>
+        <Card key={group[0].invited_by ?? group[0].inviter_name} style={{ marginBottom: spacing.sm }}>
           <InviteAnswer invites={group} />
         </Card>
       ))}

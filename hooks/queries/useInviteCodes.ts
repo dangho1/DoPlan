@@ -1,4 +1,8 @@
-import type { InviteRole } from "@/hooks/queries/useChildInvites";
+import {
+  fetchMyChildInvites,
+  MY_INVITES_KEY,
+  type InviteRole,
+} from "@/hooks/queries/useChildInvites";
 import { track } from "@/lib/analytics";
 import { supabase } from "@/lib/supabase";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -67,7 +71,10 @@ export function useRevokeInviteCode() {
 
 export type CodeStatus = "opened" | "own" | "already_guardian" | "not_found" | "too_many";
 
-/** Turns a code into ordinary invites, to say yes or no to. */
+/**
+ * Turns a code into ordinary invites, to say yes or no to. They come with the
+ * answer, so that whoever typed it in is never left without them.
+ */
 export function useOpenInviteCode() {
   const queryClient = useQueryClient();
 
@@ -75,9 +82,18 @@ export function useOpenInviteCode() {
     mutationFn: async (code: string) => {
       const { data, error } = await supabase.rpc("use_invite_code", { p_code: code });
       if (error) throw error;
-      return (data as { status: CodeStatus }).status;
+      const { status } = data as { status: CodeStatus };
+      if (status !== "opened") return { status, invites: [] };
+      const invites = await fetchMyChildInvites();
+      // Typing it in once more gives the same invites.
+      if (invites.length === 0) throw new Error("no-invites");
+      return { status, invites };
     },
-    // Done when the invites are on screen.
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["childInvites"] }),
+    onSuccess: async ({ invites }) => {
+      if (invites.length === 0) return;
+      // An older answer on its way must not take their place.
+      await queryClient.cancelQueries({ queryKey: MY_INVITES_KEY });
+      queryClient.setQueryData(MY_INVITES_KEY, invites);
+    },
   });
 }
