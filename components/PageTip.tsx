@@ -20,7 +20,9 @@ type Row = {
 } & ({ icon: keyof typeof Ionicons.glyphMap } | { sign: CalendarSignKind });
 
 /** The same icons as on the page, so that they are easy to find there. */
-const PAGES: Record<Exclude<Tip, "guide" | "connect">, { title: TranslationKey; rows: Row[] }> = {
+export type PageWithTip = Exclude<Tip, "guide" | "connect">;
+
+const PAGES: Record<PageWithTip, { title: TranslationKey; rows: Row[] }> = {
   home: {
     title: "tip.homeTitle",
     rows: [
@@ -104,53 +106,59 @@ const PAGES: Record<Exclude<Tip, "guide" | "connect">, { title: TranslationKey; 
   },
 };
 
-/** What a page is for, shown on it until it is put away once. */
-export function PageTip({
-  tip,
-  color,
-  style,
-}: {
-  tip: keyof typeof PAGES;
-  /** Of the marks in the calendar. */
-  color?: string;
-  style?: StyleProp<ViewStyle>;
-}) {
+/** What a page is for: only what goes for this family. */
+export function TipRows({ tip, color }: { tip: PageWithTip; color?: string }) {
   const { t } = useLanguage();
   const { colors, spacing } = useTheme();
   const { data: user } = useCurrentUser();
   const isKid = useIsKid();
   const { hasCustody } = useHousehold();
   const { data: children } = useChildren(user?.id);
+
+  return PAGES[tip].rows
+    .filter(({ adult, custody }) => (!adult || !isKid) && (!custody || (hasCustody && children?.length !== 0)))
+    .map((row) => (
+      <View key={row.text} style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
+        <View style={{ width: 28, alignItems: "center" }}>
+          {"sign" in row ? (
+            <CalendarSign kind={row.sign} color={color} />
+          ) : (
+            <Ionicons name={row.icon} size={20} color={colors.primary} />
+          )}
+        </View>
+        <AppText variant="footnote" style={{ flex: 1 }}>
+          {t(row.text)}
+        </AppText>
+      </View>
+    ));
+}
+
+/** What a page is for, shown on it until it is put away once. All of them are in `app/guides.tsx`. */
+export function PageTip({
+  tip,
+  color,
+  style,
+}: {
+  tip: PageWithTip;
+  /** Of the marks in the calendar. */
+  color?: string;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const { t } = useLanguage();
+  const { spacing } = useTheme();
+  const { data: user } = useCurrentUser();
+  const { data: children } = useChildren(user?.id);
   const { data: seen } = useSeenTip(tip, user?.id);
   const markSeen = useMarkTipSeen(tip, user?.id);
   // Profile's is all about the children.
   if (seen !== false || (tip === "profile" && !children?.length)) return null;
 
-  const { title, rows } = PAGES[tip];
   return (
     <Card style={[{ gap: spacing.sm }, style]}>
       <AppText variant="callout" weight="600" accessibilityRole="header">
-        {t(title)}
+        {t(PAGES[tip].title)}
       </AppText>
-      {rows
-        .filter(({ adult, custody }) => (!adult || !isKid) && (!custody || (hasCustody && children?.length !== 0)))
-        .map((row) => (
-          <View
-            key={row.text}
-            style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}
-          >
-            <View style={{ width: 28, alignItems: "center" }}>
-              {"sign" in row ? (
-                <CalendarSign kind={row.sign} color={color} />
-              ) : (
-                <Ionicons name={row.icon} size={20} color={colors.primary} />
-              )}
-            </View>
-            <AppText variant="footnote" style={{ flex: 1 }}>
-              {t(row.text)}
-            </AppText>
-          </View>
-        ))}
+      <TipRows tip={tip} color={color} />
       <Button
         label={t("tip.done")}
         size="sm"
