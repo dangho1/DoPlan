@@ -41,7 +41,10 @@ export function useTodoFields({
   const [notes, setNotes] = useState(initial?.notes ?? "");
   const usesPickedDays = !!initialStart && !!initialDue && initialDue >= today;
   const initialDays = initial && hasDueDate(initial) ? initial : undefined;
-  const [isDated, setIsDated] = useState(!initial || !!initialDays);
+  // Only what has a day already starts with one: picked in the calendar, or saved.
+  const [isDated, setIsDated] = useState(
+    initial ? !!initialDays : usesPickedDays || (!!initialDue && initialDue > today),
+  );
   const [due, setDue] = useState(
     initialDays?.due_date ??
       (initialDue && (usesPickedDays || initialDue > today)
@@ -100,8 +103,8 @@ export function useTodoFields({
         <View style={{ marginBottom: spacing.sm }}>
           <Segmented
             options={[
-              { value: "dated", label: t("todo.dated") },
               { value: "undated", label: t("todo.undated") },
+              { value: "dated", label: t("todo.dated") },
             ]}
             value={isDated ? "dated" : "undated"}
             onChange={(value) => setIsDated(value === "dated")}
