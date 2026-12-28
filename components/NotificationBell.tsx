@@ -7,13 +7,14 @@ import { useRouter } from "expo-router";
 import React from "react";
 import { Pressable, View } from "react-native";
 
-/** In every page's header: what waits for your answer, and answers you got. */
+/** In every page's header: what waits for your answer, answers you got and what is new. */
 export function NotificationBell() {
   const { colors } = useTheme();
   const { t } = useLanguage();
   const router = useRouter();
-  const { toAnswer, newAnswers, newChanges } = useInboxCount();
-  const count = toAnswer + newAnswers;
+  const { toAnswer, newAnswers, newChanges, quietChanges } = useInboxCount();
+  const count = toAnswer + newAnswers + newChanges;
+  const allChanges = newChanges + quietChanges;
 
   return (
     <Pressable
@@ -28,8 +29,8 @@ export function NotificationBell() {
           t(newAnswers === 1 ? "inbox.oneNewAnswer" : "inbox.newAnswers", {
             count: String(newAnswers),
           }),
-        newChanges > 0 &&
-          t(newChanges === 1 ? "changes.oneNew" : "changes.manyNew", { count: String(newChanges) }),
+        allChanges > 0 &&
+          t(allChanges === 1 ? "changes.oneNew" : "changes.manyNew", { count: String(allChanges) }),
       ]
         .filter(Boolean)
         .join(", ")}
@@ -51,8 +52,8 @@ export function NotificationBell() {
       />
       {count > 0 ? (
         <CountBadge count={count} />
-      ) : newChanges > 0 ? (
-        // Nothing to answer: a quiet dot, no number.
+      ) : quietChanges > 0 ? (
+        // Only what was chosen to be in the list: a quiet dot, no number.
         <View
           style={{
             position: "absolute",

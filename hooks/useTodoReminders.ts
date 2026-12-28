@@ -52,6 +52,7 @@ export function useTodoReminders(userId: string | undefined) {
       .channel(`todo-updates-${userId}-${Date.now()}`)
       .on("postgres_changes", { event: "*", schema: "public", table: "todos" }, () => {
         void queryClient.invalidateQueries({ queryKey: ["todos"] });
+        void queryClient.invalidateQueries({ queryKey: ["changes"] });
       })
       .subscribe();
     return () => {

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { getLevel, getLevelPatch } from "../lib/changeLevels";
-import { getChanges, groupByDay, type ChangeRow } from "../lib/changes";
+import { getChanges, groupByDay, splitByNotice, type ChangeRow } from "../lib/changes";
 
 describe("what the others' changes need", () => {
   test("as it always was until something is chosen", () => {
@@ -75,5 +75,21 @@ describe("the list of changes", () => {
       groupByDay(changes).map(({ changes: list }) => list.map(({ subject }) => subject)),
       [["Mat", "Läxa"], ["Skor"]],
     );
+  });
+});
+
+describe("splitByNotice", () => {
+  const changes = getChanges(
+    [row({ id: "t", kind: "todo", subject: "Book" }), row({ id: "e", kind: "expense", subject: "Shoes" })],
+    "nobody",
+  );
+  const kinds = (muted?: string[]) => {
+    const { told, quiet } = splitByNotice(changes, muted && { muted });
+    return [told.map(({ kind }) => kind).sort(), quiet.map(({ kind }) => kind)];
+  };
+
+  test("everything is told about until something else is chosen", () => {
+    assert.deepEqual(kinds(), [["expense", "todo"], []]);
+    assert.deepEqual(kinds(["todo"]), [["expense"], ["todo"]]);
   });
 });

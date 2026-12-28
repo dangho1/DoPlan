@@ -20,7 +20,8 @@ import {
   isPaymentToAnswer,
 } from "@/lib/settleUp";
 import { activityKey, groupSentTogether, isNewAnswer } from "@/lib/sentTogether";
-import { getChanges, type Change, type ChangeRow } from "@/lib/changes";
+import { getChanges, splitByNotice, type Change, type ChangeRow } from "@/lib/changes";
+import { useNotificationPreferences } from "@/hooks/queries/useNotificationPreferences";
 import { supabase } from "@/lib/supabase";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -32,11 +33,15 @@ const ANSWERED_DAYS = 14;
 /** A payment is not something to be reminded about. */
 export type InboxKind = ReminderKind | "payment";
 
-/** What the bell counts: what only this user can answer, and answers not seen yet. */
+/**
+ * What the bell counts: what only this user can answer, answers not seen yet and
+ * what others have added or changed. What is "only in the list" is `quietChanges`.
+ */
 export function useInboxCount(): {
   toAnswer: number;
   newAnswers: number;
   newChanges: number;
+  quietChanges: number;
 } {
   const { data: user } = useCurrentUser();
   const { data: children = [] } = useChildren(user?.id);
@@ -46,6 +51,8 @@ export function useInboxCount(): {
   const { data: seenAt } = useSeenAt("answers", user?.id);
   const changes = useChanges(user?.id);
   const { data: changesSeenAt } = useSeenAt("changes", user?.id);
+  const { data: preferences } = useNotificationPreferences(user?.id);
+  const { told, quiet } = splitByNotice(changes, preferences);
   const { data: invites = [] } = useMyChildInvites();
   const { data: friends = [] } = useFriendRequests(user?.id);
   return {
@@ -55,7 +62,8 @@ export function useInboxCount(): {
       friends.length +
       payments.filter((payment) => isPaymentToAnswer(payment, user?.id)).length,
     newAnswers: countNewAnswers(answered, seenAt),
-    newChanges: countNewChanges(changes, changesSeenAt),
+    newChanges: countNewChanges(told, changesSeenAt),
+    quietChanges: countNewChanges(quiet, changesSeenAt),
   };
 }
 
@@ -372,6 +380,8 @@ export function useChanges(userId: string | undefined): Change[] {
     },
     enabled: !!userId,
     staleTime: 30 * 1000,
+    // Not everything that changes is heard of at once, costs for example.
+    refetchInterval: 60 * 1000,
   });
   return useMemo(() => getChanges(data, userId), [data, userId]);
 }

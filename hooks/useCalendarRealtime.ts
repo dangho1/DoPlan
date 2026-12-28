@@ -67,6 +67,7 @@ export function useCalendarRealtime() {
     };
     const refreshCalendar = () => {
       void queryClient.invalidateQueries({ queryKey: ["familyCalendar"] });
+      void queryClient.invalidateQueries({ queryKey: ["changes"] });
     };
     const refreshEvents = () => {
       refreshCalendar();
