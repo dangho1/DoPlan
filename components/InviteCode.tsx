@@ -34,18 +34,20 @@ export function InviteCode({
   const revoke = useRevokeInviteCode();
   const open = findCode(codes ?? [], childIds, role);
 
-  // Once: a code that was taken back is not followed by a new one.
-  const hasMade = useRef(false);
+  // Once for each choice of children: a code that was taken back is not followed
+  // by a new one.
+  const choice = [role, ...[...childIds].sort()].join();
+  const hasMade = useRef(new Set<string>());
   const isOut = !!open;
   const makes = atOnce && !!codes && !isOut && childIds.length > 0;
   const { mutate: make } = create;
   useEffect(() => {
-    if (isOut) hasMade.current = true;
-    if (!makes || hasMade.current) return;
-    hasMade.current = true;
+    if (isOut) hasMade.current.add(choice);
+    if (!makes || hasMade.current.has(choice)) return;
+    hasMade.current.add(choice);
     make({ childIds, role });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [makes, isOut]);
+  }, [makes, isOut, choice]);
 
   const until = (date: string) =>
     new Date(date).toLocaleDateString(getLocale(), { day: "numeric", month: "long" });

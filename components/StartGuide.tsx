@@ -8,6 +8,7 @@ import {
   Card,
   Chip,
   Field,
+  RowGroup,
   Screen,
   ScreenHeader,
   Segmented,
@@ -27,10 +28,11 @@ import { formatLocalDateKey } from "@/lib/calendar/utils";
 import { useLanguage } from "@/lib/i18n";
 import { useIsOffline } from "@/lib/network";
 import { startSteps } from "@/lib/household";
+import { sameName } from "@/lib/names";
 import { addName, mySchedule, otherParentId, type ChosenSchedule } from "@/lib/startGuide";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { KeyboardAvoidingView, Platform, Pressable, View } from "react-native";
+import { KeyboardAvoidingView, Platform, Pressable, type TextInput, View } from "react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -86,6 +88,8 @@ export function StartGuide({
   const [codeSent, setCodeSent] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [needsName, setNeedsName] = useState(false);
+  const nameField = useRef<TextInput>(null);
 
   const codesReady = useCodesReady(user?.id);
 
@@ -152,12 +156,23 @@ export function StartGuide({
     }
   };
 
-  // The children came with the code, so there is nothing left to ask.
-  const cameWithCode = usedCode && !codeOpen && names.length === 0 && children.length > 0;
+  // The children came with the code, so there is nothing left to ask. Those that
+  // were written here as well are not added once more.
+  const hasCome = (name: string) =>
+    !created[name] && children.some((child) => sameName(name, child.name));
+  const cameWithCode =
+    usedCode &&
+    !codeOpen &&
+    current === "children" &&
+    children.length > 0 &&
+    [...names, typed].every((name) => !name.trim() || hasCome(name));
   useEffect(() => {
     if (cameWithCode) onDone();
+    else if (usedCode && !codeOpen) {
+      setNames((before) => (before.some(hasCome) ? before.filter((name) => !hasCome(name)) : before));
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cameWithCode]);
+  }, [cameWithCode, usedCode, codeOpen, children]);
 
   /** The names with what is in the field, or null when that can't be added. */
   const withTyped = () => {
@@ -247,7 +262,7 @@ export function StartGuide({
   const { title, body } = {
     children: {
       title: t("start.childrenTitle"),
-      body: t(household === "alone" || !codesReady ? "start.childrenBodyAlone" : "start.childrenBody"),
+      body: t("start.childrenBodyAlone"),
     },
     living: {
       title: t("start.livingTitle", { name: isEach ? planOf : who }),
@@ -346,10 +361,13 @@ export function StartGuide({
               </View>
             ))}
             <Field
+              ref={nameField}
               label={t("home.firstName")}
               value={typed}
+              error={needsName ? t("start.nameFirst") : null}
               onChangeText={(value) => {
                 setTyped(value);
+                setNeedsName(false);
                 setError(null);
               }}
               autoCapitalize="words"
@@ -361,26 +379,47 @@ export function StartGuide({
               onSubmitEditing={addTyped}
               containerStyle={{ marginBottom: spacing.md, marginTop: names.length > 0 ? spacing.sm : 0 }}
             />
-            {/* One place for both: a code is instead of typing names. */}
-            {names.length === 0 && !typed.trim() && codesReady ? (
-              <Button
-                label={t("invite.haveCode")}
-                icon="ticket-outline"
-                variant="ghost"
-                onPress={() => {
-                  setCodeOpen(true);
-                  setUsedCode(true);
-                }}
-              />
-            ) : (
-              <Button
-                label={t("start.addName")}
-                icon="add"
-                variant="ghost"
-                disabled={!typed.trim()}
-                onPress={addTyped}
-              />
-            )}
+            <Button
+              label={t("start.addName")}
+              icon="add"
+              variant="secondary"
+              onPress={() => {
+                if (typed.trim()) addTyped();
+                else setNeedsName(true);
+                nameField.current?.focus();
+              }}
+            />
+            {/* Always here, so that it is the same for both parents. */}
+            {household !== "alone" && codesReady ? (
+              <RowGroup style={{ marginTop: spacing.lg }}>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => {
+                    setCodeOpen(true);
+                    setUsedCode(true);
+                  }}
+                  style={({ pressed }) => ({
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: spacing.md,
+                    paddingHorizontal: spacing.lg,
+                    paddingVertical: spacing.sm,
+                    opacity: pressed ? 0.7 : 1,
+                  })}
+                >
+                  <Ionicons name="ticket-outline" size={22} color={colors.primary} />
+                  <View style={{ flex: 1 }}>
+                    <AppText variant="callout" weight="600">
+                      {t("invite.haveCode")}
+                    </AppText>
+                    <AppText variant="caption" tone="secondary">
+                      {t("start.codeHint")}
+                    </AppText>
+                  </View>
+                  <Ionicons name="chevron-forward" size={18} color={colors.inkSecondary} />
+                </Pressable>
+              </RowGroup>
+            ) : null}
           </>
         ) : null}
 
