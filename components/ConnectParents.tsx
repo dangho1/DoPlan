@@ -15,8 +15,8 @@ import { AppText, Button, Card, IconButton, Sheet } from "./ui";
 
 /**
  * For parents who did not start at the same time: send a code or type one in.
- * There until somebody shares the children, and never for those who have them
- * alone, who find it in the child's settings.
+ * There until somebody shares any of the children, and never for those who have
+ * them alone. After that it is in each child's settings.
  */
 export function ConnectParents({
   userId,
@@ -37,6 +37,9 @@ export function ConnectParents({
   const ids = children.flatMap(({ id }) =>
     guardians?.[id]?.filter((person) => !person.isKid).length === 1 ? [id] : [],
   );
+  const isShared = Object.values(guardians ?? {}).some(
+    (people) => people.filter((person) => !person.isKid).length > 1,
+  );
   const { data: pending = [] } = usePendingInvites(ids);
   const { data: codes } = useMyInviteCodes(userId);
   const codesReady = useCodesReady(userId);
@@ -45,7 +48,7 @@ export function ConnectParents({
   const [sentTo, setSentTo] = useState<string | null>(null);
 
   // The sheets stay until they are closed, also when the last child was shared in one.
-  const isNeeded = !isKid && household !== "alone" && ids.length > 0;
+  const isNeeded = !isKid && household !== "alone" && !isShared && ids.length > 0;
   if (!isNeeded && !inviteOpen && !codeOpen) return null;
 
   const code = findCode(codes ?? [], ids, "guardian");

@@ -64,7 +64,9 @@ export default function HomeScreen() {
   const connects =
     seenConnect === false &&
     (household === "apart" || household === "together") &&
-    children.some(({ id }) => guardians?.[id]?.filter((person) => !person.isKid).length === 1);
+    children.length > 0 &&
+    // Once somebody shares any of them, the rest is in the child's settings.
+    children.every(({ id }) => guardians?.[id]?.filter((person) => !person.isKid).length === 1);
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
