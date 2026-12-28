@@ -4,6 +4,6 @@
 
 module.exports = {
   version: "1.0.2",
-  iosBuildNumber: "26",
+  iosBuildNumber: "27",
   androidVersionCode: 3,
 };
