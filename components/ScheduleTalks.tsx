@@ -5,6 +5,7 @@ import { useIsOffline } from "@/lib/network";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
+import { ChildNames } from "./ChildNames";
 import { ScheduleAnswerSheet } from "./ScheduleAnswerSheet";
 import { AppText, Button, Card } from "./ui";
 
@@ -50,10 +51,11 @@ export function ScheduleTalks({
                 {t("talk.title", { name })}
               </AppText>
               <AppText variant="caption" tone="secondary">
-                {t("talk.body", { children: talk.children.map((child) => child.name).join(", ") })}
+                {t("talk.body")}
               </AppText>
             </View>
           </View>
+          <ChildNames userId={userId} items={talk.children} style={{ marginTop: spacing.md }} />
           <Button
             label={t("talk.look")}
             size="sm"

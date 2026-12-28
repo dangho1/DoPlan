@@ -20,6 +20,7 @@ import { fromChosen, ScheduleChanged, toChosen } from "@/lib/scheduleTalk";
 import type { ChosenSchedule } from "@/lib/startGuide";
 import React, { useState } from "react";
 import { View } from "react-native";
+import { ChildNames } from "./ChildNames";
 import { AppText, Button, Sheet, showToast } from "./ui";
 
 /** The other parent's schedule: say yes, or change it and send it back. */
@@ -107,7 +108,6 @@ export function ScheduleAnswerSheet({
       visible={visible}
       onClose={close}
       title={t(chosen ? "talk.suggestOther" : "talk.from", { name })}
-      subtitle={names}
       scrollKey={chosen ? "change" : "look"}
       footer={
         chosen ? (
@@ -152,6 +152,7 @@ export function ScheduleAnswerSheet({
         )
       }
     >
+      <ChildNames userId={userId} items={children} style={{ marginBottom: spacing.lg }} />
       {failed ? (
         <AppText variant="footnote" tone="danger" style={{ marginBottom: spacing.md }}>
           {t("start.restFailed")}
