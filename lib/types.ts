@@ -73,7 +73,10 @@ export type ConversationWithDetails = {
 }
 
 export type FriendWithMessages = {
-  friendship_id: string
+  /** Null for somebody who only shares a child, and was never asked. */
+  friendship_id: string | null
+  /** Shares a child, and is there for as long as they do. */
+  is_family: boolean
   user_id: string
   display_name: string
   first_name?: string | null

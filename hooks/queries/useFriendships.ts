@@ -1,3 +1,4 @@
+import { fetchBlockedUsers } from '@/hooks/queries/useModeration'
 import { shownNames } from '@/lib/names'
 import { supabase } from '@/lib/supabase'
 import type { FriendRequest, FriendWithMessages } from '@/lib/types'
@@ -10,6 +11,30 @@ export class FriendshipExistsError extends Error {
   }
 }
 
+/** Those who share any of the children, except whoever has been blocked. */
+async function fetchFamilyIds(userId: string) {
+  const { data: mine, error } = await supabase
+    .from('user_children')
+    .select('child_id')
+    .eq('user_id', userId)
+  if (error) throw error
+  if (mine.length === 0) return []
+
+  const [family, blocked] = await Promise.all([
+    supabase
+      .from('user_children')
+      .select('user_id')
+      .in('child_id', mine.map(({ child_id }) => child_id))
+      .neq('user_id', userId),
+    fetchBlockedUsers(),
+  ])
+  if (family.error) throw family.error
+  return [...new Set(family.data.map(({ user_id }) => user_id))].filter(
+    (id) => !blocked.some((person) => person.user_id === id),
+  )
+}
+
+/** Everyone to write to: those who share a child, first, and those who said yes. */
 export function useFriends(userId: string | undefined) {
   return useQuery({
     queryKey: ['friends', userId],
@@ -22,11 +47,22 @@ export function useFriends(userId: string | undefined) {
 
       if (error) throw error
 
+      const familyIds = await fetchFamilyIds(userId!)
+      const known = (friendships ?? []).map((friendship) => ({
+        ...friendship,
+        person: friendship.user_id === userId ? friendship.friend_id : friendship.user_id,
+      }))
+      const people = [
+        ...known,
+        ...familyIds
+          .filter((id) => !known.some(({ person }) => person === id))
+          .map((person) => ({ id: null, person, status: 'accepted', created_at: null })),
+      ]
+
       const friendsData: FriendWithMessages[] = []
 
-      for (const friendship of friendships ?? []) {
-        const friendUserId =
-          friendship.user_id === userId ? friendship.friend_id : friendship.user_id
+      for (const friendship of people) {
+        const friendUserId = friendship.person
 
         const { data: profile } = await supabase
           .from('user_profiles')
@@ -55,6 +91,7 @@ export function useFriends(userId: string | undefined) {
 
         friendsData.push({
           friendship_id: friendship.id,
+          is_family: familyIds.includes(profile.user_id),
           user_id: profile.user_id,
           display_name: profile.display_name,
           username: profile.username,
@@ -73,6 +110,7 @@ export function useFriends(userId: string | undefined) {
         friend.display_name = names.get(friend.user_id) || friend.display_name
       }
       return friendsData.sort((a, b) => {
+        if (a.is_family !== b.is_family) return a.is_family ? -1 : 1
         if (!a.last_message_time && !b.last_message_time) return 0
         if (!a.last_message_time) return 1
         if (!b.last_message_time) return -1

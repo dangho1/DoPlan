@@ -102,7 +102,7 @@ begin
           from public.child_guardian_invites i
          where i.id = p_id and i.invited_by = caller and i.status = 'pending';
     elsif p_kind = 'friend' then
-        select f.created_at, f.friend_id, 'a friend request', 'en vänförfrågan',
+        select f.created_at, f.friend_id, 'a chat request', 'en chattförfrågan',
                jsonb_build_object('target', 'chat')
           into v_asked_at, v_invitee, v_what_en, v_what_sv, v_target
           from public.friendships f

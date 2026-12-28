@@ -101,7 +101,7 @@ export default function PeopleScreen() {
       {
         text: t("messages.remove"),
         style: "destructive",
-        onPress: () => removeFriend.mutate(friend.friendship_id),
+        onPress: () => friend.friendship_id && removeFriend.mutate(friend.friendship_id),
       },
     ]);
   };
@@ -246,7 +246,8 @@ export default function PeopleScreen() {
               accessibilityRole="button"
               disabled={isOpening}
               onPress={() => openMain(friend)}
-              onLongPress={() => confirmRemoveFriend(friend)}
+              // Whoever shares a child is there for as long as they do.
+              onLongPress={friend.is_family ? undefined : () => confirmRemoveFriend(friend)}
               delayLongPress={500}
               style={({ pressed }) => ({
                 flexDirection: "row",

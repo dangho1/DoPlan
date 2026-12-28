@@ -2007,6 +2007,7 @@ export type Database = {
         Returns: Json
       }
       block_user: { Args: { p_user_id: string }; Returns: undefined }
+      can_start_chat_with: { Args: { p_user_id: string }; Returns: boolean }
       can_view_profile: { Args: { target_user: string }; Returns: boolean }
       change_username: { Args: { p_username: string }; Returns: Json }
       answer_payment: {

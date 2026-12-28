@@ -285,6 +285,7 @@ export function useRespondChildInvite() {
       queryClient.invalidateQueries({ queryKey: ["childInvites"] });
       queryClient.invalidateQueries({ queryKey: ["children"] });
       queryClient.invalidateQueries({ queryKey: ["myRoles"] });
+      queryClient.invalidateQueries({ queryKey: ["friends"] });
       queryClient.invalidateQueries({ queryKey: ["familyCalendar"] });
       queryClient.invalidateQueries({ queryKey: ["childGuardians"] });
     },
