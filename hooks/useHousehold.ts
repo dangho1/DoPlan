@@ -1,4 +1,5 @@
 import { isNotInstalled } from "@/hooks/queries/useExpenses";
+import { refreshSchedules, saveFamilySchedule } from "@/hooks/queries/useFamilySchedule";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { readHousehold, usesCustody, type Household } from "@/lib/household";
 import { asksWith, householdProposalOf } from "@/lib/householdProposal";
@@ -19,17 +20,19 @@ const savedDeclined = async () =>
   );
 
 /** What I asked the other parent about the last choice is no longer a question after another one. */
-const withdrawOld = async (next: Household) => {
+const withdrawOld = async (next: Household, sentFor: readonly string[]) => {
   const me = (await supabase.auth.getSession()).data.session?.user;
   const before = readHousehold(me?.user_metadata?.household);
   if (!me || !asksWith(before) || before === next) return;
   const { data, error } = await supabase
     .from("custody_schedule_change_requests")
-    .select("id, requested_by, proposed_schedules")
+    .select("id, child_id, requested_by, proposed_schedules")
     .eq("requested_by", me.id)
     .eq("status", "pending");
   if (error) throw error;
-  const old = data.filter((row) => householdProposalOf(row) === before).map((row) => row.id);
+  const old = data
+    .filter((row) => householdProposalOf(row) === before && !sentFor.includes(row.child_id))
+    .map((row) => row.id);
   if (old.length === 0) return;
   const { error: notWithdrawn } = await supabase
     .from("custody_schedule_change_requests")
@@ -56,26 +59,49 @@ const tellOthers = async (household: Household) => {
 };
 
 /** Saved with the account, so that it is the same on every phone. */
+const saveHousehold = async (household: Household, sentFor: readonly string[] = []) => {
+  await withdrawOld(household, sentFor);
+  await tellOthers(household);
+  // Whoever uses the schedule again no longer says no to it.
+  const declined = usesCustody(household) ? await savedDeclined() : [];
+  const { data, error } = await supabase.auth.updateUser({
+    data: { household, ...(declined.length > 0 ? { schedule_declined: [] } : {}) },
+  });
+  if (error) throw error;
+  return data.user;
+};
+
 export function useSaveHousehold(onSaved?: (household: Household) => void) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (household: Household) => {
-      await withdrawOld(household);
-      await tellOthers(household);
-      // Whoever uses the schedule again no longer says no to it.
-      const declined = usesCustody(household) ? await savedDeclined() : [];
-      const { data, error } = await supabase.auth.updateUser({
-        data: { household, ...(declined.length > 0 ? { schedule_declined: [] } : {}) },
-      });
-      if (error) throw error;
-      return data.user;
-    },
+    mutationFn: (household: Household) => saveHousehold(household),
     onSuccess: (saved, household) => {
       onSaved?.(household);
       queryClient.setQueryData(["auth", "currentUser"], saved);
-      void queryClient.invalidateQueries({ queryKey: ["custodyScheduleProposals"] });
-      void queryClient.invalidateQueries({ queryKey: ["childGuardians"] });
+      refreshSchedules(queryClient);
     },
+  });
+}
+
+/**
+ * Sends the custody days, and changes how the children live together with them:
+ * the other parent hears of it, or nothing has changed.
+ */
+export function useSaveSchedule(userId: string | undefined) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      household,
+      ...schedule
+    }: Parameters<typeof saveFamilySchedule>[1] & { household?: Household }) => {
+      const waiting = schedule.items.length > 0 ? await saveFamilySchedule(userId!, schedule) : [];
+      if (household) {
+        const saved = await saveHousehold(household, schedule.items.map(({ child }) => child.id));
+        queryClient.setQueryData(["auth", "currentUser"], saved);
+      }
+      return waiting;
+    },
+    onSettled: () => refreshSchedules(queryClient),
   });
 }
 

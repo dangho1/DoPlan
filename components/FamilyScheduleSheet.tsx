@@ -1,7 +1,10 @@
 import { CustodyMonth } from "@/components/calendar/CustodyMonth";
 import { CustodyPlanEditor } from "@/components/calendar/CustodyPlanEditor";
 import { CUSTODY_OVERRIDE_THIRD_PARTY_COLOR, PARENT_COLOR_FALLBACKS } from "@/constants/ParentColors";
-import { useSaveFamilySchedule, type ScheduleChild } from "@/hooks/queries/useFamilySchedule";
+import { useSaveSchedule } from "@/hooks/useHousehold";
+import type { Household } from "@/lib/household";
+import { sameGuardians } from "@/lib/copyChild";
+import type { ScheduleChild } from "@/hooks/queries/useFamilySchedule";
 import { useUserProfile } from "@/hooks/queries/useUserProfile";
 import { useTheme } from "@/hooks/useTheme";
 import { draftRows } from "@/lib/calendar/custodyMonth";
@@ -35,20 +38,24 @@ const ALL = "";
 export function FamilyScheduleSheet({
   userId,
   family: children,
+  household,
   onAnswer,
   onClose,
 }: {
   userId: string;
   family: ScheduleChild[];
+  /** Changed together with the days, and not at all when it is closed. */
+  household?: Household;
   /** To what the other parent has proposed for this child. */
   onAnswer?: (childId: string) => void;
-  onClose: () => void;
+  /** `isSaved` when it was not just closed. */
+  onClose: (isSaved: boolean) => void;
 }) {
   const { t } = useLanguage();
   const { colors, spacing } = useTheme();
   const offline = useIsOffline();
   const { data: profile } = useUserProfile(userId);
-  const save = useSaveFamilySchedule(userId);
+  const save = useSaveSchedule(userId);
   const today = formatLocalDateKey(new Date());
   const standIn = otherParentId(t("start.withOther"));
 
@@ -56,7 +63,10 @@ export function FamilyScheduleSheet({
   const firstId = (children.find((child) => child.isMissing) ?? children[0]).id;
   /** Whose schedule is on the screen. */
   const [shownId, setShownId] = useState(() =>
-    children.length > 1 && haveSameSchedule(children, userId, standIn, today) ? ALL : firstId,
+    children.length > 1 &&
+    // With different parents there is not one schedule to agree on.
+    children.every((child) => sameGuardians(child.adults, children[0].adults)) &&
+    haveSameSchedule(children, userId, standIn, today) ? ALL : firstId,
   );
   /** What has been changed, by child or ALL. */
   const [plans, setPlans] = useState<Record<string, ChosenSchedule>>({});
@@ -108,6 +118,7 @@ export function FamilyScheduleSheet({
   const strangers = results.filter(({ fits }) => !fits).map(({ child }) => child.name);
   const theirs = shown.filter((child) => child.isTheirs);
   const waiting = shown.filter((child) => child.pending && !child.isTheirs);
+  const alone = shown.filter((child) => child.adults.length === 1);
   const unanswered = isEach
     ? changed.flatMap(({ child }) => (child.isTheirs ? [child.name] : []))
     : theirs.map((child) => child.name);
@@ -156,17 +167,17 @@ export function FamilyScheduleSheet({
   );
 
   const close = () => {
-    if (Object.keys(plans).length === 0 || changed.length === 0) return onClose();
+    if (Object.keys(plans).length === 0 || changed.length === 0) return onClose(false);
     Alert.alert(t("custody.unsavedTitle"), t("family.unsavedBody"), [
       { text: t("custody.continueEditing"), style: "cancel" },
-      { text: t("custody.discard"), style: "destructive", onPress: onClose },
+      { text: t("custody.discard"), style: "destructive", onPress: () => onClose(false) },
     ]);
   };
 
   const send = () => {
     setError(null);
     save.mutate(
-      { items: changed, color: profile?.color || colors.primary },
+      { items: isSaved ? [] : changed, color: profile?.color || colors.primary, household },
       {
         onSuccess: (sentIds) => {
           const names = [
@@ -176,7 +187,7 @@ export function FamilyScheduleSheet({
                 .flatMap((child) => child.others.map((other) => other.name || t("child.guardian"))),
             ),
           ].join(", ");
-          onClose();
+          onClose(true);
           showToast(names ? t("talk.sent", { name: names }) : t("family.scheduleSaved"));
         },
         onError: (problem) =>
@@ -224,8 +235,10 @@ export function FamilyScheduleSheet({
             )}
             size="lg"
             loading={save.isPending}
-            disabled={!isSaved && (offline || isBlocked || changed.length === 0)}
-            onPress={isSaved ? onClose : send}
+            disabled={
+              isSaved ? !!household && offline : offline || isBlocked || changed.length === 0
+            }
+            onPress={isSaved && !household ? () => onClose(true) : send}
           />
         </>
       }
@@ -279,6 +292,11 @@ export function FamilyScheduleSheet({
       ) : waiting.length > 0 ? (
         <AppText variant="footnote" tone="secondary" style={{ marginBottom: spacing.md }}>
           {t("family.waitingBody", { children: waiting.map((child) => child.name).join(", ") })}
+        </AppText>
+      ) : null}
+      {alone.length > 0 ? (
+        <AppText variant="footnote" tone="secondary" style={{ marginBottom: spacing.md }}>
+          {t("family.notShared", { children: alone.map((child) => child.name).join(", ") })}
         </AppText>
       ) : null}
       {differs ? (

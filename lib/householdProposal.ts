@@ -46,17 +46,37 @@ export function householdDrafts<T extends FamilyChild & { isTheirs: boolean }>(
   household: Household,
   children: readonly T[],
   userId: string,
+  /** The other parent is told about a change also when there are no days to remove. */
+  isChange = false,
 ): { child: T; drafts: CustodyDrafts }[] {
   if (!asksWith(household)) return [];
   const owner = household === "alone" ? userId : null;
   return children.flatMap((child) => {
     if (child.adults.length < 2 || child.isTheirs) return [];
     const now = child.pending ?? child.saved;
-    if (readHouseholdProposal(now, userId) === household) return [];
+    const isNews = isChange && household === "together" && !child.pending;
+    if (!isNews && readHouseholdProposal(now, userId) === household) return [];
     const owners = Array.from({ length: 7 }, () => owner);
     return [{ child, drafts: planToDrafts({ kind: "weekdays", owners }, child.adults) }];
   });
 }
+
+/**
+ * The children whose days come next after changing to living apart. One nobody
+ * shares may have another parent, so it is not part of what these two agree on.
+ */
+export const childrenToFill = <T extends FamilyChild & { isMissing: boolean }>(
+  children: readonly T[],
+  userId: string,
+): T[] => {
+  const shared = children.filter((child) => child.adults.length > 1);
+  return (shared.length > 0 ? shared : [...children]).map((child) =>
+    // What I asked about the last choice is withdrawn with it.
+    child.pending && readHouseholdProposal(child.pending, userId)
+      ? { ...child, pending: null, isMissing: isEmptyCustodyPlan(child.saved) }
+      : child,
+  );
+};
 
 /**
  * Whether a yes to "we live together" is the whole answer for this account, or
