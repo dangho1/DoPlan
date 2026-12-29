@@ -5,8 +5,8 @@ import { useQuery } from '@tanstack/react-query'
 const NONE = { days: [], schedules: [] }
 
 /**
- * Changes of responsibility that nobody had answered when whoever asked deleted
- * their account. They can be seen, but not answered.
+ * Changes of responsibility that nobody had answered when whoever asked left the
+ * child or deleted their account. They can be seen, but not answered.
  */
 export function useLapsedRequests(childIds: readonly string[]) {
   const key = [...childIds].sort().join(',')

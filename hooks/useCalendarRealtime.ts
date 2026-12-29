@@ -79,6 +79,7 @@ export function useCalendarRealtime() {
     const refreshCustodyRequests = () => {
       void queryClient.invalidateQueries({ queryKey: ["custodyOverrideRequests"] });
       void queryClient.invalidateQueries({ queryKey: ["custodyScheduleProposals"] });
+      void queryClient.invalidateQueries({ queryKey: ["lapsedRequests"] });
       void queryClient.invalidateQueries({ queryKey: ["answeredRequests"] });
     };
 

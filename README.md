@@ -120,6 +120,7 @@ matters only where a file references another, e.g. invites depend on
 | 51 | `family_chat.sql` | Those who share a child can start a chat, and be added to one, without a request first (`can_start_chat_with()`). Until it is run, the app offers to send a request instead. Replaces `create_conversation()` and `add_conversation_participant()`; run it again after re-running `chat_block_report.sql` or `chat_leave.sql`. After those and `child_accounts.sql` |
 | 52 | `todos_without_due_date.sql` | The push about a new to-do leaves out the date of one that has no due date. Replaces `notify_on_todo_created()`; run it again after re-running `todos.sql` or `change_settings.sql`. After `change_settings.sql` |
 | 53 | `without_schedule.sql` | A parent who does not use the custody schedule can say so (`user_children.without_schedule`, `set_without_schedule()`), and the other one sees it instead of waiting for an answer. Until it is run, the app asks all the same but the other parent is not told. After `child_accounts.sql` |
+| 54 | `lapse_when_leaving.sql` | What a parent had asked about custody and nobody had answered is closed when they leave the child, so that it can no longer be approved. After `family_safety.sql` |
 
 **Applied to production:** rows 1–17 were executed against the live project on
 2026-11-21 (RLS verified, data counts unchanged before/after). Any future change
