@@ -155,6 +155,8 @@ Other dashboard steps:
 
 - **Auth → URL Configuration**: allow `doplan://auth/callback` and the
   production HTTPS callback. See [docs/auth-redirects.md](./docs/auth-redirects.md).
+- **Invite page**: the web page behind the invite links lives with the website; the
+  one to publish there is in [docs/invite-page.md](./docs/invite-page.md).
 - **Auth → Providers**: email/password; Apple enabled for iOS; Google is
   optional, see [docs/google-sign-in.md](./docs/google-sign-in.md).
 - **Auth → Users**: create the review account; see

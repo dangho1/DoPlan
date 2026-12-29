@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>DoPlan</title>
+<style>
+  :root { color-scheme: light dark; --bg: #f3f6f3; --ink: #16201b; --soft: #55645c; --card: #fff; --line: #dfe5e0; --green: #2e6b55; --on: #fff; --tint: #e1ece6; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #101613; --ink: #eef3f0; --soft: #a5b3ab; --card: #1a221e; --line: #2c3731; --green: #7cc3a6; --on: #0d1a14; --tint: #20302a; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; justify-content: flex-end; background: var(--bg); color: var(--ink); font: 17px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  main { width: 100%; max-width: 480px; margin: 0 auto; padding: 32px 16px calc(24px + env(safe-area-inset-bottom)); }
+  @media (min-width: 600px) { body { justify-content: center; } }
+  .mark { width: 48px; height: 48px; border-radius: 12px; background: var(--green); color: var(--on); display: grid; place-items: center; font-size: 26px; font-weight: 700; }
+  h1 { font-size: 28px; line-height: 1.2; margin: 24px 0 8px; }
+  p { margin: 0 0 16px; color: var(--soft); }
+  ol { margin: 0 0 24px; padding: 16px 16px 16px 40px; background: var(--card); border: 1px solid var(--line); border-radius: 20px; }
+  li + li { margin-top: 8px; }
+  a.button { display: block; padding: 16px; border-radius: 16px; text-align: center; text-decoration: none; font-weight: 600; background: var(--green); color: var(--on); }
+  a.second { margin-top: 8px; background: var(--tint); color: var(--green); }
+  .code { margin: 20px 0 0; text-align: center; font-size: 15px; }
+  .code b { color: var(--ink); letter-spacing: 2px; white-space: nowrap; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <div class="mark" aria-hidden="true">✓</div>
+  <h1 id="title">You're invited to DoPlan</h1>
+  <p id="body">Download the app and create an account.</p>
+  <ol id="steps" hidden><li id="step1"></li><li id="step2"></li><li id="step3"></li></ol>
+  <a class="button" id="download" href="https://apps.apple.com/app/id6755515880">Download DoPlan</a>
+  <a class="button second" id="open" href="doplan://">I already have the app</a>
+  <p class="code" id="code" hidden></p>
+</main>
+<script>
+(function () {
+  // Add a language by adding its texts here.
+  var TEXTS = {
+    en: {
+      title: "You're invited to DoPlan",
+      body: "The children have been added already, so you don't have to do it.",
+      step1: "Download the app.",
+      step2: "Open it and tap Paste. That is your invite.",
+      step3: "Create an account and say yes to the invite.",
+      account: "Open DoPlan and sign in with the address that got the invite to answer it.",
+      download: "Download DoPlan",
+      open: "I already have the app",
+      code: "If the invite doesn't show up, type in this code in the app:"
+    },
+    sv: {
+      title: "Du är inbjuden till DoPlan",
+      body: "Barnen är redan inlagda, så det behöver inte du göra.",
+      step1: "Ladda ner appen.",
+      step2: "Öppna den och tryck på Klistra in. Det är din inbjudan.",
+      step3: "Skapa ett konto och tacka ja till inbjudan.",
+      account: "Öppna DoPlan och logga in med adressen som fick inbjudan för att svara.",
+      download: "Ladda ner DoPlan",
+      open: "Jag har redan appen",
+      code: "Kommer inbjudan inte upp? Skriv in den här koden i appen:"
+    }
+  };
+  // The first language of the phone that there are texts for.
+  var wanted = (navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || "en"])
+    .map(function (language) { return language.slice(0, 2).toLowerCase(); });
+  var language = wanted.filter(function (one) { return TEXTS.hasOwnProperty(one); })[0] || "en";
+  var text = TEXTS[language];
+  var get = function (id) { return document.getElementById(id); };
+
+  // "/invite/K7M4PX" is a code. A longer id is an invite to an account that exists.
+  var id = (location.pathname.match(/\/invite\/([A-Za-z0-9-]{1,40})\/?$/) || [])[1] || "";
+  var code = /^[A-Za-z0-9]{6}$/.test(id) ? id.toUpperCase() : "";
+
+  document.documentElement.lang = language;
+  document.title = text.title;
+  get("title").textContent = text.title;
+  get("body").textContent = code ? text.body : text.account;
+  get("download").textContent = text.download;
+  get("open").textContent = text.open;
+  if (id) get("open").href = "doplan://invite/" + id;
+  if (!code) return;
+
+  get("steps").hidden = false;
+  ["step1", "step2", "step3"].forEach(function (step) { get(step).textContent = text[step]; });
+  var shown = document.createElement("b");
+  shown.textContent = code.slice(0, 3) + " " + code.slice(3);
+  get("code").append(text.code + " ", shown);
+  get("code").hidden = false;
+
+  // The link does not survive the App Store, so it is copied on the way there and
+  // the app reads it the first time it is opened. It has to be copied as a link:
+  // that is what lets the app see that there is one without asking.
+  get("download").addEventListener("click", function (event) {
+    event.preventDefault();
+    var store = this.href;
+    var link = "https://www.doplan.se/invite/" + code;
+    var go = function () { location.href = store; };
+    var plain = function () { return navigator.clipboard.writeText(link); };
+    var copied;
+    try {
+      copied = navigator.clipboard.write([new ClipboardItem({
+        "text/uri-list": new Blob([link], { type: "text/uri-list" }),
+        "text/plain": new Blob([link], { type: "text/plain" })
+      })]).catch(plain);
+    } catch (error) {
+      copied = navigator.clipboard ? plain() : Promise.resolve();
+    }
+    // Never stuck here, whatever happens to the copying.
+    Promise.race([copied, new Promise(function (done) { setTimeout(done, 1000); })]).then(go, go);
+  });
+})();
+</script>
+</body>
+</html>

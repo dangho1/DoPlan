@@ -2,6 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import * as AppleAuthentication from "expo-apple-authentication";
 import { PRIVACY_URL, TERMS_URL } from "@/lib/appLinks";
 import { useLanguage } from "@/lib/i18n";
+import { useLinkedCode } from "@/lib/linkedCode";
 import React, { useState } from "react";
 import {
   Alert,
@@ -13,6 +14,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { GoogleButton } from "../../components/GoogleButton";
+import { PasteInvite } from "../../components/PasteInvite";
 import { AppText, Button, LogoMark } from "../../components/ui";
 import { useTheme } from "../../hooks/useTheme";
 import { authErrorKey } from "../../lib/authErrors";
@@ -31,6 +33,7 @@ export default function WelcomeScreen({ onEmailSignUp, onLogin }: WelcomeScreenP
   const [appleLoading, setAppleLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const { t } = useLanguage();
+  const isInvited = !!useLinkedCode();
 
   async function continueWithGoogle() {
     if (googleLoading) return;
@@ -124,7 +127,7 @@ export default function WelcomeScreen({ onEmailSignUp, onLogin }: WelcomeScreenP
         <LogoMark size={72} />
 
         <AppText variant="display" align="center" style={{ marginTop: spacing.xxl }}>
-          {t("welcome.title")}
+          {t(isInvited ? "welcome.invitedTitle" : "welcome.title")}
         </AppText>
 
         <AppText
@@ -133,11 +136,13 @@ export default function WelcomeScreen({ onEmailSignUp, onLogin }: WelcomeScreenP
           align="center"
           style={{ marginTop: spacing.md, maxWidth: 300 }}
         >
-          {t("welcome.subtitle")}
+          {t(isInvited ? "welcome.invitedSubtitle" : "welcome.subtitle")}
         </AppText>
       </View>
 
       <View style={styles.actions}>
+        {isInvited ? null : <PasteInvite />}
+
         {Platform.OS === "ios" ? (
           <AppleAuthentication.AppleAuthenticationButton
             buttonType={AppleAuthentication.AppleAuthenticationButtonType.CONTINUE}
