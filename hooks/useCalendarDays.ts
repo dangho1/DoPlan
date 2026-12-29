@@ -2,6 +2,7 @@ import type { AgendaEvent, CustodyLine, HandoverLine, WaitingLine } from "@/comp
 import { getHandoverSummary } from "@/components/calendar/HandoverEditor";
 import { formatDateRange } from "@/components/ui";
 import { getChildCalendarColor } from "@/constants/ChildColors";
+import { useChildGuardians } from "@/hooks/queries/useChildInvites";
 import type { FamilyCalendarData, FamilyChild } from "@/hooks/queries/useFamilyCalendar";
 import { useCustodyOverrideRequests } from "@/hooks/queries/useCustodyOverrideRequests";
 import { useCustodyScheduleProposals } from "@/hooks/queries/useCustodyScheduleProposals";
@@ -39,6 +40,7 @@ import {
 import { parseBirthDate } from "@/lib/dateUtils";
 import { getHolidayForDate } from "@/lib/holidays";
 import { useLanguage } from "@/lib/i18n";
+import { withoutSchedule } from "@/lib/scheduleOffer";
 import { useMemo } from "react";
 
 const NO_SCHEDULES: FamilyCalendarData["custodySchedules"] = [];
@@ -74,6 +76,7 @@ export function useCalendarDays(
     hasCustody ? children.map((child) => child.id) : [],
     userId,
   ).data;
+  const { data: links } = useChildGuardians(hasCustody ? children.map((child) => child.id) : []);
   const waitingSchedules = useMemo(
     () => getWaitingSchedules(proposals ?? [], custodySchedules),
     [custodySchedules, proposals],
@@ -264,6 +267,8 @@ export function useCalendarDays(
     const dateKey = formatLocalDateKey(day);
     const groups = new Map<string, { names: string[]; info: ReturnType<typeof describeCustodyDay> }>();
     const same: string[] = [];
+    // Those who share the child do not want the schedule, so no answer will come.
+    const notUsed = new Map<string, string[]>();
     of.forEach((child) => {
       // A change asked for that very day is what is shown.
       if (requests?.some((item) => item.child_id === child.id && item.date.slice(0, 10) === dateKey)) return;
@@ -277,7 +282,12 @@ export function useCalendarDays(
       );
       if (!waiting) return;
       if (waiting.isSame) {
-        same.push(child.name.trim());
+        const others = userId ? withoutSchedule(links?.[child.id], userId) : [];
+        if (others.length === 0) same.push(child.name.trim());
+        else {
+          const who = joinNames(others.map(({ name }) => name || t("child.guardian")));
+          notUsed.set(who, [...(notUsed.get(who) ?? []), child.name.trim()]);
+        }
         return;
       }
       const info = describeCustodyDay(waiting.slots, waiting.previous);
@@ -292,6 +302,14 @@ export function useCalendarDays(
         isSchedule: true,
       };
     });
+    for (const [name, names] of notUsed) {
+      const text = t("family.notUsed", { name });
+      lines.push({
+        key: `schedule-off-${name}`,
+        text: names.length < of.length ? `${joinNames(names)}: ${text}` : text,
+        isSchedule: true,
+      });
+    }
     // Who has them is said already, only not that it waits.
     if (same.length === 0) return lines;
     const text = t("calendar.waitingSchedule");

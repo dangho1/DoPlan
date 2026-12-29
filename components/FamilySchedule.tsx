@@ -25,6 +25,10 @@ export function FamilySchedule({ userId }: { userId: string | undefined }) {
   const talk = talks.find((item) => !item.isAgreed);
   const missing = children.filter((child) => child.isMissing);
   const waiting = children.filter((child) => child.pending);
+  // Not waiting for an answer from somebody who has said no to seeing it.
+  const notUsing = new Map(
+    children.flatMap((child) => child.withoutSchedule).map((person) => [person.userId, person]),
+  );
 
   return (
     <>
@@ -63,9 +67,13 @@ export function FamilySchedule({ userId }: { userId: string | undefined }) {
                 <AppText variant="caption" tone="secondary">
                   {talk
                     ? t("talk.title", { name: talk.other.name || t("child.guardian") })
-                    : waiting.length > 0
-                      ? t("family.waiting", { children: names(waiting) })
-                      : t(children.length > 1 ? "family.allOrOne" : "family.seeOrChange")}
+                    : notUsing.size > 0
+                      ? t("family.notUsed", {
+                          name: names([...notUsing.values()].map(({ name }) => ({ name: name || t("child.guardian") }))),
+                        })
+                      : waiting.length > 0
+                        ? t("family.waiting", { children: names(waiting) })
+                        : t(children.length > 1 ? "family.allOrOne" : "family.seeOrChange")}
                 </AppText>
               </View>
               <Ionicons name="chevron-forward" size={18} color={colors.inkTertiary} />

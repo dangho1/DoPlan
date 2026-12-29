@@ -33,6 +33,7 @@ import { OfflineBar } from "../../components/OfflineBar";
 import { NotificationBell } from "../../components/NotificationBell";
 import { PhoneCalendarPrompt } from "../../components/PhoneCalendarPrompt";
 import { RestOfTimePrompt } from "../../components/RestOfTimePrompt";
+import { ScheduleOffer } from "../../components/ScheduleOffer";
 import { ScheduleTalks } from "../../components/ScheduleTalks";
 import { TodaySummary } from "../../components/TodaySummary";
 import { usePullToRefresh } from "@/hooks/usePullToRefresh";
@@ -160,7 +161,7 @@ export default function HomeScreen() {
         <CoParentInvites />
 
         {hasCustody ? <ScheduleTalks userId={userId} /> : null}
-        {hasCustody ? <RestOfTimePrompt userId={userId} /> : null}
+        {hasCustody ? <RestOfTimePrompt userId={userId} /> : <ScheduleOffer userId={userId} />}
 
         {/* First of all, for whoever has children to add. */}
         {addsChildren ? <MyChildren userId={userId} onlyWhenEmpty /> : null}

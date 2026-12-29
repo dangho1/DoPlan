@@ -1721,6 +1721,7 @@ export type Database = {
           id: string
           role: string
           user_id: string
+          without_schedule: boolean
         }
         ComputedFields: never
         Insert: {
@@ -1729,6 +1730,7 @@ export type Database = {
           id?: string
           role?: string
           user_id: string
+          without_schedule?: boolean
         }
         Update: {
           child_id?: string
@@ -1736,6 +1738,7 @@ export type Database = {
           id?: string
           role?: string
           user_id?: string
+          without_schedule?: boolean
         }
         Relationships: [
           {
@@ -2307,6 +2310,10 @@ export type Database = {
       }
       set_message_pinned: {
         Args: { p_message_id: string; p_pinned: boolean }
+        Returns: undefined
+      }
+      set_without_schedule: {
+        Args: { p_children: string[]; p_without: boolean }
         Returns: undefined
       }
       set_message_reaction: {

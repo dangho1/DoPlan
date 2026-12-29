@@ -6,6 +6,7 @@ import { useScheduleTalks, type ScheduleTalk } from "@/hooks/queries/useSchedule
 import { isEmptyCustodyPlan, type CustodyDrafts } from "@/lib/calendar/custodyPlan";
 import { sameGuardians, scheduleDrafts } from "@/lib/copyChild";
 import type { FamilyChild } from "@/lib/familySchedule";
+import { withoutSchedule } from "@/lib/scheduleOffer";
 import { firstSchedule, ScheduleChanged } from "@/lib/scheduleTalk";
 import { supabase } from "@/lib/supabase";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -13,6 +14,8 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 export type ScheduleChild = FamilyChild & {
   name: string;
   others: ChildGuardian[];
+  /** The others, when none of them wants to see the schedule. */
+  withoutSchedule: ChildGuardian[];
   /** Nothing is filled in, and nothing is on its way. */
   isMissing: boolean;
   /** The other parent has proposed something, which is answered first. */
@@ -54,6 +57,7 @@ export function useFamilySchedule(userId: string | undefined): {
           name: child.name.trim(),
           adults: adultIds,
           others,
+          withoutSchedule: withoutSchedule(guardians[child.id], userId),
           saved,
           pending: mine ? ((mine.proposed_schedules ?? {}) as unknown as CustodyDrafts) : null,
           isTheirs,
