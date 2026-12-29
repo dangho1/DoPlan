@@ -52,9 +52,11 @@ export function FamilyScheduleSheet({
   const today = formatLocalDateKey(new Date());
   const standIn = otherParentId(t("start.withOther"));
 
+  /** One at a time begins with a child who has no schedule: that is what is left to do. */
+  const firstId = (children.find((child) => child.isMissing) ?? children[0]).id;
   /** Whose schedule is on the screen. */
   const [shownId, setShownId] = useState(() =>
-    children.length > 1 && haveSameSchedule(children, userId, standIn, today) ? ALL : children[0].id,
+    children.length > 1 && haveSameSchedule(children, userId, standIn, today) ? ALL : firstId,
   );
   /** What has been changed, by child or ALL. */
   const [plans, setPlans] = useState<Record<string, ChosenSchedule>>({});
@@ -80,7 +82,7 @@ export function FamilyScheduleSheet({
   const setIsEach = (each: boolean) => {
     if (each === isEach) return;
     setError(null);
-    if (each) return setShownId(children[0].id);
+    if (each) return setShownId(firstId);
     const current = shown[0];
     // What was just changed for one of them is what the others get.
     if (plans[current.id]) {
