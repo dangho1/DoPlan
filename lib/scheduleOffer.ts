@@ -52,6 +52,8 @@ export function getScheduleOffer<T extends Guardian>({
   let offer: ScheduleOffer<T> | null = null;
   for (const child of children) {
     if (declined.includes(child.id)) continue;
+    // I have just proposed other days, and they have not answered.
+    if (proposals.some((item) => item.child_id === child.id && item.requested_by === userId)) continue;
     const me = guardians[child.id]?.find((guardian) => guardian.userId === userId);
     // I have just stopped using it, and they have not said what they think.
     if (me?.householdAskedAt && !me.householdAnswer) continue;

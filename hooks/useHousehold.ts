@@ -18,7 +18,7 @@ const savedDeclined = async () =>
   );
 
 /** Saved with the account, so that it is the same on every phone. */
-export function useSaveHousehold(onSaved?: (household: Household) => void) {
+export function useSaveHousehold(onSaved?: (household: Household, isTold: boolean) => void) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (household: Household) => {
@@ -31,11 +31,11 @@ export function useSaveHousehold(onSaved?: (household: Household) => void) {
         data: { household, ...(declined.length > 0 ? { schedule_declined: [] } : {}) },
       });
       if (error) throw error;
-      return data.user;
+      return { user: data.user, isTold: !notTold };
     },
-    onSuccess: (saved, household) => {
-      onSaved?.(household);
-      queryClient.setQueryData(["auth", "currentUser"], saved);
+    onSuccess: ({ user, isTold }, household) => {
+      onSaved?.(household, isTold);
+      queryClient.setQueryData(["auth", "currentUser"], user);
       void queryClient.invalidateQueries({ queryKey: ["childGuardians"] });
     },
   });

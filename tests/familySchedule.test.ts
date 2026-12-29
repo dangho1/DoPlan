@@ -6,6 +6,7 @@ import { DEFAULT_HANDOVER } from "../lib/calendar/handover";
 import {
   chosenNow,
   draftsFor,
+  everyDayWithMe,
   familyPeople,
   forForm,
   haveSameSchedule,
@@ -36,6 +37,27 @@ const weekdays = (owners: string[]) => ({
 });
 const turnsIn = (drafts: ReturnType<typeof draftsFor>) =>
   getDraftsRolling(drafts ?? {})?.turns.map((turn) => turn.guardianId);
+
+describe("having the children on my own", () => {
+  const ask = (one: FamilyChild, isTheirs = false) => everyDayWithMe([{ ...one, isTheirs }], "me");
+  const all = (id: string) => planToDrafts({ kind: "weekdays", owners: Array(7).fill(id) }, ["me", "andy"]);
+
+  test("every day with me, and none with the other parent", () => {
+    const saved = draftsFor(weeks("me", "andy"), child("a", ["andy"]), "me", STAND_IN, TODAY)!;
+    const [item] = ask(child("a", ["andy"], { saved }));
+    assert.deepEqual(item.drafts.me.days, [0, 1, 2, 3, 4, 5, 6]);
+    assert.deepEqual(item.drafts.andy.days, []);
+    assert.equal(getDraftsRolling(item.drafts), null);
+    assert.equal(ask(child("a", ["andy"], { saved: all("andy") })).length, 1);
+  });
+
+  test("nothing to ask when it is so already, or when there is nobody to ask", () => {
+    assert.equal(ask(child("a", ["andy"], { saved: all("me") })).length, 0);
+    assert.equal(ask(child("a", ["andy"], { saved: all("andy"), pending: all("me") })).length, 0);
+    assert.equal(ask(child("a", [])).length, 0);
+    assert.equal(ask(child("a", ["andy"]), true).length, 0);
+  });
+});
 
 describe("one schedule for several children", () => {
   test("the other parent has a name when it is the same one", () => {

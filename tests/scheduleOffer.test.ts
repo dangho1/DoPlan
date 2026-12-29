@@ -52,6 +52,12 @@ describe("the other parent uses a schedule and I do not", () => {
     assert.equal(getScheduleOffer({ ...base, schedules, declined: ["a", "b"] }), null);
   });
 
+  test("not while my own proposal waits for their answer", () => {
+    const schedules = [row("a", "andy"), row("b", "andy")];
+    const proposals = [{ child_id: "a", requested_by: "me" }];
+    assert.deepEqual(names(getScheduleOffer({ ...base, schedules, proposals })), ["andy", "Morgan"]);
+  });
+
   test("when I have asked whether it is ok to stop: not until they say no", () => {
     const ask = (householdAnswer: "yes" | "no" | null, other = {}) =>
       getScheduleOffer({
