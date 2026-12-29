@@ -321,6 +321,9 @@ export type ChildGuardian = {
   isKid?: boolean;
   /** Has said no to seeing the custody schedule. */
   withoutSchedule: boolean;
+  /** Changed to "we live together" then, and asked the other parent about it. */
+  householdAskedAt: string | null;
+  householdAnswer: "yes" | "no" | null;
 };
 
 /** Everyone who shares each child, the signed-in user included. */
@@ -345,7 +348,8 @@ export function useChildGuardians(childIds: string[]) {
       const byId = new Map((profiles ?? []).map((profile) => [profile.user_id, profile]));
       const names = shownNames(profiles ?? []);
       const guardians: Record<string, ChildGuardian[]> = {};
-      for (const { child_id, user_id, role, without_schedule } of links ?? []) {
+      for (const link of links ?? []) {
+        const { child_id, user_id, role } = link;
         const profile = byId.get(user_id);
         (guardians[child_id] ??= []).push({
           userId: user_id,
@@ -355,7 +359,12 @@ export function useChildGuardians(childIds: string[]) {
           age: calculateAge(profile?.birth_date),
           isKid: role === "child",
           // Missing until without_schedule.sql has been run.
-          withoutSchedule: without_schedule === true,
+          withoutSchedule: link.without_schedule === true,
+          householdAskedAt: link.household_asked_at ?? null,
+          householdAnswer:
+            link.household_answer === "yes" || link.household_answer === "no"
+              ? link.household_answer
+              : null,
         });
       }
       return guardians;

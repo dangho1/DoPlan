@@ -52,6 +52,18 @@ describe("the other parent uses a schedule and I do not", () => {
     assert.equal(getScheduleOffer({ ...base, schedules, declined: ["a", "b"] }), null);
   });
 
+  test("when I have asked whether it is ok to stop: not until they say no", () => {
+    const ask = (householdAnswer: "yes" | "no" | null, other = {}) =>
+      getScheduleOffer({
+        ...base,
+        schedules: [row("a", "andy")],
+        guardians: { a: [person("me", { householdAskedAt: "x", householdAnswer }), person("andy", other)] },
+      });
+    assert.equal(ask(null), null);
+    assert.equal(ask("no")?.isKept, true);
+    assert.equal(ask("yes", { withoutSchedule: true }), null);
+  });
+
   test("one parent at a time", () => {
     const guardians = { a: [person("me"), person("andy")], b: [person("me"), person("daisy")] };
     const schedules = [row("a", "andy"), row("b", "daisy")];

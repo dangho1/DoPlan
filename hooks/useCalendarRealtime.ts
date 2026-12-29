@@ -101,6 +101,18 @@ export function useCalendarRealtime() {
       }
     });
 
-    return () => { void supabase.removeChannel(channel); };
+    // On its own: until without_schedule.sql has been run there is nothing to
+    // listen to, and that must not stop the others.
+    const links = supabase
+      .channel(`links-${userId}-${Date.now()}`)
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "user_children" }, () => {
+        void queryClient.invalidateQueries({ queryKey: ["childGuardians"] });
+      })
+      .subscribe();
+
+    return () => {
+      void supabase.removeChannel(channel);
+      void supabase.removeChannel(links);
+    };
   }, [queryClient, userId]);
 }

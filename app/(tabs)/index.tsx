@@ -33,6 +33,7 @@ import { OfflineBar } from "../../components/OfflineBar";
 import { NotificationBell } from "../../components/NotificationBell";
 import { PhoneCalendarPrompt } from "../../components/PhoneCalendarPrompt";
 import { RestOfTimePrompt } from "../../components/RestOfTimePrompt";
+import { HouseholdAsk } from "../../components/HouseholdAsk";
 import { ScheduleOffer } from "../../components/ScheduleOffer";
 import { ScheduleTalks } from "../../components/ScheduleTalks";
 import { TodaySummary } from "../../components/TodaySummary";
@@ -164,6 +165,7 @@ export default function HomeScreen() {
         {/* Invitations need an answer, so they go above everything (DOP-193). */}
         <CoParentInvites />
 
+        <HouseholdAsk userId={userId} />
         {hasCustody ? <ScheduleTalks userId={userId} /> : null}
         {hasCustody ? <RestOfTimePrompt userId={userId} /> : <ScheduleOffer userId={userId} />}
 

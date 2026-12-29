@@ -12,15 +12,6 @@ export function useHousehold() {
   return { household, hasCustody: usesCustody(household) };
 }
 
-/** Lets the other parent see whether I use the schedule of these children. */
-const tellOthers = async (childIds: string[], without: boolean) => {
-  const { error } = await supabase.rpc("set_without_schedule", {
-    p_children: childIds,
-    p_without: without,
-  });
-  if (error && !isNotInstalled(error)) throw error;
-};
-
 const savedDeclined = async () =>
   readDeclined(
     (await supabase.auth.getSession()).data.session?.user.user_metadata?.schedule_declined,
@@ -31,9 +22,11 @@ export function useSaveHousehold(onSaved?: (household: Household) => void) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (household: Household) => {
+      // The others see whether I use the schedule, and are asked when I stop.
+      const { error: notTold } = await supabase.rpc("set_household", { p_household: household });
+      if (notTold && !isNotInstalled(notTold)) throw notTold;
       // Whoever uses the schedule again no longer says no to it.
       const declined = usesCustody(household) ? await savedDeclined() : [];
-      if (declined.length > 0) await tellOthers(declined, false);
       const { data, error } = await supabase.auth.updateUser({
         data: { household, ...(declined.length > 0 ? { schedule_declined: [] } : {}) },
       });
@@ -43,6 +36,7 @@ export function useSaveHousehold(onSaved?: (household: Household) => void) {
     onSuccess: (saved, household) => {
       onSaved?.(household);
       queryClient.setQueryData(["auth", "currentUser"], saved);
+      void queryClient.invalidateQueries({ queryKey: ["childGuardians"] });
     },
   });
 }
@@ -52,7 +46,12 @@ export function useDeclineSchedule() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (childIds: string[]) => {
-      await tellOthers(childIds, true);
+      // Lets the other parent see that I do not use it.
+      const { error: notTold } = await supabase.rpc("set_without_schedule", {
+        p_children: childIds,
+        p_without: true,
+      });
+      if (notTold && !isNotInstalled(notTold)) throw notTold;
       const { data, error } = await supabase.auth.updateUser({
         data: { schedule_declined: [...new Set([...(await savedDeclined()), ...childIds])] },
       });

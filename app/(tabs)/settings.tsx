@@ -8,6 +8,7 @@ import { commonCurrency } from "@/lib/currency";
 import { HOUSEHOLD_TEXT, HouseholdChoices } from "@/components/HouseholdChoices";
 import { useIsKid } from "@/hooks/queries/useKids";
 import { useHousehold, useSaveHousehold } from "@/hooks/useHousehold";
+import { useHouseholdChanges } from "@/hooks/useHouseholdChanges";
 import { HOUSEHOLDS, shownHousehold } from "@/lib/household";
 import { useTheme } from "@/hooks/useTheme";
 import { version } from "@/app-version";
@@ -49,6 +50,7 @@ export default function SettingsScreen() {
   const { data: children = [] } = useChildren(user?.id);
   const isKid = useIsKid();
   const { household: answered } = useHousehold();
+  const { mine: householdAsked } = useHouseholdChanges(user?.id);
   const household = shownHousehold(answered, children.length > 0);
   const saveHousehold = useSaveHousehold((next) => {
     if (next !== "none" && children.length === 0) router.push("/start");
@@ -221,6 +223,18 @@ export default function SettingsScreen() {
                   <AppText variant="caption" tone="secondary">
                     {t(HOUSEHOLD_TEXT[household].label)}
                   </AppText>
+                  {householdAsked.map(({ other, answer }) => (
+                    <AppText key={other.userId} variant="caption" tone="secondary">
+                      {t(
+                        answer === "yes"
+                          ? "household.approvedBy"
+                          : answer === "no"
+                            ? "household.declinedBy"
+                            : "household.waitsFor",
+                        { name: other.name || t("child.guardian") },
+                      )}
+                    </AppText>
+                  ))}
                 </View>
                 <Ionicons name="chevron-forward" size={18} color={colors.inkTertiary} />
               </Pressable>

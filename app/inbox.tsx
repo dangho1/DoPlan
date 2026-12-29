@@ -33,6 +33,8 @@ import {
 } from "@/hooks/queries/useInbox";
 import { useAnswerActivity } from "@/hooks/useAnswerActivity";
 import { useSeenTip } from "@/hooks/queries/useSeenTip";
+import { useSaveHousehold } from "@/hooks/useHousehold";
+import { useDeclineHousehold } from "@/hooks/useHouseholdChanges";
 import { usePullToRefresh } from "@/hooks/usePullToRefresh";
 import { useTheme } from "@/hooks/useTheme";
 import {
@@ -78,6 +80,7 @@ type Item = {
 };
 
 const INBOX_QUERIES = [
+  "childGuardians",
   "lapsedRequests",
   "custodyOverrideRequests",
   "custodyScheduleProposals",
@@ -99,6 +102,7 @@ const ICONS: Record<InboxKind, keyof typeof Ionicons.glyphMap> = {
   child_invite: "people-outline",
   friend: "person-add-outline",
   payment: "wallet-outline",
+  household: "home-outline",
 };
 
 /** Waiting this long is worth pointing out. */
@@ -136,13 +140,17 @@ export default function InboxScreen() {
   const acceptFriend = useAcceptFriendRequest(user?.id);
   const denyFriend = useDenyFriendRequest(user?.id);
   const sendReminder = useSendReminder();
+  const saveHousehold = useSaveHousehold();
+  const declineHousehold = useDeclineHousehold();
   const busy =
     answeringActivity ||
     decide.isPending ||
     cancel.isPending ||
     respondInvite.isPending ||
     acceptFriend.isPending ||
-    denyFriend.isPending;
+    denyFriend.isPending ||
+    saveHousehold.isPending ||
+    declineHousehold.isPending;
 
   const refresh = useCallback(
     () =>
@@ -425,6 +433,26 @@ export default function InboxScreen() {
           ),
         }),
       ),
+    ...inbox.households.toAnswer.map(
+      (change): Item => ({
+        kind: "household",
+        id: change.other.userId,
+        title: change.children.map((child) => child.name).join(", "),
+        detail: [
+          t("household.asks", { name: change.other.name || t("child.guardian") }),
+          t("household.asksBody"),
+        ].join("\n"),
+        createdAt: change.askedAt,
+        who: change.other.name || t("child.guardian"),
+        actions: yesNo(
+          t("activities.approve"),
+          t("activities.decline"),
+          () => saveHousehold.mutate("together", { onError: failed }),
+          () =>
+            declineHousehold.mutate(change.children.map(({ id }) => id), { onError: failed }),
+        ),
+      }),
+    ),
     ...inbox.invites.map(
       (invite): Item => ({
         kind: "child_invite",
@@ -508,6 +536,18 @@ export default function InboxScreen() {
     ...inbox.payments
       .filter((payment) => !isPaymentToAnswer(payment, user?.id))
       .map(paymentItem),
+    ...inbox.households.mine
+      .filter((change) => !change.answer)
+      .map(
+        (change): Item => ({
+          kind: "household",
+          id: change.other.userId,
+          title: change.children.map((child) => child.name).join(", "),
+          detail: t("household.together"),
+          createdAt: change.askedAt,
+          who: change.other.name || t("child.guardian"),
+        }),
+      ),
     ...inbox.sentInvites.map(
       (invite): Item => ({
         kind: "child_invite",
@@ -609,7 +649,7 @@ export default function InboxScreen() {
     if (isNewAnswer(newestChange, changesSeenAt)) markChangesSeen(newestChange);
   }, [tab, newestChange, changesSeenAt, markChangesSeen]);
 
-  const remind = (kind: Exclude<InboxKind, "payment">, id: string) =>
+  const remind = (kind: Exclude<InboxKind, "payment" | "household">, id: string) =>
     sendReminder.mutate(
       { kind, id },
       {
@@ -665,7 +705,7 @@ export default function InboxScreen() {
         moreActions={item.moreActions}
       >
         {item.actions}
-        {mine && kind !== "payment" ? (
+        {mine && kind !== "payment" && kind !== "household" ? (
           status && !status.canRemind ? (
             <AppText variant="caption" tone="muted" style={{ flex: 1, alignSelf: "center" }}>
               {t("inbox.remindFrom", {

@@ -1721,6 +1721,8 @@ export type Database = {
           id: string
           role: string
           user_id: string
+          household_answer: string | null
+          household_asked_at: string | null
           without_schedule: boolean
         }
         ComputedFields: never
@@ -1730,6 +1732,8 @@ export type Database = {
           id?: string
           role?: string
           user_id: string
+          household_answer?: string | null
+          household_asked_at?: string | null
           without_schedule?: boolean
         }
         Update: {
@@ -1738,6 +1742,8 @@ export type Database = {
           id?: string
           role?: string
           user_id?: string
+          household_answer?: string | null
+          household_asked_at?: string | null
           without_schedule?: boolean
         }
         Relationships: [
@@ -2310,6 +2316,14 @@ export type Database = {
       }
       set_message_pinned: {
         Args: { p_message_id: string; p_pinned: boolean }
+        Returns: undefined
+      }
+      decline_household: {
+        Args: { p_children: string[] }
+        Returns: undefined
+      }
+      set_household: {
+        Args: { p_household: string }
         Returns: undefined
       }
       set_without_schedule: {
