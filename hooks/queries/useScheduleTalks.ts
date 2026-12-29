@@ -2,6 +2,7 @@ import { useChildGuardians, type ChildGuardian } from "@/hooks/queries/useChildI
 import { useChildren } from "@/hooks/queries/useChildren";
 import { proposeSchedule, useCustodySchedules } from "@/hooks/queries/useCopyToChild";
 import { useCustodyScheduleProposals } from "@/hooks/queries/useCustodyScheduleProposals";
+import { followSchedule } from "@/hooks/useHousehold";
 import type { CustodyDrafts } from "@/lib/calendar/custodyPlan";
 import { scheduleDrafts } from "@/lib/copyChild";
 import { checkScheduleRequest, firstSchedule, isFirstSchedule, scheduleGroup, ScheduleChanged } from "@/lib/scheduleTalk";
@@ -144,6 +145,13 @@ export function useAnswerSchedule(userId: string | undefined) {
           await proposeSchedule(id, userId!, talk.proposal);
           isSent = true;
         }
+      }
+      if (answer.answer === "yes") {
+        await followSchedule(
+          queryClient,
+          { drafts: talk.proposal, requestedBy: talk.other.userId },
+          talk.children.map(({ id }) => id),
+        );
       }
       return isSent ? ("sent" as const) : ("done" as const);
     },

@@ -3,7 +3,7 @@ import { describe, test } from "node:test";
 import { planToDrafts, rollingToDrafts } from "../lib/calendar/custodyPlan";
 import { everyOtherWeek } from "../lib/calendar/custodyRolling";
 import type { FamilyChild } from "../lib/familySchedule";
-import { childrenToFill, householdDrafts, householdProposalOf, isAboutAll, readHouseholdProposal } from "../lib/householdProposal";
+import { childrenToFill, householdAfterYes, householdDrafts, householdProposalOf, isAboutAll, readHouseholdProposal } from "../lib/householdProposal";
 
 const days = (...owners: (string | null)[]) =>
   planToDrafts({ kind: "weekdays", owners: owners.length === 1 ? Array(7).fill(owners[0]) : owners }, ["me", "andy"]);
@@ -57,6 +57,20 @@ describe("asking the other parent about how the children live", () => {
       householdDrafts("together", [child(changes)], "me", true).length;
     assert.equal(ask({ saved: days(null) }), 1);
     assert.equal(ask({ saved: days(null), pending: days(null) }), 0);
+  });
+
+  test("a yes to a schedule says how the children live for whoever gives it", () => {
+    const kids = [child(), { ...child({ adults: ["me", "eva"] }), id: "b" }];
+    const yes = (current: Parameters<typeof householdAfterYes>[0], drafts: ReturnType<typeof days>, all = kids) =>
+      householdAfterYes(current, { drafts, requestedBy: "andy" }, all, [{ id: "a" }]);
+    assert.equal(yes("together", shared), "apart");
+    assert.equal(yes("alone", shared), "apart");
+    assert.equal(yes("together", days("andy")), "apart");
+    for (const current of ["apart", "none", null] as const) assert.equal(yes(current, shared), null);
+    assert.equal(yes("apart", days(null), [kids[0]]), "together");
+    assert.equal(yes("together", days(null), [kids[0]]), null);
+    // Another child is still shared with somebody else.
+    assert.equal(yes("apart", days(null)), null);
   });
 
   test("a child nobody shares is not in what two parents agree on", () => {

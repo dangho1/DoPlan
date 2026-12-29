@@ -2,10 +2,11 @@ import { isNotInstalled } from "@/hooks/queries/useExpenses";
 import { refreshSchedules, saveFamilySchedule } from "@/hooks/queries/useFamilySchedule";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { readHousehold, usesCustody, type Household } from "@/lib/household";
-import { asksWith, householdProposalOf } from "@/lib/householdProposal";
+import { asksWith, householdAfterYes, householdProposalOf } from "@/lib/householdProposal";
 import { readDeclined } from "@/lib/scheduleOffer";
 import { supabase } from "@/lib/supabase";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import type { CustodyDrafts } from "@/lib/calendar/custodyPlan";
+import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
 /** How the children live, and whether custody has anything to do with it. */
 export function useHousehold() {
@@ -70,6 +71,45 @@ const saveHousehold = async (household: Household, sentFor: readonly string[] = 
   if (error) throw error;
   return data.user;
 };
+
+/**
+ * After a yes to a schedule: how the children live follows it, so that both
+ * accounts say the same. The yes is saved already and stands if this fails.
+ */
+export async function followSchedule(
+  queryClient: QueryClient,
+  proposal: { drafts: CustodyDrafts; requestedBy: string | null },
+  childIds: readonly string[],
+) {
+  try {
+    const me = (await supabase.auth.getSession()).data.session?.user;
+    if (!me) return;
+    const mine = await supabase.from("user_children").select("child_id").eq("user_id", me.id);
+    if (mine.error) throw mine.error;
+    const ids = mine.data.map((link) => link.child_id);
+    const links = await supabase
+      .from("user_children")
+      .select("child_id, user_id, role")
+      .in("child_id", ids);
+    if (links.error) throw links.error;
+    const next = householdAfterYes(
+      readHousehold(me.user_metadata?.household),
+      proposal,
+      ids.map((id) => ({
+        id,
+        adults: links.data
+          .filter((link) => link.child_id === id && link.role !== "child")
+          .map((link) => link.user_id),
+      })),
+      childIds.map((id) => ({ id })),
+    );
+    if (!next) return;
+    queryClient.setQueryData(["auth", "currentUser"], await saveHousehold(next, childIds));
+    refreshSchedules(queryClient);
+  } catch (error) {
+    console.error("Error updating how the children live:", error);
+  }
+}
 
 export function useSaveHousehold(onSaved?: (household: Household) => void) {
   const queryClient = useQueryClient();

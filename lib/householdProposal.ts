@@ -6,7 +6,7 @@ import {
   type CustodyDrafts,
 } from "./calendar/custodyPlan";
 import type { FamilyChild } from "./familySchedule";
-import type { Household } from "./household";
+import { usesCustody, type Household } from "./household";
 
 /**
  * Whoever changes to "we live together" or "I have the children on my own" asks
@@ -86,3 +86,21 @@ export const isAboutAll = (
   shared: readonly { id: string; adults: readonly string[] }[],
   asked: readonly { id: string }[],
 ) => shared.every((child) => child.adults.length < 2 || asked.some(({ id }) => id === child.id));
+
+/**
+ * What a yes to a schedule changes in how the children live for whoever says
+ * it, or null when that stays. With days to share they live apart, also when
+ * this account said something else before.
+ */
+export function householdAfterYes(
+  current: Household | null,
+  proposal: { drafts: CustodyDrafts; requestedBy: string | null },
+  shared: readonly { id: string; adults: readonly string[] }[],
+  asked: readonly { id: string }[],
+): Household | null {
+  const next =
+    readHouseholdProposal(proposal.drafts, proposal.requestedBy) !== "together"
+      ? usesCustody(current) ? current : "apart"
+      : isAboutAll(shared, asked) ? "together" : current;
+  return next === current ? null : next;
+}

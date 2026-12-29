@@ -143,7 +143,7 @@ import {
   sameHandover,
   type HandoverRule,
 } from "@/lib/calendar/handover";
-import { useHousehold } from "@/hooks/useHousehold";
+import { followSchedule, useHousehold } from "@/hooks/useHousehold";
 import { PERSONAL_ID } from "@/lib/calendar/personal";
 import { sharedGuardianIds, toggleChild } from "@/lib/calendar/severalChildren";
 import {
@@ -1901,6 +1901,11 @@ export function ChildCalendarSheets({
         }
       }
 
+      await followSchedule(
+        queryClient,
+        { drafts: request.proposed_schedules, requestedBy: request.requested_by },
+        [request.child_id],
+      );
       await Promise.all([fetchCustodySchedules(), fetchCustodyChangeRequests()]);
       refreshFamilyViews();
       closeWhenAnswered(translate("custody.approvedBody"));
