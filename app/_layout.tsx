@@ -92,7 +92,9 @@ export default function RootLayout() {
     // Strip record ids so analytics never stores child/conversation identifiers.
     const coarse = pathname
       .replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, ":id")
-      .replace(/recurring-[^/]+/g, ":id");
+      .replace(/recurring-[^/]+/g, ":id")
+      // The code in an invite link lets somebody in.
+      .replace(/^\/invite\/[^/]+/, "/invite/:id");
     trackScreen(coarse);
   }, [pathname]);
 
