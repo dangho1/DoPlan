@@ -1,5 +1,5 @@
 import { isNotInstalled } from "@/hooks/queries/useExpenses";
-import { refreshSchedules, saveFamilySchedule } from "@/hooks/queries/useFamilySchedule";
+import { refreshSchedules, saveFamilySchedule } from "@/hooks/queries/saveFamilySchedule";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { readHousehold, usesCustody, type Household } from "@/lib/household";
 import { asksWith, householdAfterYes, householdProposalOf } from "@/lib/householdProposal";
