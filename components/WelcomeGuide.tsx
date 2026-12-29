@@ -141,13 +141,14 @@ export function WelcomeGuide({ onDone, again = false }: { onDone: () => void; ag
   const icon = (name: keyof typeof Ionicons.glyphMap) => (
     <Ionicons name={name} size={26} color={colors.primary} />
   );
+  const showsLine = !isKid && hasCustody;
   const pages: { title: string; rows: { sign: React.ReactNode; text: string }[] }[] = [
     {
       title: t("guide.readTitle"),
       rows: [
         // A child's own account has no days of its own.
-        ...(isKid || !hasCustody ? [] : [{ sign: <CalendarSign kind="line" />, text: t("guide.line") }]),
-        { sign: <CalendarSign kind="dot" />, text: t("guide.dot") },
+        ...(showsLine ? [{ sign: <CalendarSign kind="line" />, text: t("guide.line") }] : []),
+        { sign: <CalendarSign kind="dot" />, text: t(showsLine || household === "none" ? "guide.dot" : "guide.dotColour") },
         ...(hasCustody
           ? [
               { sign: <CalendarSign kind="handover" />, text: t("guide.handover") },

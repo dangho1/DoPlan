@@ -115,6 +115,10 @@ export function TipRows({ tip, color }: { tip: PageWithTip; color?: string }) {
   const { hasCustody } = useHousehold();
   const { data: children } = useChildren(user?.id);
 
+  // The colours are explained at the line, for whoever has one.
+  const dot: TranslationKey =
+    children?.length !== 0 && (isKid || !hasCustody) ? "guide.dotColour" : "guide.dot";
+
   return PAGES[tip].rows
     .filter(({ adult, custody }) => (!adult || !isKid) && (!custody || (hasCustody && children?.length !== 0)))
     .map((row) => (
@@ -127,7 +131,7 @@ export function TipRows({ tip, color }: { tip: PageWithTip; color?: string }) {
           )}
         </View>
         <AppText variant="footnote" style={{ flex: 1 }}>
-          {t(row.text)}
+          {t(row.text === "guide.dot" ? dot : row.text)}
         </AppText>
       </View>
     ));
