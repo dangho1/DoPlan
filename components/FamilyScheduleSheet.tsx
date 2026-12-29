@@ -5,7 +5,7 @@ import { useSaveFamilySchedule, type ScheduleChild } from "@/hooks/queries/useFa
 import { useUserProfile } from "@/hooks/queries/useUserProfile";
 import { useTheme } from "@/hooks/useTheme";
 import { draftRows } from "@/lib/calendar/custodyMonth";
-import { rollingToDrafts, withHandover } from "@/lib/calendar/custodyPlan";
+import { isEmptyCustodyPlan, rollingToDrafts, withHandover } from "@/lib/calendar/custodyPlan";
 import { withDistinctColors } from "@/lib/calendar/guardianColors";
 import { formatLocalDateKey } from "@/lib/calendar/utils";
 import {
@@ -110,6 +110,11 @@ export function FamilyScheduleSheet({
     ? changed.flatMap(({ child }) => (child.isTheirs ? [child.name] : []))
     : theirs.map((child) => child.name);
   const isBlocked = strangers.length > 0 || unanswered.length > 0;
+  // What is in the form is what they already have: there is nothing to save.
+  const isSaved =
+    !isBlocked &&
+    changed.length === 0 &&
+    shown.every((child) => !isEmptyCustodyPlan(child.pending ?? child.saved));
   const asks = (changed.length > 0 ? changed.map(({ child }) => child) : shown).some(
     (child) => child.adults.length > 1,
   );
@@ -187,7 +192,10 @@ export function FamilyScheduleSheet({
         : // Above the form too, but only while that child is shown.
           unanswered.length > 0 && theirs.length === 0
           ? t("copy.answerFirst", { name: unanswered.join(", ") })
-          : null;
+          : // With a proposal on its way, that is said above the form.
+            isSaved && waiting.length === 0
+            ? t("family.alreadySaved")
+            : null;
 
   return (
     <Sheet
@@ -209,11 +217,13 @@ export function FamilyScheduleSheet({
             </AppText>
           ) : null}
           <Button
-            label={t(asks ? "calendar.sendProposal" : "calendar.saveSchedule")}
+            label={t(
+              isSaved ? "common.done" : asks ? "calendar.sendProposal" : "calendar.saveSchedule",
+            )}
             size="lg"
             loading={save.isPending}
-            disabled={offline || isBlocked || changed.length === 0}
-            onPress={send}
+            disabled={!isSaved && (offline || isBlocked || changed.length === 0)}
+            onPress={isSaved ? onClose : send}
           />
         </>
       }

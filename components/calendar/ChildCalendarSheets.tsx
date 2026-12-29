@@ -1447,6 +1447,16 @@ export function ChildCalendarSheets({
       normalizeCustodyDraftsForComparison(buildInitialCustodyDrafts()),
     );
 
+  // What is in the form is what everyone who shares the child already has.
+  const isCustodySaved =
+    !counteringId &&
+    !ownPendingProposal &&
+    linkedGuardians.length > 0 &&
+    linkedGuardians.every((guardian) =>
+      custodySchedules.some((schedule) => schedule.user_id === guardian.id),
+    ) &&
+    !hasUnsavedCustodyChanges();
+
   const closeCustodyModal = () => {
     if (!hasUnsavedCustodyChanges()) {
       setCustodyModalVisible(false);
@@ -4622,14 +4632,23 @@ export function ChildCalendarSheets({
           // Somebody waits for an answer, and this button does not give it.
           custodyLoading ||
           (custodyChangeRequests.length > 0 && !counteringId && !hasUnsavedCustodyChanges()) ? undefined : (
-            <Button
-              label={
-                linkedGuardians.length > 1
-                  ? translate("calendar.sendProposal")
-                  : translate("calendar.saveSchedule")
-              }
-              onPress={saveCustodySchedules}
-            />
+            <>
+              {isCustodySaved ? (
+                <AppText variant="footnote" tone="secondary" style={{ marginBottom: spacing.sm }}>
+                  {translate("family.alreadySaved")}
+                </AppText>
+              ) : null}
+              <Button
+                label={translate(
+                  isCustodySaved
+                    ? "common.done"
+                    : linkedGuardians.length > 1
+                      ? "calendar.sendProposal"
+                      : "calendar.saveSchedule",
+                )}
+                onPress={isCustodySaved ? closeCustodyModal : saveCustodySchedules}
+              />
+            </>
           )
         }
       >
