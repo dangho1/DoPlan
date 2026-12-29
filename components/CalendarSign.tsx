@@ -5,7 +5,7 @@ import { Ionicons } from "@expo/vector-icons";
 import React from "react";
 import { View } from "react-native";
 
-export type CalendarSignKind = "line" | "dot" | "handover" | "waiting";
+export type CalendarSignKind = "line" | "dot" | "dots" | "handover" | "waiting";
 
 /** The marks of the calendar, for where they are explained. */
 export function CalendarSign({ kind, color }: { kind: CalendarSignKind; color?: string }) {
@@ -23,6 +23,15 @@ export function CalendarSign({ kind, color }: { kind: CalendarSignKind; color?: 
   }
   if (kind === "dot") {
     return <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: mark }} />;
+  }
+  if (kind === "dots") {
+    return (
+      <View style={{ flexDirection: "row", gap: 5 }}>
+        {CHILD_COLOR_SWATCHES.slice(0, 2).map((dot) => (
+          <View key={dot} style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: dot }} />
+        ))}
+      </View>
+    );
   }
   if (kind === "waiting") {
     return (

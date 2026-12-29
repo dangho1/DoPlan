@@ -148,7 +148,9 @@ export function WelcomeGuide({ onDone, again = false }: { onDone: () => void; ag
       rows: [
         // A child's own account has no days of its own.
         ...(showsLine ? [{ sign: <CalendarSign kind="line" />, text: t("guide.line") }] : []),
-        { sign: <CalendarSign kind="dot" />, text: t(showsLine || household === "none" ? "guide.dot" : "guide.dotColour") },
+        household === "none"
+          ? { sign: <CalendarSign kind="dot" />, text: t("guide.dot") }
+          : { sign: <CalendarSign kind="dots" />, text: t(showsLine ? "guide.dotSame" : "guide.dotColour") },
         ...(hasCustody
           ? [
               { sign: <CalendarSign kind="handover" />, text: t("guide.handover") },

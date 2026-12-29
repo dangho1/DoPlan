@@ -115,12 +115,15 @@ export function TipRows({ tip, color }: { tip: PageWithTip; color?: string }) {
   const { hasCustody } = useHousehold();
   const { data: children } = useChildren(user?.id);
 
-  // The colours are explained at the line, for whoever has one.
-  const dot: TranslationKey =
-    children?.length !== 0 && (isKid || !hasCustody) ? "guide.dotColour" : "guide.dot";
+  // Without children there is only one colour. With a line, it says what they are.
+  const dot: { sign: CalendarSignKind; text: TranslationKey } =
+    children?.length === 0
+      ? { sign: "dot", text: "guide.dot" }
+      : { sign: "dots", text: isKid || !hasCustody ? "guide.dotColour" : "guide.dotSame" };
 
   return PAGES[tip].rows
     .filter(({ adult, custody }) => (!adult || !isKid) && (!custody || (hasCustody && children?.length !== 0)))
+    .map((row) => ("sign" in row && row.sign === "dot" ? { ...row, ...dot } : row))
     .map((row) => (
       <View key={row.text} style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
         <View style={{ width: 28, alignItems: "center" }}>
@@ -131,7 +134,7 @@ export function TipRows({ tip, color }: { tip: PageWithTip; color?: string }) {
           )}
         </View>
         <AppText variant="footnote" style={{ flex: 1 }}>
-          {t(row.text === "guide.dot" ? dot : row.text)}
+          {t(row.text)}
         </AppText>
       </View>
     ));
