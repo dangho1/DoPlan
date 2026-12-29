@@ -1,0 +1,68 @@
+import {
+  getDraftsRolling,
+  isEmptyCustodyPlan,
+  planToDrafts,
+  readSimplePlan,
+  type CustodyDrafts,
+} from "./calendar/custodyPlan";
+import type { FamilyChild } from "./familySchedule";
+import type { Household } from "./household";
+
+/**
+ * Whoever changes to "we live together" or "I have the children on my own" asks
+ * the other parent with a proposal like any other: no custody days at all, or
+ * every day with the one who asks. So it is answered, told and saved the same way.
+ */
+export type HouseholdProposal = Extract<Household, "together" | "alone">;
+
+export const asksWith = (household: Household | null): household is HouseholdProposal =>
+  household === "together" || household === "alone";
+
+export function readHouseholdProposal(
+  drafts: CustodyDrafts,
+  requestedBy: string | null,
+): HouseholdProposal | null {
+  if (Object.keys(drafts).length === 0) return null;
+  if (isEmptyCustodyPlan(drafts)) return "together";
+  const plan = getDraftsRolling(drafts) ? null : readSimplePlan(drafts);
+  return plan?.kind === "weekdays" && plan.owners.every((owner) => owner === requestedBy)
+    ? "alone"
+    : null;
+}
+
+/** The same about a row as it is saved. */
+export const householdProposalOf = (proposal: {
+  proposed_schedules: unknown;
+  requested_by: string | null;
+}) =>
+  readHouseholdProposal((proposal.proposed_schedules ?? {}) as CustodyDrafts, proposal.requested_by);
+
+/**
+ * What there is to ask, for each child. Not for a child nobody shares, one that
+ * has been asked about or is so already, or one the other parent has proposed
+ * something for, as that is answered first.
+ */
+export function householdDrafts<T extends FamilyChild & { isTheirs: boolean }>(
+  household: Household,
+  children: readonly T[],
+  userId: string,
+): { child: T; drafts: CustodyDrafts }[] {
+  if (!asksWith(household)) return [];
+  const owner = household === "alone" ? userId : null;
+  return children.flatMap((child) => {
+    if (child.adults.length < 2 || child.isTheirs) return [];
+    const now = child.pending ?? child.saved;
+    if (readHouseholdProposal(now, userId) === household) return [];
+    const owners = Array.from({ length: 7 }, () => owner);
+    return [{ child, drafts: planToDrafts({ kind: "weekdays", owners }, child.adults) }];
+  });
+}
+
+/**
+ * Whether a yes to "we live together" is the whole answer for this account, or
+ * whether it shares other children with somebody else.
+ */
+export const isAboutAll = (
+  shared: readonly { id: string; adults: readonly string[] }[],
+  asked: readonly { id: string }[],
+) => shared.every((child) => child.adults.length < 2 || asked.some(({ id }) => id === child.id));

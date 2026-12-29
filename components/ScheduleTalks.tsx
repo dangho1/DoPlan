@@ -1,5 +1,6 @@
 import { useAnswerSchedule, useScheduleTalks, type ScheduleTalk } from "@/hooks/queries/useScheduleTalks";
 import { useTheme } from "@/hooks/useTheme";
+import { readHouseholdProposal } from "@/lib/householdProposal";
 import { useLanguage } from "@/lib/i18n";
 import { useIsOffline } from "@/lib/network";
 import { Ionicons } from "@expo/vector-icons";
@@ -27,7 +28,12 @@ export function ScheduleTalks({
 }) {
   const { t } = useLanguage();
   const { colors, spacing } = useTheme();
-  const talks = useScheduleTalks(userId).filter((talk) => talk.isFirst);
+  const talks = useScheduleTalks(userId).filter(
+    (talk) =>
+      talk.isFirst &&
+      // Said in words on a card of its own.
+      (talk.isAgreed || !readHouseholdProposal(talk.proposal, talk.other.userId)),
+  );
   const [open, setOpen] = useState<ScheduleTalk | null>(null);
   const talk = talks.find(
     (item) => !item.isAgreed && (!childId || item.children.some((child) => child.id === childId)),

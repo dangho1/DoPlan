@@ -1,0 +1,60 @@
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+import { planToDrafts, rollingToDrafts } from "../lib/calendar/custodyPlan";
+import { everyOtherWeek } from "../lib/calendar/custodyRolling";
+import type { FamilyChild } from "../lib/familySchedule";
+import { householdDrafts, householdProposalOf, isAboutAll, readHouseholdProposal } from "../lib/householdProposal";
+
+const days = (...owners: (string | null)[]) =>
+  planToDrafts({ kind: "weekdays", owners: owners.length === 1 ? Array(7).fill(owners[0]) : owners }, ["me", "andy"]);
+const shared = days("me", "me", "me", "andy", "andy", "andy", "andy");
+const child = (changes: Partial<FamilyChild> & { isTheirs?: boolean } = {}) => ({
+  id: "a",
+  adults: ["me", "andy"],
+  saved: shared,
+  pending: null,
+  isTheirs: false,
+  ...changes,
+});
+
+describe("asking the other parent about how the children live", () => {
+  test("no days is together, every day with whoever asks is alone", () => {
+    assert.equal(readHouseholdProposal(days(null), "me"), "together");
+    assert.equal(readHouseholdProposal(days("me"), "me"), "alone");
+    assert.equal(readHouseholdProposal(days("me"), "andy"), null);
+    assert.equal(readHouseholdProposal(shared, "me"), null);
+    assert.equal(householdProposalOf({ proposed_schedules: null, requested_by: "me" }), null);
+  });
+
+  test("what is sent reads the same to the one who gets it", () => {
+    for (const household of ["together", "alone"] as const) {
+      const [{ drafts }] = householdDrafts(household, [child()], "me");
+      assert.deepEqual(Object.keys(drafts), ["me", "andy"]);
+      assert.equal(readHouseholdProposal(drafts, "me"), household);
+    }
+  });
+
+  test("every other week counts as days to change", () => {
+    const saved = rollingToDrafts(everyOtherWeek("2026-12-28", "me", "andy"), ["me", "andy"], {}, null, "2026-12-28");
+    assert.equal(householdDrafts("alone", [child({ saved })], "me").length, 1);
+  });
+
+  test("nothing to ask when it is so, is asked, or there is nobody to ask", () => {
+    const none = (changes: Parameters<typeof child>[0], household: "together" | "alone" = "alone") =>
+      assert.equal(householdDrafts(household, [child(changes)], "me").length, 0);
+    none({ saved: days("me") });
+    none({ pending: days("me") });
+    none({ saved: days(null) }, "together");
+    none({ adults: ["me"] });
+    none({ isTheirs: true });
+    assert.equal(householdDrafts("apart", [child()], "me").length, 0);
+    // Another question replaces the first.
+    assert.equal(householdDrafts("together", [child({ pending: days("me") })], "me").length, 1);
+  });
+
+  test("a yes only changes the account when no other shared child is left", () => {
+    const other = { id: "b", adults: ["me", "daisy"] };
+    assert.equal(isAboutAll([child(), { id: "c", adults: ["me"] }], [{ id: "a" }]), true);
+    assert.equal(isAboutAll([child(), other], [{ id: "a" }]), false);
+  });
+});

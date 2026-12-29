@@ -1,11 +1,5 @@
 import { OTHER_PREFIX } from "./calendar/custodyDay";
-import {
-  getDraftsRolling,
-  isEmptyCustodyPlan,
-  planToDrafts,
-  readSimplePlan,
-  type CustodyDrafts,
-} from "./calendar/custodyPlan";
+import { isEmptyCustodyPlan, type CustodyDrafts } from "./calendar/custodyPlan";
 import type { CustodyDraft } from "./calendar/types";
 import { sameDrafts } from "./copyChild";
 import { fromChosen, toChosen } from "./scheduleTalk";
@@ -130,25 +124,6 @@ export function isNewFor(
 ): boolean {
   const now = draftsFor(chosenNow(child), child, userId, standIn, today);
   return !now || !sameDrafts(now, drafts);
-}
-
-/**
- * What somebody who has the children on their own can ask for: every day with
- * them. Not for a child nobody shares, one it already says so for, or one the
- * other parent has proposed something for, as that is answered first.
- */
-export function everyDayWithMe<T extends FamilyChild & { isTheirs: boolean }>(
-  children: readonly T[],
-  userId: string,
-): { child: T; drafts: CustodyDrafts }[] {
-  return children.flatMap((child) => {
-    if (child.adults.length < 2 || child.isTheirs) return [];
-    const now = child.pending ?? child.saved;
-    const plan = getDraftsRolling(now) ? null : readSimplePlan(now);
-    if (plan?.kind === "weekdays" && plan.owners.every((owner) => owner === userId)) return [];
-    const owners = Array.from({ length: 7 }, () => userId);
-    return [{ child, drafts: planToDrafts({ kind: "weekdays", owners }, child.adults) }];
-  });
 }
 
 /** Whether all of them have the same schedule, or none at all. */

@@ -1,3 +1,4 @@
+import { householdProposalOf } from "@/lib/householdProposal";
 import { PageTip } from "@/components/PageTip";
 import { Colors } from "@/constants/Colors";
 import { getLocale, translate } from "@/lib/i18n";
@@ -1169,7 +1170,12 @@ export function ChildCalendarSheets({
 
       setCustodyChangeRequests(
         rows
-          .filter((request) => request.requested_by !== currentUserId)
+          // "We live together" has no days to look at: it is answered in words.
+          .filter(
+            (request) =>
+              request.requested_by !== currentUserId &&
+              householdProposalOf(request) !== "together",
+          )
           .map((request) => ({
           ...request,
           proposed_schedules:

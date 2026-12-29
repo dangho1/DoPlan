@@ -6,7 +6,6 @@ import { useMyPayments, type ExpenseSettlement } from "@/hooks/queries/useExpens
 import { useFriendRequests, useSentRequests } from "@/hooks/queries/useFriendships";
 import { useLapsedRequests } from "@/hooks/queries/useLapsedRequests";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
-import { useHouseholdChanges } from "@/hooks/useHouseholdChanges";
 import type { ReminderKind } from "@/lib/reminders";
 import {
   getCounteredRequest,
@@ -31,8 +30,8 @@ import { useCallback, useMemo } from "react";
 /** How long an answer stays in the list. */
 const ANSWERED_DAYS = 14;
 
-/** A payment or a change of how the children live is not something to be reminded about. */
-export type InboxKind = ReminderKind | "payment" | "household";
+/** A payment is not something to be reminded about. */
+export type InboxKind = ReminderKind | "payment";
 
 /**
  * What the bell counts: what only this user can answer, answers not seen yet and
@@ -56,10 +55,8 @@ export function useInboxCount(): {
   const { told, quiet } = splitByNotice(changes, preferences);
   const { data: invites = [] } = useMyChildInvites();
   const { data: friends = [] } = useFriendRequests(user?.id);
-  const households = useHouseholdChanges(user?.id);
   return {
     toAnswer:
-      households.toAnswer.length +
       calendar.toAnswer +
       invites.length +
       friends.length +
@@ -192,7 +189,6 @@ export function useInbox() {
   const { data: reminders = {} } = useRequestReminders(user?.id);
   const changes = useChanges(user?.id);
   const lapsed = useLapsedRequests(childIds);
-  const households = useHouseholdChanges(user?.id);
 
   return {
     user,
@@ -207,7 +203,6 @@ export function useInbox() {
     reminders,
     changes,
     lapsed,
-    households,
   };
 }
 

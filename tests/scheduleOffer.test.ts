@@ -37,37 +37,34 @@ describe("the other parent uses a schedule and I do not", () => {
     const offer = getScheduleOffer({
       ...base,
       schedules: [row("a", "andy")],
-      proposals: [{ child_id: "b", requested_by: "andy" }],
+      proposals: [{ child_id: "b", requested_by: "andy", proposed_schedules: null }],
     });
     assert.deepEqual(names(offer), ["andy", "Dodo", "Morgan"]);
   });
 
+  test("not while I wait for their answer, or they ask how the children live", () => {
+    const schedules = [row("a", "andy"), row("b", "andy")];
+    const none = { andy: { days: [], dayTimeRanges: {}, weekPattern: "all" } };
+    const proposals = [
+      { child_id: "a", requested_by: "me", proposed_schedules: null },
+      { child_id: "b", requested_by: "andy", proposed_schedules: none },
+    ];
+    assert.equal(getScheduleOffer({ ...base, schedules, proposals }), null);
+  });
+
+  test("nor when they have stopped using it too", () => {
+    const guardians = { a: [person("me"), person("andy", { withoutSchedule: true })] };
+    assert.equal(getScheduleOffer({ ...base, guardians, schedules: [row("a", "andy")] }), null);
+  });
+
   test("not about my own, or about what I have said no to", () => {
     assert.equal(
-      getScheduleOffer({ ...base, schedules: [row("a", "me")], proposals: [{ child_id: "b", requested_by: "me" }] }),
+      getScheduleOffer({ ...base, schedules: [row("a", "me")], proposals: [{ child_id: "b", requested_by: "me", proposed_schedules: null }] }),
       null,
     );
     const schedules = [row("a", "andy"), row("b", "andy")];
     assert.deepEqual(names(getScheduleOffer({ ...base, schedules, declined: ["a"] })), ["andy", "Morgan"]);
     assert.equal(getScheduleOffer({ ...base, schedules, declined: ["a", "b"] }), null);
-  });
-
-  test("not while my own proposal waits for their answer", () => {
-    const schedules = [row("a", "andy"), row("b", "andy")];
-    const proposals = [{ child_id: "a", requested_by: "me" }];
-    assert.deepEqual(names(getScheduleOffer({ ...base, schedules, proposals })), ["andy", "Morgan"]);
-  });
-
-  test("when I have asked whether it is ok to stop: not until they say no", () => {
-    const ask = (householdAnswer: "yes" | "no" | null, other = {}) =>
-      getScheduleOffer({
-        ...base,
-        schedules: [row("a", "andy")],
-        guardians: { a: [person("me", { householdAskedAt: "x", householdAnswer }), person("andy", other)] },
-      });
-    assert.equal(ask(null), null);
-    assert.equal(ask("no")?.isKept, true);
-    assert.equal(ask("yes", { withoutSchedule: true }), null);
   });
 
   test("one parent at a time", () => {

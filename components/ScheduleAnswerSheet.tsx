@@ -14,12 +14,14 @@ import { getDraftsRolling, isEmptyCustodyPlan } from "@/lib/calendar/custodyPlan
 import { withDistinctColors } from "@/lib/calendar/guardianColors";
 import { formatLocalDateKey } from "@/lib/calendar/utils";
 import { sameDrafts } from "@/lib/copyChild";
+import { readHouseholdProposal } from "@/lib/householdProposal";
 import { useLanguage } from "@/lib/i18n";
 import { useIsOffline } from "@/lib/network";
 import { fromChosen, ScheduleChanged, toChosen } from "@/lib/scheduleTalk";
 import type { ChosenSchedule } from "@/lib/startGuide";
 import React, { useState } from "react";
 import { View } from "react-native";
+import { HouseholdAnswer } from "./HouseholdAsk";
 import { ChildNames } from "./ChildNames";
 import { AppText, Button, Sheet, showToast } from "./ui";
 
@@ -102,6 +104,21 @@ export function ScheduleAnswerSheet({
     );
   };
   const busy = send.isPending || offline;
+
+  // No days to look at, so it is only said and answered.
+  if (readHouseholdProposal(proposal, other.userId) === "together") {
+    return (
+      <Sheet
+        visible={visible}
+        onClose={close}
+        title={t("household.asks", { name })}
+        subtitle={t("household.asksBody")}
+        footer={<HouseholdAnswer userId={userId} talk={talk} onDone={close} />}
+      >
+        <ChildNames userId={userId} items={children} />
+      </Sheet>
+    );
+  }
 
   return (
     <Sheet

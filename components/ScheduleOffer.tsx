@@ -50,7 +50,7 @@ export function ScheduleOffer({ userId }: { userId: string | undefined }) {
         <Ionicons name="swap-horizontal" size={24} color={colors.primary} />
         <View style={{ flex: 1 }}>
           <AppText variant="callout" weight="600">
-            {t(offer.isKept ? "offer.keeps" : "offer.title", { name: offer.other.name || t("child.guardian") })}
+            {t("offer.title", { name: offer.other.name || t("child.guardian") })}
           </AppText>
           <AppText variant="footnote" tone="secondary">
             {t("offer.body")}

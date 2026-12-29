@@ -7,6 +7,8 @@ import { router, useLocalSearchParams } from "expo-router";
 import React, { useEffect, useState } from "react";
 import { Pressable, View } from "react-native";
 import { FamilyScheduleSheet } from "./FamilyScheduleSheet";
+import { HOUSEHOLD_ASKS } from "./HouseholdAsk";
+import { readHouseholdProposal } from "@/lib/householdProposal";
 import { ScheduleAnswerSheet } from "./ScheduleAnswerSheet";
 import { AppText, Button, Card } from "./ui";
 
@@ -21,6 +23,7 @@ export function FamilySchedule({ userId }: { userId: string | undefined }) {
   const [open, setOpen] = useState(false);
   const [answering, setAnswering] = useState<ScheduleTalk | null>(null);
   const talk = talks.find((item) => !item.isAgreed);
+  const asks = talk && readHouseholdProposal(talk.proposal, talk.other.userId);
 
   // Somebody has just said in the settings that they live apart.
   const { schedule } = useLocalSearchParams<{ schedule?: string }>();
@@ -79,7 +82,7 @@ export function FamilySchedule({ userId }: { userId: string | undefined }) {
                 </AppText>
                 <AppText variant="caption" tone="secondary">
                   {talk
-                    ? t("talk.title", { name: talk.other.name || t("child.guardian") })
+                    ? t(asks ? HOUSEHOLD_ASKS[asks].title : "talk.title", { name: talk.other.name || t("child.guardian") })
                     : notUsing.size > 0
                       ? t("family.notUsed", {
                           name: names([...notUsing.values()].map(({ name }) => ({ name: name || t("child.guardian") }))),

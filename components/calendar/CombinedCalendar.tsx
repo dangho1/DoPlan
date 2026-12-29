@@ -1,4 +1,5 @@
 import { PageTip } from "@/components/PageTip";
+import { HouseholdAsk } from "@/components/HouseholdAsk";
 import { ScheduleTalks } from "@/components/ScheduleTalks";
 import type { AddFormKind } from "@/components/calendar/AddChoices";
 import { openTodos } from "@/components/TodoSwipe";
@@ -319,6 +320,7 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
         contentContainerStyle={{ paddingHorizontal: spacing.page, paddingBottom: 96 }}
         showsVerticalScrollIndicator={false}
       >
+        <HouseholdAsk userId={user?.id} childId={childId} />
         {hasCustody ? <ScheduleTalks userId={user?.id} childId={childId} onlyShows /> : null}
         {/* Rolls away with the month when you read further down. */}
         {children.length > 1 || (hasChildren && !childId) ? (

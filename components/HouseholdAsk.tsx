@@ -1,68 +1,94 @@
-import { useSaveHousehold } from "@/hooks/useHousehold";
-import { useDeclineHousehold, useHouseholdChanges } from "@/hooks/useHouseholdChanges";
+import { useScheduleTalks, type ScheduleTalk } from "@/hooks/queries/useScheduleTalks";
+import { useAnswerHousehold } from "@/hooks/useAnswerHousehold";
 import { useTheme } from "@/hooks/useTheme";
-import { useLanguage } from "@/lib/i18n";
+import { readHouseholdProposal, type HouseholdProposal } from "@/lib/householdProposal";
+import { useLanguage, type TranslationKey } from "@/lib/i18n";
 import { useIsOffline } from "@/lib/network";
-import { Ionicons } from "@expo/vector-icons";
 import React from "react";
 import { View } from "react-native";
 import { ChildNames } from "./ChildNames";
+import { HOUSEHOLD_TEXT } from "./HouseholdChoices";
+import { Ionicons } from "@expo/vector-icons";
 import { AppText, Button, Card } from "./ui";
 
-/** On Home when the other parent has changed to "we live together" and I still use the schedule. */
-export function HouseholdAsk({ userId }: { userId: string | undefined }) {
+export const HOUSEHOLD_ASKS: Record<HouseholdProposal, { title: TranslationKey; body: TranslationKey }> = {
+  together: { title: "household.asks", body: "household.asksBody" },
+  alone: { title: "household.asksAlone", body: "household.asksAloneBody" },
+};
+
+/** Decline and approve, the same on Home, in the calendar and under the bell. */
+export function HouseholdAnswer({
+  userId,
+  talk,
+  onDone,
+}: {
+  userId: string | undefined;
+  talk: ScheduleTalk;
+  onDone?: () => void;
+}) {
+  const { t } = useLanguage();
+  const { spacing } = useTheme();
+  const offline = useIsOffline();
+  const { send, answering } = useAnswerHousehold(userId);
+  const button = (given: "yes" | "no") => ({
+    size: "sm" as const,
+    style: { flex: 1 },
+    loading: answering === given,
+    disabled: offline || !!answering,
+    onPress: () => void send(talk, given).then(onDone),
+  });
+  return (
+    <View style={{ flex: 1, flexDirection: "row", gap: spacing.sm }}>
+      <Button label={t("activities.decline")} variant="secondary" {...button("no")} />
+      <Button label={t("activities.approve")} {...button("yes")} />
+    </View>
+  );
+}
+
+/** When the other parent has changed how the children live, and asks if it is ok. */
+export function HouseholdAsk({
+  userId,
+  childId,
+}: {
+  userId: string | undefined;
+  /** Where only one child is shown. */
+  childId?: string;
+}) {
   const { t } = useLanguage();
   const { colors, spacing } = useTheme();
   const offline = useIsOffline();
-  const { toAnswer } = useHouseholdChanges(userId);
-  const approve = useSaveHousehold();
-  const decline = useDeclineHousehold();
-  const [change] = toAnswer;
-  if (!change) return null;
-  const isSaving = approve.isPending || decline.isPending;
+  const talk = useScheduleTalks(userId).find(
+    (item) =>
+      !item.isAgreed &&
+      item.requestIds.length > 0 &&
+      readHouseholdProposal(item.proposal, item.other.userId) &&
+      (!childId || item.children.some(({ id }) => id === childId)),
+  );
+  const kind = talk && readHouseholdProposal(talk.proposal, talk.other.userId);
+  if (!talk || !kind) return null;
+  const { title, body } = HOUSEHOLD_ASKS[kind];
+  const name = talk.other.name || t("child.guardian");
 
   return (
     <Card style={{ marginBottom: spacing.xl }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
-        <Ionicons name="home-outline" size={24} color={colors.primary} />
+        <Ionicons name={HOUSEHOLD_TEXT[kind].icon} size={24} color={colors.primary} />
         <View style={{ flex: 1 }}>
           <AppText variant="callout" weight="600">
-            {t("household.asks", { name: change.other.name || t("child.guardian") })}
+            {t(title, { name })}
           </AppText>
           <AppText variant="footnote" tone="secondary">
-            {t("household.asksBody")}
+            {t(body, { name })}
           </AppText>
         </View>
       </View>
-      <ChildNames userId={userId} items={change.children} style={{ marginTop: spacing.md }} />
-      {offline || approve.isError || decline.isError ? (
-        <AppText
-          variant="footnote"
-          tone={offline ? "secondary" : "danger"}
-          style={{ marginTop: spacing.sm }}
-        >
-          {t(offline ? "start.offline" : "household.saveFailed")}
+      <ChildNames userId={userId} items={talk.children} style={{ marginVertical: spacing.md }} />
+      {offline ? (
+        <AppText variant="footnote" tone="secondary" style={{ marginBottom: spacing.sm }}>
+          {t("start.offline")}
         </AppText>
       ) : null}
-      <View style={{ flexDirection: "row", gap: spacing.sm, marginTop: spacing.md }}>
-        <Button
-          label={t("activities.decline")}
-          variant="secondary"
-          size="sm"
-          style={{ flex: 1 }}
-          loading={decline.isPending}
-          disabled={offline || isSaving}
-          onPress={() => decline.mutate(change.children.map(({ id }) => id))}
-        />
-        <Button
-          label={t("activities.approve")}
-          size="sm"
-          style={{ flex: 1 }}
-          loading={approve.isPending}
-          disabled={offline || isSaving}
-          onPress={() => approve.mutate("together")}
-        />
-      </View>
+      <HouseholdAnswer userId={userId} talk={talk} />
     </Card>
   );
 }

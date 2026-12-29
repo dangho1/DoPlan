@@ -1,3 +1,4 @@
+import { householdProposalOf } from "@/lib/householdProposal";
 import type { AgendaEvent, CustodyLine, HandoverLine, WaitingLine } from "@/components/calendar/DayAgenda";
 import { getHandoverSummary } from "@/components/calendar/HandoverEditor";
 import { formatDateRange } from "@/components/ui";
@@ -78,7 +79,11 @@ export function useCalendarDays(
   ).data;
   const { data: links } = useChildGuardians(hasCustody ? children.map((child) => child.id) : []);
   const waitingSchedules = useMemo(
-    () => getWaitingSchedules(proposals ?? [], custodySchedules),
+    () => getWaitingSchedules(
+        // Without days there is nothing to show as waiting.
+        (proposals ?? []).filter((proposal) => householdProposalOf(proposal) !== "together"),
+        custodySchedules,
+      ),
     [custodySchedules, proposals],
   );
   const exceptions = useMemo(() => indexOccurrenceExceptions(data.exceptions), [data.exceptions]);

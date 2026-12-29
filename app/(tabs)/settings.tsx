@@ -5,17 +5,13 @@ import { useUpdateCurrency } from "@/hooks/queries/useExpenses";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { CurrencySheet } from "@/components/payments/CurrencySheet";
 import { commonCurrency } from "@/lib/currency";
-import { HOUSEHOLD_TEXT, HouseholdChoices } from "@/components/HouseholdChoices";
+import { HOUSEHOLD_TEXT } from "@/components/HouseholdChoices";
+import { HouseholdSheet } from "@/components/HouseholdSheet";
+import { useFamilySchedule } from "@/hooks/queries/useFamilySchedule";
+import { asksWith, readHouseholdProposal } from "@/lib/householdProposal";
 import { useIsKid } from "@/hooks/queries/useKids";
-import { useFamilySchedule, useSaveFamilySchedule } from "@/hooks/queries/useFamilySchedule";
-import { useUserProfile } from "@/hooks/queries/useUserProfile";
-import { ChildNames } from "@/components/ChildNames";
-import { everyDayWithMe } from "@/lib/familySchedule";
-import { useIsOffline } from "@/lib/network";
-import { ScheduleChanged } from "@/lib/scheduleTalk";
-import { useHousehold, useSaveHousehold } from "@/hooks/useHousehold";
-import { useHouseholdChanges } from "@/hooks/useHouseholdChanges";
-import { HOUSEHOLDS, shownHousehold } from "@/lib/household";
+import { useHousehold } from "@/hooks/useHousehold";
+import { shownHousehold } from "@/lib/household";
 import { useTheme } from "@/hooks/useTheme";
 import { version } from "@/app-version";
 import { router } from "expo-router";
@@ -32,7 +28,6 @@ import {
   ScreenHeader,
   Section,
   Sheet,
-  showToast,
 } from "../../components/ui";
 import { supabase } from "../../lib/supabase";
 import { getAuthRedirectUrl } from "../../lib/authRedirect";
@@ -57,52 +52,22 @@ export default function SettingsScreen() {
   const { data: children = [] } = useChildren(user?.id);
   const isKid = useIsKid();
   const { household: answered } = useHousehold();
-  const { mine: householdAsked } = useHouseholdChanges(user?.id);
   const household = shownHousehold(answered, children.length > 0);
-  const saveHousehold = useSaveHousehold((next) => {
-    if (next !== "none" && children.length === 0) router.push("/start");
-  });
-  const [householdOpen, setHouseholdOpen] = useState(false);
-  const offline = useIsOffline();
-  const { data: profile } = useUserProfile(user?.id);
   const { children: family } = useFamilySchedule(user?.id);
-  const saveDays = useSaveFamilySchedule(user?.id);
-  /** After "I have the children on my own": whether the days should say so too. */
-  const [asksDays, setAsksDays] = useState(false);
-  const daysToAsk = user && family ? everyDayWithMe(family, user.id) : [];
-  const namesOf = (people: { userId: string; name: string }[]) =>
-    [...new Map(people.map((person) => [person.userId, person.name || t("child.guardian")])).values()].join(", ");
-  const daysAskedOf = namesOf(daysToAsk.flatMap(({ child }) => child.others));
-  const daysWaitFor =
-    household === "alone"
-      ? namesOf((family ?? []).filter((child) => child.pending).flatMap((child) => child.others))
-      : "";
-  /** Asked by the database when I change to "we live together". */
-  const namesToTell = [
+  /** Who has been asked whether it is ok, and has not answered. */
+  const waitsFor = [
     ...new Set(
-      (family ?? []).flatMap(({ others }) =>
-        others.length === 1 && !others[0].withoutSchedule
-          ? [others[0].name || t("child.guardian")]
-          : [],
-      ),
+      (family ?? [])
+        .filter(
+          ({ pending }) =>
+            asksWith(household) &&
+            pending &&
+            readHouseholdProposal(pending, user?.id ?? null) === household,
+        )
+        .flatMap(({ others }) => others.map((other) => other.name || t("child.guardian"))),
     ),
-  ];
-  const closeHousehold = () => {
-    setHouseholdOpen(false);
-    setAsksDays(false);
-  };
-  const askForDays = () =>
-    saveDays.mutate(
-      { items: daysToAsk, color: profile?.color || colors.primary },
-      {
-        onSuccess: (sentIds) => {
-          closeHousehold();
-          showToast(
-            sentIds.length > 0 ? t("talk.sent", { name: daysAskedOf }) : t("family.scheduleSaved"),
-          );
-        },
-      },
-    );
+  ].join(", ");
+  const [householdOpen, setHouseholdOpen] = useState(false);
   const updateCurrency = useUpdateCurrency();
   const currency = commonCurrency(children);
   const [confirmation, setConfirmation] = useState("");
@@ -257,8 +222,6 @@ export default function SettingsScreen() {
                 onPress={() => {
                   // A save whose answer never reached this page would keep the
                   // choices locked behind a spinner.
-                  saveHousehold.reset();
-                  saveDays.reset();
                   setHouseholdOpen(true);
                 }}
                 style={{
@@ -276,23 +239,11 @@ export default function SettingsScreen() {
                   <AppText variant="caption" tone="secondary">
                     {t(HOUSEHOLD_TEXT[household].label)}
                   </AppText>
-                  {daysWaitFor ? (
+                  {waitsFor ? (
                     <AppText variant="caption" tone="secondary">
-                      {t("household.waitsFor", { name: daysWaitFor })}
+                      {t("household.waitsFor", { name: waitsFor })}
                     </AppText>
                   ) : null}
-                  {householdAsked.map(({ other, answer }) => (
-                    <AppText key={other.userId} variant="caption" tone="secondary">
-                      {t(
-                        answer === "yes"
-                          ? "household.approvedBy"
-                          : answer === "no"
-                            ? "household.declinedBy"
-                            : "household.waitsFor",
-                        { name: other.name || t("child.guardian") },
-                      )}
-                    </AppText>
-                  ))}
                 </View>
                 <Ionicons name="chevron-forward" size={18} color={colors.inkTertiary} />
               </Pressable>
@@ -451,83 +402,14 @@ export default function SettingsScreen() {
         </AppText>
       </KeyboardAwareScrollView>
 
-      <Sheet
-        visible={householdOpen}
-        onClose={closeHousehold}
-        title={t(asksDays ? "household.daysTitle" : "household.title")}
-        subtitle={
-          asksDays ? t("household.daysBody", { name: daysAskedOf }) : t("household.changeHint")
-        }
-        scrollKey={asksDays ? "days" : "household"}
-        footer={
-          asksDays ? (
-            <View style={{ flexDirection: "row", gap: spacing.sm }}>
-              <Button
-                label={t("household.daysKeep")}
-                variant="secondary"
-                style={{ flex: 1 }}
-                disabled={saveDays.isPending}
-                onPress={closeHousehold}
-              />
-              <Button
-                label={t("calendar.sendProposal")}
-                style={{ flex: 1 }}
-                loading={saveDays.isPending}
-                disabled={offline || saveDays.isPending || daysToAsk.length === 0}
-                onPress={askForDays}
-              />
-            </View>
-          ) : undefined
-        }
-      >
-        {asksDays ? (
-          <>
-            <ChildNames userId={user?.id} items={daysToAsk.map(({ child }) => child)} />
-            {offline || saveDays.isError ? (
-              <AppText
-                variant="footnote"
-                tone={offline ? "secondary" : "danger"}
-                style={{ marginTop: spacing.md }}
-              >
-                {t(
-                  offline
-                    ? "start.offline"
-                    : saveDays.error instanceof ScheduleChanged
-                      ? "talk.changed"
-                      : "start.saveFailed",
-                )}
-              </AppText>
-            ) : null}
-          </>
-        ) : (
-          <HouseholdChoices
-            options={HOUSEHOLDS.filter((option) => option !== "none" || children.length === 0)}
-            value={household}
-            saving={saveHousehold.isPending ? saveHousehold.variables : undefined}
-            onChoose={(next) => {
-              // Chosen again, it asks about the days if that has not been done.
-              const asks = next === "alone" && daysToAsk.length > 0;
-              if (next === answered) return asks ? setAsksDays(true) : setHouseholdOpen(false);
-              saveHousehold.mutate(next, {
-                onSuccess: ({ isTold }) => {
-                  if (asks) return setAsksDays(true);
-                  setHouseholdOpen(false);
-                  if (next === "together" && isTold && namesToTell.length > 0)
-                    showToast(t("household.asked", { name: namesToTell.join(", ") }));
-                  if (next !== "apart" || children.length === 0) return;
-                  // As for a new account, the days come next. They are on Profile, and
-                  // iOS shows one sheet at a time, so this one slides away first.
-                  setTimeout(
-                    () => router.navigate({ pathname: "/profile", params: { schedule: "1" } }),
-                    450,
-                  );
-                },
-                onError: () => Alert.alert(t("household.saveFailed")),
-              });
-            }}
-          />
-        )}
-      </Sheet>
+      {user ? (
+        <HouseholdSheet
+          userId={user.id}
+          hasChildren={children.length > 0}
+          visible={householdOpen}
+          onClose={() => setHouseholdOpen(false)}
+        />
+      ) : null}
 
       <CurrencySheet
         visible={currencyOpen}
