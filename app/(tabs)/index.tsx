@@ -86,6 +86,10 @@ export default function HomeScreen() {
     void queryClient.invalidateQueries({ queryKey: ["childInvites"] });
     void queryClient.invalidateQueries({ queryKey: ["todos"] });
     void queryClient.invalidateQueries({ queryKey: ["childGuardians"] });
+    // What the other parent has asked about custody.
+    void queryClient.invalidateQueries({ queryKey: ["custodyScheduleProposals"] });
+    void queryClient.invalidateQueries({ queryKey: ["custodyOverrideRequests"] });
+    void queryClient.invalidateQueries({ queryKey: ["answeredRequests"] });
     return refetch();
   });
 
