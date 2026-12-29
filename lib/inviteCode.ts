@@ -11,6 +11,13 @@ export const showCode = (code: string): string => {
   return clean.length > 3 ? `${clean.slice(0, 3)} ${clean.slice(3)}` : clean;
 };
 
+/**
+ * The code in an invite link, ".../invite/K7M4PX". Null for any other link, also
+ * for one to an invite that was sent to an account, which has a longer id.
+ */
+export const codeFromLink = (url: string): string | null =>
+  url.match(/(?:^|\/)invite\/([a-z0-9]{6})\/?(?:[?#]|$)/i)?.[1].toUpperCase() ?? null;
+
 type OpenCode = { child_ids: readonly string[]; role: string };
 
 /** The code that is already out for exactly these children, if there is one. */

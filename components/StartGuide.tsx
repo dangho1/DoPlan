@@ -29,13 +29,14 @@ import type { CustodyDraft } from "@/lib/calendar/types";
 import { formatLocalDateKey } from "@/lib/calendar/utils";
 import { useLanguage } from "@/lib/i18n";
 import { groupInvites } from "@/lib/inviteCode";
+import { setLinkedCode, useLinkedCode } from "@/lib/linkedCode";
 import { useIsOffline } from "@/lib/network";
 import { startSteps } from "@/lib/household";
 import { sameName } from "@/lib/names";
 import { addName, mySchedule, otherParentId, type ChosenSchedule } from "@/lib/startGuide";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { KeyboardAvoidingView, Platform, Pressable, type TextInput, View } from "react-native";
+import { KeyboardAvoidingView, Platform, Pressable, Share, type TextInput, View } from "react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -56,10 +57,13 @@ const ALL = "";
 export function StartGuide({
   onDone,
   onBack,
+  opensLinks = false,
 }: {
   onDone: () => void;
   /** From the first step. */
   onBack: () => void;
+  /** It covers the app, so an invite link that was tapped is opened here. */
+  opensLinks?: boolean;
 }) {
   const { t } = useLanguage();
   const { colors, radius, spacing } = useTheme();
@@ -88,6 +92,10 @@ export function StartGuide({
   const [created, setCreated] = useState<Record<string, string>>({});
   const [invited, setInvited] = useState<string[]>([]);
   const [codeOpen, setCodeOpen] = useState(false);
+  const tapped = useLinkedCode();
+  const linked = opensLinks ? tapped : null;
+  /** The answer that the other parent has not added the children. */
+  const [isFirst, setIsFirst] = useState(false);
   /** An invite was accepted here, so children come from the other parent. */
   const [cameFromOther, setCameFromOther] = useState(false);
   /** After that: asks whether there are more children, or they are being added. */
@@ -168,7 +176,7 @@ export function StartGuide({
   const hasCome = (name: string) =>
     !created[name] && children.some((child) => sameName(name, child.name));
   useEffect(() => {
-    if (!cameFromOther || codeOpen || saving || current !== "children" || !children.length) return;
+    if (!cameFromOther || codeOpen || linked || saving || current !== "children" || !children.length) return;
     const left = names.filter((name) => !hasCome(name));
     if (more && left.length === names.length) return;
     const leftTyped = hasCome(typed) ? "" : typed;
@@ -176,8 +184,18 @@ export function StartGuide({
     setTyped(leftTyped);
     setMore(left.length === 0 && !leftTyped.trim() ? "asks" : "adds");
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cameFromOther, codeOpen, children]);
+  }, [cameFromOther, codeOpen, linked, children]);
   const asksMore = current === "children" && more === "asks";
+
+  // Before any names: two parents who both add the children get each of them twice.
+  const asksOther =
+    current === "children" &&
+    household !== "alone" &&
+    codesReady &&
+    !isFirst &&
+    !more &&
+    children.length === 0 &&
+    invites.length === 0;
 
   /** The names with what is in the field, or null when that can't be added. */
   const withTyped = () => {
@@ -266,8 +284,8 @@ export function StartGuide({
 
   const { title, body } = {
     children: {
-      title: t(asksMore ? "start.moreTitle" : more ? "start.moreNames" : "start.childrenTitle"),
-      body: t(asksMore ? "start.moreBody" : "start.childrenBodyAlone"),
+      title: t(asksOther ? "start.otherTitle" : asksMore ? "start.moreTitle" : more ? "start.moreNames" : "start.childrenTitle"),
+      body: t(asksOther ? "start.otherBody" : asksMore ? "start.moreBody" : "start.childrenBodyAlone"),
     },
     living: {
       title: t("start.livingTitle", { name: isEach ? planOf : who }),
@@ -294,7 +312,8 @@ export function StartGuide({
             setTyped("");
             setNeedsName(false);
             setMore("asks");
-          } else if (step === 0) onBack();
+          } else if (step === 0 && isFirst) setIsFirst(false);
+          else if (step === 0) onBack();
           else setStep(0);
         }}
       />
@@ -377,7 +396,7 @@ export function StartGuide({
           </>
         ) : null}
 
-        {current === "children" && !asksMore ? (
+        {current === "children" && !asksMore && !asksOther ? (
           <>
             {names.map((name) => (
               <View
@@ -439,8 +458,8 @@ export function StartGuide({
                 nameField.current?.focus();
               }}
             />
-            {/* Always here, so that it is the same for both parents. */}
-            {household !== "alone" && codesReady ? (
+            {/* Whoever has said to be first has been asked about it already. */}
+            {household !== "alone" && codesReady && !isFirst ? (
               <RowGroup style={{ marginTop: spacing.lg }}>
                 <Pressable
                   accessibilityRole="button"
@@ -561,7 +580,31 @@ export function StartGuide({
           alignSelf: "center",
         }}
       >
-        {asksMore ? (
+        {asksOther ? (
+          <View style={{ gap: spacing.sm }}>
+            <Button
+              label={t("start.otherYes")}
+              icon="ticket-outline"
+              variant="secondary"
+              size="lg"
+              onPress={() => setCodeOpen(true)}
+            />
+            <Button
+              label={t("start.otherNo")}
+              icon="add"
+              variant="secondary"
+              size="lg"
+              onPress={() => setIsFirst(true)}
+            />
+            <Button
+              label={t("start.otherAsk")}
+              variant="ghost"
+              onPress={() =>
+                void Share.share({ message: t("start.otherAskMessage") }).catch(() => {})
+              }
+            />
+          </View>
+        ) : asksMore ? (
           <>
             <Button label={t("start.moreNo")} size="lg" onPress={onDone} />
             <Button
@@ -620,8 +663,12 @@ export function StartGuide({
         )}
       </View>
       <CodeSheet
-        visible={codeOpen}
-        onClose={() => setCodeOpen(false)}
+        visible={codeOpen || !!linked}
+        code={linked}
+        onClose={() => {
+          setCodeOpen(false);
+          if (linked) setLinkedCode(null);
+        }}
         onAccepted={() => setCameFromOther(true)}
       />
     </Screen>

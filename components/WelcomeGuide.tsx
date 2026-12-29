@@ -1,4 +1,5 @@
 import { CalendarSign } from "@/components/CalendarSign";
+import { LinkedInvite } from "@/components/CodeSheet";
 import { HouseholdQuestion } from "@/components/HouseholdQuestion";
 import { StartGuide } from "@/components/StartGuide";
 import { AppText, Button, LogoMark } from "@/components/ui";
@@ -85,7 +86,7 @@ export function FirstTimeGuide({ user }: { user: User }) {
   const adds = !asks && !asksAgain && (adding || addsLater || wasAdding.current);
   wasAdding.current = adds;
 
-  if (!asks && !asksAgain && !adds && !isNew) return null;
+  if (!asks && !asksAgain && !adds && !isNew) return <LinkedInvite />;
   // Not the guide first and then a question.
   const isWaiting =
     !adds &&
@@ -109,6 +110,7 @@ export function FirstTimeGuide({ user }: { user: User }) {
         />
       ) : adds ? (
         <StartGuide
+          opensLinks
           onBack={() => {
             setAdding(false);
             setAsksAgain(true);

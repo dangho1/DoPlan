@@ -3,8 +3,9 @@ import { isNotInstalled } from "@/hooks/queries/useExpenses";
 import { useOpenInviteCode } from "@/hooks/queries/useInviteCodes";
 import { useTheme } from "@/hooks/useTheme";
 import { useLanguage } from "@/lib/i18n";
-import { cleanCode, CODE_LENGTH, groupInvites } from "@/lib/inviteCode";
-import React, { useState } from "react";
+import { cleanCode, CODE_LENGTH, groupInvites, showCode } from "@/lib/inviteCode";
+import { setLinkedCode, useLinkedCode } from "@/lib/linkedCode";
+import React, { useEffect, useState } from "react";
 import { View } from "react-native";
 import { InviteAnswer } from "./InviteAnswer";
 import { Button, Field, Sheet, showToast } from "./ui";
@@ -21,10 +22,13 @@ export function CodeSheet({
   visible,
   onClose,
   onAccepted,
+  code,
 }: {
   visible: boolean;
   onClose: () => void;
   onAccepted?: () => void;
+  /** From a link that was tapped: there is nothing to type. */
+  code?: string | null;
 }) {
   const { t } = useLanguage();
   const { spacing } = useTheme();
@@ -43,13 +47,13 @@ export function CodeSheet({
     setError(null);
   };
 
-  const next = async () => {
+  const next = async (given = typed) => {
     if (openCode.isPending) return;
-    const code = cleanCode(typed);
-    if (code.length < CODE_LENGTH) return setError(t("invite.codeShort"));
+    const wanted = cleanCode(given);
+    if (wanted.length < CODE_LENGTH) return setError(t("invite.codeShort"));
     setError(null);
     try {
-      const { status, invites } = await openCode.mutateAsync(code);
+      const { status, invites } = await openCode.mutateAsync(wanted);
       if (status === "opened") setGroups(groupInvites(invites));
       else setError(t(PROBLEMS[status] ?? "invite.codeWrong"));
     } catch (failure) {
@@ -57,13 +61,20 @@ export function CodeSheet({
     }
   };
 
+  useEffect(() => {
+    if (!visible || !code) return;
+    setTyped(showCode(code));
+    void next(code);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible, code]);
+
   return (
     <Sheet
       visible={visible}
       onClose={close}
       scroll={false}
-      title={t(opened ? "invite.title" : "invite.haveCode")}
-      subtitle={opened ? undefined : t("invite.codeHint")}
+      title={t(opened || code ? "invite.title" : "invite.haveCode")}
+      subtitle={opened || code ? undefined : t("invite.codeHint")}
       footer={
         opened ? undefined : (
           <Button
@@ -104,11 +115,17 @@ export function CodeSheet({
           autoCapitalize="characters"
           autoCorrect={false}
           autoComplete="off"
-          autoFocus
+          autoFocus={!code}
           returnKeyType="done"
           onSubmitEditing={() => void next()}
         />
       )}
     </Sheet>
   );
+}
+
+/** Opens the invite when a link to one has been tapped. */
+export function LinkedInvite() {
+  const code = useLinkedCode();
+  return <CodeSheet visible={!!code} code={code} onClose={() => setLinkedCode(null)} />;
 }

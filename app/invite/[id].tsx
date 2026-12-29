@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
 import React from "react";
 import { ActivityIndicator, View } from "react-native";
 import {
@@ -15,6 +15,7 @@ import {
 } from "@/hooks/queries/useChildInvites";
 import { useTheme } from "@/hooks/useTheme";
 import { useLanguage } from "@/lib/i18n";
+import { codeFromLink } from "@/lib/inviteCode";
 
 /**
  * Universal-link landing page for `/invite/<id>` (DOP-118). Accepting here is
@@ -30,6 +31,9 @@ export default function InviteScreen() {
   const respond = useRespondChildInvite();
 
   const invite = invites.find((item) => item.invite_id === id);
+
+  // A link with a code is opened on top of whatever is there, see `LinkedInvite`.
+  if (id && codeFromLink(`/invite/${id}`)) return <Redirect href="/(tabs)" />;
 
   const handleRespond = (accept: boolean) => {
     if (!invite) return;

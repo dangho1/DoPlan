@@ -6,6 +6,7 @@ import {
   useRevokeInviteCode,
 } from "@/hooks/queries/useInviteCodes";
 import { useTheme } from "@/hooks/useTheme";
+import { codeLink } from "@/lib/appLinks";
 import { getLocale, useLanguage } from "@/lib/i18n";
 import { findCode, showCode } from "@/lib/inviteCode";
 import React, { useEffect, useRef } from "react";
@@ -56,7 +57,8 @@ export function InviteCode({
     try {
       const made = await create.mutateAsync({ childIds, role });
       const { action } = await Share.share({
-        message: t("invite.codeMessage", {
+        message: t(role === "child" ? "invite.codeMessageChild" : "invite.codeMessage", {
+          link: codeLink(made.code),
           code: showCode(made.code),
           date: until(made.expires_at),
         }),

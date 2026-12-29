@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cleanCode, findCode, findDoubles, groupInvites, showCode } from "../lib/inviteCode";
+import { cleanCode, codeFromLink, findCode, findDoubles, groupInvites, showCode } from "../lib/inviteCode";
 
 test("a code can be typed with small letters, spaces and dashes", () => {
   assert.equal(cleanCode(" k7m-4px "), "K7M4PX");
@@ -30,4 +30,13 @@ test("a child both parents had added is found, but not one that is shared alread
   assert.deepEqual(findDoubles(mine, ["Dag"], guardians), []);
   // Not known who shares it: nothing to remove.
   assert.deepEqual(findDoubles(mine, ["Alva"], {}), []);
+});
+
+test("the code is read from an invite link, and from no other", () => {
+  assert.equal(codeFromLink("https://www.doplan.se/invite/K7M4PX"), "K7M4PX");
+  assert.equal(codeFromLink("doplan://invite/k7m4px?x=1"), "K7M4PX");
+  assert.equal(codeFromLink("exp://192.168.1.2:8081/--/invite/K7M4PX/"), "K7M4PX");
+  assert.equal(codeFromLink("doplan://invite/0f8fad5b-d9cb-469f-a165-70867728950e"), null);
+  assert.equal(codeFromLink("doplan://auth/callback?code=K7M4PX"), null);
+  assert.equal(codeFromLink("doplan://"), null);
 });

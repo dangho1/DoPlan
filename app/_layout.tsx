@@ -23,6 +23,8 @@ import { initCrashReporting, setCrashReportingUser } from "../lib/crashReporting
 import { hydrateLanguage, translate } from "../lib/i18n";
 import { trackScreen } from "../lib/analytics";
 import { CACHE_MAX_AGE, queryClient } from "../lib/queryClient";
+import { codeFromLink } from "../lib/inviteCode";
+import { setLinkedCode } from "../lib/linkedCode";
 import { supabase } from "../lib/supabase";
 import { syncBillingUser } from "../lib/purchases";
 import { SubscriptionProvider } from "../lib/subscription";
@@ -100,6 +102,8 @@ export default function RootLayout() {
     /** Whose data is in the cache. */
     let cachedUserId: string | undefined;
     const handleAuthDeepLink = async (url: string) => {
+      const inviteCode = codeFromLink(url);
+      if (inviteCode) return setLinkedCode(inviteCode);
       const { accessToken, refreshToken, code, tokenHash, type } = parseAuthLink(url);
       const hasCredentials = !!(code || tokenHash || (accessToken && refreshToken));
       const isCallback = /(?:^|\/)auth\/callback\/?(?:[?#]|$)/i.test(url);

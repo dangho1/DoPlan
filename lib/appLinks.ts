@@ -22,4 +22,9 @@ export function appLink(path: string): string {
 }
 
 export const inviteLink = (inviteId: string) => appLink(`/invite/${inviteId}`);
+/**
+ * A web page also where the app is not installed, as it leads to the App Store,
+ * so never the `doplan://` scheme.
+ */
+export const codeLink = (code: string) => `https://${host || "www.doplan.se"}/invite/${code}`;
 export const eventLink = (eventId: string) => appLink(`/event/${eventId}`);
