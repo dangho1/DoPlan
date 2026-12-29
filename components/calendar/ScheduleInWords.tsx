@@ -18,23 +18,19 @@ const TITLES: Record<ScheduleWords["kind"], Parameters<typeof translate>[0]> = {
   ownTimes: "custody.wordsOwnTimes",
 };
 
-/** A proposed schedule in a sentence or two, so nobody has to work it out from the calendar. */
-export function ScheduleInWords({
-  drafts,
-  guardians,
-  currentUserId,
-}: {
-  drafts: CustodyDrafts;
-  guardians: readonly WeekGuardian[];
-  currentUserId: string | undefined;
-}) {
-  const { t } = useLanguage();
-  const { spacing } = useTheme();
-  const words = getScheduleWords(drafts, new Date());
+/** What a schedule amounts to: which kind it is, and who has the children when. */
+export function describeSchedule(
+  drafts: CustodyDrafts,
+  findName: (id: string) => string | undefined,
+  currentUserId: string | undefined,
+  t: typeof translate,
+  today = new Date(),
+): { kind: ScheduleWords["kind"]; title: string; body: string } | null {
+  const words = getScheduleWords(drafts, today);
   if (!words) return null;
 
   const nameOf = (id: string) =>
-    guardians.find((guardian) => guardian.id === id)?.name.trim() ||
+    findName(id) ||
     (id.startsWith(OTHER_PREFIX) ? id.slice(OTHER_PREFIX.length) : t("child.guardian"));
   /** "You" on its own, "with you" in a sentence. */
   const label = (id: string) => (id === currentUserId ? t("custody.youLabel") : nameOf(id));
@@ -88,14 +84,36 @@ export function ScheduleInWords({
         return t("custody.wordsOwnTimesBody");
     }
   };
+  return { kind: words.kind, title: t(TITLES[words.kind]), body: body() };
+}
+
+/** A proposed schedule in a sentence or two, so nobody has to work it out from the calendar. */
+export function ScheduleInWords({
+  drafts,
+  guardians,
+  currentUserId,
+}: {
+  drafts: CustodyDrafts;
+  guardians: readonly WeekGuardian[];
+  currentUserId: string | undefined;
+}) {
+  const { t } = useLanguage();
+  const { spacing } = useTheme();
+  const words = describeSchedule(
+    drafts,
+    (id) => guardians.find((guardian) => guardian.id === id)?.name.trim(),
+    currentUserId,
+    t,
+  );
+  if (!words) return null;
   const handover = getDraftsHandover(drafts);
 
   return (
     <View style={{ gap: 2, marginBottom: spacing.md }}>
       <AppText variant="callout" weight="600">
-        {t(TITLES[words.kind])}
+        {words.title}
       </AppText>
-      <AppText variant="footnote">{body()}</AppText>
+      <AppText variant="footnote">{words.body}</AppText>
       {words.kind === "always" || (words.kind === "ownTimes" && !handover) ? null : (
         <AppText variant="footnote" tone="secondary">
           {`${t("calendar.handover")}: ${

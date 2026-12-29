@@ -32,7 +32,9 @@ import {
   type InboxKind,
 } from "@/hooks/queries/useInbox";
 import { useAnswerActivity } from "@/hooks/useAnswerActivity";
-import { HOUSEHOLD_ASKS, HouseholdAnswer } from "@/components/HouseholdAsk";
+import { describeSchedule } from "@/components/calendar/ScheduleInWords";
+import type { CustodyDrafts } from "@/lib/calendar/custodyPlan";
+import { HOUSEHOLD_ASKS, HOUSEHOLD_SENT, HouseholdAnswer } from "@/components/HouseholdAsk";
 import { HOUSEHOLD_TEXT } from "@/components/HouseholdChoices";
 import { householdProposalOf } from "@/lib/householdProposal";
 import { useSeenTip } from "@/hooks/queries/useSeenTip";
@@ -181,6 +183,31 @@ export default function InboxScreen() {
           .map((guardian) => [guardian.userId, guardian.name || t("child.guardian")]),
       ).values(),
     ].join(", ");
+  /** What a proposal is about, said the same way wherever it is listed. */
+  const scheduleText = (
+    proposal: { proposed_schedules: unknown; requested_by: string | null },
+    today?: Date,
+  ) => {
+    const household = householdProposalOf(proposal);
+    const mine = proposal.requested_by === user?.id;
+    if (household) {
+      const name = personName(proposal.requested_by);
+      return mine
+        ? [t(HOUSEHOLD_TEXT[household].label), t(HOUSEHOLD_SENT[household])].join("\n")
+        : [
+            t(HOUSEHOLD_ASKS[household].title, { name }),
+            t(HOUSEHOLD_ASKS[household].body, { name }),
+          ].join("\n");
+    }
+    const words = describeSchedule(
+      (proposal.proposed_schedules ?? {}) as CustodyDrafts,
+      personName,
+      user?.id,
+      t,
+      today,
+    );
+    return words ? `${words.title}\n${words.body}` : t("inbox.newSchedule");
+  };
   const failed = () => Alert.alert(t("common.tryAgain"));
 
   const timeText = (group: OverrideRequestGroup) => {
@@ -391,12 +418,7 @@ export default function InboxScreen() {
         kind: "custody_schedule",
         id: proposal.id,
         title: talk ? talk.children.map((child) => child.name).join(", ") : childName(proposal.child_id),
-        detail: household
-          ? [
-              t(HOUSEHOLD_ASKS[household].title, { name }),
-              t(HOUSEHOLD_ASKS[household].body, { name }),
-            ].join("\n")
-          : t("inbox.newSchedule"),
+        detail: scheduleText(proposal),
         createdAt: proposal.created_at,
         who: name,
         actions: talk && household ? (
@@ -495,17 +517,16 @@ export default function InboxScreen() {
         moreActions: canPassOn(group) ? askSomeoneElse(group) : null,
       }),
     ),
-    ...calendar.sentProposals.map((proposal): Item => {
-      const household = householdProposalOf(proposal);
-      return {
+    ...calendar.sentProposals.map(
+      (proposal): Item => ({
         kind: "custody_schedule",
         id: proposal.id,
         title: childName(proposal.child_id),
-        detail: t(household ? HOUSEHOLD_TEXT[household].label : "inbox.newSchedule"),
+        detail: scheduleText(proposal),
         createdAt: proposal.created_at,
         who: othersFor([proposal.child_id]),
-      };
-    }),
+      }),
+    ),
     ...activities
       .filter(({ row }) => row.user_id === user?.id)
       .map(
@@ -558,7 +579,7 @@ export default function InboxScreen() {
         kind: "custody_schedule",
         id: proposal.id,
         title: childName(proposal.child_id),
-        detail: t("inbox.newSchedule"),
+        detail: scheduleText(proposal),
         createdAt: proposal.created_at,
         who: personName(proposal.requested_by),
       }),
@@ -814,9 +835,24 @@ export default function InboxScreen() {
                                       : "payments.notArrived",
                                 { name: personName(item.payment.from_user_id) },
                               )
-                            : undefined
+                            : item.schedule
+                              ? [
+                                  scheduleText(
+                                    {
+                                      proposed_schedules: item.schedule,
+                                      requested_by: user?.id ?? null,
+                                    },
+                                    new Date(item.answeredAt),
+                                  ),
+                                  !item.approved && t("inbox.scheduleKept"),
+                                ]
+                                  .filter(Boolean)
+                                  .join("\n")
+                              : undefined
                       }
                       meta={[
+                        // Who said it is not saved, but with one other parent it is clear.
+                        item.schedule && !othersFor(item.childIds).includes(", ") && othersFor(item.childIds),
                         item.answeredBy && item.kind !== "child_invite" && personName(item.answeredBy),
                         shortDate(new Date(item.answeredAt)),
                       ]

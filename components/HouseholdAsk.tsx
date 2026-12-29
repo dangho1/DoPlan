@@ -16,6 +16,12 @@ export const HOUSEHOLD_ASKS: Record<HouseholdProposal, { title: TranslationKey; 
   alone: { title: "household.asksAlone", body: "household.asksAloneBody" },
 };
 
+/** The same, to whoever asked. */
+export const HOUSEHOLD_SENT: Record<HouseholdProposal, TranslationKey> = {
+  together: "household.sentTogether",
+  alone: "household.sentAlone",
+};
+
 /** Decline and approve, the same on Home, in the calendar and under the bell. */
 export function HouseholdAnswer({
   userId,

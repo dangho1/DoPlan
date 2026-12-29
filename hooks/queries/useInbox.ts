@@ -19,7 +19,8 @@ import {
   isPaid,
   isPaymentToAnswer,
 } from "@/lib/settleUp";
-import { activityKey, groupSentTogether, isNewAnswer } from "@/lib/sentTogether";
+import { activityKey, groupSentTogether, isNewAnswer, groupAnsweredSchedules } from "@/lib/sentTogether";
+import type { CustodyDrafts } from "@/lib/calendar/custodyPlan";
 import { getChanges, splitByNotice, type Change, type ChangeRow } from "@/lib/changes";
 import { useNotificationPreferences } from "@/hooks/queries/useNotificationPreferences";
 import { supabase } from "@/lib/supabase";
@@ -231,6 +232,8 @@ export type AnsweredRequest = {
   /** The activity's name, the day (YYYY-MM-DD) or the invited address. */
   subject: string;
   payment?: ExpenseSettlement;
+  /** What was proposed, for a custody schedule. */
+  schedule?: CustodyDrafts;
   approved: boolean;
   answeredBy: string | null;
   answeredAt: string;
@@ -262,7 +265,7 @@ function useAnsweredRequests(userId: string | undefined) {
           .gte("reviewed_at", from),
         supabase
           .from("custody_schedule_change_requests")
-          .select("id, child_id, status, created_at, reviewed_at")
+          .select("id, child_id, status, created_at, reviewed_at, proposed_schedules")
           .eq("requested_by", userId!)
           .neq("status", "pending")
           .gte("reviewed_at", from),
@@ -322,19 +325,23 @@ function useAnsweredRequests(userId: string | undefined) {
             answeredAt: row.reviewed_at ?? "",
           }),
         ),
-        ...(schedules.data ?? [])
-          .filter((row) => row.reviewed_at !== row.created_at)
-          // The same moment: it applied at once, nobody was asked.
-          .map(
-            (row): AnsweredRequest => ({
+        // The same moment: it applied at once, nobody was asked.
+        ...groupAnsweredSchedules(
+          (schedules.data ?? []).filter((row) => row.reviewed_at !== row.created_at),
+        ).map(
+            (rows): AnsweredRequest => {
+              const [row] = rows;
+              return {
               kind: "custody_schedule",
               id: row.id,
-              childIds: row.child_id ? [row.child_id] : [],
+              childIds: rows.map(({ child_id }) => child_id),
               subject: "",
+              schedule: (row.proposed_schedules ?? {}) as unknown as CustodyDrafts,
               approved: row.status === "approved",
               answeredBy: null,
               answeredAt: row.reviewed_at ?? "",
-            }),
+            };
+            },
           ),
         ...together(events.data ?? []).map(activity("event")),
         ...together(series.data ?? []).map(activity("activity")),

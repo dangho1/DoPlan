@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { activityKey, groupSentTogether, isNewAnswer } from "../lib/sentTogether";
+import { groupAnsweredSchedules, activityKey, groupSentTogether, isNewAnswer } from "../lib/sentTogether";
 
 const row = (id: string, patch = {}) => ({
   id,
@@ -40,4 +40,21 @@ describe("isNewAnswer", () => {
     assert.equal(isNewAnswer(seen, seen), false);
     assert.equal(isNewAnswer(seen, null), true);
   });
+});
+
+test("a schedule answered for several children is one answer", () => {
+  const row = (id: string, status: string, second: number, days: number[] = []) => ({
+    id,
+    status,
+    reviewed_at: `2026-12-29T18:00:${String(second).padStart(2, "0")}Z`,
+    proposed_schedules: { me: { days } },
+  });
+  const groups = groupAnsweredSchedules([
+    row("a", "rejected", 1),
+    row("b", "rejected", 2),
+    row("c", "approved", 2),
+    row("d", "rejected", 3, [1]),
+    { ...row("e", "rejected", 0), reviewed_at: "2026-12-28T18:00:00Z" },
+  ]);
+  assert.deepEqual(groups.map((group) => group.map(({ id }) => id)), [["d"], ["b", "a"], ["c"], ["e"]]);
 });

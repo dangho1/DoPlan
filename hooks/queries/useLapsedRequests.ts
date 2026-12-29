@@ -18,7 +18,7 @@ export function useLapsedRequests(childIds: readonly string[]) {
         fetchLapsedOverrideRequests(childIds),
         supabase
           .from('custody_schedule_change_requests')
-          .select('id, child_id, requested_by, created_at')
+          .select('id, child_id, requested_by, created_at, proposed_schedules')
           .in('child_id', [...childIds])
           .eq('status', 'lapsed'),
       ])
