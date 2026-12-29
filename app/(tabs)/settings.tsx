@@ -406,7 +406,16 @@ export default function SettingsScreen() {
           onChoose={(next) => {
             if (next === answered) return setHouseholdOpen(false);
             saveHousehold.mutate(next, {
-              onSuccess: () => setHouseholdOpen(false),
+              onSuccess: () => {
+                setHouseholdOpen(false);
+                if (next !== "apart" || children.length === 0) return;
+                // As for a new account, the days come next. They are on Profile, and
+                // iOS shows one sheet at a time, so this one slides away first.
+                setTimeout(
+                  () => router.navigate({ pathname: "/profile", params: { schedule: "1" } }),
+                  450,
+                );
+              },
               onError: () => Alert.alert(t("household.saveFailed")),
             });
           }}

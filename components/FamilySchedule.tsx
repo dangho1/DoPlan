@@ -3,7 +3,8 @@ import type { ScheduleTalk } from "@/hooks/queries/useScheduleTalks";
 import { useTheme } from "@/hooks/useTheme";
 import { useLanguage } from "@/lib/i18n";
 import { Ionicons } from "@expo/vector-icons";
-import React, { useState } from "react";
+import { router, useLocalSearchParams } from "expo-router";
+import React, { useEffect, useState } from "react";
 import { Pressable, View } from "react-native";
 import { FamilyScheduleSheet } from "./FamilyScheduleSheet";
 import { ScheduleAnswerSheet } from "./ScheduleAnswerSheet";
@@ -19,10 +20,22 @@ export function FamilySchedule({ userId }: { userId: string | undefined }) {
   const { children, talks } = useFamilySchedule(userId);
   const [open, setOpen] = useState(false);
   const [answering, setAnswering] = useState<ScheduleTalk | null>(null);
+  const talk = talks.find((item) => !item.isAgreed);
+
+  // Somebody has just said in the settings that they live apart.
+  const { schedule } = useLocalSearchParams<{ schedule?: string }>();
+  const isAsked = !!schedule && !!children && children.length > 0;
+  useEffect(() => {
+    if (!isAsked) return;
+    router.setParams({ schedule: undefined });
+    // What the other parent has proposed is answered first.
+    if (talk) setAnswering(talk);
+    else setOpen(true);
+  }, [isAsked, talk]);
+
   if (!userId || !children || children.length === 0) return null;
 
   const names = (list: { name: string }[]) => list.map((child) => child.name).join(", ");
-  const talk = talks.find((item) => !item.isAgreed);
   const missing = children.filter((child) => child.isMissing);
   const waiting = children.filter((child) => child.pending);
   // Not waiting for an answer from somebody who has said no to seeing it.
