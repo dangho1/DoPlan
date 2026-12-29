@@ -207,7 +207,12 @@ export default function SettingsScreen() {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={`${t("household.title")}, ${t(HOUSEHOLD_TEXT[household].label)}`}
-                onPress={() => setHouseholdOpen(true)}
+                onPress={() => {
+                  // A save whose answer never reached this page would keep the
+                  // choices locked behind a spinner.
+                  saveHousehold.reset();
+                  setHouseholdOpen(true);
+                }}
                 style={{
                   flexDirection: "row",
                   alignItems: "center",
