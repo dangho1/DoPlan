@@ -40,7 +40,8 @@ export function InviteCode({
   const choice = [role, ...[...childIds].sort()].join();
   const hasMade = useRef(new Set<string>());
   const isOut = !!open;
-  const makes = atOnce && !!codes && !isOut && childIds.length > 0;
+  // Not waiting for the list: a code that is out already is given again.
+  const makes = atOnce && codes !== null && !isOut && childIds.length > 0;
   const { mutate: make } = create;
   useEffect(() => {
     if (isOut) hasMade.current.add(choice);
@@ -49,6 +50,10 @@ export function InviteCode({
     make({ childIds, role });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [makes, isOut, choice]);
+
+  // Nothing of it after a code that was taken back.
+  const isComing = makes && (create.isPending || !hasMade.current.has(choice));
+  const hasFailed = makes && create.isError;
 
   const send = async () => {
     try {
@@ -95,7 +100,8 @@ export function InviteCode({
 
   return (
     <View style={{ gap: spacing.sm }}>
-      {open ? (
+      {open || isComing || hasFailed ? (
+        // The same height all the time, so that nothing moves when the code is there.
         <View
           style={{
             alignItems: "center",
@@ -104,43 +110,57 @@ export function InviteCode({
             backgroundColor: colors.primarySoft,
           }}
         >
-          <AppText
-            variant="title"
-            tone="primary"
-            selectable
-            accessibilityLabel={open.code.split("").join(" ")}
-            style={{ letterSpacing: 3 }}
-          >
-            {showCode(open.code)}
+          <AppText variant="footnote" weight="600">
+            {t("invite.codeLabel")}
           </AppText>
+          <View style={{ minHeight: 36, justifyContent: "center" }}>
+            {open ? (
+              <AppText
+                variant="title"
+                tone="primary"
+                selectable
+                accessibilityLabel={open.code.split("").join(" ")}
+                style={{ letterSpacing: 3 }}
+              >
+                {showCode(open.code)}
+              </AppText>
+            ) : hasFailed ? (
+              <Pressable
+                accessibilityRole="button"
+                hitSlop={spacing.sm}
+                onPress={() => make({ childIds, role })}
+              >
+                <AppText variant="footnote" tone="danger" style={{ textDecorationLine: "underline" }}>
+                  {t("invite.codeFailed")}
+                </AppText>
+              </Pressable>
+            ) : (
+              <ActivityIndicator color={colors.primary} />
+            )}
+          </View>
           <AppText variant="caption" tone="secondary" align="center">
-            {t("invite.codeOne")}
+            {t("invite.codeWhy")}
           </AppText>
           <Pressable
             accessibilityRole="button"
-            disabled={revoke.isPending}
+            disabled={!open || revoke.isPending}
+            accessibilityElementsHidden={!open}
+            importantForAccessibility={open ? "auto" : "no-hide-descendants"}
             hitSlop={spacing.md}
-            onPress={() => askToStop(open.code)}
-            style={{ marginTop: spacing.xs, opacity: revoke.isPending ? 0.5 : 1 }}
+            onPress={() => open && askToStop(open.code)}
+            style={{ marginTop: spacing.xs, opacity: !open ? 0 : revoke.isPending ? 0.5 : 1 }}
           >
             <AppText variant="caption" tone="primary" style={{ textDecorationLine: "underline" }}>
               {t("invite.wrongPerson")}
             </AppText>
           </Pressable>
         </View>
-      ) : atOnce && create.isPending ? (
-        // As tall as the code, so that nothing moves when it is there.
-        <View
-          style={{ height: 92, justifyContent: "center", borderRadius: radius.lg, backgroundColor: colors.primarySoft }}
-        >
-          <ActivityIndicator color={colors.primary} />
-        </View>
       ) : null}
       <Button
-        label={t(open ? "invite.sendTheCode" : "invite.sendCode")}
+        label={t(open || isComing ? "invite.sendTheCode" : "invite.sendCode")}
         icon="share-outline"
-        loading={create.isPending}
-        disabled={childIds.length === 0}
+        loading={create.isPending && !isComing}
+        disabled={childIds.length === 0 || isComing}
         onPress={() => void send()}
       />
     </View>

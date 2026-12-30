@@ -3,11 +3,14 @@ import {
   MY_INVITES_KEY,
   type InviteRole,
 } from "@/hooks/queries/useChildInvites";
+import { isNotInstalled } from "@/hooks/queries/useExpenses";
 import { track } from "@/lib/analytics";
 import { supabase } from "@/lib/supabase";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 const KEY = ["inviteCodes"];
+
+type OpenCode = { code: string; child_ids: string[]; role: string; expires_at: string };
 
 /** The codes this user has out: not used, taken back or too old. Null when there can be none yet. */
 export function useMyInviteCodes(userId: string | undefined) {
@@ -53,7 +56,17 @@ export function useCreateInviteCode() {
       track("co_parent_invite_sent");
       return { code: made.code, expires_at: made.expires_at };
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: KEY }),
+    // The same code comes back, so asking again does no harm.
+    retry: (count, error) => count < 2 && !isNotInstalled(error),
+    retryDelay: 700,
+    onSuccess: ({ code, expires_at }, { childIds, role }) => {
+      // Shown at once, whether or not the list can be read again.
+      queryClient.setQueriesData<OpenCode[] | null>({ queryKey: KEY }, (codes) => [
+        { code, child_ids: childIds, role, expires_at },
+        ...(codes ?? []).filter((other) => other.code !== code),
+      ]);
+      void queryClient.invalidateQueries({ queryKey: KEY });
+    },
   });
 }
 
