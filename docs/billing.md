@@ -12,6 +12,7 @@ paywall.
 | Activities, contacts | ✓ | ✓ |
 | Chat, invites, push notifications | ✓ | ✓ |
 | View existing expenses and balances | ✓ | ✓ |
+| Guardians for each child | 2 | 4 |
 | Add / edit expenses, receipts, recurring costs | | ✓ |
 | Settle up and payment history | | ✓ |
 
@@ -44,8 +45,9 @@ another user's row. `sync_family_subscription()` lets the payer's app mirror its
 own RevenueCat entitlement until the webhook is live, and `source =
 'revenuecat_webhook'` / `'comp'` rows are never overwritten by it.
 
-A child has two guardians at most (`supabase/two_guardians.sql`), so a purchase
-reaches the payer and one other parent for each child.
+A child has two guardians at most, and four when one of them has Pro
+(`supabase/guardian_limit.sql`), so a purchase reaches the payer and up to three
+others for each child.
 
 Scaling note: this is a per-family entitlement, not per seat. A second paying
 guardian cannot "double charge" the family because either live row is enough.

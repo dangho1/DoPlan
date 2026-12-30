@@ -1,7 +1,13 @@
 import { calculateAge } from "@/lib/dateUtils";
-import { isFullError } from "@/lib/guardianLimit";
+import {
+  FREE_GUARDIANS,
+  fullReasonOf,
+  PRO_GUARDIANS,
+  type FullReason,
+} from "@/lib/guardianLimit";
 import { shownNames } from "@/lib/names";
 import { rpcUntyped, supabase } from "@/lib/supabase";
+import { useSubscription } from "@/lib/subscription";
 import { track } from "@/lib/analytics";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -262,19 +268,42 @@ export function useCoParentSuggestions(userId: string | undefined) {
 }
 
 /**
- * Whether a code or an invite was stopped because the child has two parents. Only
- * for saying why, so it is no when that can't be found out.
+ * Whether a code or an invite was stopped because the child has all the parents it
+ * can have. Only for saying why, so it is null when that can't be found out.
  */
-export async function isInviteFull(asked: { p_code?: string; p_invite?: string }) {
-  const { data } = await supabase.rpc("is_invite_full", asked);
-  return data === true;
+export async function whyInviteStopped(asked: {
+  p_code?: string;
+  p_invite?: string;
+}): Promise<FullReason | null> {
+  const { data } = await supabase.rpc("invite_stopped_by", asked);
+  return fullReasonOf({ message: data ?? undefined });
+}
+
+/** How many parents a child can have: more when any of them has Pro. */
+export function useGuardianPlaces(childIds: string[]) {
+  const { isPro } = useSubscription();
+  const ids = [...childIds].sort();
+  const { data } = useQuery({
+    queryKey: ["guardianPlaces", ids],
+    queryFn: async () => {
+      const { data: rows, error } = await supabase.rpc("guardian_places", { p_children: ids });
+      // guardian_limit.sql has not been run yet.
+      if (error && ["42883", "PGRST202"].includes(error.code)) return {};
+      if (error) throw error;
+      return Object.fromEntries(rows.map((row) => [row.child_id, row.places]));
+    },
+    enabled: ids.length > 0 && !isPro,
+    staleTime: 60 * 1000,
+  });
+  return (childId: string): number =>
+    isPro ? PRO_GUARDIANS : (data?.[childId] ?? FREE_GUARDIANS);
 }
 
 /** The same for an invite that was opened from a link and is not there any more. */
-export function useIsInviteFull(inviteId: string | undefined, isGone: boolean) {
+export function useWhyInviteStopped(inviteId: string | undefined, isGone: boolean) {
   return useQuery({
-    queryKey: ["childInvites", "full", inviteId],
-    queryFn: () => isInviteFull({ p_invite: inviteId }),
+    queryKey: ["childInvites", "stopped", inviteId],
+    queryFn: () => whyInviteStopped({ p_invite: inviteId }),
     enabled: isGone && !!inviteId,
   });
 }
@@ -297,15 +326,15 @@ export function useRespondChildInvite() {
       if (error) throw error;
       const status = statusOf(data);
       if (status !== (accept ? "accepted" : "declined")) {
-        if (accept && (await isInviteFull({ p_invite: inviteId }))) throw new Error("child_full");
-        throw new Error(status);
+        const reason = accept ? await whyInviteStopped({ p_invite: inviteId }) : null;
+        throw new Error(reason ?? status);
       }
       track("co_parent_invite_answered", { accepted: status === "accepted" });
       return status;
     },
     onError: (error) => {
       // It is no use trying again, so it goes away.
-      if (isFullError(error)) void queryClient.invalidateQueries({ queryKey: ["childInvites"] });
+      if (fullReasonOf(error)) void queryClient.invalidateQueries({ queryKey: ["childInvites"] });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["childInvites"] });

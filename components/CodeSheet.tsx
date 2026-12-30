@@ -2,7 +2,7 @@ import type { CoParentInvite } from "@/hooks/queries/useChildInvites";
 import { isNotInstalled } from "@/hooks/queries/useExpenses";
 import { useOpenInviteCode } from "@/hooks/queries/useInviteCodes";
 import { useTheme } from "@/hooks/useTheme";
-import { tellFull } from "@/lib/tellFull";
+import { tellInvitedFull } from "@/lib/tellFull";
 import { useLanguage } from "@/lib/i18n";
 import { cleanCode, CODE_LENGTH, groupInvites, showCode } from "@/lib/inviteCode";
 import { setLinkedCode, useLinkedCode } from "@/lib/linkedCode";
@@ -54,9 +54,9 @@ export function CodeSheet({
     if (wanted.length < CODE_LENGTH) return setError(t("invite.codeShort"));
     setError(null);
     try {
-      const { status, invites } = await openCode.mutateAsync(wanted);
+      const { status, invites, stoppedBy } = await openCode.mutateAsync(wanted);
       if (status === "opened") setGroups(groupInvites(invites));
-      else if (status === "full") tellFull(close);
+      else if (stoppedBy) tellInvitedFull(stoppedBy, close);
       else setError(t(PROBLEMS[status] ?? "invite.codeWrong"));
     } catch (failure) {
       setError(t(isNotInstalled(failure) ? "invite.codeNotReady" : "common.tryAgain"));

@@ -4,6 +4,7 @@ import {
   type InviteRole,
   useChildGuardians,
   useCoParentSuggestions,
+  useGuardianPlaces,
   useInviteChildGuardian,
   useInviteChildGuardianById,
   usePendingInvites,
@@ -12,11 +13,12 @@ import { useChildren } from "@/hooks/queries/useChildren";
 import { useCodesReady } from "@/hooks/queries/useInviteCodes";
 import { useKidChildIds } from "@/hooks/queries/useKids";
 import { Ionicons } from "@expo/vector-icons";
+import { useRouter } from "expo-router";
 import React, { useState } from "react";
 import { Pressable, View } from "react-native";
-import { isFull, isFullError } from "@/lib/guardianLimit";
+import { fullReasonOf, whyFull } from "@/lib/guardianLimit";
 import { useLanguage } from "@/lib/i18n";
-import { tellFull } from "@/lib/tellFull";
+import { tellInviterFull } from "@/lib/tellFull";
 import { findPerson, looksLikeEmail } from "@/lib/profileSearch";
 import type { UserSearchResult } from "@/lib/types";
 import { InviteCode } from "./InviteCode";
@@ -49,14 +51,18 @@ export function CoParentInviteForm({
   const [role, setRole] = useState<InviteRole>("guardian");
   const { data: allChildren = [] } = useChildren(userId);
   const { data: guardians } = useChildGuardians(allChildren.map(({ id }) => id));
-  const hasRoom = (id: string) => role === "child" || !isFull(guardians?.[id]);
+  const placesOf = useGuardianPlaces(allChildren.map(({ id }) => id));
+  const router = useRouter();
+  const fullReason = (id: string) =>
+    role === "child" ? null : whyFull(guardians?.[id], placesOf(id));
+  const hasRoom = (id: string) => !fullReason(id);
   const codesReady = useCodesReady(userId);
   const kidOf = useKidChildIds();
   // A child has one account of their own, but parents often share several.
   const offered = moreChildIds && [childId, ...moreChildIds];
   const asked = [childId, ...(moreChildIds ?? [])].filter((id) => id !== undefined);
   /** Nobody more can be invited as a parent. */
-  const noRoom = asked.length > 0 && !asked.some(hasRoom);
+  const noRoom = asked.length > 0 && !asked.some(hasRoom) ? fullReason(asked[0]) : null;
   const choices =
     role === "child"
       ? []
@@ -107,7 +113,8 @@ export function CoParentInviteForm({
         setError(t("childSettings.inviteFailed"));
       }
     } catch (failure) {
-      if (isFullError(failure)) tellFull();
+      const reason = fullReasonOf(failure);
+      if (reason) tellInviterFull(reason);
       else setError(t(isNotInstalled(failure) ? "changes.notReady" : "childSettings.inviteFailed"));
     } finally {
       setBusy(false);
@@ -118,8 +125,13 @@ export function CoParentInviteForm({
   const needle = input.trim().replace(/^@/, "").toLocaleLowerCase();
   const people = suggestions.filter(
     (person) =>
-      person.display_name.toLocaleLowerCase().includes(needle) ||
-      (person.username ?? "").toLocaleLowerCase().includes(needle),
+      // Not those who share all of these already.
+      !(
+        childIds.length > 0 &&
+        childIds.every((id) => guardians?.[id]?.some(({ userId: other }) => other === person.user_id))
+      ) &&
+      (person.display_name.toLocaleLowerCase().includes(needle) ||
+        (person.username ?? "").toLocaleLowerCase().includes(needle)),
   );
   const code = (
     <InviteCode
@@ -162,10 +174,17 @@ export function CoParentInviteForm({
         >
           <Ionicons name="information-circle-outline" size={22} color={colors.primary} />
           <View style={{ flex: 1 }}>
-            <AppText variant="callout" weight="600">{t("invite.fullTitle")}</AppText>
-            <AppText variant="footnote" tone="secondary">{t("invite.full")}</AppText>
+            <AppText variant="callout" weight="600">
+              {t(noRoom === "child_full" ? "invite.fullTitle" : "invite.proTitle")}
+            </AppText>
+            <AppText variant="footnote" tone="secondary">
+              {t(noRoom === "child_full" ? "invite.full" : "invite.pro")}
+            </AppText>
           </View>
         </View>
+        {noRoom === "child_full" ? null : (
+          <Button label={t("invite.seePro")} size="sm" onPress={() => router.push("/paywall")} />
+        )}
       </View>
     );
   }

@@ -1,7 +1,7 @@
 import {
   fetchMyChildInvites,
-  isInviteFull,
   MY_INVITES_KEY,
+  whyInviteStopped,
   type InviteRole,
 } from "@/hooks/queries/useChildInvites";
 import { isNotInstalled } from "@/hooks/queries/useExpenses";
@@ -83,7 +83,7 @@ export function useRevokeInviteCode() {
   });
 }
 
-export type CodeStatus = "opened" | "own" | "already_guardian" | "not_found" | "too_many" | "full";
+export type CodeStatus = "opened" | "own" | "already_guardian" | "not_found" | "too_many";
 
 /**
  * Turns a code into ordinary invites, to say yes or no to. They come with the
@@ -97,8 +97,8 @@ export function useOpenInviteCode() {
       const { data, error } = await supabase.rpc("use_invite_code", { p_code: code });
       if (error) throw error;
       const { status } = data as { status: CodeStatus };
-      if (status === "not_found" && (await isInviteFull({ p_code: code }))) {
-        return { status: "full" as const, invites: [] };
+      if (status === "not_found") {
+        return { status, invites: [], stoppedBy: await whyInviteStopped({ p_code: code }) };
       }
       if (status !== "opened") return { status, invites: [] };
       const invites = await fetchMyChildInvites();

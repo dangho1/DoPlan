@@ -10,15 +10,15 @@ import {
   ScreenHeader,
 } from "@/components/ui";
 import {
-  useIsInviteFull,
   useMyChildInvites,
   useRespondChildInvite,
+  useWhyInviteStopped,
 } from "@/hooks/queries/useChildInvites";
 import { useTheme } from "@/hooks/useTheme";
-import { isFullError } from "@/lib/guardianLimit";
+import { fullReasonOf } from "@/lib/guardianLimit";
 import { useLanguage } from "@/lib/i18n";
 import { codeFromLink } from "@/lib/inviteCode";
-import { tellFull } from "@/lib/tellFull";
+import { tellInvitedFull } from "@/lib/tellFull";
 
 /**
  * Universal-link landing page for `/invite/<id>` (DOP-118). Accepting here is
@@ -34,7 +34,7 @@ export default function InviteScreen() {
   const respond = useRespondChildInvite();
 
   const invite = invites.find((item) => item.invite_id === id);
-  const { data: full } = useIsInviteFull(id, !isLoading && !invite);
+  const { data: stoppedBy } = useWhyInviteStopped(id, !isLoading && !invite);
 
   // A link with a code is opened on top of whatever is there, see `LinkedInvite`.
   if (id && codeFromLink(`/invite/${id}`)) return <Redirect href="/(tabs)" />;
@@ -46,7 +46,8 @@ export default function InviteScreen() {
       {
         onSuccess: () => router.replace("/(tabs)"),
         onError: (failure) => {
-          if (isFullError(failure)) tellFull(() => router.replace("/(tabs)"));
+          const reason = fullReasonOf(failure);
+          if (reason) tellInvitedFull(reason, () => router.replace("/(tabs)"));
           else Alert.alert(t(accept ? "messages.acceptFailed" : "home.declineFailed"), t("common.tryAgain"));
         },
       },
@@ -97,9 +98,9 @@ export default function InviteScreen() {
           </Card>
         ) : (
           <Card>
-            <AppText variant="subhead">{t(full ? "invite.fullTitle" : "invite.unavailable")}</AppText>
+            <AppText variant="subhead">{t(stoppedBy === "child_full" ? "invite.fullTitle" : stoppedBy ? "invite.askedProTitle" : "invite.unavailable")}</AppText>
             <AppText variant="body" tone="secondary" style={{ marginTop: spacing.xs }}>
-              {t(full ? "invite.full" : "invite.unavailableBody")}
+              {t(stoppedBy === "child_full" ? "invite.full" : stoppedBy ? "invite.askedPro" : "invite.unavailableBody")}
             </AppText>
             <Button
               label={t("common.goHome")}
