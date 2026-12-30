@@ -26,7 +26,7 @@ export function useAnswerHousehold(userId: string | undefined) {
   const doubles = useDoubles();
   const [answering, setAnswering] = useState<"yes" | "no" | null>(null);
 
-  /** `yesTo` are the children it is a yes for. The rest get a no. */
+  /** `yesTo` are the children it is a yes for. The rest get a no. Tells whether it was sent. */
   const send = async (talk: ScheduleTalk, invites: CoParentInvite[], yesTo: readonly string[]) => {
     const isYes = (childId: string) => yesTo.includes(childId);
     const accepted = invites.filter((invite) => isYes(invite.child_id));
@@ -58,6 +58,7 @@ export function useAnswerHousehold(userId: string | undefined) {
         ),
       );
       doubles.askSoon(twice);
+      return true;
     } catch (error) {
       const reason = fullReasonOf(error);
       if (reason) tellInvitedFull(reason);
@@ -73,6 +74,7 @@ export function useAnswerHousehold(userId: string | undefined) {
           ),
         );
       }
+      return false;
     } finally {
       setAnswering(null);
     }

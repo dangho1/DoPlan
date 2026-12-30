@@ -1,14 +1,18 @@
+import { usePendingInvites } from "@/hooks/queries/useChildInvites";
+import { useFamilySchedule } from "@/hooks/queries/useFamilySchedule";
 import { useJoinedInvites } from "@/hooks/queries/useJoinedInvites";
 import { useScheduleTalks, type ScheduleTalk } from "@/hooks/queries/useScheduleTalks";
 import { useAnswerHousehold } from "@/hooks/useAnswerHousehold";
+import { useShareMore } from "@/hooks/useShareMore";
 import { useTheme } from "@/hooks/useTheme";
-import { readHouseholdProposal, type ProposalKind } from "@/lib/householdProposal";
+import { childrenToShare, readHouseholdProposal, type ProposalKind } from "@/lib/householdProposal";
 import { useLanguage, type TranslationKey } from "@/lib/i18n";
 import { useIsOffline } from "@/lib/network";
 import React, { useState } from "react";
 import { View } from "react-native";
 import { ChildNames } from "./ChildNames";
 import { HOUSEHOLD_TEXT } from "./HouseholdChoices";
+import { ShareMoreChoices } from "./ShareMore";
 import { Ionicons } from "@expo/vector-icons";
 import { AppText, Button, Card, Chip, HoldButton } from "./ui";
 
@@ -47,14 +51,33 @@ export function HouseholdAnswer({
   /** The children it is not a yes for. */
   const [out, setOut] = useState<string[]>([]);
   const yesTo = items.flatMap(({ id }) => (out.includes(id) ? [] : [id]));
-  const isLeave = readHouseholdProposal(talk.proposal, talk.other.userId) === "leave";
+  const kind = readHouseholdProposal(talk.proposal, talk.other.userId);
+  const isLeave = kind === "leave";
+  // They can't ask about children they don't know of, so those are added here.
+  const { children: family } = useFamilySchedule(userId);
+  const { data: pending } = usePendingInvites((family ?? []).map((child) => child.id));
+  const mine =
+    kind === "together" ? childrenToShare(family ?? [], talk.other.userId, pending ?? []) : [];
+  const [added, setAdded] = useState<string[]>([]);
+  const more = useShareMore(
+    userId ?? "",
+    added.filter((id) => mine.some((child) => child.id === id)),
+  );
+  const answer = async (given: "yes" | "no") => {
+    const isSent = await send(talk, invites, given === "yes" ? yesTo : []);
+    // The answer stands, whatever comes of the invite.
+    if (isSent && given === "yes" && mine.length > 0) {
+      await more.share(talk.other.userId, mine.map(({ id }) => id));
+    }
+    onDone?.();
+  };
   const names = invites.map((invite) => invite.child_name.trim());
   const button = (given: "yes" | "no") => ({
     size: "sm" as const,
     style: { flex: 1 },
     loading: answering === given,
-    disabled: offline || !!answering || (given === "yes" && yesTo.length === 0),
-    onPress: () => void send(talk, invites, given === "yes" ? yesTo : []).then(onDone),
+    disabled: offline || !!answering || more.isPending || (given === "yes" && yesTo.length === 0),
+    onPress: () => void answer(given),
   });
   return (
     <View style={{ flex: 1, gap: spacing.sm }}>
@@ -91,6 +114,16 @@ export function HouseholdAnswer({
               .trim()}
           </AppText>
         </>
+      ) : null}
+      {mine.length > 0 ? (
+        <View style={{ marginBottom: spacing.xs }}>
+          <ShareMoreChoices
+            name={talk.other.name || t("child.guardian")}
+            items={mine}
+            chosen={added}
+            onChange={setAdded}
+          />
+        </View>
       ) : null}
       <View style={{ flexDirection: "row", gap: spacing.sm }}>
         <Button label={t("activities.decline")} variant="secondary" {...button("no")} />

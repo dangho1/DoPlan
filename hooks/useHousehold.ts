@@ -5,7 +5,7 @@ import { useChildren } from "@/hooks/queries/useChildren";
 import { useCustodySchedules } from "@/hooks/queries/useCopyToChild";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { readHousehold, usesCustody, type Household } from "@/lib/household";
-import { asksWith, householdAfterYes, householdProposalOf, livingOtherwise } from "@/lib/householdProposal";
+import { asksWith, householdAfterYes, householdProposalOf, isAlwaysMine, livingOtherwise } from "@/lib/householdProposal";
 import { readDeclined } from "@/lib/scheduleOffer";
 import { supabase } from "@/lib/supabase";
 import type { CustodyDrafts } from "@/lib/calendar/custodyPlan";
@@ -26,7 +26,12 @@ export function useHousehold() {
   const { data: guardians } = useChildGuardians(ids);
   const { data: schedules } = useCustodySchedules(ids, isTogether);
   const otherwise = isTogether && guardians ? livingOtherwise(children, guardians) : [];
-  const key = otherwise.join();
+  const alwaysMine = (schedules ?? []).flatMap((row) =>
+    isAlwaysMine(row, (guardians?.[row.child_id] ?? []).filter(({ isKid }) => !isKid).length)
+      ? [row.child_id]
+      : [],
+  );
+  const key = otherwise.filter((id) => !alwaysMine.includes(id)).join();
   const usesIt = usesCustody(household);
   /** Also a child without days, as some may be on their way. */
   const mayHaveCustody = useCallback(
@@ -34,7 +39,11 @@ export function useHousehold() {
     [key, usesIt],
   );
   const withDays = (schedules ?? []).flatMap((row) =>
-    otherwise.includes(row.child_id) && row.days_of_week?.length ? [row.child_id] : [],
+    otherwise.includes(row.child_id) &&
+    row.days_of_week?.length &&
+    !alwaysMine.includes(row.child_id)
+      ? [row.child_id]
+      : [],
   );
   const custodyOf = (childId: string) => usesIt || withDays.includes(childId);
   return { household, hasCustody: usesIt || withDays.length > 0, custodyOf, mayHaveCustody };
