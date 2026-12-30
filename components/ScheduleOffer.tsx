@@ -3,21 +3,24 @@ import { useChildren } from "@/hooks/queries/useChildren";
 import { useCustodySchedules } from "@/hooks/queries/useCopyToChild";
 import { useCustodyScheduleProposals } from "@/hooks/queries/useCustodyScheduleProposals";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
-import { useDeclineSchedule, useSaveHousehold } from "@/hooks/useHousehold";
+import { useKeepHousehold } from "@/hooks/queries/useKeepHousehold";
+import { useDeclineSchedule, useHousehold, useSaveHousehold } from "@/hooks/useHousehold";
 import { useTheme } from "@/hooks/useTheme";
 import { useLanguage } from "@/lib/i18n";
 import { useIsOffline } from "@/lib/network";
 import { getScheduleOffer, readDeclined } from "@/lib/scheduleOffer";
+import { ScheduleChanged } from "@/lib/scheduleTalk";
 import { Ionicons } from "@expo/vector-icons";
 import React from "react";
 import { View } from "react-native";
 import { ChildNames } from "./ChildNames";
-import { AppText, Button, Card } from "./ui";
+import { HOUSEHOLD_TEXT } from "./HouseholdChoices";
+import { AppText, Button, Card, IconButton, showToast } from "./ui";
 
 /**
  * On Home for whoever has said that custody has nothing to do with them, when
- * the other parent uses a schedule. Without it they would never see it, and the
- * other one would wait for an answer.
+ * the other parent uses a schedule: the two have answered differently, so it is
+ * asked which is right before anything changes for either of them.
  */
 export function ScheduleOffer({ userId }: { userId: string | undefined }) {
   const { t } = useLanguage();
@@ -31,6 +34,8 @@ export function ScheduleOffer({ userId }: { userId: string | undefined }) {
   const { data: proposals } = useCustodyScheduleProposals(ids, userId);
   const accept = useSaveHousehold();
   const decline = useDeclineSchedule();
+  const keep = useKeepHousehold(userId);
+  const { household } = useHousehold();
   if (!userId || !user || !guardians || !schedules || !proposals) return null;
 
   const offer = getScheduleOffer({
@@ -42,48 +47,74 @@ export function ScheduleOffer({ userId }: { userId: string | undefined }) {
     declined: readDeclined(user.user_metadata?.schedule_declined),
   });
   if (!offer) return null;
-  const isSaving = accept.isPending || decline.isPending;
+  const isSaving = accept.isPending || decline.isPending || keep.isPending;
+  const name = offer.other.name || t("child.guardian");
+  const childIds = offer.children.map(({ id }) => id);
+  // Only shown to those who have said one of the two.
+  const mine = household === "alone" ? "alone" : "together";
+  const failed =
+    keep.error instanceof ScheduleChanged
+      ? "talk.changed"
+      : accept.isError || decline.isError || keep.isError
+        ? "household.saveFailed"
+        : null;
 
   return (
     <Card style={{ marginBottom: spacing.xl }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
         <Ionicons name="swap-horizontal" size={24} color={colors.primary} />
-        <View style={{ flex: 1 }}>
-          <AppText variant="callout" weight="600">
-            {t("offer.title", { name: offer.other.name || t("child.guardian") })}
-          </AppText>
-          <AppText variant="footnote" tone="secondary">
-            {t("offer.body")}
-          </AppText>
-        </View>
+        <AppText variant="callout" weight="600" style={{ flex: 1 }}>
+          {t(mine === "alone" ? "clash.titleAlone" : "clash.title")}
+        </AppText>
+        <IconButton
+          icon="close"
+          label={t("chat.notNow")}
+          disabled={offline || isSaving}
+          onPress={() => decline.mutate(childIds)}
+        />
       </View>
+      <AppText variant="footnote" tone="secondary">
+        {t(mine === "alone" ? "clash.bodyAlone" : "clash.body", { name })}
+      </AppText>
       <ChildNames userId={userId} items={offer.children} style={{ marginTop: spacing.md }} />
-      {offline || accept.isError || decline.isError ? (
+      {offline || failed ? (
         <AppText
           variant="footnote"
           tone={offline ? "secondary" : "danger"}
           style={{ marginTop: spacing.sm }}
         >
-          {t(offline ? "start.offline" : "household.saveFailed")}
+          {t(offline || !failed ? "start.offline" : failed)}
         </AppText>
       ) : null}
       <View style={{ flexDirection: "row", gap: spacing.sm, marginTop: spacing.md }}>
         <Button
-          label={t("offer.no")}
+          label={t("clash.apart")}
           variant="secondary"
           size="sm"
           style={{ flex: 1 }}
-          loading={decline.isPending}
-          disabled={offline || isSaving}
-          onPress={() => decline.mutate(offer.children.map(({ id }) => id))}
-        />
-        <Button
-          label={t("offer.yes")}
-          size="sm"
-          style={{ flex: 2 }}
           loading={accept.isPending}
           disabled={offline || isSaving}
           onPress={() => accept.mutate("apart")}
+        />
+        <Button
+          label={t(HOUSEHOLD_TEXT[mine].label)}
+          variant="secondary"
+          size="sm"
+          style={{ flex: 1 }}
+          loading={keep.isPending}
+          disabled={offline || isSaving}
+          onPress={() =>
+            keep.mutate(
+              {
+                household: mine,
+                childIds,
+                requestIds: proposals
+                  .filter((item) => childIds.includes(item.child_id))
+                  .map((item) => item.id),
+              },
+              { onSuccess: () => showToast(t("household.asked", { name })) },
+            )
+          }
         />
       </View>
     </Card>

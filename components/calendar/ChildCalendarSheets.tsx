@@ -144,6 +144,7 @@ import {
   type HandoverRule,
 } from "@/lib/calendar/handover";
 import { followSchedule, useHousehold } from "@/hooks/useHousehold";
+import { HouseholdNotice } from "@/components/HouseholdNotice";
 import { PERSONAL_ID } from "@/lib/calendar/personal";
 import { sharedGuardianIds, toggleChild } from "@/lib/calendar/severalChildren";
 import {
@@ -4756,6 +4757,20 @@ export function ChildCalendarSheets({
                     name: getParentNameForUser(request.requested_by),
                   })}
                 </AppText>
+                <HouseholdNotice
+                  userId={authUser?.id ?? currentUserId ?? undefined}
+                  name={getParentNameForUser(request.requested_by)}
+                  proposal={request.proposed_schedules}
+                  requestedBy={request.requested_by}
+                  childIds={[request.child_id]}
+                  requestIds={[request.id]}
+                  disabled={custodyRequestBusy}
+                  onDone={() => {
+                    void fetchCustodyChangeRequests();
+                    refreshFamilyViews();
+                    setCustodyModalVisible(false);
+                  }}
+                />
                 <ScheduleInWords
                   drafts={request.proposed_schedules}
                   guardians={parents}

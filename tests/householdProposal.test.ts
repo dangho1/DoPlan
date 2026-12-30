@@ -3,7 +3,7 @@ import { describe, test } from "node:test";
 import { planToDrafts, rollingToDrafts } from "../lib/calendar/custodyPlan";
 import { everyOtherWeek } from "../lib/calendar/custodyRolling";
 import type { FamilyChild } from "../lib/familySchedule";
-import { childrenToFill, householdAfterYes, householdDrafts, householdProposalOf, isAboutAll, readHouseholdProposal } from "../lib/householdProposal";
+import { childrenToFill, clashingHousehold, householdAfterYes, householdDrafts, householdProposalOf, isAboutAll, readHouseholdProposal } from "../lib/householdProposal";
 
 const days = (...owners: (string | null)[]) =>
   planToDrafts({ kind: "weekdays", owners: owners.length === 1 ? Array(7).fill(owners[0]) : owners }, ["me", "andy"]);
@@ -32,6 +32,14 @@ describe("asking the other parent about how the children live", () => {
       assert.deepEqual(Object.keys(drafts), ["me", "andy"]);
       assert.equal(readHouseholdProposal(drafts, "me"), household);
     }
+  });
+
+  test("a yes to days to share goes against together and alone, and is said first", () => {
+    assert.equal(clashingHousehold("together", shared, "andy"), "together");
+    assert.equal(clashingHousehold("alone", shared, "andy"), "alone");
+    assert.equal(clashingHousehold("apart", shared, "andy"), null);
+    assert.equal(clashingHousehold(null, shared, "andy"), null);
+    assert.equal(clashingHousehold("together", days(null), "andy"), null);
   });
 
   test("every other week counts as days to change", () => {

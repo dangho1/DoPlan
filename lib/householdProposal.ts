@@ -30,6 +30,17 @@ export function readHouseholdProposal(
     : null;
 }
 
+/**
+ * What this account has said about how the children live, when a yes to the
+ * schedule would change it. Null when they go together, or it is about just that.
+ */
+export const clashingHousehold = (
+  household: Household | null,
+  drafts: CustodyDrafts,
+  requestedBy: string | null,
+): HouseholdProposal | null =>
+  asksWith(household) && !readHouseholdProposal(drafts, requestedBy) ? household : null;
+
 /** The same about a row as it is saved. */
 export const householdProposalOf = (proposal: {
   proposed_schedules: unknown;

@@ -7,7 +7,7 @@ import {
 } from "@/hooks/queries/useInviteCodes";
 import { useTheme } from "@/hooks/useTheme";
 import { codeLink } from "@/lib/appLinks";
-import { getLocale, useLanguage } from "@/lib/i18n";
+import { useLanguage } from "@/lib/i18n";
 import { findCode, showCode } from "@/lib/inviteCode";
 import React, { useEffect, useRef } from "react";
 import { ActivityIndicator, Alert, Pressable, Share, View } from "react-native";
@@ -50,9 +50,6 @@ export function InviteCode({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [makes, isOut, choice]);
 
-  const until = (date: string) =>
-    new Date(date).toLocaleDateString(getLocale(), { day: "numeric", month: "long" });
-
   const send = async () => {
     try {
       const made = await create.mutateAsync({ childIds, role });
@@ -60,7 +57,6 @@ export function InviteCode({
         message: t(role === "child" ? "invite.codeMessageChild" : "invite.codeMessage", {
           link: codeLink(made.code),
           code: showCode(made.code),
-          date: until(made.expires_at),
         }),
       });
       if (action === Share.sharedAction) onSent?.();
@@ -118,7 +114,7 @@ export function InviteCode({
             {showCode(open.code)}
           </AppText>
           <AppText variant="caption" tone="secondary" align="center">
-            {t("invite.codeUntil", { date: until(open.expires_at) })}
+            {t("invite.codeOne")}
           </AppText>
           <Pressable
             accessibilityRole="button"

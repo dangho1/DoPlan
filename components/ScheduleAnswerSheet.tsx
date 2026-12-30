@@ -23,6 +23,7 @@ import React, { useState } from "react";
 import { View } from "react-native";
 import { HouseholdAnswer } from "./HouseholdAsk";
 import { ChildNames } from "./ChildNames";
+import { HouseholdNotice } from "./HouseholdNotice";
 import { AppText, Button, Sheet, showToast } from "./ui";
 
 /** The other parent's schedule: say yes, or change it and send it back. */
@@ -176,7 +177,19 @@ export function ScheduleAnswerSheet({
         </AppText>
       ) : null}
       {chosen ? null : (
-        <ScheduleInWords drafts={proposal} guardians={people} currentUserId={userId} />
+        <>
+          <HouseholdNotice
+            userId={userId}
+            name={name}
+            proposal={proposal}
+            requestedBy={other.userId}
+            childIds={children.map(({ id }) => id)}
+            requestIds={talk.requestIds}
+            disabled={send.isPending}
+            onDone={close}
+          />
+          <ScheduleInWords drafts={proposal} guardians={people} currentUserId={userId} />
+        </>
       )}
       {isFirst || chosen ? (
         <CustodyMonth
