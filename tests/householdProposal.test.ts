@@ -3,7 +3,7 @@ import { describe, test } from "node:test";
 import { planToDrafts, rollingToDrafts } from "../lib/calendar/custodyPlan";
 import { everyOtherWeek } from "../lib/calendar/custodyRolling";
 import type { FamilyChild } from "../lib/familySchedule";
-import { childrenToFill, childrenToShare, clashingHousehold, householdAfterYes, householdDrafts, householdProposalOf, isAboutAll, readHouseholdProposal } from "../lib/householdProposal";
+import { childrenToFill, childrenToShare, clashingHousehold, householdAfterYes, householdDrafts, householdProposalOf, isAboutAll, onlyOther, readHouseholdProposal } from "../lib/householdProposal";
 
 const days = (...owners: (string | null)[]) =>
   planToDrafts({ kind: "weekdays", owners: owners.length === 1 ? Array(7).fill(owners[0]) : owners }, ["me", "andy"]);
@@ -98,6 +98,13 @@ describe("asking the other parent about how the children live", () => {
     assert.deepEqual(ids([]), ["gustav"]);
     assert.deepEqual(ids([{ child_id: "gustav", invited_user_id: "sam" }]), ["gustav"]);
     assert.deepEqual(ids([{ child_id: "gustav", invited_user_id: "andy" }]), []);
+  });
+
+  test("who I live with is only known when I share children with one other", () => {
+    const mine = child({ id: "gustav", adults: ["me"] });
+    assert.equal(onlyOther([child(), mine], "me"), "andy");
+    assert.equal(onlyOther([mine], "me"), null);
+    assert.equal(onlyOther([child(), child({ adults: ["me", "sam"] })], "me"), null);
   });
 
   test("a yes only changes the account when no other shared child is left", () => {

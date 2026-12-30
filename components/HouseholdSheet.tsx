@@ -1,12 +1,12 @@
 import { CustodyMonth } from "@/components/calendar/CustodyMonth";
-import { useInviteChildGuardianById, usePendingInvites } from "@/hooks/queries/useChildInvites";
+import { usePendingInvites } from "@/hooks/queries/useChildInvites";
 import { useFamilySchedule } from "@/hooks/queries/useFamilySchedule";
 import { useUserProfile } from "@/hooks/queries/useUserProfile";
 import { useHousehold, useSaveHousehold, useSaveSchedule } from "@/hooks/useHousehold";
+import { useShareMore } from "@/hooks/useShareMore";
 import { useTheme } from "@/hooks/useTheme";
 import { draftRows } from "@/lib/calendar/custodyMonth";
 import { HOUSEHOLDS, shownHousehold, type Household } from "@/lib/household";
-import { fullReasonOf } from "@/lib/guardianLimit";
 import {
   asksWith,
   childrenToFill,
@@ -17,14 +17,14 @@ import {
 import { useLanguage } from "@/lib/i18n";
 import { useIsOffline } from "@/lib/network";
 import { ScheduleChanged } from "@/lib/scheduleTalk";
-import { tellInviterFull } from "@/lib/tellFull";
 import { router } from "expo-router";
 import React, { useEffect, useState } from "react";
 import { Alert, View } from "react-native";
 import { ChildNames } from "./ChildNames";
 import { FamilyScheduleSheet } from "./FamilyScheduleSheet";
 import { HOUSEHOLD_TEXT, HouseholdChoices } from "./HouseholdChoices";
-import { AppText, Button, Chip, Sheet, showToast } from "./ui";
+import { ShareMoreChoices } from "./ShareMore";
+import { AppText, Button, Sheet, showToast } from "./ui";
 
 /**
  * How the children live, in the settings. The custody days come right after, as
@@ -82,7 +82,7 @@ export function HouseholdSheet({
   const partnerId = asking === "together" && asked.length === 1 ? asked[0][0] : null;
   const { data: invites } = usePendingInvites((family ?? []).map((child) => child.id));
   const canShare = partnerId && invites ? childrenToShare(family ?? [], partnerId, invites) : [];
-  const invite = useInviteChildGuardianById(shared[0], shared.slice(1));
+  const more = useShareMore(shared);
 
   const takeBack = () => {
     onClose();
@@ -126,25 +126,15 @@ export function HouseholdSheet({
     if (family.length > 0) setTimeout(() => setFilling(true), 450);
   };
 
-  /** An invite like any other, which they accept. The proposal is sent already and stands. */
-  const share = async () => {
-    if (!partnerId || shared.length === 0) return;
-    try {
-      const { status } = await invite.mutateAsync(partnerId);
-      if (status !== "invited" && status !== "already_guardian") throw new Error(status);
-    } catch (failure) {
-      const reason = fullReasonOf(failure);
-      if (reason) tellInviterFull(reason);
-      else Alert.alert(t("childSettings.inviteFailed"));
-    }
-  };
-
   const send = () =>
     ask.mutate(
       { items, color: profile?.color || colors.primary, household: asking ?? undefined },
       {
         onSuccess: async (waiting) => {
-          await share();
+          // The proposal is sent already and stands, whatever comes of the invite.
+          if (partnerId && canShare.length > 0) {
+            await more.share(partnerId, canShare.map(({ id }) => id));
+          }
           onClose();
           showToast(
             waiting.length > 0
@@ -178,14 +168,14 @@ export function HouseholdSheet({
                 label={t("common.cancel")}
                 variant="secondary"
                 style={{ flex: 1 }}
-                disabled={ask.isPending || invite.isPending}
+                disabled={ask.isPending || more.isPending}
                 onPress={takeBack}
               />
               <Button
                 label={t("calendar.sendProposal")}
                 style={{ flex: 1 }}
-                loading={ask.isPending || invite.isPending}
-                disabled={offline || ask.isPending || invite.isPending || items.length === 0}
+                loading={ask.isPending || more.isPending}
+                disabled={offline || ask.isPending || more.isPending || items.length === 0}
                 onPress={send}
               />
             </View>
@@ -196,29 +186,13 @@ export function HouseholdSheet({
           <>
             <ChildNames userId={userId} items={items.map(({ child }) => child)} />
             {canShare.length > 0 ? (
-              <View style={{ marginTop: spacing.lg, gap: spacing.sm }}>
-                <AppText variant="callout" weight="600">
-                  {t("household.shareMore", { name: others })}
-                </AppText>
-                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
-                  {canShare.map(({ id, name }) => (
-                    <Chip
-                      key={id}
-                      label={name.trim()}
-                      selected={shared.includes(id)}
-                      onPress={() =>
-                        setShared(
-                          shared.includes(id)
-                            ? shared.filter((other) => other !== id)
-                            : [...shared, id],
-                        )
-                      }
-                    />
-                  ))}
-                </View>
-                <AppText variant="footnote" tone="secondary">
-                  {t("household.shareMoreHint", { name: others })}
-                </AppText>
+              <View style={{ marginTop: spacing.lg }}>
+                <ShareMoreChoices
+                  name={others}
+                  items={canShare}
+                  chosen={shared}
+                  onChange={setShared}
+                />
               </View>
             ) : null}
             {offline || ask.isError ? (

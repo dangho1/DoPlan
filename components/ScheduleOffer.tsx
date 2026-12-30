@@ -15,6 +15,7 @@ import React from "react";
 import { View } from "react-native";
 import { ChildNames } from "./ChildNames";
 import { HOUSEHOLD_TEXT } from "./HouseholdChoices";
+import { ShareMoreCard } from "./ShareMore";
 import { AppText, Button, Card, IconButton, showToast } from "./ui";
 
 /**
@@ -46,7 +47,8 @@ export function ScheduleOffer({ userId }: { userId: string | undefined }) {
     proposals,
     declined: readDeclined(user.user_metadata?.schedule_declined),
   });
-  if (!offer) return null;
+  // The two agree, or have been asked, so the rest of the children come next.
+  if (!offer) return <ShareMoreCard userId={userId} />;
   const isSaving = accept.isPending || decline.isPending || keep.isPending;
   const name = offer.other.name || t("child.guardian");
   const childIds = offer.children.map(({ id }) => id);

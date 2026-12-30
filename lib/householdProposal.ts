@@ -89,11 +89,24 @@ export const childrenToFill = <T extends FamilyChild & { isMissing: boolean }>(
   );
 };
 
+/** The one I share children with, or null when that is nobody or more than one. */
+export const onlyOther = (
+  children: readonly Pick<FamilyChild, "adults">[],
+  userId: string,
+): string | null => {
+  const others = new Set(children.flatMap((child) => child.adults.filter((id) => id !== userId)));
+  return others.size === 1 ? [...others][0] : null;
+};
+
+/** The children this account has been asked about sharing. */
+export const readShareAsked = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((id) => typeof id === "string") : [];
+
 /**
  * The children only I have, which can be shared with whoever I say I live with.
  * Not one that they have an invite for already.
  */
-export const childrenToShare = <T extends FamilyChild>(
+export const childrenToShare = <T extends Pick<FamilyChild, "id" | "adults">>(
   children: readonly T[],
   otherId: string,
   invites: readonly { child_id: string; invited_user_id: string }[],

@@ -1,0 +1,65 @@
+import { useInviteChildGuardianById } from "@/hooks/queries/useChildInvites";
+import { fullReasonOf } from "@/lib/guardianLimit";
+import { readShareAsked } from "@/lib/householdProposal";
+import { useLanguage } from "@/lib/i18n";
+import { supabase } from "@/lib/supabase";
+import { tellInviterFull } from "@/lib/tellFull";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Alert } from "react-native";
+
+/** Remembered with the account, so that the same child is asked about once. */
+function useMarkShareAsked() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (childIds: readonly string[]) => {
+      const me = (await supabase.auth.getSession()).data.session?.user;
+      const known = readShareAsked(me?.user_metadata?.share_asked);
+      const { data, error } = await supabase.auth.updateUser({
+        data: { share_asked: [...new Set([...known, ...childIds])] },
+      });
+      if (error) throw error;
+      return data.user;
+    },
+    onSuccess: (saved) => {
+      queryClient.setQueryData(["auth", "currentUser"], saved);
+    },
+  });
+}
+
+/**
+ * Shares the children only I have with whoever I live with: an invite like any
+ * other, which they accept. The rest of those shown is not asked about again.
+ */
+export function useShareMore(chosen: readonly string[]) {
+  const { t } = useLanguage();
+  const invite = useInviteChildGuardianById(chosen[0], chosen.slice(1));
+  const mark = useMarkShareAsked();
+
+  const put = async (shown: readonly string[]) => {
+    try {
+      await mark.mutateAsync(shown);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  /** Whether they have been invited. */
+  const share = async (otherId: string, shown: readonly string[]): Promise<boolean> => {
+    try {
+      if (chosen.length > 0) {
+        const { status } = await invite.mutateAsync(otherId);
+        if (status !== "invited" && status !== "already_guardian") throw new Error(status);
+      }
+    } catch (failure) {
+      const reason = fullReasonOf(failure);
+      if (reason) tellInviterFull(reason);
+      else Alert.alert(t("childSettings.inviteFailed"), t("common.tryAgain"));
+      return false;
+    }
+    await put(shown);
+    return chosen.length > 0;
+  };
+
+  return { share, dismiss: put, isPending: invite.isPending || mark.isPending };
+}
