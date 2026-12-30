@@ -135,6 +135,12 @@ export default function PeopleScreen() {
           autoCorrect={false}
           returnKeyType="search"
           onSubmitEditing={searchUsers}
+          // Nobody has to add those they share a child with.
+          hint={
+            query || searchError
+              ? undefined
+              : t(friends.some((friend) => friend.is_family) ? "messages.addOthers" : "messages.addHow")
+          }
           containerStyle={{ marginBottom: spacing.md }}
         />
         {query && !searchResults ? (

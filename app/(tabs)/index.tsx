@@ -57,8 +57,6 @@ export default function HomeScreen() {
   const { household, hasCustody } = useHousehold();
   const addsChildren =
     loadedChildren?.length === 0 && household !== null && household !== "none";
-  const { data: seenTip } = useSeenTip("home", userId);
-
   // It is still under Profile when it has been put away here.
   const { data: seenConnect } = useSeenTip("connect", userId);
   const dismissConnect = useMarkTipSeen("connect", userId);
@@ -182,11 +180,9 @@ export default function HomeScreen() {
                 style={{ marginBottom: spacing.xl }}
               />
             ) : null}
-            {seenTip === false ? (
-              <PageTip tip="home" style={{ marginBottom: spacing.xl }} />
-            ) : connects ? null : (
-              <PhoneCalendarPrompt userId={userId} />
-            )}
+            {/* A question, so it does not wait behind how the page is read. */}
+            <PhoneCalendarPrompt userId={userId} />
+            <PageTip tip="home" style={{ marginBottom: spacing.xl }} />
           </>
         )}
 
