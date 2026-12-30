@@ -152,19 +152,6 @@ export const livingOtherwise = (
   ).later.map(({ child }) => child.id);
 
 /**
- * Always with the only parent the child has here, as after the other one let go
- * of it. There is nothing to tell about that in the calendar.
- */
-export const isAlwaysMine = (
-  row: { days_of_week: readonly number[] | null; week_pattern?: string | null; day_time_ranges?: unknown },
-  adults: number,
-): boolean =>
-  adults < 2 &&
-  new Set(row.days_of_week).size === 7 &&
-  (row.week_pattern ?? "all") === "all" &&
-  !(row.day_time_ranges as { rolling?: unknown } | null | undefined)?.rolling;
-
-/**
  * Invites from whoever also says that we live together belong to that question.
  * The rest, and those for a child's own account, are asked about on their own.
  */

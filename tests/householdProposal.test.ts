@@ -3,7 +3,7 @@ import { describe, test } from "node:test";
 import { planToDrafts, rollingToDrafts } from "../lib/calendar/custodyPlan";
 import { everyOtherWeek } from "../lib/calendar/custodyRolling";
 import type { FamilyChild } from "../lib/familySchedule";
-import { childrenToFill, childrenToShare, clashingHousehold, householdAfterYes, householdDrafts, householdProposalOf, invitesWithTalks, isAboutAll, isAlwaysMine, leaveDrafts, livingOtherwise, onlyOther, readHouseholdProposal, sharedSince, splitShared } from "../lib/householdProposal";
+import { childrenToFill, childrenToShare, clashingHousehold, householdAfterYes, householdDrafts, householdProposalOf, invitesWithTalks, isAboutAll, leaveDrafts, livingOtherwise, onlyOther, readHouseholdProposal, sharedSince, splitShared } from "../lib/householdProposal";
 
 const days = (...owners: (string | null)[]) =>
   planToDrafts({ kind: "weekdays", owners: owners.length === 1 ? Array(7).fill(owners[0]) : owners }, ["me", "andy"]);
@@ -111,15 +111,6 @@ describe("asking the other parent about how the children live", () => {
     assert.equal(yes("together", shared, "morgan"), null);
     assert.equal(yes("together", shared, "dodo"), "apart");
     assert.equal(yes("apart", days(null), "dodo"), "together");
-  });
-
-  test("a child who is always with the only parent has no days to show", () => {
-    const row = { days_of_week: [0, 1, 2, 3, 4, 5, 6], week_pattern: "all", day_time_ranges: {} };
-    assert.equal(isAlwaysMine(row, 1), true);
-    assert.equal(isAlwaysMine(row, 2), false);
-    assert.equal(isAlwaysMine({ ...row, week_pattern: "odd" }, 1), false);
-    assert.equal(isAlwaysMine({ ...row, days_of_week: [0, 1] }, 1), false);
-    assert.equal(isAlwaysMine({ ...row, day_time_ranges: { rolling: {} } }, 1), false);
   });
 
   test("a child nobody shares is there to choose too, after changing to living apart", () => {
