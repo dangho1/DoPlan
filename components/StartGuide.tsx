@@ -39,7 +39,7 @@ import { addName, mySchedule, otherParentId, type ChosenSchedule } from "@/lib/s
 import { Ionicons } from "@expo/vector-icons";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, KeyboardAvoidingView, Platform, Pressable, type TextInput, View } from "react-native";
-import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
+import { KeyboardAwareScrollView, useKeyboardState } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 type Plan = ChosenSchedule & {
@@ -103,13 +103,14 @@ export function StartGuide({
   const [isFirst, setIsFirst] = useState(false);
   /** An invite was accepted here, so children come from the other parent. */
   const [cameFromOther, setCameFromOther] = useState(false);
-  /** After that: asks whether there are more children, or they are being added. */
-  const [more, setMore] = useState<"asks" | "adds" | null>(null);
+  /** After that, or when it is opened with children: asks whether there are more, or they are being added. */
+  const [more, setMore] = useState<"asks" | "adds" | null>(children.length > 0 ? "asks" : null);
   const [codeSent, setCodeSent] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [needsName, setNeedsName] = useState(false);
   const nameField = useRef<TextInput>(null);
+  const isTyping = useKeyboardState((keyboard) => keyboard.isVisible);
 
   const codesReady = useCodesReady(user?.id);
 
@@ -202,7 +203,10 @@ export function StartGuide({
     children.length === 0 &&
     invites.length === 0;
 
-  const isLow = asksOther || asksMore || current === "parent";
+  const isLow = current !== "living";
+  const keepLow = () => {
+    if (isLow && isTyping) scroller.current?.scrollToEnd({ animated: false });
+  };
 
   /** The names with what is in the field, or null when that can't be added. */
   const withTyped = () => {
@@ -377,6 +381,11 @@ export function StartGuide({
         ref={scroller}
         style={{ flex: 1 }}
         bottomOffset={24}
+        // Down by the buttons, what is typed in is above the keyboard already. The
+        // last of a long list is kept there too.
+        enabled={!isLow}
+        onLayout={keepLow}
+        onContentSizeChange={keepLow}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{
@@ -387,10 +396,11 @@ export function StartGuide({
           width: "100%",
           alignSelf: "center",
           // Little on the page: it goes down to the buttons, near the thumb.
-          ...(isLow ? { flexGrow: 1, paddingBottom: 0 } : null),
+          ...(isLow ? { flexGrow: 1, justifyContent: "flex-end", paddingBottom: 0 } : null),
         }}
       >
-        {isLow ? <LogoHero /> : null}
+        {/* The keyboard needs the space. What is below stays where it is. */}
+        {isLow && !isTyping ? <LogoHero /> : null}
         <AppText variant="headline" accessibilityRole="header">
           {title}
         </AppText>
@@ -399,7 +409,7 @@ export function StartGuide({
             {body}
           </AppText>
         ) : null}
-        <View style={{ height: body && !asksOther ? spacing.xl : spacing.md }} />
+        <View style={{ height: body && !isLow ? spacing.xl : spacing.md }} />
 
         {current === "children" ? (
           <>
