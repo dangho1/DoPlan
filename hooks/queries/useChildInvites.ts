@@ -376,6 +376,8 @@ export type ChildGuardian = {
   isKid?: boolean;
   /** Has said no to seeing the custody schedule. */
   withoutSchedule: boolean;
+  /** When they got the child in the app. */
+  since: string | null;
 };
 
 /** Everyone who shares each child, the signed-in user included. */
@@ -400,7 +402,7 @@ export function useChildGuardians(childIds: string[]) {
       const byId = new Map((profiles ?? []).map((profile) => [profile.user_id, profile]));
       const names = shownNames(profiles ?? []);
       const guardians: Record<string, ChildGuardian[]> = {};
-      for (const { child_id, user_id, role, without_schedule } of links ?? []) {
+      for (const { child_id, user_id, role, without_schedule, created_at } of links ?? []) {
         const profile = byId.get(user_id);
         (guardians[child_id] ??= []).push({
           userId: user_id,
@@ -411,6 +413,7 @@ export function useChildGuardians(childIds: string[]) {
           isKid: role === "child",
           // Missing until without_schedule.sql has been run.
           withoutSchedule: without_schedule === true,
+          since: created_at,
         });
       }
       return guardians;

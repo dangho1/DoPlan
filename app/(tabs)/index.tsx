@@ -34,6 +34,8 @@ import { NotificationBell } from "../../components/NotificationBell";
 import { PhoneCalendarPrompt } from "../../components/PhoneCalendarPrompt";
 import { RestOfTimePrompt } from "../../components/RestOfTimePrompt";
 import { HouseholdAsk } from "../../components/HouseholdAsk";
+import { HouseholdSheet } from "@/components/HouseholdSheet";
+import type { HouseholdProposal } from "@/lib/householdProposal";
 import { ScheduleOffer } from "../../components/ScheduleOffer";
 import { ScheduleTalks } from "../../components/ScheduleTalks";
 import { TodaySummary } from "../../components/TodaySummary";
@@ -68,6 +70,8 @@ export default function HomeScreen() {
     // Once somebody shares any of them, the rest is in the child's settings.
     children.every(({ id }) => guardians?.[id]?.filter((person) => !person.isKid).length === 1);
 
+  /** How the children live, when it is asked here which of them it is about. */
+  const [choosing, setChoosing] = useState<HouseholdProposal | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
   const { data: searchResults, message: searchMessage } = useFamilySearch(
@@ -165,7 +169,7 @@ export default function HomeScreen() {
 
         <HouseholdAsk userId={userId} />
         {hasCustody ? <ScheduleTalks userId={userId} /> : null}
-        {hasCustody ? <RestOfTimePrompt userId={userId} /> : <ScheduleOffer userId={userId} />}
+        {hasCustody ? <RestOfTimePrompt userId={userId} /> : <ScheduleOffer userId={userId} onChoose={setChoosing} />}
 
         {/* First of all, for whoever has children to add. */}
         {addsChildren ? <MyChildren userId={userId} onlyWhenEmpty /> : null}
@@ -194,6 +198,15 @@ export default function HomeScreen() {
         )}
       </ScrollView>
 
+      {userId ? (
+        <HouseholdSheet
+          userId={userId}
+          hasChildren={children.length > 0}
+          visible={choosing !== null}
+          start={choosing}
+          onClose={() => setChoosing(null)}
+        />
+      ) : null}
       <Sheet
         visible={searchOpen}
         onClose={() => setSearchOpen(false)}

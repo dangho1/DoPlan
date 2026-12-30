@@ -7,6 +7,7 @@ import { useKeepHousehold } from "@/hooks/queries/useKeepHousehold";
 import { useDeclineSchedule, useHousehold, useSaveHousehold } from "@/hooks/useHousehold";
 import { useTheme } from "@/hooks/useTheme";
 import { useLanguage } from "@/lib/i18n";
+import type { HouseholdProposal } from "@/lib/householdProposal";
 import { useIsOffline } from "@/lib/network";
 import { getScheduleOffer, readDeclined } from "@/lib/scheduleOffer";
 import { ScheduleChanged } from "@/lib/scheduleTalk";
@@ -23,7 +24,14 @@ import { AppText, Button, Card, IconButton, showToast } from "./ui";
  * the other parent uses a schedule: the two have answered differently, so it is
  * asked which is right before anything changes for either of them.
  */
-export function ScheduleOffer({ userId }: { userId: string | undefined }) {
+export function ScheduleOffer({
+  userId,
+  onChoose,
+}: {
+  userId: string | undefined;
+  /** With several children, it is chosen which of them it is about. */
+  onChoose: (household: HouseholdProposal) => void;
+}) {
   const { t } = useLanguage();
   const { colors, spacing } = useTheme();
   const offline = useIsOffline();
@@ -105,7 +113,8 @@ export function ScheduleOffer({ userId }: { userId: string | undefined }) {
           style={{ flex: 1 }}
           loading={keep.isPending}
           disabled={offline || isSaving}
-          onPress={() =>
+          onPress={() => {
+            if (children.length > 1) return onChoose(mine);
             keep.mutate(
               {
                 household: mine,
@@ -115,8 +124,8 @@ export function ScheduleOffer({ userId }: { userId: string | undefined }) {
                   .map((item) => item.id),
               },
               { onSuccess: () => showToast(t("household.asked", { name })) },
-            )
-          }
+            );
+          }}
         />
       </View>
     </Card>

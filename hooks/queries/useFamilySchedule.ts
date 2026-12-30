@@ -6,7 +6,7 @@ import { useScheduleTalks, type ScheduleTalk } from "@/hooks/queries/useSchedule
 import { isEmptyCustodyPlan, type CustodyDrafts } from "@/lib/calendar/custodyPlan";
 import { scheduleDrafts } from "@/lib/copyChild";
 import type { FamilyChild } from "@/lib/familySchedule";
-import { householdProposalOf } from "@/lib/householdProposal";
+import { householdProposalOf, sharedSince } from "@/lib/householdProposal";
 import { withoutSchedule } from "@/lib/scheduleOffer";
 import { firstSchedule } from "@/lib/scheduleTalk";
 
@@ -23,6 +23,8 @@ export type ScheduleChild = FamilyChild & {
   theirRequests: string[];
   /** They ask about how the children live. */
   asksHousehold: boolean;
+  /** When somebody else got the child too, or null. */
+  sharedAt: number | null;
 };
 
 /** The custody schedules of all my children, as one form needs them. Null until they are here. */
@@ -61,6 +63,7 @@ export function useFamilySchedule(userId: string | undefined): {
           name: child.name.trim(),
           adults: adultIds,
           others,
+          sharedAt: sharedSince(adults),
           withoutSchedule: withoutSchedule(guardians[child.id], userId),
           saved,
           pending: mine ? ((mine.proposed_schedules ?? {}) as unknown as CustodyDrafts) : null,

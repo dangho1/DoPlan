@@ -18,19 +18,24 @@ export function ShareMoreChoices({
   items,
   chosen,
   onChange,
+  title,
+  hint,
 }: {
   /** Who gets the invite. */
   name: string;
   items: readonly { id: string; name: string }[];
   chosen: readonly string[];
   onChange: (chosen: string[]) => void;
+  /** Where some of them are shared already. */
+  title?: string;
+  hint?: string;
 }) {
   const { t } = useLanguage();
   const { spacing } = useTheme();
   return (
     <View style={{ gap: spacing.sm }}>
       <AppText variant="callout" weight="600">
-        {t("household.shareMore", { name })}
+        {title ?? t("household.shareMore", { name })}
       </AppText>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
         {items.map((child) => (
@@ -49,7 +54,7 @@ export function ShareMoreChoices({
         ))}
       </View>
       <AppText variant="footnote" tone="secondary">
-        {t("household.shareMoreHint", { name })}
+        {hint ?? t("household.shareMoreHint", { name })}
       </AppText>
     </View>
   );

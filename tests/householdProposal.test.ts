@@ -3,7 +3,7 @@ import { describe, test } from "node:test";
 import { planToDrafts, rollingToDrafts } from "../lib/calendar/custodyPlan";
 import { everyOtherWeek } from "../lib/calendar/custodyRolling";
 import type { FamilyChild } from "../lib/familySchedule";
-import { childrenToFill, childrenToShare, clashingHousehold, householdAfterYes, householdDrafts, householdProposalOf, isAboutAll, onlyOther, readHouseholdProposal } from "../lib/householdProposal";
+import { childrenToFill, childrenToShare, clashingHousehold, householdAfterYes, householdDrafts, householdProposalOf, isAboutAll, onlyOther, readHouseholdProposal, sharedSince, splitShared } from "../lib/householdProposal";
 
 const days = (...owners: (string | null)[]) =>
   planToDrafts({ kind: "weekdays", owners: owners.length === 1 ? Array(7).fill(owners[0]) : owners }, ["me", "andy"]);
@@ -105,6 +105,21 @@ describe("asking the other parent about how the children live", () => {
     assert.deepEqual(ids([]), ["gustav"]);
     assert.deepEqual(ids([{ child_id: "gustav", invited_user_id: "sam" }]), ["gustav"]);
     assert.deepEqual(ids([{ child_id: "gustav", invited_user_id: "andy" }]), []);
+  });
+
+  test("children shared later are not part of it unless they are chosen", () => {
+    const at = (id: string, time: string) => ({
+      child: { id, sharedAt: sharedSince([{ since: `2026-12-30T${time}Z` }, { since: "2026-12-30T08:00:00Z" }]) },
+    });
+    const split = (...items: ReturnType<typeof at>[]) => {
+      const { first, later } = splitShared(items);
+      return [first, later].map((some) => some.map((item) => item.child.id).join());
+    };
+    assert.deepEqual(split(at("gustav", "10:05:00"), at("dodo", "10:00:00")), ["dodo", "gustav"]);
+    // Connected at the same time, one after the other.
+    assert.deepEqual(split(at("a", "10:00:00"), at("b", "10:00:03")), ["a,b", ""]);
+    assert.deepEqual(split(), ["", ""]);
+    assert.equal(sharedSince([{ since: "2026-12-30T08:00:00Z" }]), null);
   });
 
   test("who I live with is only known when I share children with one other", () => {

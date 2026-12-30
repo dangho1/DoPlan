@@ -5,12 +5,14 @@ import { useUserProfile } from "@/hooks/queries/useUserProfile";
 import { useHousehold, useSaveHousehold, useSaveSchedule } from "@/hooks/useHousehold";
 import { useShareMore } from "@/hooks/useShareMore";
 import { useTheme } from "@/hooks/useTheme";
+import { isEmptyCustodyPlan } from "@/lib/calendar/custodyPlan";
 import { draftRows } from "@/lib/calendar/custodyMonth";
-import { HOUSEHOLDS, shownHousehold, type Household } from "@/lib/household";
+import { HOUSEHOLDS, shownHousehold, usesCustody, type Household } from "@/lib/household";
 import {
   asksWith,
   childrenToFill,
   childrenToShare,
+  splitShared,
   householdDrafts,
   type HouseholdProposal,
 } from "@/lib/householdProposal";
@@ -35,11 +37,14 @@ export function HouseholdSheet({
   userId,
   hasChildren,
   visible,
+  start = null,
   onClose,
 }: {
   userId: string;
   hasChildren: boolean;
   visible: boolean;
+  /** What has been chosen already, where it was asked. */
+  start?: HouseholdProposal | null;
   onClose: () => void;
 }) {
   const { t } = useLanguage();
@@ -53,8 +58,8 @@ export function HouseholdSheet({
   /** What the other parent is about to be asked. */
   const [asking, setAsking] = useState<HouseholdProposal | null>(null);
 
-  /** The children only I have, that the other parent is to see from now on too. */
-  const [shared, setShared] = useState<string[]>([]);
+  /** The children that are added to those it is about. */
+  const [chosen, setChosen] = useState<string[]>([]);
 
   /** The days are being filled in, after choosing to live apart. */
   const [filling, setFilling] = useState(false);
@@ -65,11 +70,13 @@ export function HouseholdSheet({
     if (!visible) return;
     resetSave();
     resetAsk();
-    setAsking(null);
-    setShared([]);
-  }, [visible, resetSave, resetAsk]);
+    setAsking(start);
+    setChosen([]);
+  }, [visible, start, resetSave, resetAsk]);
 
-  const items = asking ? householdDrafts(asking, family ?? [], userId, asking !== answered) : [];
+  const all = asking ? householdDrafts(asking, family ?? [], userId, asking !== answered) : [];
+  const { first, later } = splitShared(all);
+  const items = [...first, ...later.filter(({ child }) => chosen.includes(child.id))];
   /** The custody days they have proposed, which this says no to. */
   const declines = items.flatMap(({ child }) => child.theirRequests);
   const asked = [
@@ -84,7 +91,13 @@ export function HouseholdSheet({
   const partnerId = asking === "together" && asked.length === 1 ? asked[0][0] : null;
   const { data: invites } = usePendingInvites((family ?? []).map((child) => child.id));
   const canShare = partnerId && invites ? childrenToShare(family ?? [], partnerId, invites) : [];
-  const more = useShareMore(shared);
+  const more = useShareMore(chosen.filter((id) => canShare.some((child) => child.id === id)));
+  const toAdd = [...later.map(({ child }) => child), ...canShare];
+  // With days left for any of the others, the schedule has to stay in the app.
+  const keepsDays =
+    items.length < all.length ||
+    canShare.some((child) => !chosen.includes(child.id) && !isEmptyCustodyPlan(child.saved));
+  const saves = !asking || !keepsDays ? asking : usesCustody(answered) ? null : "apart";
 
   const takeBack = () => {
     onClose();
@@ -135,7 +148,7 @@ export function HouseholdSheet({
         items,
         declines,
         color: profile?.color || colors.primary,
-        household: asking ?? undefined,
+        household: saves ?? undefined,
       },
       {
         onSuccess: async (waiting) => {
@@ -192,19 +205,32 @@ export function HouseholdSheet({
       >
         {asking ? (
           <>
-            <ChildNames userId={userId} items={items.map(({ child }) => child)} />
+            <ChildNames userId={userId} items={first.map(({ child }) => child)} />
             {declines.length > 0 ? (
               <AppText variant="footnote" tone="secondary" style={{ marginTop: spacing.sm }}>
                 {t("household.declinesTheirs", { name: others })}
               </AppText>
             ) : null}
-            {canShare.length > 0 ? (
+            {toAdd.length > 0 ? (
               <View style={{ marginTop: spacing.lg }}>
                 <ShareMoreChoices
                   name={others}
-                  items={canShare}
-                  chosen={shared}
-                  onChange={setShared}
+                  items={toAdd}
+                  chosen={chosen}
+                  onChange={setChosen}
+                  hint={
+                    later.length > 0
+                      ? [
+                          t("household.addMoreHint"),
+                          ...(canShare.length > 0
+                            ? [t("household.addMoreInvite", { name: others })]
+                            : []),
+                        ].join(" ")
+                      : keepsDays
+                        ? t("household.addMoreHint")
+                        : undefined
+                  }
+                  title={later.length > 0 ? t("household.addMore") : undefined}
                 />
               </View>
             ) : null}
