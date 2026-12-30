@@ -8,7 +8,8 @@ import type { ScheduleChild } from "@/hooks/queries/useFamilySchedule";
 import { useUserProfile } from "@/hooks/queries/useUserProfile";
 import { useTheme } from "@/hooks/useTheme";
 import { draftRows } from "@/lib/calendar/custodyMonth";
-import { isEmptyCustodyPlan, rollingToDrafts, withHandover } from "@/lib/calendar/custodyPlan";
+import { usePreviousSchedules } from "@/hooks/queries/usePreviousSchedules";
+import { isEmptyCustodyPlan, rollingToDrafts, withHandover, type CustodyDrafts } from "@/lib/calendar/custodyPlan";
 import { withDistinctColors } from "@/lib/calendar/guardianColors";
 import { formatLocalDateKey } from "@/lib/calendar/utils";
 import {
@@ -33,17 +34,7 @@ import { AppText, Button, Chip, Segmented, Sheet, showToast } from "./ui";
 
 const ALL = "";
 
-/**
- * When the children are with whom, filled in once for all of them or for one at
- * a time: the same questions as in the start guide and in a child's own schedule.
- */
-export function FamilyScheduleSheet({
-  userId,
-  family,
-  household,
-  onAnswer,
-  onClose,
-}: {
+type Props = {
   userId: string;
   family: ScheduleChild[];
   /** Changed together with the days, and not at all when it is closed. */
@@ -52,6 +43,31 @@ export function FamilyScheduleSheet({
   onAnswer?: (childId: string) => void;
   /** `isSaved` when it was not just closed. */
   onClose: (isSaved: boolean) => void;
+};
+
+/**
+ * When the children are with whom, filled in once for all of them or for one at
+ * a time: the same questions as in the start guide and in a child's own schedule.
+ */
+export function FamilyScheduleSheet(props: Props) {
+  const loaded = usePreviousSchedules(props.userId, props.family);
+  // The form opens with what they had, so it waits for that. After that it
+  // stays, whatever is refreshed under it, with what has been filled in.
+  const [before, setBefore] = useState(loaded);
+  if (!before && loaded) setBefore(loaded);
+  return before ? <ScheduleForm {...props} before={before} /> : null;
+}
+
+function ScheduleForm({
+  userId,
+  family,
+  household,
+  before,
+  onAnswer,
+  onClose,
+}: Props & {
+  /** The days from before they lived together, by child. */
+  before: Record<string, CustodyDrafts>;
 }) {
   const { t } = useLanguage();
   const { colors, spacing } = useTheme();
@@ -82,13 +98,17 @@ export function FamilyScheduleSheet({
   const common = children.filter((child) => sameGuardians(child.adults, lead.child.adults));
   const apart = children.filter((child) => !common.includes(child));
 
+  /** What the form begins with. It is not saved until it is sent. */
+  const opened = (child: ScheduleChild): ScheduleChild =>
+    child.isMissing && before[child.id] ? { ...child, saved: before[child.id] } : child;
+
   /** One at a time begins with a child who has no schedule: that is what is left to do. */
   const firstId = (children.find((child) => child.isMissing) ?? children[0]).id;
   /** Whose schedule is on the screen. */
   const [shownId, setShownId] = useState(() =>
     common.length > 1 &&
     // A child with days of its own is not written over unless that is chosen.
-    haveSameSchedule(common, userId, standIn, today) &&
+    haveSameSchedule(common.map(opened), userId, standIn, today) &&
     // What is left to do is not hidden behind a choice.
     (common.some((child) => child.isMissing) || !apart.some((child) => child.isMissing))
       ? ALL
@@ -103,16 +123,16 @@ export function FamilyScheduleSheet({
     plans[child.id] ??
     // What is chosen for all is where each of them begins.
     (plans[ALL] && common.includes(child) && forChild(plans[ALL], child, userId, standIn)) ??
-    chosenNow(child);
+    chosenNow(opened(child));
   const shown = isEach ? children.filter((child) => child.id === shownId) : common;
   const ids = familyPeople(shown, userId, standIn);
   const plan = isEach
     ? forForm(planOf(shown[0]), shown[0], userId, ids)
-    : (plans[ALL] ?? forForm(chosenNow(common[0]), common[0], userId, ids));
+    : (plans[ALL] ?? forForm(chosenNow(opened(common[0])), common[0], userId, ids));
   const change = (part: Partial<ChosenSchedule>) => {
     setError(null);
     // From what is there by then: one tap can change two parts of it.
-    setPlans((before) => ({ ...before, [shownId]: { ...(before[shownId] ?? plan), ...part } }));
+    setPlans((last) => ({ ...last, [shownId]: { ...(last[shownId] ?? plan), ...part } }));
   };
 
   const setIsEach = (each: boolean) => {
@@ -159,7 +179,7 @@ export function FamilyScheduleSheet({
     (child) => child.adults.length > 1,
   );
   const differs =
-    !isEach && !plans[ALL] && !haveSameSchedule(common, userId, standIn, today);
+    !isEach && !plans[ALL] && !haveSameSchedule(common.map(opened), userId, standIn, today);
 
   const guardians = withDistinctColors(
     ids.map((id, index) => {
@@ -186,6 +206,8 @@ export function FamilyScheduleSheet({
   const letsGo = mayLeave.flatMap((child) =>
     leaving.includes(child.id) ? [{ child, drafts: leaveDrafts(userId, child.adults) }] : [],
   );
+  const isFromBefore =
+    !plans[shownId] && !plans[ALL] && shown.some((child) => child.isMissing && !!before[child.id]);
   const only = isEach ? shown[0] : null;
   const rows = draftRows(
     (only && draftsFor(plan, only, userId, standIn, today)) ??
@@ -398,6 +420,11 @@ export function FamilyScheduleSheet({
             </AppText>
           ) : null}
 
+          {isFromBefore ? (
+            <AppText variant="footnote" tone="secondary" style={{ marginBottom: spacing.md }}>
+              {t("family.fromBefore")}
+            </AppText>
+          ) : null}
           <CustodyMonth
             userId={userId}
             childId={only?.id}

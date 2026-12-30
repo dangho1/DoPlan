@@ -2,6 +2,7 @@ import { useInviteChildGuardianById } from "@/hooks/queries/useChildInvites";
 import { refreshSchedules } from "@/hooks/queries/saveFamilySchedule";
 import { fullReasonOf } from "@/lib/guardianLimit";
 import { readShareAsked } from "@/lib/householdProposal";
+import { putAside } from "@/lib/previousSchedule";
 import { useLanguage } from "@/lib/i18n";
 import { supabase } from "@/lib/supabase";
 import { tellInviterFull } from "@/lib/tellFull";
@@ -53,12 +54,20 @@ export function useShareMore(userId: string, chosen: readonly string[]) {
         const { status } = await invite.mutateAsync(otherId);
         if (status !== "invited" && status !== "already_guardian") throw new Error(status);
         // They live with us too, so the old days are not a schedule to agree on.
-        const { error } = await supabase
+        // They are put aside, for whoever goes back to living apart.
+        const { data: rows, error: rowsError } = await supabase
           .from("custody_schedules")
-          .update({ days_of_week: [], day_time_ranges: {}, week_pattern: "all" })
+          .select("id, days_of_week, day_time_ranges, week_pattern")
           .in("child_id", [...chosen])
           .eq("user_id", userId);
-        if (error) throw error;
+        if (rowsError) throw rowsError;
+        for (const { id, ...row } of rows) {
+          const { error } = await supabase
+            .from("custody_schedules")
+            .update(putAside(row) as any)
+            .eq("id", id);
+          if (error) throw error;
+        }
         refreshSchedules(queryClient);
       }
     } catch (failure) {

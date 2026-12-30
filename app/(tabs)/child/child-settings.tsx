@@ -8,6 +8,7 @@ import {
   useRevokeChildInvite,
 } from "@/hooks/queries/useChildInvites";
 import type { Child } from "@/lib/types";
+import { StopSharing } from "@/components/StopSharing";
 import { LeaveChildSheet } from "@/components/LeaveChildSheet";
 import { CoParentInviteForm } from "@/components/CoParentInviteForm";
 import { useQueryClient } from "@tanstack/react-query";
@@ -528,6 +529,9 @@ export default function ChildSettings({
                 gap: spacing.sm,
               }}
             >
+              {currentUser && !amKid ? (
+                <StopSharing userId={currentUser.id} childId={resolvedChildId} />
+              ) : null}
               {pendingInvites.map((invite) => (
                 <View
                   key={invite.id}
