@@ -464,34 +464,6 @@ export function StartGuide({
                 nameField.current?.focus();
               }}
             />
-            {/* Whoever has said to be first has been asked about it already. */}
-            {household !== "alone" && codesReady && !isFirst ? (
-              <RowGroup style={{ marginTop: spacing.lg }}>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => setCodeOpen(true)}
-                  style={({ pressed }) => ({
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: spacing.md,
-                    paddingHorizontal: spacing.lg,
-                    paddingVertical: spacing.sm,
-                    opacity: pressed ? 0.7 : 1,
-                  })}
-                >
-                  <Ionicons name="ticket-outline" size={22} color={colors.primary} />
-                  <View style={{ flex: 1 }}>
-                    <AppText variant="callout" weight="600">
-                      {t("invite.haveCode")}
-                    </AppText>
-                    <AppText variant="caption" tone="secondary">
-                      {t("start.codeHint")}
-                    </AppText>
-                  </View>
-                  <Ionicons name="chevron-forward" size={18} color={colors.inkSecondary} />
-                </Pressable>
-              </RowGroup>
-            ) : null}
           </>
         ) : null}
 
