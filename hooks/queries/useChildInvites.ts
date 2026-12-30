@@ -1,4 +1,5 @@
 import { calculateAge } from "@/lib/dateUtils";
+import { isFullError } from "@/lib/guardianLimit";
 import { shownNames } from "@/lib/names";
 import { rpcUntyped, supabase } from "@/lib/supabase";
 import { track } from "@/lib/analytics";
@@ -260,6 +261,24 @@ export function useCoParentSuggestions(userId: string | undefined) {
   });
 }
 
+/**
+ * Whether a code or an invite was stopped because the child has two parents. Only
+ * for saying why, so it is no when that can't be found out.
+ */
+export async function isInviteFull(asked: { p_code?: string; p_invite?: string }) {
+  const { data } = await supabase.rpc("is_invite_full", asked);
+  return data === true;
+}
+
+/** The same for an invite that was opened from a link and is not there any more. */
+export function useIsInviteFull(inviteId: string | undefined, isGone: boolean) {
+  return useQuery({
+    queryKey: ["childInvites", "full", inviteId],
+    queryFn: () => isInviteFull({ p_invite: inviteId }),
+    enabled: isGone && !!inviteId,
+  });
+}
+
 export function useRespondChildInvite() {
   const queryClient = useQueryClient();
 
@@ -277,9 +296,16 @@ export function useRespondChildInvite() {
       );
       if (error) throw error;
       const status = statusOf(data);
-      if (status !== (accept ? "accepted" : "declined")) throw new Error(status);
+      if (status !== (accept ? "accepted" : "declined")) {
+        if (accept && (await isInviteFull({ p_invite: inviteId }))) throw new Error("child_full");
+        throw new Error(status);
+      }
       track("co_parent_invite_answered", { accepted: status === "accepted" });
       return status;
+    },
+    onError: (error) => {
+      // It is no use trying again, so it goes away.
+      if (isFullError(error)) void queryClient.invalidateQueries({ queryKey: ["childInvites"] });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["childInvites"] });

@@ -1,7 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
 import React from "react";
-import { ActivityIndicator, View } from "react-native";
+import { ActivityIndicator, Alert, View } from "react-native";
 import {
   AppText,
   Button,
@@ -10,12 +10,15 @@ import {
   ScreenHeader,
 } from "@/components/ui";
 import {
+  useIsInviteFull,
   useMyChildInvites,
   useRespondChildInvite,
 } from "@/hooks/queries/useChildInvites";
 import { useTheme } from "@/hooks/useTheme";
+import { isFullError } from "@/lib/guardianLimit";
 import { useLanguage } from "@/lib/i18n";
 import { codeFromLink } from "@/lib/inviteCode";
+import { tellFull } from "@/lib/tellFull";
 
 /**
  * Universal-link landing page for `/invite/<id>` (DOP-118). Accepting here is
@@ -31,6 +34,7 @@ export default function InviteScreen() {
   const respond = useRespondChildInvite();
 
   const invite = invites.find((item) => item.invite_id === id);
+  const { data: full } = useIsInviteFull(id, !isLoading && !invite);
 
   // A link with a code is opened on top of whatever is there, see `LinkedInvite`.
   if (id && codeFromLink(`/invite/${id}`)) return <Redirect href="/(tabs)" />;
@@ -41,6 +45,10 @@ export default function InviteScreen() {
       { inviteId: invite.invite_id, accept },
       {
         onSuccess: () => router.replace("/(tabs)"),
+        onError: (failure) => {
+          if (isFullError(failure)) tellFull(() => router.replace("/(tabs)"));
+          else Alert.alert(t(accept ? "messages.acceptFailed" : "home.declineFailed"), t("common.tryAgain"));
+        },
       },
     );
   };
@@ -89,9 +97,9 @@ export default function InviteScreen() {
           </Card>
         ) : (
           <Card>
-            <AppText variant="subhead">{t("invite.unavailable")}</AppText>
+            <AppText variant="subhead">{t(full ? "invite.fullTitle" : "invite.unavailable")}</AppText>
             <AppText variant="body" tone="secondary" style={{ marginTop: spacing.xs }}>
-              {t("invite.unavailableBody")}
+              {t(full ? "invite.full" : "invite.unavailableBody")}
             </AppText>
             <Button
               label={t("common.goHome")}

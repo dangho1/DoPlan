@@ -145,6 +145,40 @@ create trigger two_guardians_code
 before insert on public.invite_codes
 for each row execute function public.two_guardians_code();
 
+-- ---------------------------------------------------------------------------
+-- Why it does not work any more
+-- ---------------------------------------------------------------------------
+
+-- For whoever has got a code or an invite that was stopped: whether that is
+-- because the child has its two parents. Says nothing about which child.
+create or replace function public.is_invite_full(p_code text default null, p_invite uuid default null)
+returns boolean
+language sql
+volatile
+security definer
+set search_path = ''
+as $$
+    with asked as (
+        select code.child_ids
+          from public.invite_codes code
+         where code.code = regexp_replace(upper(p_code), '[^A-Z0-9]', '', 'g') and code.role = 'guardian'
+        union all
+        select array[invite.child_id]
+          from public.child_guardian_invites invite
+         where invite.id = p_invite and invite.invited_user_id = auth.uid()
+           and invite.role = 'guardian' and invite.status in ('pending', 'revoked')
+    )
+    select exists (
+        select 1 from asked
+         where not exists (
+             select 1 from unnest(asked.child_ids) child(id)
+              where not public.child_is_full(child.id)
+                 or exists (select 1 from public.user_children link
+                             where link.child_id = child.id and link.user_id = auth.uid())));
+$$;
+revoke all on function public.is_invite_full(text, uuid) from public, anon;
+grant execute on function public.is_invite_full(text, uuid) to authenticated;
+
 -- What was out already for children that are full.
 do $$
 declare

@@ -2166,6 +2166,7 @@ export type Database = {
         Returns: undefined
       }
       use_invite_code: { Args: { p_code: string }; Returns: Json }
+      is_invite_full: { Args: { p_code?: string; p_invite?: string }; Returns: boolean }
       invite_child_guardian_by_user: {
         Args: { p_child: string; p_user: string }
         Returns: Json

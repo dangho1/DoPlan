@@ -36,7 +36,9 @@ import { describeSchedule } from "@/components/calendar/ScheduleInWords";
 import type { CustodyDrafts } from "@/lib/calendar/custodyPlan";
 import { HOUSEHOLD_ASKS, HOUSEHOLD_SENT, HouseholdAnswer } from "@/components/HouseholdAsk";
 import { HOUSEHOLD_TEXT } from "@/components/HouseholdChoices";
+import { isFullError } from "@/lib/guardianLimit";
 import { householdProposalOf } from "@/lib/householdProposal";
+import { tellFull } from "@/lib/tellFull";
 import { useSeenTip } from "@/hooks/queries/useSeenTip";
 import { usePullToRefresh } from "@/hooks/usePullToRefresh";
 import { useTheme } from "@/hooks/useTheme";
@@ -470,7 +472,9 @@ export default function InboxScreen() {
         actions: yesNo(
           t("messages.accept"),
           t("messages.decline"),
-          () => respondInvite.mutate({ inviteId: invite.invite_id, accept: true }, { onError: failed }),
+          () => respondInvite.mutate({ inviteId: invite.invite_id, accept: true }, {
+            onError: (failure) => (isFullError(failure) ? tellFull() : failed()),
+          }),
           () => respondInvite.mutate({ inviteId: invite.invite_id, accept: false }, { onError: failed }),
         ),
       }),

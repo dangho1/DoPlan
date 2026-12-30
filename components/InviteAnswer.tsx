@@ -6,8 +6,10 @@ import {
 import { useChildren, useDeleteChild } from "@/hooks/queries/useChildren";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useTheme } from "@/hooks/useTheme";
+import { isFullError } from "@/lib/guardianLimit";
 import { useLanguage } from "@/lib/i18n";
 import { findDoubles } from "@/lib/inviteCode";
+import { tellFull } from "@/lib/tellFull";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useState } from "react";
 import { Alert, View } from "react-native";
@@ -71,7 +73,8 @@ export function InviteAnswer({
       onDone?.(accept);
       // A dialog on top of a sheet that is sliding away would go with it.
       if (doubles.length > 0) setTimeout(() => askAboutDoubles(doubles), 700);
-    } catch {
+    } catch (failure) {
+      if (isFullError(failure)) return tellFull(() => onDone?.(false));
       // Those that were answered are gone from the list, and the rest can be tried again.
       Alert.alert(t(accept ? "messages.acceptFailed" : "home.declineFailed"), t("common.tryAgain"));
     } finally {

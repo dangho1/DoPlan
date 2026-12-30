@@ -16,6 +16,7 @@ import React, { useState } from "react";
 import { Pressable, View } from "react-native";
 import { isFull, isFullError } from "@/lib/guardianLimit";
 import { useLanguage } from "@/lib/i18n";
+import { tellFull } from "@/lib/tellFull";
 import { findPerson, looksLikeEmail } from "@/lib/profileSearch";
 import type { UserSearchResult } from "@/lib/types";
 import { InviteCode } from "./InviteCode";
@@ -106,15 +107,8 @@ export function CoParentInviteForm({
         setError(t("childSettings.inviteFailed"));
       }
     } catch (failure) {
-      setError(
-        t(
-          isFullError(failure)
-            ? "invite.full"
-            : isNotInstalled(failure)
-              ? "changes.notReady"
-              : "childSettings.inviteFailed",
-        ),
-      );
+      if (isFullError(failure)) tellFull();
+      else setError(t(isNotInstalled(failure) ? "changes.notReady" : "childSettings.inviteFailed"));
     } finally {
       setBusy(false);
     }
@@ -157,7 +151,21 @@ export function CoParentInviteForm({
     return (
       <View style={{ gap: spacing.sm }}>
         {roles}
-        <AppText variant="footnote" tone="secondary">{t("invite.full")}</AppText>
+        <View
+          style={{
+            flexDirection: "row",
+            gap: spacing.md,
+            padding: spacing.md,
+            borderRadius: radius.md,
+            backgroundColor: colors.primarySoft,
+          }}
+        >
+          <Ionicons name="information-circle-outline" size={22} color={colors.primary} />
+          <View style={{ flex: 1 }}>
+            <AppText variant="callout" weight="600">{t("invite.fullTitle")}</AppText>
+            <AppText variant="footnote" tone="secondary">{t("invite.full")}</AppText>
+          </View>
+        </View>
       </View>
     );
   }
