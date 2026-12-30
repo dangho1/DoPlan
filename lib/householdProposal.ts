@@ -76,21 +76,20 @@ export function householdDrafts<
 }
 
 /**
- * The children whose days come next after changing to living apart. One nobody
- * shares may have another parent, so it is not part of what these two agree on.
+ * All the children, as they are when their days come next after changing to
+ * living apart. One nobody shares is there to choose, and is not in the common
+ * schedule unless it is added.
  */
 export const childrenToFill = <T extends FamilyChild & { isMissing: boolean }>(
   children: readonly T[],
   userId: string,
-): T[] => {
-  const shared = children.filter((child) => child.adults.length > 1);
-  return (shared.length > 0 ? shared : [...children]).map((child) =>
+): T[] =>
+  children.map((child) =>
     // What I asked about the last choice is withdrawn with it.
     child.pending && readHouseholdProposal(child.pending, userId)
       ? { ...child, pending: null, isMissing: isEmptyCustodyPlan(child.saved) }
       : child,
   );
-};
 
 /** When a child got its second parent in the app. */
 export function sharedSince(adults: readonly { since: string | null }[]): number | null {

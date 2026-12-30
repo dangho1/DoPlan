@@ -103,13 +103,13 @@ describe("asking the other parent about how the children live", () => {
     assert.equal(yes("apart", days(null), "dodo"), "together");
   });
 
-  test("a child nobody shares is not in what two parents agree on", () => {
+  test("a child nobody shares is there to choose too, after changing to living apart", () => {
     const list = [
       { ...child({ pending: days("me"), saved: days(null) }), isMissing: false },
       { ...child({ adults: ["me"] }), id: "b", isMissing: true },
     ];
     const [first, ...rest] = childrenToFill(list, "me");
-    assert.deepEqual([first.id, first.pending, first.isMissing, rest.length], ["a", null, true, 0]);
+    assert.deepEqual([first.id, first.pending, first.isMissing, rest.map(({ id }) => id)], ["a", null, true, ["b"]]);
     assert.deepEqual(childrenToFill([list[1]], "me").map(({ id }) => id), ["b"]);
   });
 
