@@ -20,6 +20,7 @@ import {
   haveSameSchedule,
   isNewFor,
 } from "@/lib/familySchedule";
+import { splitShared } from "@/lib/householdProposal";
 import { useLanguage } from "@/lib/i18n";
 import { useIsOffline } from "@/lib/network";
 import { ScheduleChanged } from "@/lib/scheduleTalk";
@@ -27,6 +28,7 @@ import { otherParentId, type ChosenSchedule } from "@/lib/startGuide";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useState } from "react";
 import { Alert, View } from "react-native";
+import { ShareMoreChoices } from "./ShareMore";
 import { AppText, Button, Chip, Segmented, Sheet, showToast } from "./ui";
 
 const ALL = "";
@@ -59,14 +61,26 @@ export function FamilyScheduleSheet({
   const today = formatLocalDateKey(new Date());
   const standIn = otherParentId(t("start.withOther"));
 
+  const split = splitShared(children.map((child) => ({ child })));
+  const first = split.first.map(({ child }) => child);
+  const later = split.later.map(({ child }) => child);
+  /** The children shared later that get the common schedule too. */
+  const [added, setAdded] = useState<string[]>([]);
+  /** Who "the same for all" is about. */
+  const common = [...first, ...later.filter((child) => added.includes(child.id))];
+
   /** One at a time begins with a child who has no schedule: that is what is left to do. */
   const firstId = (children.find((child) => child.isMissing) ?? children[0]).id;
   /** Whose schedule is on the screen. */
   const [shownId, setShownId] = useState(() =>
     children.length > 1 &&
     // With different parents there is not one schedule to agree on.
-    children.every((child) => sameGuardians(child.adults, children[0].adults)) &&
-    haveSameSchedule(children, userId, standIn, today) ? ALL : firstId,
+    first.every((child) => sameGuardians(child.adults, first[0].adults)) &&
+    haveSameSchedule(first, userId, standIn, today) &&
+    // What is left to do is not hidden behind a choice.
+    (first.some((child) => child.isMissing) || !later.some((child) => child.isMissing))
+      ? ALL
+      : firstId,
   );
   /** What has been changed, by child or ALL. */
   const [plans, setPlans] = useState<Record<string, ChosenSchedule>>({});
@@ -76,13 +90,13 @@ export function FamilyScheduleSheet({
   const planOf = (child: ScheduleChild): ChosenSchedule =>
     plans[child.id] ??
     // What is chosen for all is where each of them begins.
-    (plans[ALL] && forChild(plans[ALL], child, userId, standIn)) ??
+    (plans[ALL] && common.includes(child) && forChild(plans[ALL], child, userId, standIn)) ??
     chosenNow(child);
-  const shown = isEach ? children.filter((child) => child.id === shownId) : children;
+  const shown = isEach ? children.filter((child) => child.id === shownId) : common;
   const ids = familyPeople(shown, userId, standIn);
   const plan = isEach
     ? forForm(planOf(shown[0]), shown[0], userId, ids)
-    : (plans[ALL] ?? forForm(chosenNow(children[0]), children[0], userId, ids));
+    : (plans[ALL] ?? forForm(chosenNow(common[0]), common[0], userId, ids));
   const change = (part: Partial<ChosenSchedule>) => {
     setError(null);
     // From what is there by then: one tap can change two parts of it.
@@ -96,13 +110,15 @@ export function FamilyScheduleSheet({
     const current = shown[0];
     // What was just changed for one of them is what the others get.
     if (plans[current.id]) {
-      const people = familyPeople(children, userId, standIn);
+      const isLater = later.includes(current) && !added.includes(current.id);
+      if (isLater) setAdded([...added, current.id]);
+      const people = familyPeople(isLater ? [...common, current] : common, userId, standIn);
       setPlans({ [ALL]: forForm(plans[current.id], current, userId, people) });
     }
     setShownId(ALL);
   };
 
-  const results = children.map((child) => {
+  const results = (isEach ? children : common).map((child) => {
     const chosen = isEach ? planOf(child) : plan;
     const drafts = draftsFor(chosen, child, userId, standIn, today);
     return {
@@ -132,7 +148,7 @@ export function FamilyScheduleSheet({
     (child) => child.adults.length > 1,
   );
   const differs =
-    !isEach && !plans[ALL] && !haveSameSchedule(children, userId, standIn, today);
+    !isEach && !plans[ALL] && !haveSameSchedule(common, userId, standIn, today);
 
   const guardians = withDistinctColors(
     ids.map((id, index) => {
@@ -216,7 +232,7 @@ export function FamilyScheduleSheet({
       tall
       onClose={close}
       title={t("child.custody")}
-      subtitle={only ? only.name : children.map((child) => child.name).join(", ")}
+      subtitle={only ? only.name : common.map((child) => child.name).join(", ")}
       scrollKey={shownId}
       footer={
         <>
@@ -271,6 +287,18 @@ export function FamilyScheduleSheet({
                 />
               ))}
             </View>
+          ) : later.length > 0 ? (
+            <ShareMoreChoices
+              name=""
+              items={later}
+              chosen={added}
+              onChange={(next) => {
+                setError(null);
+                setAdded(next);
+              }}
+              title={t("household.addMore")}
+              hint={t("household.addMoreHint")}
+            />
           ) : null}
         </View>
       ) : null}
@@ -301,7 +329,7 @@ export function FamilyScheduleSheet({
       ) : null}
       {differs ? (
         <AppText variant="footnote" tone="secondary" style={{ marginBottom: spacing.md }}>
-          {t("family.differs", { name: children[0].name })}
+          {t("family.differs", { name: common[0].name })}
         </AppText>
       ) : null}
 

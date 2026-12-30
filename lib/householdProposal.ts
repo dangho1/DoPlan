@@ -102,14 +102,16 @@ const SAME_TIME = 60 * 1000;
 
 /**
  * The children the two were connected by, and those shared later. The first are
- * what "we live together" is about. The later ones may live otherwise, such as
+ * what "we live together" and a common schedule are about. The later ones may live otherwise, such as
  * every other week with somebody else, so they are only added when chosen.
  */
 export function splitShared<T extends { child: { sharedAt: number | null } }>(
   items: readonly T[],
 ): { first: T[]; later: T[] } {
-  const start = Math.min(...items.map(({ child }) => child.sharedAt ?? 0));
-  const isFirst = ({ child }: T) => (child.sharedAt ?? 0) - start <= SAME_TIME;
+  const start = Math.min(...items.flatMap(({ child }) => child.sharedAt ?? []));
+  // One nobody shares comes after those that are, and alone it is all there is.
+  const isFirst = ({ child }: T) =>
+    start === Infinity || (child.sharedAt !== null && child.sharedAt - start <= SAME_TIME);
   return { first: items.filter(isFirst), later: items.filter((item) => !isFirst(item)) };
 }
 

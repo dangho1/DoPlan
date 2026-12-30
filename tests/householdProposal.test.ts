@@ -111,13 +111,16 @@ describe("asking the other parent about how the children live", () => {
     const at = (id: string, time: string) => ({
       child: { id, sharedAt: sharedSince([{ since: `2026-12-30T${time}Z` }, { since: "2026-12-30T08:00:00Z" }]) },
     });
-    const split = (...items: ReturnType<typeof at>[]) => {
+    const split = (...items: { child: { id: string; sharedAt: number | null } }[]) => {
       const { first, later } = splitShared(items);
       return [first, later].map((some) => some.map((item) => item.child.id).join());
     };
     assert.deepEqual(split(at("gustav", "10:05:00"), at("dodo", "10:00:00")), ["dodo", "gustav"]);
     // Connected at the same time, one after the other.
     assert.deepEqual(split(at("a", "10:00:00"), at("b", "10:00:03")), ["a,b", ""]);
+    const mine = (id: string) => ({ child: { id, sharedAt: null } });
+    assert.deepEqual(split(mine("gustav"), at("dodo", "10:00:00")), ["dodo", "gustav"]);
+    assert.deepEqual(split(mine("a"), mine("b")), ["a,b", ""]);
     assert.deepEqual(split(), ["", ""]);
     assert.equal(sharedSince([{ since: "2026-12-30T08:00:00Z" }]), null);
   });
