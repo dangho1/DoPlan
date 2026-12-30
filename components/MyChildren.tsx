@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { ConnectParents } from "@/components/ConnectParents";
 import { useCodesReady } from "@/hooks/queries/useInviteCodes";
 import { ChildActions } from "@/components/ChildActions";
@@ -21,8 +22,8 @@ import { getLocale, useLanguage } from "@/lib/i18n";
 import { useIsOffline } from "@/lib/network";
 import type { Child } from "@/lib/types";
 import { Ionicons } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
-import React, { useEffect, useState } from "react";
+import { useFocusEffect, useRouter } from "expo-router";
+import React, { useCallback, useEffect, useState } from "react";
 import { LayoutAnimation, Pressable, View } from "react-native";
 import {
   AppText,
@@ -234,6 +235,13 @@ export function MyChildren({
   const addChild = useAddChild(userId);
   const { data: invitesToMe = [] } = useMyChildInvites();
   const { data: guardians = {} } = useChildGuardians(children.map((child) => child.id));
+  // Somebody may have said yes to a child since the last time.
+  const queryClient = useQueryClient();
+  useFocusEffect(
+    useCallback(() => {
+      void queryClient.invalidateQueries({ queryKey: ["childGuardians"] });
+    }, [queryClient]),
+  );
 
   const [openId, setOpenId] = useState<string | null>(null);
   useEffect(() => {
