@@ -3,7 +3,7 @@ import { describe, test } from "node:test";
 import { planToDrafts, rollingToDrafts } from "../lib/calendar/custodyPlan";
 import { everyOtherWeek } from "../lib/calendar/custodyRolling";
 import type { FamilyChild } from "../lib/familySchedule";
-import { childrenToFill, childrenToShare, clashingHousehold, householdAfterYes, householdDrafts, householdProposalOf, isAboutAll, onlyOther, readHouseholdProposal, sharedSince, splitShared } from "../lib/householdProposal";
+import { childrenToFill, childrenToShare, clashingHousehold, householdAfterYes, householdDrafts, householdProposalOf, invitesWithTalks, isAboutAll, onlyOther, readHouseholdProposal, sharedSince, splitShared } from "../lib/householdProposal";
 
 const days = (...owners: (string | null)[]) =>
   planToDrafts({ kind: "weekdays", owners: owners.length === 1 ? Array(7).fill(owners[0]) : owners }, ["me", "andy"]);
@@ -123,6 +123,14 @@ describe("asking the other parent about how the children live", () => {
     assert.deepEqual(split(mine("a"), mine("b")), ["a,b", ""]);
     assert.deepEqual(split(), ["", ""]);
     assert.equal(sharedSince([{ since: "2026-12-30T08:00:00Z" }]), null);
+  });
+
+  test("an invite from whoever says we live together is one question with it", () => {
+    const talk = (proposal: ReturnType<typeof days>) => ({ key: "k", other: { userId: "andy" }, proposal, requestIds: ["r"] });
+    const morgan = { invited_by: "andy" };
+    const others = [{ invited_by: "sam" }, { invited_by: "andy", asKid: true }];
+    assert.deepEqual(invitesWithTalks([talk(days(null))], [morgan, ...others]), { joined: { k: [morgan] }, alone: others });
+    assert.deepEqual(invitesWithTalks([talk(shared)], [morgan]), { joined: {}, alone: [morgan] });
   });
 
   test("who I live with is only known when I share children with one other", () => {

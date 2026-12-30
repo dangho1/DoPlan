@@ -2,6 +2,8 @@ import { useFocusEffect } from "expo-router";
 import React from "react";
 import { AppState, View } from "react-native";
 import { useMyChildInvites } from "@/hooks/queries/useChildInvites";
+import { useJoinedInvites } from "@/hooks/queries/useJoinedInvites";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useTheme } from "@/hooks/useTheme";
 import { useLanguage } from "@/lib/i18n";
 import { groupInvites } from "@/lib/inviteCode";
@@ -15,7 +17,10 @@ import { AppText, Card } from "./ui";
 export function CoParentInvites() {
   const { t } = useLanguage();
   const { spacing } = useTheme();
-  const { data: invites = [], refetch } = useMyChildInvites();
+  const { data: user } = useCurrentUser();
+  const { refetch } = useMyChildInvites();
+  // The others are in the question about how the children live.
+  const { alone: invites } = useJoinedInvites(user?.id);
   useFocusEffect(React.useCallback(() => {
     void refetch();
     const subscription = AppState.addEventListener("change", (state) => {

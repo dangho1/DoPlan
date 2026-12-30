@@ -77,7 +77,7 @@ export function ShareMoreCard({ userId }: { userId: string }) {
   const { data: guardians } = useChildGuardians(ids);
   const { data: invites } = usePendingInvites(ids);
   const [chosen, setChosen] = useState<string[]>([]);
-  const more = useShareMore(chosen);
+  const more = useShareMore(userId, chosen);
   if (isKid || household !== "together" || !guardians || !invites) return null;
 
   const family = children.map(({ id, name }) => ({

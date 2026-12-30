@@ -1,4 +1,5 @@
-import { useChildGuardians, useMyChildInvites } from "@/hooks/queries/useChildInvites";
+import { useChildGuardians } from "@/hooks/queries/useChildInvites";
+import { useJoinedInvites } from "@/hooks/queries/useJoinedInvites";
 import { useCalendarInbox } from "@/hooks/queries/useCalendarInbox";
 import { useAnsweredOverrideRequests } from "@/hooks/queries/useCustodyOverrideRequests";
 import { useChildren } from "@/hooks/queries/useChildren";
@@ -54,7 +55,7 @@ export function useInboxCount(): {
   const { data: changesSeenAt } = useSeenAt("changes", user?.id);
   const { data: preferences } = useNotificationPreferences(user?.id);
   const { told, quiet } = splitByNotice(changes, preferences);
-  const { data: invites = [] } = useMyChildInvites();
+  const { alone: invites } = useJoinedInvites(user?.id);
   const { data: friends = [] } = useFriendRequests(user?.id);
   return {
     toAnswer:
@@ -183,7 +184,7 @@ export function useInbox() {
   const calendar = useCalendarInbox(childIds, user?.id);
   const answers = useAnswers(user?.id, childIds, calendar);
   const { data: guardians = {} } = useChildGuardians(childIds);
-  const { data: invites = [] } = useMyChildInvites();
+  const { alone: invites } = useJoinedInvites(user?.id);
   const { data: friendRequests = [] } = useFriendRequests(user?.id);
   const { data: sentFriendRequests = [] } = useSentRequests(user?.id);
   const { data: sentInvites = [] } = useSentChildInvites(user?.id);

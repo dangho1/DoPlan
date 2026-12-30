@@ -5,7 +5,7 @@ import {
   PRO_GUARDIANS,
   type FullReason,
 } from "@/lib/guardianLimit";
-import { shownNames } from "@/lib/names";
+import { shownName, shownNames } from "@/lib/names";
 import { rpcUntyped, supabase } from "@/lib/supabase";
 import { useSubscription } from "@/lib/subscription";
 import { track } from "@/lib/analytics";
@@ -61,11 +61,21 @@ export async function fetchMyChildInvites(): Promise<CoParentInvite[]> {
     .in("id", invites.map((invite) => invite.invite_id));
   if (rowsError) throw rowsError;
   const byId = new Map(rows.map((row) => [row.id, row]));
-  return invites.map((invite) => ({
-    ...invite,
-    invited_by: byId.get(invite.invite_id)?.invited_by,
-    asKid: byId.get(invite.invite_id)?.role === "child",
-  }));
+  // The same name as everywhere else, for somebody I know already.
+  const { data: profiles } = await supabase
+    .from("user_profiles")
+    .select("user_id, first_name, last_name, display_name, email")
+    .in("user_id", [...new Set(rows.map((row) => row.invited_by))]);
+  const names = new Map((profiles ?? []).map((person) => [person.user_id, shownName(person)]));
+  return invites.map((invite) => {
+    const row = byId.get(invite.invite_id);
+    return {
+      ...invite,
+      inviter_name: names.get(row?.invited_by ?? "") || invite.inviter_name,
+      invited_by: row?.invited_by,
+      asKid: row?.role === "child",
+    };
+  });
 }
 
 /** Invites addressed to the signed-in user, shown on Home. */

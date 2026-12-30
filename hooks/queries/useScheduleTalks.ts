@@ -122,7 +122,15 @@ export function useAnswerSchedule(userId: string | undefined) {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async ({ talk, ...answer }: { talk: ScheduleTalk } & ScheduleAnswer) => {
+    mutationFn: async ({
+      talk,
+      alsoAbout = [],
+      ...answer
+    }: {
+      talk: ScheduleTalk;
+      /** Children I was let in to with the same answer. */
+      alsoAbout?: readonly string[];
+    } & ScheduleAnswer) => {
       // Check the whole group before changing any child. Every write below
       // targets the request shown in the sheet, even if a replacement arrives.
       await Promise.all(
@@ -150,7 +158,7 @@ export function useAnswerSchedule(userId: string | undefined) {
         await followSchedule(
           queryClient,
           { drafts: talk.proposal, requestedBy: talk.other.userId },
-          talk.children.map(({ id }) => id),
+          [...talk.children.map(({ id }) => id), ...alsoAbout],
         );
       }
       return isSent ? ("sent" as const) : ("done" as const);

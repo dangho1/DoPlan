@@ -21,7 +21,7 @@ import { fromChosen, ScheduleChanged, toChosen } from "@/lib/scheduleTalk";
 import type { ChosenSchedule } from "@/lib/startGuide";
 import React, { useState } from "react";
 import { View } from "react-native";
-import { HouseholdAnswer } from "./HouseholdAsk";
+import { HouseholdAnswer, useHasChoices } from "./HouseholdAsk";
 import { ChildNames } from "./ChildNames";
 import { HouseholdNotice } from "./HouseholdNotice";
 import { AppText, Button, Sheet, showToast } from "./ui";
@@ -105,6 +105,7 @@ export function ScheduleAnswerSheet({
     );
   };
   const busy = send.isPending || offline;
+  const hasChoices = useHasChoices(userId, talk);
 
   // No days to look at, so it is only said and answered.
   if (readHouseholdProposal(proposal, other.userId) === "together") {
@@ -116,7 +117,7 @@ export function ScheduleAnswerSheet({
         subtitle={t("household.asksBody")}
         footer={<HouseholdAnswer userId={userId} talk={talk} onDone={close} />}
       >
-        <ChildNames userId={userId} items={children} />
+        {hasChoices ? null : <ChildNames userId={userId} items={children} />}
       </Sheet>
     );
   }

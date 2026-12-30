@@ -55,6 +55,7 @@ import { formatLocalDateKey, nextOccurrence, parseLocalDateInput } from "@/lib/c
 import { DEFAULT_CURRENCY, formatMoney } from "@/lib/currency";
 import { getLocale, useLanguage } from "@/lib/i18n";
 import { ScheduleAnswerSheet } from "@/components/ScheduleAnswerSheet";
+import { useJoinedInvites } from "@/hooks/queries/useJoinedInvites";
 import { useScheduleTalks, type ScheduleTalk } from "@/hooks/queries/useScheduleTalks";
 import { activityKey, groupSentTogether, isNewAnswer } from "@/lib/sentTogether";
 import { getReminderStatus } from "@/lib/reminders";
@@ -131,6 +132,7 @@ export default function InboxScreen() {
   const [replyOpen, setReplyOpen] = useState(false);
 
   const talks = useScheduleTalks(user?.id);
+  const { joined } = useJoinedInvites(user?.id);
   const [talkOpen, setTalkOpen] = useState<ScheduleTalk | null>(null);
   /** The proposed schedule being looked at. */
   const [schedule, setSchedule] = useState<{ key: number; childId: string; date: Date } | null>(
@@ -419,7 +421,12 @@ export default function InboxScreen() {
       return {
         kind: "custody_schedule",
         id: proposal.id,
-        title: talk ? talk.children.map((child) => child.name).join(", ") : childName(proposal.child_id),
+        title: talk
+          ? [
+              ...talk.children.map((child) => child.name),
+              ...(joined[talk.key] ?? []).map((invite) => invite.child_name.trim()),
+            ].join(", ")
+          : childName(proposal.child_id),
         detail: scheduleText(proposal),
         createdAt: proposal.created_at,
         who: name,

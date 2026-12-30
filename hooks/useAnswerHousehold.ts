@@ -1,22 +1,57 @@
+import { showToast } from "@/components/ui";
+import { useRespondChildInvite, type CoParentInvite } from "@/hooks/queries/useChildInvites";
 import { useAnswerSchedule, type ScheduleTalk } from "@/hooks/queries/useScheduleTalks";
+import { useDoubles } from "@/hooks/useDoubles";
+import { fullReasonOf } from "@/lib/guardianLimit";
 import { useLanguage } from "@/lib/i18n";
 import { ScheduleChanged } from "@/lib/scheduleTalk";
+import { tellInvitedFull } from "@/lib/tellFull";
 import { useState } from "react";
-import { showToast } from "@/components/ui";
 
-/** Yes or no to how the other parent says that the children live. */
+const onlyWith = (talk: ScheduleTalk, isIn: (childId: string) => boolean): ScheduleTalk => {
+  const children = talk.children.filter(({ id }) => isIn(id));
+  return {
+    ...talk,
+    children,
+    requestIds: children.flatMap(({ requestId }) => requestId ?? []),
+  };
+};
+
+/** Yes or no to how the other parent says that the children live, for each child. */
 export function useAnswerHousehold(userId: string | undefined) {
   const { t } = useLanguage();
   const answer = useAnswerSchedule(userId);
+  const respond = useRespondChildInvite();
+  const doubles = useDoubles();
   const [answering, setAnswering] = useState<"yes" | "no" | null>(null);
 
-  const send = async (talk: ScheduleTalk, given: "yes" | "no") => {
-    setAnswering(given);
+  /** `yesTo` are the children it is a yes for. The rest get a no. */
+  const send = async (talk: ScheduleTalk, invites: CoParentInvite[], yesTo: readonly string[]) => {
+    const isYes = (childId: string) => yesTo.includes(childId);
+    const accepted = invites.filter((invite) => isYes(invite.child_id));
+    const twice = doubles.find(accepted.map((invite) => invite.child_name));
+    setAnswering(yesTo.length > 0 ? "yes" : "no");
     try {
-      await answer.mutateAsync({ talk, answer: given });
-      showToast(t(given === "yes" ? "custody.approvedBody" : "custody.rejectedBody"));
+      // First, as the account only says "together" when it is about all the children.
+      for (const invite of invites) {
+        await respond.mutateAsync({ inviteId: invite.invite_id, accept: isYes(invite.child_id) });
+      }
+      const yes = onlyWith(talk, isYes);
+      const no = onlyWith(talk, (id) => !isYes(id));
+      if (no.children.length > 0) await answer.mutateAsync({ talk: no, answer: "no" });
+      if (yes.children.length > 0) {
+        await answer.mutateAsync({
+          talk: yes,
+          answer: "yes",
+          alsoAbout: accepted.map((invite) => invite.child_id),
+        });
+      }
+      showToast(t(yesTo.length > 0 ? "custody.approvedBody" : "custody.rejectedBody"));
+      doubles.askSoon(twice);
     } catch (error) {
-      showToast(t(error instanceof ScheduleChanged ? "talk.changed" : "household.saveFailed"));
+      const reason = fullReasonOf(error);
+      if (reason) tellInvitedFull(reason);
+      else showToast(t(error instanceof ScheduleChanged ? "talk.changed" : "household.saveFailed"));
     } finally {
       setAnswering(null);
     }

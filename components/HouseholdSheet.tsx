@@ -101,7 +101,10 @@ export function HouseholdSheet({
   const canShare = partnerId ? sharable : [];
   /** Only about the other children, as the rest has been said. */
   const onlyAdds = items.length === 0 && canShare.length > 0;
-  const more = useShareMore(chosen.filter((id) => canShare.some((child) => child.id === id)));
+  const more = useShareMore(
+    userId,
+    chosen.filter((id) => canShare.some((child) => child.id === id)),
+  );
   const toAdd = [...later.map(({ child }) => child), ...canShare];
   // With days left for any of the others, the schedule has to stay in the app.
   const keepsDays =
@@ -255,7 +258,7 @@ export function HouseholdSheet({
                             : []),
                         ].join(" ")
                       : keepsDays && !onlyAdds
-                        ? t("household.addMoreHint")
+                        ? t("household.shareMoreKeep", { name: others })
                         : undefined
                   }
                   title={later.length > 0 ? t("household.addMore") : undefined}

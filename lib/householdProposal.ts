@@ -115,6 +115,36 @@ export function splitShared<T extends { child: { sharedAt: number | null } }>(
   return { first: items.filter(isFirst), later: items.filter((item) => !isFirst(item)) };
 }
 
+/**
+ * Invites from whoever also says that we live together belong to that question.
+ * The rest, and those for a child's own account, are asked about on their own.
+ */
+export function invitesWithTalks<I extends { invited_by?: string; asKid?: boolean }>(
+  talks: readonly {
+    key: string;
+    other: { userId: string };
+    proposal: CustodyDrafts;
+    requestIds: readonly string[];
+  }[],
+  invites: readonly I[],
+): { joined: Record<string, I[]>; alone: I[] } {
+  const joined: Record<string, I[]> = {};
+  const alone: I[] = [];
+  for (const invite of invites) {
+    const talk = invite.asKid
+      ? undefined
+      : talks.find(
+          ({ other, proposal, requestIds }) =>
+            other.userId === invite.invited_by &&
+            requestIds.length > 0 &&
+            readHouseholdProposal(proposal, other.userId) === "together",
+        );
+    if (talk) (joined[talk.key] ??= []).push(invite);
+    else alone.push(invite);
+  }
+  return { joined, alone };
+}
+
 /** The one I share children with, or null when that is nobody or more than one. */
 export const onlyOther = (
   children: readonly Pick<FamilyChild, "adults">[],

@@ -1,15 +1,16 @@
+import { useJoinedInvites } from "@/hooks/queries/useJoinedInvites";
 import { useScheduleTalks, type ScheduleTalk } from "@/hooks/queries/useScheduleTalks";
 import { useAnswerHousehold } from "@/hooks/useAnswerHousehold";
 import { useTheme } from "@/hooks/useTheme";
 import { readHouseholdProposal, type HouseholdProposal } from "@/lib/householdProposal";
 import { useLanguage, type TranslationKey } from "@/lib/i18n";
 import { useIsOffline } from "@/lib/network";
-import React from "react";
+import React, { useState } from "react";
 import { View } from "react-native";
 import { ChildNames } from "./ChildNames";
 import { HOUSEHOLD_TEXT } from "./HouseholdChoices";
 import { Ionicons } from "@expo/vector-icons";
-import { AppText, Button, Card } from "./ui";
+import { AppText, Button, Card, Chip } from "./ui";
 
 export const HOUSEHOLD_ASKS: Record<HouseholdProposal, { title: TranslationKey; body: TranslationKey }> = {
   together: { title: "household.asks", body: "household.asksBody" },
@@ -36,20 +37,71 @@ export function HouseholdAnswer({
   const { spacing } = useTheme();
   const offline = useIsOffline();
   const { send, answering } = useAnswerHousehold(userId);
+  const invites = useJoinedInvites(userId).joined[talk.key] ?? [];
+  const items = [
+    ...talk.children,
+    ...invites.map((invite) => ({ id: invite.child_id, name: invite.child_name.trim() })),
+  ];
+  /** The children it is not a yes for. */
+  const [out, setOut] = useState<string[]>([]);
+  const yesTo = items.flatMap(({ id }) => (out.includes(id) ? [] : [id]));
+  const names = invites.map((invite) => invite.child_name.trim());
   const button = (given: "yes" | "no") => ({
     size: "sm" as const,
     style: { flex: 1 },
     loading: answering === given,
-    disabled: offline || !!answering,
-    onPress: () => void send(talk, given).then(onDone),
+    disabled: offline || !!answering || (given === "yes" && yesTo.length === 0),
+    onPress: () => void send(talk, invites, given === "yes" ? yesTo : []).then(onDone),
   });
   return (
-    <View style={{ flex: 1, flexDirection: "row", gap: spacing.sm }}>
-      <Button label={t("activities.decline")} variant="secondary" {...button("no")} />
-      <Button label={t("activities.approve")} {...button("yes")} />
+    <View style={{ flex: 1, gap: spacing.sm }}>
+      {items.length > 1 ? (
+        <>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
+            {items.map(({ id, name }) => (
+              <Chip
+                key={id}
+                label={name}
+                selected={!out.includes(id)}
+                onPress={() =>
+                  setOut(out.includes(id) ? out.filter((other) => other !== id) : [...out, id])
+                }
+              />
+            ))}
+          </View>
+          <AppText variant="footnote" tone="secondary" style={{ marginBottom: spacing.xs }}>
+            {[
+              names.length > 0
+                ? t("household.asksNew", {
+                    children:
+                      names.length < 2
+                        ? names[0]
+                        : t("custody.and", {
+                            first: names.slice(0, -1).join(", "),
+                            last: names[names.length - 1],
+                          }),
+                  })
+                : "",
+              t("household.asksPick"),
+            ]
+              .join(" ")
+              .trim()}
+          </AppText>
+        </>
+      ) : null}
+      <View style={{ flexDirection: "row", gap: spacing.sm }}>
+        <Button label={t("activities.decline")} variant="secondary" {...button("no")} />
+        <Button label={t("activities.approve")} {...button("yes")} />
+      </View>
     </View>
   );
 }
+
+/** Whether the answer has the children in it, to choose between. */
+export const useHasChoices = (userId: string | undefined, talk: ScheduleTalk | undefined) => {
+  const { joined } = useJoinedInvites(userId);
+  return !!talk && talk.children.length + (joined[talk.key]?.length ?? 0) > 1;
+};
 
 /** When the other parent has changed how the children live, and asks if it is ok. */
 export function HouseholdAsk({
@@ -70,6 +122,7 @@ export function HouseholdAsk({
       readHouseholdProposal(item.proposal, item.other.userId) &&
       (!childId || item.children.some(({ id }) => id === childId)),
   );
+  const hasChoices = useHasChoices(userId, talk);
   const kind = talk && readHouseholdProposal(talk.proposal, talk.other.userId);
   if (!talk || !kind) return null;
   const { title, body } = HOUSEHOLD_ASKS[kind];
@@ -88,7 +141,11 @@ export function HouseholdAsk({
           </AppText>
         </View>
       </View>
-      <ChildNames userId={userId} items={talk.children} style={{ marginVertical: spacing.md }} />
+      {hasChoices ? (
+        <View style={{ height: spacing.md }} />
+      ) : (
+        <ChildNames userId={userId} items={talk.children} style={{ marginVertical: spacing.md }} />
+      )}
       {offline ? (
         <AppText variant="footnote" tone="secondary" style={{ marginBottom: spacing.sm }}>
           {t("start.offline")}

@@ -1,4 +1,5 @@
 import { useInviteChildGuardianById } from "@/hooks/queries/useChildInvites";
+import { refreshSchedules } from "@/hooks/queries/saveFamilySchedule";
 import { fullReasonOf } from "@/lib/guardianLimit";
 import { readShareAsked } from "@/lib/householdProposal";
 import { useLanguage } from "@/lib/i18n";
@@ -30,7 +31,8 @@ function useMarkShareAsked() {
  * Shares the children only I have with whoever I live with: an invite like any
  * other, which they accept. The rest of those shown is not asked about again.
  */
-export function useShareMore(chosen: readonly string[]) {
+export function useShareMore(userId: string, chosen: readonly string[]) {
+  const queryClient = useQueryClient();
   const { t } = useLanguage();
   const invite = useInviteChildGuardianById(chosen[0], chosen.slice(1));
   const mark = useMarkShareAsked();
@@ -50,6 +52,14 @@ export function useShareMore(chosen: readonly string[]) {
       if (chosen.length > 0) {
         const { status } = await invite.mutateAsync(otherId);
         if (status !== "invited" && status !== "already_guardian") throw new Error(status);
+        // They live with us too, so the old days are not a schedule to agree on.
+        const { error } = await supabase
+          .from("custody_schedules")
+          .update({ days_of_week: [], day_time_ranges: {}, week_pattern: "all" })
+          .in("child_id", [...chosen])
+          .eq("user_id", userId);
+        if (error) throw error;
+        refreshSchedules(queryClient);
       }
     } catch (failure) {
       const reason = fullReasonOf(failure);
