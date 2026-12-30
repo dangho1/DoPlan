@@ -295,7 +295,21 @@ export function StartGuide({
   const who = names.length === 1 ? names[0] : t("start.theChildren");
   const hasInvited = codeSent || invited.length > 0;
   const childIds = names.map((name) => created[name]).filter(Boolean);
-  const { data: guardians } = useChildGuardians(childIds);
+  const { data: guardians } = useChildGuardians(children.map(({ id }) => id));
+  /** Those who share the children that were here before, and not the ones added now. */
+  const others = [
+    ...new Set(
+      children
+        .filter(({ id }) => !childIds.includes(id))
+        .flatMap(({ id }) => guardians?.[id] ?? [])
+        .filter((person) => person.userId !== user?.id && !person.isKid && person.name)
+        .map((person) => person.name),
+    ),
+  ];
+  const list = (all: string[]) =>
+    all.length < 2
+      ? all.join("")
+      : t("custody.and", { first: all.slice(0, -1).join(", "), last: all[all.length - 1] });
   // From then on the days are for two to agree on, and not changed in here.
   const isShared = childIds.some((id) => (guardians?.[id]?.length ?? 0) > 1);
 
@@ -331,13 +345,20 @@ export function StartGuide({
   const { title, body } = {
     children: {
       title: t(asksOther ? "start.otherTitle" : asksMore ? "start.moreTitle" : more ? "start.moreNames" : "start.childrenTitle"),
-      body: t(asksOther ? "start.otherBody" : asksMore ? "start.moreBody" : "start.childrenBodyAlone"),
+      body:
+        !asksOther && !asksMore && more && others.length > 0
+          ? t("start.notShared", { name: list(others) })
+          : t(asksOther ? "start.otherBody" : asksMore ? "start.moreBody" : "start.childrenBodyAlone"),
     },
     living: {
       title: t("start.livingTitle", { name: isEach ? planOf : who }),
       body: null,
     },
-    parent: { title: t("start.parentTitle"), body: null },
+    // With children from before, it has to say which of them this is about.
+    parent: {
+      title: more ? t("start.parentTitleFor", { children: list(names) }) : t("start.parentTitle"),
+      body: null,
+    },
   }[current];
 
   const page = (

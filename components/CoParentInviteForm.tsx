@@ -2,6 +2,7 @@ import { isNotInstalled } from "@/hooks/queries/useExpenses";
 import { useTheme } from "@/hooks/useTheme";
 import {
   type InviteRole,
+  useChildGuardians,
   useCoParentSuggestions,
   useInviteChildGuardian,
   useInviteChildGuardianById,
@@ -13,6 +14,7 @@ import { useKidChildIds } from "@/hooks/queries/useKids";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useState } from "react";
 import { Pressable, View } from "react-native";
+import { isFull, isFullError } from "@/lib/guardianLimit";
 import { useLanguage } from "@/lib/i18n";
 import { findPerson, looksLikeEmail } from "@/lib/profileSearch";
 import type { UserSearchResult } from "@/lib/types";
@@ -45,19 +47,23 @@ export function CoParentInviteForm({
   const { data: suggestions = [] } = useCoParentSuggestions(userId);
   const [role, setRole] = useState<InviteRole>("guardian");
   const { data: allChildren = [] } = useChildren(userId);
+  const { data: guardians } = useChildGuardians(allChildren.map(({ id }) => id));
+  const hasRoom = (id: string) => role === "child" || !isFull(guardians?.[id]);
   const codesReady = useCodesReady(userId);
   const kidOf = useKidChildIds();
   // A child has one account of their own, but parents often share several.
   const offered = moreChildIds && [childId, ...moreChildIds];
+  const asked = [childId, ...(moreChildIds ?? [])].filter((id) => id !== undefined);
+  /** Nobody more can be invited as a parent. */
+  const noRoom = asked.length > 0 && !asked.some(hasRoom);
   const choices =
     role === "child"
       ? []
-      : allChildren.filter(({ id }) => !kidOf.includes(id) && (!offered || offered.includes(id)));
+      : allChildren.filter(({ id }) => !kidOf.includes(id) && hasRoom(id) && (!offered || offered.includes(id)));
   // The child is not always known on the first render.
   const [picked, setChosen] = useState<string[] | null>(null);
   const chosen = picked ?? (offered ?? [childId]).filter((id) => id !== undefined);
-  const childIds =
-    choices.length > 1 ? chosen : [childId, ...(moreChildIds ?? [])].filter((id) => id !== undefined);
+  const childIds = (choices.length > 1 ? chosen : asked).filter(hasRoom);
   const { data: pending = [] } = usePendingInvites(childIds);
   const inviteByEmail = useInviteChildGuardian(childIds[0], childIds.slice(1), role);
   const inviteById = useInviteChildGuardianById(childIds[0], childIds.slice(1), role);
@@ -101,7 +107,13 @@ export function CoParentInviteForm({
       }
     } catch (failure) {
       setError(
-        t(isNotInstalled(failure) ? "changes.notReady" : "childSettings.inviteFailed"),
+        t(
+          isFullError(failure)
+            ? "invite.full"
+            : isNotInstalled(failure)
+              ? "changes.notReady"
+              : "childSettings.inviteFailed",
+        ),
       );
     } finally {
       setBusy(false);
@@ -127,21 +139,32 @@ export function CoParentInviteForm({
   // Without codes, this is the only way.
   const showsSearch = !simple || !codesReady;
 
+  const roles = simple ? null : (
+    <Segmented
+      value={role}
+      onChange={(next) => {
+        setRole(next);
+        setError(null);
+      }}
+      options={[
+        { value: "guardian", label: t("invite.asGuardian") },
+        { value: "child", label: t("invite.asChild") },
+      ]}
+    />
+  );
+
+  if (noRoom) {
+    return (
+      <View style={{ gap: spacing.sm }}>
+        {roles}
+        <AppText variant="footnote" tone="secondary">{t("invite.full")}</AppText>
+      </View>
+    );
+  }
+
   return (
     <View style={{ gap: spacing.sm }}>
-      {simple ? null : (
-        <Segmented
-          value={role}
-          onChange={(next) => {
-            setRole(next);
-            setError(null);
-          }}
-          options={[
-            { value: "guardian", label: t("invite.asGuardian") },
-            { value: "child", label: t("invite.asChild") },
-          ]}
-        />
-      )}
+      {roles}
       {choices.length > 1 ? (
         <AppText variant="label" tone="secondary">{t("invite.whichChildren")}</AppText>
       ) : offered && choices.length === 1 && allChildren.length > 1 ? (
