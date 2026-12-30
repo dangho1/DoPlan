@@ -15,18 +15,35 @@ import { usesCustody, type Household } from "./household";
  */
 export type HouseholdProposal = Extract<Household, "together" | "alone">;
 
+/**
+ * "leave" asks the other parent to let go of a child, such as a stepchild when
+ * two part. Nobody can remove another parent, so it is they who leave, by
+ * saying yes. It is sent as every day with whoever asks, with a mark on it, so
+ * an app from before this reads it as "alone".
+ */
+export type ProposalKind = HouseholdProposal | "leave";
+
+export function leaveDrafts(userId: string, adults: readonly string[]): CustodyDrafts {
+  const owners = Array.from({ length: 7 }, () => userId);
+  const drafts = planToDrafts({ kind: "weekdays", owners }, adults);
+  return { ...drafts, [userId]: { ...drafts[userId], leaves: true } as CustodyDrafts[string] };
+}
+
+const isLeave = (drafts: CustodyDrafts, requestedBy: string | null) =>
+  !!requestedBy && (drafts[requestedBy] as { leaves?: unknown } | undefined)?.leaves === true;
+
 export const asksWith = (household: Household | null): household is HouseholdProposal =>
   household === "together" || household === "alone";
 
 export function readHouseholdProposal(
   drafts: CustodyDrafts,
   requestedBy: string | null,
-): HouseholdProposal | null {
+): ProposalKind | null {
   if (Object.keys(drafts).length === 0) return null;
   if (isEmptyCustodyPlan(drafts)) return "together";
   const plan = getDraftsRolling(drafts) ? null : readSimplePlan(drafts);
   return plan?.kind === "weekdays" && plan.owners.every((owner) => owner === requestedBy)
-    ? "alone"
+    ? isLeave(drafts, requestedBy) ? "leave" : "alone"
     : null;
 }
 
@@ -75,6 +92,9 @@ export function householdDrafts<
   });
 }
 
+/** About how the children live, and not about one of them leaving. */
+const asksAboutUs = (kind: ProposalKind | null) => kind === "together" || kind === "alone";
+
 /**
  * All the children, as they are when their days come next after changing to
  * living apart. One nobody shares is there to choose, and is not in the common
@@ -86,7 +106,7 @@ export const childrenToFill = <T extends FamilyChild & { isMissing: boolean }>(
 ): T[] =>
   children.map((child) =>
     // What I asked about the last choice is withdrawn with it.
-    child.pending && readHouseholdProposal(child.pending, userId)
+    child.pending && asksAboutUs(readHouseholdProposal(child.pending, userId))
       ? { ...child, pending: null, isMissing: isEmptyCustodyPlan(child.saved) }
       : child,
   );
@@ -219,6 +239,8 @@ export function householdAfterYes(
   asked: readonly { id: string }[],
   otherwise: readonly string[] = [],
 ): Household | null {
+  // Letting go of one child says nothing about how the others live.
+  if (readHouseholdProposal(proposal.drafts, proposal.requestedBy) === "leave") return null;
   const isAside = current === "together" && asked.every(({ id }) => otherwise.includes(id));
   const next =
     readHouseholdProposal(proposal.drafts, proposal.requestedBy) !== "together"

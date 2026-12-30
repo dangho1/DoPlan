@@ -2,7 +2,7 @@ import { useJoinedInvites } from "@/hooks/queries/useJoinedInvites";
 import { useScheduleTalks, type ScheduleTalk } from "@/hooks/queries/useScheduleTalks";
 import { useAnswerHousehold } from "@/hooks/useAnswerHousehold";
 import { useTheme } from "@/hooks/useTheme";
-import { readHouseholdProposal, type HouseholdProposal } from "@/lib/householdProposal";
+import { readHouseholdProposal, type ProposalKind } from "@/lib/householdProposal";
 import { useLanguage, type TranslationKey } from "@/lib/i18n";
 import { useIsOffline } from "@/lib/network";
 import React, { useState } from "react";
@@ -10,17 +10,19 @@ import { View } from "react-native";
 import { ChildNames } from "./ChildNames";
 import { HOUSEHOLD_TEXT } from "./HouseholdChoices";
 import { Ionicons } from "@expo/vector-icons";
-import { AppText, Button, Card, Chip } from "./ui";
+import { AppText, Button, Card, Chip, HoldButton } from "./ui";
 
-export const HOUSEHOLD_ASKS: Record<HouseholdProposal, { title: TranslationKey; body: TranslationKey }> = {
+export const HOUSEHOLD_ASKS: Record<ProposalKind, { title: TranslationKey; body: TranslationKey }> = {
   together: { title: "household.asks", body: "household.asksBody" },
   alone: { title: "household.asksAlone", body: "household.asksAloneBody" },
+  leave: { title: "household.asksLeave", body: "household.asksLeaveBody" },
 };
 
 /** The same, to whoever asked. */
-export const HOUSEHOLD_SENT: Record<HouseholdProposal, TranslationKey> = {
+export const HOUSEHOLD_SENT: Record<ProposalKind, TranslationKey> = {
   together: "household.sentTogether",
   alone: "household.sentAlone",
+  leave: "household.sentLeave",
 };
 
 /** Decline and approve, the same on Home, in the calendar and under the bell. */
@@ -45,6 +47,7 @@ export function HouseholdAnswer({
   /** The children it is not a yes for. */
   const [out, setOut] = useState<string[]>([]);
   const yesTo = items.flatMap(({ id }) => (out.includes(id) ? [] : [id]));
+  const isLeave = readHouseholdProposal(talk.proposal, talk.other.userId) === "leave";
   const names = invites.map((invite) => invite.child_name.trim());
   const button = (given: "yes" | "no") => ({
     size: "sm" as const,
@@ -91,7 +94,20 @@ export function HouseholdAnswer({
       ) : null}
       <View style={{ flexDirection: "row", gap: spacing.sm }}>
         <Button label={t("activities.decline")} variant="secondary" {...button("no")} />
-        <Button label={t("activities.approve")} {...button("yes")} />
+        {isLeave && !button("yes").disabled ? (
+          // The child goes away here, so it takes more than a tap.
+          <HoldButton
+            label={t("childSettings.leaveChild", {
+              name: items.flatMap(({ id, name }) => (yesTo.includes(id) ? [name] : [])).join(", "),
+            })}
+            icon="exit-outline"
+            tone="danger"
+            style={{ flex: 2, minHeight: 40 }}
+            onHeld={button("yes").onPress}
+          />
+        ) : (
+          <Button label={t("activities.approve")} {...button("yes")} />
+        )}
       </View>
     </View>
   );
@@ -131,7 +147,7 @@ export function HouseholdAsk({
   return (
     <Card style={{ marginBottom: spacing.xl }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
-        <Ionicons name={HOUSEHOLD_TEXT[kind].icon} size={24} color={colors.primary} />
+        <Ionicons name={kind === "leave" ? "exit-outline" : HOUSEHOLD_TEXT[kind].icon} size={24} color={colors.primary} />
         <View style={{ flex: 1 }}>
           <AppText variant="callout" weight="600">
             {t(title, { name })}

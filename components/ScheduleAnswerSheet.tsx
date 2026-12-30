@@ -21,7 +21,7 @@ import { fromChosen, ScheduleChanged, toChosen } from "@/lib/scheduleTalk";
 import type { ChosenSchedule } from "@/lib/startGuide";
 import React, { useState } from "react";
 import { View } from "react-native";
-import { HouseholdAnswer, useHasChoices } from "./HouseholdAsk";
+import { HOUSEHOLD_ASKS, HouseholdAnswer, useHasChoices } from "./HouseholdAsk";
 import { ChildNames } from "./ChildNames";
 import { HouseholdNotice } from "./HouseholdNotice";
 import { AppText, Button, Sheet, showToast } from "./ui";
@@ -108,13 +108,14 @@ export function ScheduleAnswerSheet({
   const hasChoices = useHasChoices(userId, talk);
 
   // No days to look at, so it is only said and answered.
-  if (readHouseholdProposal(proposal, other.userId) === "together") {
+  const kind = readHouseholdProposal(proposal, other.userId);
+  if (kind === "together" || kind === "leave") {
     return (
       <Sheet
         visible={visible}
         onClose={close}
-        title={t("household.asks", { name })}
-        subtitle={t("household.asksBody")}
+        title={t(HOUSEHOLD_ASKS[kind].title, { name })}
+        subtitle={t(HOUSEHOLD_ASKS[kind].body, { name })}
         footer={<HouseholdAnswer userId={userId} talk={talk} onDone={close} />}
       >
         {hasChoices ? null : <ChildNames userId={userId} items={children} />}

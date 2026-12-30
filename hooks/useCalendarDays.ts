@@ -86,7 +86,9 @@ export function useCalendarDays(
   const waitingSchedules = useMemo(
     () => getWaitingSchedules(
         // Without days there is nothing to show as waiting.
-        (proposals ?? []).filter((proposal) => householdProposalOf(proposal) !== "together"),
+        (proposals ?? []).filter(
+          (proposal) => !["together", "leave"].includes(householdProposalOf(proposal) ?? ""),
+        ),
         custodySchedules,
       ),
     [custodySchedules, proposals],

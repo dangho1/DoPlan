@@ -3,6 +3,7 @@ import { useRespondChildInvite, type CoParentInvite } from "@/hooks/queries/useC
 import { useAnswerSchedule, type ScheduleTalk } from "@/hooks/queries/useScheduleTalks";
 import { useDoubles } from "@/hooks/useDoubles";
 import { fullReasonOf } from "@/lib/guardianLimit";
+import { readHouseholdProposal } from "@/lib/householdProposal";
 import { useLanguage } from "@/lib/i18n";
 import { ScheduleChanged } from "@/lib/scheduleTalk";
 import { tellInvitedFull } from "@/lib/tellFull";
@@ -46,12 +47,32 @@ export function useAnswerHousehold(userId: string | undefined) {
           alsoAbout: accepted.map((invite) => invite.child_id),
         });
       }
-      showToast(t(yesTo.length > 0 ? "custody.approvedBody" : "custody.rejectedBody"));
+      const isLeave = readHouseholdProposal(talk.proposal, talk.other.userId) === "leave";
+      showToast(
+        t(
+          yesTo.length === 0
+            ? "custody.rejectedBody"
+            : isLeave
+              ? "household.left"
+              : "custody.approvedBody",
+        ),
+      );
       doubles.askSoon(twice);
     } catch (error) {
       const reason = fullReasonOf(error);
       if (reason) tellInvitedFull(reason);
-      else showToast(t(error instanceof ScheduleChanged ? "talk.changed" : "household.saveFailed"));
+      else {
+        const isNotLeft = error instanceof Error && error.message === "not-left";
+        showToast(
+          t(
+            error instanceof ScheduleChanged
+              ? "talk.changed"
+              : isNotLeft
+                ? "household.notLeft"
+                : "household.saveFailed",
+          ),
+        );
+      }
     } finally {
       setAnswering(null);
     }

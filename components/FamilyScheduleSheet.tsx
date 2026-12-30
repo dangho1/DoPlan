@@ -20,7 +20,7 @@ import {
   haveSameSchedule,
   isNewFor,
 } from "@/lib/familySchedule";
-import { splitShared } from "@/lib/householdProposal";
+import { leaveDrafts, readHouseholdProposal, splitShared } from "@/lib/householdProposal";
 import { useLanguage } from "@/lib/i18n";
 import { useIsOffline } from "@/lib/network";
 import { ScheduleChanged } from "@/lib/scheduleTalk";
@@ -39,7 +39,7 @@ const ALL = "";
  */
 export function FamilyScheduleSheet({
   userId,
-  family: children,
+  family,
   household,
   onAnswer,
   onClose,
@@ -60,6 +60,20 @@ export function FamilyScheduleSheet({
   const save = useSaveSchedule(userId);
   const today = formatLocalDateKey(new Date());
   const standIn = otherParentId(t("start.withOther"));
+
+  // Parting may mean that a child only stays with one of them, such as a
+  // stepchild. Not asked about the children they were connected by.
+  const [leaving, setLeaving] = useState<string[]>([]);
+  const mayLeave = household
+    ? splitShared(family.map((child) => ({ child }))).later.flatMap(({ child }) =>
+        child.adults.length === 2 &&
+        !child.isTheirs &&
+        !(child.pending && readHouseholdProposal(child.pending, userId) === "leave")
+          ? [child]
+          : [],
+      )
+    : [];
+  const children = family.filter((child) => !leaving.includes(child.id));
 
   const split = splitShared(children.map((child) => ({ child })));
   const first = split.first.map(({ child }) => child);
@@ -172,6 +186,9 @@ export function FamilyScheduleSheet({
     userId,
     colors.primary,
   );
+  const letsGo = mayLeave.flatMap((child) =>
+    leaving.includes(child.id) ? [{ child, drafts: leaveDrafts(userId, child.adults) }] : [],
+  );
   const only = isEach ? shown[0] : null;
   const rows = draftRows(
     (only && draftsFor(plan, only, userId, standIn, today)) ??
@@ -183,7 +200,7 @@ export function FamilyScheduleSheet({
   );
 
   const close = () => {
-    if (Object.keys(plans).length === 0 || changed.length === 0) return onClose(false);
+    if (letsGo.length === 0 && (Object.keys(plans).length === 0 || changed.length === 0)) return onClose(false);
     Alert.alert(t("custody.unsavedTitle"), t("family.unsavedBody"), [
       { text: t("custody.continueEditing"), style: "cancel" },
       { text: t("custody.discard"), style: "destructive", onPress: () => onClose(false) },
@@ -193,17 +210,30 @@ export function FamilyScheduleSheet({
   const send = () => {
     setError(null);
     save.mutate(
-      { items: isSaved ? [] : changed, color: profile?.color || colors.primary, household },
+      {
+        items: [...(isSaved ? [] : changed), ...letsGo],
+        color: profile?.color || colors.primary,
+        household,
+      },
       {
         onSuccess: (sentIds) => {
           const names = [
             ...new Set(
-              children
+              family
                 .filter((child) => sentIds.includes(child.id))
                 .flatMap((child) => child.others.map((other) => other.name || t("child.guardian"))),
             ),
           ].join(", ");
           onClose(true);
+          const notAsked = letsGo.filter(({ child }) => !sentIds.includes(child.id));
+          if (notAsked.length > 0) {
+            // They have chosen not to be asked about schedules, so nobody has said yes.
+            Alert.alert(
+              t("household.stillShared", { children: notAsked.map(({ child }) => child.name).join(", ") }),
+              t("household.stillSharedBody"),
+            );
+            return;
+          }
           showToast(names ? t("talk.sent", { name: names }) : t("family.scheduleSaved"));
         },
         onError: (problem) =>
@@ -247,18 +277,47 @@ export function FamilyScheduleSheet({
           ) : null}
           <Button
             label={t(
-              isSaved ? "common.done" : asks ? "calendar.sendProposal" : "calendar.saveSchedule",
+              isSaved && letsGo.length === 0 ? "common.done" : asks || letsGo.length > 0 ? "calendar.sendProposal" : "calendar.saveSchedule",
             )}
             size="lg"
             loading={save.isPending}
             disabled={
-              isSaved ? !!household && offline : offline || isBlocked || changed.length === 0
+              isSaved
+                ? (!!household || letsGo.length > 0) && offline
+                : offline || isBlocked || (changed.length === 0 && letsGo.length === 0)
             }
             onPress={isSaved && !household ? () => onClose(true) : send}
           />
         </>
       }
     >
+      {mayLeave.length > 0 ? (
+        <View style={{ marginBottom: spacing.lg }}>
+          <ShareMoreChoices
+            name=""
+            items={mayLeave}
+            chosen={leaving}
+            onChange={(next) => {
+              setError(null);
+              setAdded(added.filter((id) => !next.includes(id)));
+              if (next.includes(shownId)) {
+                setShownId(family.find((child) => !next.includes(child.id))!.id);
+              }
+              setLeaving(next);
+            }}
+            title={t("household.stopSharing")}
+            hint={t("household.stopSharingHint", {
+              name: [
+                ...new Set(
+                  mayLeave.flatMap((child) =>
+                    child.others.map((other) => other.name || t("child.guardian")),
+                  ),
+                ),
+              ].join(", "),
+            })}
+          />
+        </View>
+      ) : null}
       {children.length > 1 ? (
         <View style={{ gap: spacing.md, marginBottom: spacing.md }}>
           <Segmented

@@ -1171,11 +1171,11 @@ export function ChildCalendarSheets({
 
       setCustodyChangeRequests(
         rows
-          // "We live together" has no days to look at: it is answered in words.
+          // Neither "we live together" nor letting go of a child is about the days: it is answered in words.
           .filter(
             (request) =>
               request.requested_by !== currentUserId &&
-              householdProposalOf(request) !== "together",
+              !["together", "leave"].includes(householdProposalOf(request) ?? ""),
           )
           .map((request) => ({
           ...request,

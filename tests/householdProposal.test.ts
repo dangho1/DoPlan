@@ -3,7 +3,7 @@ import { describe, test } from "node:test";
 import { planToDrafts, rollingToDrafts } from "../lib/calendar/custodyPlan";
 import { everyOtherWeek } from "../lib/calendar/custodyRolling";
 import type { FamilyChild } from "../lib/familySchedule";
-import { childrenToFill, childrenToShare, clashingHousehold, householdAfterYes, householdDrafts, householdProposalOf, invitesWithTalks, isAboutAll, livingOtherwise, onlyOther, readHouseholdProposal, sharedSince, splitShared } from "../lib/householdProposal";
+import { childrenToFill, childrenToShare, clashingHousehold, householdAfterYes, householdDrafts, householdProposalOf, invitesWithTalks, isAboutAll, leaveDrafts, livingOtherwise, onlyOther, readHouseholdProposal, sharedSince, splitShared } from "../lib/householdProposal";
 
 const days = (...owners: (string | null)[]) =>
   planToDrafts({ kind: "weekdays", owners: owners.length === 1 ? Array(7).fill(owners[0]) : owners }, ["me", "andy"]);
@@ -25,6 +25,16 @@ describe("asking the other parent about how the children live", () => {
     assert.equal(readHouseholdProposal(days("me"), "andy"), null);
     assert.equal(readHouseholdProposal(shared, "me"), null);
     assert.equal(householdProposalOf({ proposed_schedules: null, requested_by: "me" }), null);
+  });
+
+  test("letting go of a child is a question of its own, and changes nothing for the rest", () => {
+    const drafts = leaveDrafts("andy", ["me", "andy"]);
+    assert.equal(readHouseholdProposal(drafts, "andy"), "leave");
+    assert.equal(readHouseholdProposal(JSON.parse(JSON.stringify(drafts)), "andy"), "leave");
+    assert.equal(readHouseholdProposal(drafts, "me"), null);
+    assert.equal(householdAfterYes("together", { drafts, requestedBy: "andy" }, [], [{ id: "a" }]), null);
+    const waiting = { ...child({ pending: leaveDrafts("me", ["me", "andy"]) }), isMissing: false };
+    assert.deepEqual(childrenToFill([waiting], "me"), [waiting]);
   });
 
   test("what is sent reads the same to the one who gets it", () => {

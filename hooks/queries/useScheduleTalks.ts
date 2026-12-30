@@ -5,6 +5,7 @@ import { useCustodyScheduleProposals } from "@/hooks/queries/useCustodyScheduleP
 import { followSchedule } from "@/hooks/useHousehold";
 import type { CustodyDrafts } from "@/lib/calendar/custodyPlan";
 import { scheduleDrafts } from "@/lib/copyChild";
+import { readHouseholdProposal } from "@/lib/householdProposal";
 import { checkScheduleRequest, firstSchedule, isFirstSchedule, scheduleGroup, ScheduleChanged } from "@/lib/scheduleTalk";
 import { supabase } from "@/lib/supabase";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -117,6 +118,17 @@ export type ScheduleAnswer =
   /** For each child, since what applied before may differ. */
   | { answer: "other"; proposalFor: (childId: string) => CustodyDrafts };
 
+/** The other parent keeps the child, and everything about it. */
+const leave = async (childId: string, userId: string) => {
+  const { data, error } = await supabase
+    .from("user_children")
+    .delete()
+    .eq("child_id", childId)
+    .eq("user_id", userId)
+    .select("child_id");
+  if (error || data.length === 0) throw new Error("not-left");
+};
+
 /** Answers for all the children in it. Tells whether the schedule applies now. */
 export function useAnswerSchedule(userId: string | undefined) {
   const queryClient = useQueryClient();
@@ -154,7 +166,12 @@ export function useAnswerSchedule(userId: string | undefined) {
           isSent = true;
         }
       }
-      if (answer.answer === "yes") {
+      if (
+        answer.answer === "yes" &&
+        readHouseholdProposal(talk.proposal, talk.other.userId) === "leave"
+      ) {
+        for (const { id } of talk.children) await leave(id, userId!);
+      } else if (answer.answer === "yes") {
         await followSchedule(
           queryClient,
           { drafts: talk.proposal, requestedBy: talk.other.userId },
@@ -169,6 +186,9 @@ export function useAnswerSchedule(userId: string | undefined) {
         "familyCalendar",
         "answeredRequests",
         "changes",
+        "children",
+        "childGuardians",
+        "myRoles",
       ]) {
         void queryClient.invalidateQueries({ queryKey: [key] });
       }

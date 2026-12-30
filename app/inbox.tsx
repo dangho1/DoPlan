@@ -197,7 +197,10 @@ export default function InboxScreen() {
     if (household) {
       const name = personName(proposal.requested_by);
       return mine
-        ? [t(HOUSEHOLD_TEXT[household].label), t(HOUSEHOLD_SENT[household])].join("\n")
+        ? [
+            ...(household === "leave" ? [] : [t(HOUSEHOLD_TEXT[household].label)]),
+            t(HOUSEHOLD_SENT[household]),
+          ].join("\n")
         : [
             t(HOUSEHOLD_ASKS[household].title, { name }),
             t(HOUSEHOLD_ASKS[household].body, { name }),
