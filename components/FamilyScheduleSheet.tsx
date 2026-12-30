@@ -62,37 +62,35 @@ export function FamilyScheduleSheet({
   const standIn = otherParentId(t("start.withOther"));
 
   // Parting may mean that a child only stays with one of them, such as a
-  // stepchild. Not asked about the children they were connected by.
+  // stepchild. Any of those they share, as the app can't know which.
   const [leaving, setLeaving] = useState<string[]>([]);
   const mayLeave = household
-    ? splitShared(family.map((child) => ({ child }))).later.flatMap(({ child }) =>
-        child.adults.length === 2 &&
-        !child.isTheirs &&
-        !(child.pending && readHouseholdProposal(child.pending, userId) === "leave")
-          ? [child]
-          : [],
+    ? family.filter(
+        (child) =>
+          child.adults.length === 2 &&
+          !child.isTheirs &&
+          !(child.pending && readHouseholdProposal(child.pending, userId) === "leave"),
       )
     : [];
-  const children = family.filter((child) => !leaving.includes(child.id));
+  const staying = family.filter((child) => !leaving.includes(child.id));
+  /** Then there are no days to choose. */
+  const onlyLeaves = staying.length === 0;
+  const children = onlyLeaves ? family : staying;
 
-  const split = splitShared(children.map((child) => ({ child })));
-  const first = split.first.map(({ child }) => child);
-  const later = split.later.map(({ child }) => child);
-  /** The children shared later that get the common schedule too. */
-  const [added, setAdded] = useState<string[]>([]);
-  /** Who "the same for all" is about. */
-  const common = [...first, ...later.filter((child) => added.includes(child.id))];
+  /** Who "the same for all" is about: with other parents there is no one schedule to agree on. */
+  const [lead] = splitShared(children.map((child) => ({ child }))).first;
+  const common = children.filter((child) => sameGuardians(child.adults, lead.child.adults));
+  const apart = children.filter((child) => !common.includes(child));
 
   /** One at a time begins with a child who has no schedule: that is what is left to do. */
   const firstId = (children.find((child) => child.isMissing) ?? children[0]).id;
   /** Whose schedule is on the screen. */
   const [shownId, setShownId] = useState(() =>
-    children.length > 1 &&
-    // With different parents there is not one schedule to agree on.
-    first.every((child) => sameGuardians(child.adults, first[0].adults)) &&
-    haveSameSchedule(first, userId, standIn, today) &&
+    common.length > 1 &&
+    // A child with days of its own is not written over unless that is chosen.
+    haveSameSchedule(common, userId, standIn, today) &&
     // What is left to do is not hidden behind a choice.
-    (first.some((child) => child.isMissing) || !later.some((child) => child.isMissing))
+    (common.some((child) => child.isMissing) || !apart.some((child) => child.isMissing))
       ? ALL
       : firstId,
   );
@@ -123,10 +121,8 @@ export function FamilyScheduleSheet({
     if (each) return setShownId(firstId);
     const current = shown[0];
     // What was just changed for one of them is what the others get.
-    if (plans[current.id]) {
-      const isLater = later.includes(current) && !added.includes(current.id);
-      if (isLater) setAdded([...added, current.id]);
-      const people = familyPeople(isLater ? [...common, current] : common, userId, standIn);
+    if (plans[current.id] && common.includes(current)) {
+      const people = familyPeople(common, userId, standIn);
       setPlans({ [ALL]: forForm(plans[current.id], current, userId, people) });
     }
     setShownId(ALL);
@@ -142,7 +138,7 @@ export function FamilyScheduleSheet({
       isNew: !!drafts && isNewFor(drafts, child, userId, standIn, today),
     };
   });
-  const changed = results.flatMap(({ child, drafts, isNew }) =>
+  const changed = (onlyLeaves ? [] : results).flatMap(({ child, drafts, isNew }) =>
     drafts && isNew ? [{ child, drafts }] : [],
   );
   const strangers = results.filter(({ fits }) => !fits).map(({ child }) => child.name);
@@ -152,9 +148,10 @@ export function FamilyScheduleSheet({
   const unanswered = isEach
     ? changed.flatMap(({ child }) => (child.isTheirs ? [child.name] : []))
     : theirs.map((child) => child.name);
-  const isBlocked = strangers.length > 0 || unanswered.length > 0;
+  const isBlocked = !onlyLeaves && (strangers.length > 0 || unanswered.length > 0);
   // What is in the form is what they already have: there is nothing to save.
   const isSaved =
+    !onlyLeaves &&
     !isBlocked &&
     changed.length === 0 &&
     shown.every((child) => !isEmptyCustodyPlan(child.pending ?? child.saved));
@@ -262,7 +259,9 @@ export function FamilyScheduleSheet({
       tall
       onClose={close}
       title={t("child.custody")}
-      subtitle={only ? only.name : common.map((child) => child.name).join(", ")}
+      subtitle={
+        onlyLeaves ? undefined : only ? only.name : common.map((child) => child.name).join(", ")
+      }
       scrollKey={shownId}
       footer={
         <>
@@ -296,29 +295,36 @@ export function FamilyScheduleSheet({
           <ShareMoreChoices
             name=""
             items={mayLeave}
-            chosen={leaving}
-            onChange={(next) => {
+            chosen={mayLeave.flatMap((child) => (leaving.includes(child.id) ? [] : [child.id]))}
+            onChange={(kept) => {
               setError(null);
-              setAdded(added.filter((id) => !next.includes(id)));
-              if (next.includes(shownId)) {
-                setShownId(family.find((child) => !next.includes(child.id))!.id);
+              const next = mayLeave.flatMap((child) => (kept.includes(child.id) ? [] : [child.id]));
+              const rest = family.filter((child) => !next.includes(child.id));
+              // Each on its own when the one on the screen goes, or nobody is left to share it.
+              if (rest.length > 0 && (rest.length < 2 || next.includes(shownId))) {
+                setShownId(rest[0].id);
               }
               setLeaving(next);
             }}
-            title={t("household.stopSharing")}
-            hint={t("household.stopSharingHint", {
-              name: [
-                ...new Set(
-                  mayLeave.flatMap((child) =>
-                    child.others.map((other) => other.name || t("child.guardian")),
-                  ),
-                ),
-              ].join(", "),
-            })}
+            title={t("household.keepSharing")}
+            hint={
+              letsGo.length === 0
+                ? t("household.keepSharingHint")
+                : t("household.stopSharingHint", {
+                    name: [
+                      ...new Set(
+                        letsGo.flatMap(({ child }) =>
+                          child.others.map((other) => other.name || t("child.guardian")),
+                        ),
+                      ),
+                    ].join(", "),
+                    children: letsGo.map(({ child }) => child.name).join(", "),
+                  })
+            }
           />
         </View>
       ) : null}
-      {children.length > 1 ? (
+      {!onlyLeaves && children.length > 1 ? (
         <View style={{ gap: spacing.md, marginBottom: spacing.md }}>
           <Segmented
             value={isEach ? "each" : "all"}
@@ -328,6 +334,12 @@ export function FamilyScheduleSheet({
               { value: "each", label: t("start.eachChild") },
             ]}
           />
+          {isEach && mayLeave.length > 0 ? (
+            // So that it is not taken for the row above with the same names.
+            <AppText variant="callout" weight="600">
+              {t("family.whoseDays")}
+            </AppText>
+          ) : null}
           {isEach ? (
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
               {results.map(({ child, isNew }) => (
@@ -346,72 +358,68 @@ export function FamilyScheduleSheet({
                 />
               ))}
             </View>
-          ) : later.length > 0 ? (
-            <ShareMoreChoices
-              name=""
-              items={later}
-              chosen={added}
-              onChange={(next) => {
-                setError(null);
-                setAdded(next);
-              }}
-              title={t("household.addMore")}
-              hint={t("household.addMoreHint")}
-            />
+          ) : apart.length > 0 ? (
+            <AppText variant="footnote" tone="secondary">
+              {t("family.notInCommon", { children: apart.map((child) => child.name).join(", ") })}
+            </AppText>
           ) : null}
         </View>
       ) : null}
 
-      {theirs.length > 0 ? (
-        <View style={{ marginBottom: spacing.md, gap: spacing.sm }}>
-          <AppText variant="footnote" tone="secondary">
-            {t("copy.answerFirst", { name: theirs.map((child) => child.name).join(", ") })}
-          </AppText>
-          {onAnswer ? (
-            <Button
-              label={t("talk.look")}
-              size="sm"
-              variant="secondary"
-              onPress={() => onAnswer(theirs[0].id)}
-            />
+      {onlyLeaves ? null : (
+        <>
+          {theirs.length > 0 ? (
+            <View style={{ marginBottom: spacing.md, gap: spacing.sm }}>
+              <AppText variant="footnote" tone="secondary">
+                {t("copy.answerFirst", { name: theirs.map((child) => child.name).join(", ") })}
+              </AppText>
+              {onAnswer ? (
+                <Button
+                  label={t("talk.look")}
+                  size="sm"
+                  variant="secondary"
+                  onPress={() => onAnswer(theirs[0].id)}
+                />
+              ) : null}
+            </View>
+          ) : waiting.length > 0 ? (
+            <AppText variant="footnote" tone="secondary" style={{ marginBottom: spacing.md }}>
+              {t("family.waitingBody", { children: waiting.map((child) => child.name).join(", ") })}
+            </AppText>
           ) : null}
-        </View>
-      ) : waiting.length > 0 ? (
-        <AppText variant="footnote" tone="secondary" style={{ marginBottom: spacing.md }}>
-          {t("family.waitingBody", { children: waiting.map((child) => child.name).join(", ") })}
-        </AppText>
-      ) : null}
-      {alone.length > 0 ? (
-        <AppText variant="footnote" tone="secondary" style={{ marginBottom: spacing.md }}>
-          {t("family.notShared", { children: alone.map((child) => child.name).join(", ") })}
-        </AppText>
-      ) : null}
-      {differs ? (
-        <AppText variant="footnote" tone="secondary" style={{ marginBottom: spacing.md }}>
-          {t("family.differs", { name: common[0].name })}
-        </AppText>
-      ) : null}
+          {alone.length > 0 ? (
+            <AppText variant="footnote" tone="secondary" style={{ marginBottom: spacing.md }}>
+              {t("family.notShared", { children: alone.map((child) => child.name).join(", ") })}
+            </AppText>
+          ) : null}
+          {differs ? (
+            <AppText variant="footnote" tone="secondary" style={{ marginBottom: spacing.md }}>
+              {t("family.differs", { name: common[0].name })}
+            </AppText>
+          ) : null}
 
-      <CustodyMonth
-        userId={userId}
-        childId={only?.id}
-        guardians={guardians}
-        schedules={rows}
-        startsOn={plan.rolling?.start}
-      />
-      <CustodyPlanEditor
-        // Each child opens with nothing unfolded.
-        key={shownId}
-        childName={only ? only.name : t("start.theChildren")}
-        guardians={guardians}
-        currentUserId={userId}
-        drafts={plan.drafts}
-        onChange={(drafts) => change({ drafts })}
-        rolling={plan.rolling}
-        onRollingChange={(rolling) => change({ rolling })}
-        handover={plan.handover}
-        onHandoverChange={(handover) => change({ handover })}
-      />
+          <CustodyMonth
+            userId={userId}
+            childId={only?.id}
+            guardians={guardians}
+            schedules={rows}
+            startsOn={plan.rolling?.start}
+          />
+          <CustodyPlanEditor
+            // Each child opens with nothing unfolded.
+            key={shownId}
+            childName={only ? only.name : t("start.theChildren")}
+            guardians={guardians}
+            currentUserId={userId}
+            drafts={plan.drafts}
+            onChange={(drafts) => change({ drafts })}
+            rolling={plan.rolling}
+            onRollingChange={(rolling) => change({ rolling })}
+            handover={plan.handover}
+            onHandoverChange={(handover) => change({ handover })}
+          />
+        </>
+      )}
     </Sheet>
   );
 }
