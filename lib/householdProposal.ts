@@ -50,10 +50,13 @@ export const householdProposalOf = (proposal: {
 
 /**
  * What there is to ask, for each child. Not for a child nobody shares, one that
- * has been asked about or is so already, or one the other parent has proposed
- * something for, as that is answered first.
+ * has been asked about or is so already, or one the other parent asks the same
+ * kind of question about, as that is answered first. Custody days that they have
+ * proposed are answered by this, so those children are in it too.
  */
-export function householdDrafts<T extends FamilyChild & { isTheirs: boolean }>(
+export function householdDrafts<
+  T extends FamilyChild & { isTheirs: boolean; asksHousehold: boolean },
+>(
   household: Household,
   children: readonly T[],
   userId: string,
@@ -63,10 +66,10 @@ export function householdDrafts<T extends FamilyChild & { isTheirs: boolean }>(
   if (!asksWith(household)) return [];
   const owner = household === "alone" ? userId : null;
   return children.flatMap((child) => {
-    if (child.adults.length < 2 || child.isTheirs) return [];
+    if (child.adults.length < 2 || child.asksHousehold) return [];
     const now = child.pending ?? child.saved;
     const isNews = isChange && household === "together" && !child.pending;
-    if (!isNews && readHouseholdProposal(now, userId) === household) return [];
+    if (!child.isTheirs && !isNews && readHouseholdProposal(now, userId) === household) return [];
     const owners = Array.from({ length: 7 }, () => owner);
     return [{ child, drafts: planToDrafts({ kind: "weekdays", owners }, child.adults) }];
   });

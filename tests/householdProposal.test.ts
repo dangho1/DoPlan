@@ -8,12 +8,13 @@ import { childrenToFill, childrenToShare, clashingHousehold, householdAfterYes, 
 const days = (...owners: (string | null)[]) =>
   planToDrafts({ kind: "weekdays", owners: owners.length === 1 ? Array(7).fill(owners[0]) : owners }, ["me", "andy"]);
 const shared = days("me", "me", "me", "andy", "andy", "andy", "andy");
-const child = (changes: Partial<FamilyChild> & { isTheirs?: boolean } = {}) => ({
+const child = (changes: Partial<FamilyChild> & { isTheirs?: boolean; asksHousehold?: boolean } = {}) => ({
   id: "a",
   adults: ["me", "andy"],
   saved: shared,
   pending: null,
   isTheirs: false,
+  asksHousehold: false,
   ...changes,
 });
 
@@ -54,10 +55,16 @@ describe("asking the other parent about how the children live", () => {
     none({ pending: days("me") });
     none({ saved: days(null) }, "together");
     none({ adults: ["me"] });
-    none({ isTheirs: true });
+    none({ isTheirs: true, asksHousehold: true });
     assert.equal(householdDrafts("apart", [child()], "me").length, 0);
     // Another question replaces the first.
     assert.equal(householdDrafts("together", [child({ pending: days("me") })], "me").length, 1);
+  });
+
+  test("days the other parent has proposed are answered by it, so no child is left out", () => {
+    const list = [child(), child({ id: "gustav", saved: days(null), isTheirs: true })];
+    for (const isChange of [true, false])
+      assert.deepEqual(householdDrafts("together", list, "me", isChange).map((item) => item.child.id), ["a", "gustav"]);
   });
 
   test("the other parent hears of a change also when there are no days", () => {

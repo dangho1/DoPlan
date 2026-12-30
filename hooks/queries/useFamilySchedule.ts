@@ -6,6 +6,7 @@ import { useScheduleTalks, type ScheduleTalk } from "@/hooks/queries/useSchedule
 import { isEmptyCustodyPlan, type CustodyDrafts } from "@/lib/calendar/custodyPlan";
 import { scheduleDrafts } from "@/lib/copyChild";
 import type { FamilyChild } from "@/lib/familySchedule";
+import { householdProposalOf } from "@/lib/householdProposal";
 import { withoutSchedule } from "@/lib/scheduleOffer";
 import { firstSchedule } from "@/lib/scheduleTalk";
 
@@ -18,6 +19,10 @@ export type ScheduleChild = FamilyChild & {
   isMissing: boolean;
   /** The other parent has proposed something, which is answered first. */
   isTheirs: boolean;
+  /** What they have sent that waits for an answer. */
+  theirRequests: string[];
+  /** They ask about how the children live. */
+  asksHousehold: boolean;
 };
 
 /** The custody schedules of all my children, as one form needs them. Null until they are here. */
@@ -46,8 +51,9 @@ export function useFamilySchedule(userId: string | undefined): {
         (others.length === 1 ? firstSchedule(rows, userId, others[0].userId)?.drafts : null) ?? rows;
       const waiting = proposals.filter((proposal) => proposal.child_id === child.id);
       const mine = waiting.find((proposal) => proposal.requested_by === userId);
+      const theirs = waiting.filter((proposal) => proposal.requested_by !== userId);
       const isTheirs =
-        waiting.some((proposal) => proposal.requested_by !== userId) ||
+        theirs.length > 0 ||
         talks.some((talk) => talk.children.some(({ id }) => id === child.id));
       return [
         {
@@ -59,6 +65,8 @@ export function useFamilySchedule(userId: string | undefined): {
           saved,
           pending: mine ? ((mine.proposed_schedules ?? {}) as unknown as CustodyDrafts) : null,
           isTheirs,
+          theirRequests: theirs.map((proposal) => proposal.id),
+          asksHousehold: theirs.some((proposal) => householdProposalOf(proposal) !== null),
           isMissing: isEmptyCustodyPlan(saved) && waiting.length === 0 && !isTheirs,
         },
       ];

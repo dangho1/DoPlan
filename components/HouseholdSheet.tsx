@@ -70,6 +70,8 @@ export function HouseholdSheet({
   }, [visible, resetSave, resetAsk]);
 
   const items = asking ? householdDrafts(asking, family ?? [], userId, asking !== answered) : [];
+  /** The custody days they have proposed, which this says no to. */
+  const declines = items.flatMap(({ child }) => child.theirRequests);
   const asked = [
     ...new Map(
       items
@@ -108,10 +110,11 @@ export function HouseholdSheet({
     if (asksWith(next)) {
       if (householdDrafts(next, family, userId, next !== answered).length > 0) return setAsking(next);
       if (next === answered) return onClose();
-      if (theirs.length === 0) return saveOnly(next);
+      const asks = family.filter((child) => child.asksHousehold);
+      if (asks.length === 0) return saveOnly(next);
       onClose();
       return showToast(
-        t("copy.answerFirst", { name: theirs.map((child) => child.name).join(", ") }),
+        t("copy.answerFirst", { name: asks.map((child) => child.name).join(", ") }),
       );
     }
     if (next === answered) return onClose();
@@ -128,7 +131,12 @@ export function HouseholdSheet({
 
   const send = () =>
     ask.mutate(
-      { items, color: profile?.color || colors.primary, household: asking ?? undefined },
+      {
+        items,
+        declines,
+        color: profile?.color || colors.primary,
+        household: asking ?? undefined,
+      },
       {
         onSuccess: async (waiting) => {
           // The proposal is sent already and stands, whatever comes of the invite.
@@ -185,6 +193,11 @@ export function HouseholdSheet({
         {asking ? (
           <>
             <ChildNames userId={userId} items={items.map(({ child }) => child)} />
+            {declines.length > 0 ? (
+              <AppText variant="footnote" tone="secondary" style={{ marginTop: spacing.sm }}>
+                {t("household.declinesTheirs", { name: others })}
+              </AppText>
+            ) : null}
             {canShare.length > 0 ? (
               <View style={{ marginTop: spacing.lg }}>
                 <ShareMoreChoices

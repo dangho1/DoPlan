@@ -6,13 +6,32 @@ import { ScheduleChanged } from "@/lib/scheduleTalk";
 import { supabase } from "@/lib/supabase";
 import type { QueryClient } from "@tanstack/react-query";
 
-type ToSave = { items: { child: FamilyChild; drafts: CustodyDrafts }[]; color: string };
+type ToSave = {
+  items: { child: FamilyChild; drafts: CustodyDrafts }[];
+  color: string;
+  /** What the other parent has proposed, as it was shown, that this says no to. */
+  declines?: readonly string[];
+};
+
+/** No to what the other parent has proposed. */
+export async function declineProposals(ids: readonly string[]) {
+  if (ids.length === 0) return;
+  const { error } = await supabase
+    .from("custody_schedule_change_requests")
+    .update({ status: "rejected", reviewed_at: new Date().toISOString() })
+    .in("id", ids)
+    .eq("status", "pending");
+  if (error) throw error;
+}
 
 /**
  * Saves the schedule of each child. Where somebody shares the child it is a
  * proposal to them. Tells which of the children are waiting for an answer.
  */
-export async function saveFamilySchedule(userId: string, { items, color }: ToSave): Promise<string[]> {
+export async function saveFamilySchedule(
+  userId: string,
+  { items, color, declines = [] }: ToSave,
+): Promise<string[]> {
   const ids = items.map(({ child }) => child.id);
   // Asked again here: somebody may have joined, left or proposed something since.
   const [links, theirs] = await Promise.all([
@@ -34,7 +53,8 @@ export async function saveFamilySchedule(userId: string, { items, color }: ToSav
         .map((link) => link.user_id),
     ),
   );
-  if (!isSame || theirs.data.length > 0) throw new ScheduleChanged();
+  // Something newer from them is looked at first.
+  if (!isSame || theirs.data.some(({ id }) => !declines.includes(id))) throw new ScheduleChanged();
 
   const alone = items.filter(({ child }) => child.adults.length === 1);
   const shared = items.filter(({ child }) => child.adults.length > 1);
@@ -54,6 +74,7 @@ export async function saveFamilySchedule(userId: string, { items, color }: ToSav
   }
   if (shared.length === 0) return [];
   for (const { child, drafts } of shared) await proposeSchedule(child.id, userId, drafts);
+  await declineProposals(theirs.data.map(({ id }) => id));
 
   // It already applies when nobody else wants to approve it.
   const { data, error } = await supabase

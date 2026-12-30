@@ -1,4 +1,4 @@
-import { refreshSchedules } from "@/hooks/queries/saveFamilySchedule";
+import { declineProposals, refreshSchedules } from "@/hooks/queries/saveFamilySchedule";
 import { proposeSchedule } from "@/hooks/queries/useCopyToChild";
 import { planToDrafts } from "@/lib/calendar/custodyPlan";
 import type { HouseholdProposal } from "@/lib/householdProposal";
@@ -44,13 +44,7 @@ export function useKeepHousehold(userId: string | undefined) {
           .map((link) => link.user_id);
         await proposeSchedule(childId, userId!, planToDrafts({ kind: "weekdays", owners }, adults));
       }
-      if (theirs.data.length === 0) return;
-      const { error } = await supabase
-        .from("custody_schedule_change_requests")
-        .update({ status: "rejected", reviewed_at: new Date().toISOString() })
-        .in("id", theirs.data.map(({ id }) => id))
-        .eq("status", "pending");
-      if (error) throw error;
+      await declineProposals(theirs.data.map(({ id }) => id));
     },
     onSettled: () => {
       refreshSchedules(queryClient);

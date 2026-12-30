@@ -141,7 +141,10 @@ export function useSaveSchedule(userId: string | undefined) {
       }
       return waiting;
     },
-    onSettled: () => refreshSchedules(queryClient),
+    onSettled: () => {
+      refreshSchedules(queryClient);
+      void queryClient.invalidateQueries({ queryKey: ["answeredRequests"] });
+    },
   });
 }
 
