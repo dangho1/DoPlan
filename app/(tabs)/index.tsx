@@ -62,7 +62,7 @@ export default function HomeScreen() {
   // It is still under Profile when it has been put away here.
   const { data: seenConnect } = useSeenTip("connect", userId);
   const dismissConnect = useMarkTipSeen("connect", userId);
-  const { data: guardians } = useChildGuardians(children.map(({ id }) => id));
+  const { data: guardians, isLoading: guardiansLoading } = useChildGuardians(children.map(({ id }) => id));
   const connects =
     seenConnect === false &&
     (household === "apart" || household === "together") &&
@@ -172,17 +172,22 @@ export default function HomeScreen() {
         {/* First of all, for whoever has children to add. */}
         {addsChildren ? <MyChildren userId={userId} onlyWhenEmpty /> : null}
 
-        {/* One thing at a time. */}
-        {!loadedChildren || addsChildren ? null : seenTip === false ? (
-          <PageTip tip="home" style={{ marginBottom: spacing.xl }} />
-        ) : connects ? (
-          <ConnectParents
-            userId={userId}
-            onDismiss={() => dismissConnect.mutate()}
-            style={{ marginBottom: spacing.xl }}
-          />
-        ) : (
-          <PhoneCalendarPrompt userId={userId} />
+        {/* Being connected comes before how the page is read, and waits for nothing. */}
+        {!loadedChildren || addsChildren || guardiansLoading ? null : (
+          <>
+            {connects ? (
+              <ConnectParents
+                userId={userId}
+                onDismiss={() => dismissConnect.mutate()}
+                style={{ marginBottom: spacing.xl }}
+              />
+            ) : null}
+            {seenTip === false ? (
+              <PageTip tip="home" style={{ marginBottom: spacing.xl }} />
+            ) : connects ? null : (
+              <PhoneCalendarPrompt userId={userId} />
+            )}
+          </>
         )}
 
         <TodaySummary userId={userId} />

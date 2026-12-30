@@ -10,7 +10,7 @@ import { codeLink } from "@/lib/appLinks";
 import { getLocale, useLanguage } from "@/lib/i18n";
 import { findCode, showCode } from "@/lib/inviteCode";
 import React, { useEffect, useRef } from "react";
-import { ActivityIndicator, Alert, Share, View } from "react-native";
+import { ActivityIndicator, Alert, Pressable, Share, View } from "react-native";
 import { AppText, Button } from "./ui";
 
 /** A code to send to someone who need not have an account yet. */
@@ -71,6 +71,20 @@ export function InviteCode({
     }
   };
 
+  /** For a link that went to the wrong person, who could join the family with it. */
+  const askToStop = (code: string) =>
+    Alert.alert(t("invite.wrongPerson"), t("invite.wrongPersonBody"), [
+      { text: t("common.cancel"), style: "cancel" },
+      {
+        text: t("invite.stopLink"),
+        style: "destructive",
+        onPress: () =>
+          revoke.mutate(code, {
+            onError: () => Alert.alert(t("invite.stopFailed"), t("common.tryAgain")),
+          }),
+      },
+    ]);
+
   // Without codes, whoever is to be invited needs an account first.
   if (codes === null) {
     return (
@@ -106,11 +120,22 @@ export function InviteCode({
           <AppText variant="caption" tone="secondary" align="center">
             {t("invite.codeUntil", { date: until(open.expires_at) })}
           </AppText>
+          <Pressable
+            accessibilityRole="button"
+            disabled={revoke.isPending}
+            hitSlop={spacing.md}
+            onPress={() => askToStop(open.code)}
+            style={{ marginTop: spacing.xs, opacity: revoke.isPending ? 0.5 : 1 }}
+          >
+            <AppText variant="caption" tone="primary" style={{ textDecorationLine: "underline" }}>
+              {t("invite.wrongPerson")}
+            </AppText>
+          </Pressable>
         </View>
       ) : atOnce && create.isPending ? (
         // As tall as the code, so that nothing moves when it is there.
         <View
-          style={{ height: 82, justifyContent: "center", borderRadius: radius.lg, backgroundColor: colors.primarySoft }}
+          style={{ height: 92, justifyContent: "center", borderRadius: radius.lg, backgroundColor: colors.primarySoft }}
         >
           <ActivityIndicator color={colors.primary} />
         </View>
@@ -122,19 +147,6 @@ export function InviteCode({
         disabled={childIds.length === 0}
         onPress={() => void send()}
       />
-      {open ? (
-        <Button
-          label={t("invite.takeBackCode")}
-          variant="ghost"
-          size="sm"
-          loading={revoke.isPending}
-          onPress={() =>
-            revoke.mutate(open.code, {
-              onError: () => Alert.alert(t("childSettings.cancelFailed"), t("common.tryAgain")),
-            })
-          }
-        />
-      ) : null}
     </View>
   );
 }
