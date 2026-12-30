@@ -16,8 +16,8 @@ import {
   Segmented,
 } from "@/components/ui";
 import { CUSTODY_OVERRIDE_THIRD_PARTY_COLOR } from "@/constants/ParentColors";
-import { useMyChildInvites } from "@/hooks/queries/useChildInvites";
-import { useAddChild, useChildren } from "@/hooks/queries/useChildren";
+import { useChildGuardians, useMyChildInvites } from "@/hooks/queries/useChildInvites";
+import { useAddChild, useChildren, useDeleteChild } from "@/hooks/queries/useChildren";
 import { useCodesReady } from "@/hooks/queries/useInviteCodes";
 import { useSaveMySchedule } from "@/hooks/queries/useStartGuide";
 import { useUserProfile } from "@/hooks/queries/useUserProfile";
@@ -25,6 +25,7 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useHousehold } from "@/hooks/useHousehold";
 import { useTheme } from "@/hooks/useTheme";
 import { draftRows } from "@/lib/calendar/custodyMonth";
+import { planToDrafts } from "@/lib/calendar/custodyPlan";
 import { DEFAULT_HANDOVER } from "@/lib/calendar/handover";
 import type { CustodyDraft } from "@/lib/calendar/types";
 import { formatLocalDateKey } from "@/lib/calendar/utils";
@@ -37,7 +38,7 @@ import { sameName } from "@/lib/names";
 import { addName, mySchedule, otherParentId, type ChosenSchedule } from "@/lib/startGuide";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { KeyboardAvoidingView, Platform, Pressable, type TextInput, View } from "react-native";
+import { Alert, KeyboardAvoidingView, Platform, Pressable, type TextInput, View } from "react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -48,6 +49,8 @@ type Plan = ChosenSchedule & {
   unseen?: boolean;
 };
 const NO_PLAN: Plan = { drafts: {}, rolling: null, handover: DEFAULT_HANDOVER };
+const noDays = (userId: string): CustodyDraft =>
+  planToDrafts({ kind: "weekdays", owners: Array.from({ length: 7 }, () => null) }, [userId])[userId];
 /** The key of the plan that goes for all the children. */
 const ALL = "";
 
@@ -75,6 +78,7 @@ export function StartGuide({
   const { data: children = [] } = useChildren(user?.id);
   const { data: invites = [] } = useMyChildInvites();
   const addChild = useAddChild(user?.id);
+  const deleteChild = useDeleteChild(user?.id);
   const saveSchedule = useSaveMySchedule(user?.id);
 
   const { household } = useHousehold();
@@ -259,7 +263,10 @@ export function StartGuide({
       names,
       groups.flatMap((of) => {
         const draft = scheduleIn(all[isEach ? of[0] : ALL]);
-        return draft ? [{ of, draft }] : [];
+        if (draft) return [{ of, draft }];
+        // Saved before, and taken away after going back.
+        const saved = of.filter((name) => created[name]);
+        return saved.length > 0 && user ? [{ of: saved, draft: noDays(user.id) }] : [];
       }),
     );
   };
@@ -284,6 +291,38 @@ export function StartGuide({
   const who = names.length === 1 ? names[0] : t("start.theChildren");
   const hasInvited = codeSent || invited.length > 0;
   const childIds = names.map((name) => created[name]).filter(Boolean);
+  const { data: guardians } = useChildGuardians(childIds);
+  // From then on the days are for two to agree on, and not changed in here.
+  const isShared = childIds.some((id) => (guardians?.[id]?.length ?? 0) > 1);
+
+  const drop = (name: string) => {
+    const left = names.filter((item) => item !== name);
+    setNames(left);
+    setCreated(({ [name]: _gone, ...rest }) => rest);
+    setCodeSent(false);
+    setInvited([]);
+    if (more && left.length === 0 && !typed.trim()) setMore("asks");
+  };
+
+  /** A child that is saved already is deleted, so that is asked about first. */
+  const remove = (name: string) => {
+    if (!created[name]) return drop(name);
+    Alert.alert(t("childSettings.deleteTitle", { name }), t("start.removeBody"), [
+      { text: t("common.cancel"), style: "cancel" },
+      {
+        text: t("childSettings.removeChild"),
+        style: "destructive",
+        onPress: () =>
+          deleteChild.mutate(
+            { childId: created[name], isShared: false },
+            {
+              onSuccess: () => drop(name),
+              onError: () => Alert.alert(t("childSettings.deleteFailed"), t("common.tryAgain")),
+            },
+          ),
+      },
+    ]);
+  };
 
   const { title, body } = {
     children: {
@@ -306,8 +345,8 @@ export function StartGuide({
             : t("home.addChild")
         }
         hideBell
-        // What the steps before say is saved by the last one, so no way back.
-        showBack={current !== "parent" && !asksMore}
+        // A child that is saved is taken away on the first step, not by leaving it.
+        showBack={!asksMore && (step === 0 ? childIds.length === 0 : !isShared)}
         onBack={() => {
           setError(null);
           if (step === 0 && more) {
@@ -317,7 +356,7 @@ export function StartGuide({
             setMore("asks");
           } else if (step === 0 && isFirst) setIsFirst(false);
           else if (step === 0) onBack();
-          else setStep(0);
+          else setStep(step - 1);
         }}
       />
       <View style={{ flexDirection: "row", gap: spacing.xs, paddingHorizontal: spacing.lg }}>
@@ -423,16 +462,15 @@ export function StartGuide({
                 <AppText variant="callout" weight="600" style={{ flex: 1 }}>
                   {name}
                 </AppText>
-                {created[name] ? null : (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={t("common.deleteItem", { name })}
-                    hitSlop={12}
-                    onPress={() => setNames(names.filter((item) => item !== name))}
-                  >
-                    <Ionicons name="close" size={20} color={colors.inkSecondary} />
-                  </Pressable>
-                )}
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={t("common.deleteItem", { name })}
+                  hitSlop={12}
+                  disabled={saving || deleteChild.isPending}
+                  onPress={() => remove(name)}
+                >
+                  <Ionicons name="close" size={20} color={colors.inkSecondary} />
+                </Pressable>
               </View>
             ))}
             <Field
@@ -447,7 +485,7 @@ export function StartGuide({
               }}
               autoCapitalize="words"
               autoCorrect={false}
-              autoFocus={invites.length === 0}
+              autoFocus={invites.length === 0 && childIds.length === 0}
               returnKeyType="done"
               // Stays in the field, ready for the next child.
               submitBehavior="submit"
