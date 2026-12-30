@@ -35,6 +35,7 @@ import { PhoneCalendarPrompt } from "../../components/PhoneCalendarPrompt";
 import { RestOfTimePrompt } from "../../components/RestOfTimePrompt";
 import { HouseholdAsk } from "../../components/HouseholdAsk";
 import { HouseholdSheet } from "@/components/HouseholdSheet";
+import { usesCustody } from "@/lib/household";
 import type { HouseholdProposal } from "@/lib/householdProposal";
 import { ScheduleOffer } from "../../components/ScheduleOffer";
 import { ScheduleTalks } from "../../components/ScheduleTalks";
@@ -56,7 +57,7 @@ export default function HomeScreen() {
   const { data: loadedChildren, refetch } = useChildren(userId);
   const children = loadedChildren ?? [];
 
-  const { household, hasCustody } = useHousehold();
+  const { household } = useHousehold();
   const addsChildren =
     loadedChildren?.length === 0 && household !== null && household !== "none";
   // It is still under Profile when it has been put away here.
@@ -168,8 +169,8 @@ export default function HomeScreen() {
         <CoParentInvites />
 
         <HouseholdAsk userId={userId} />
-        {hasCustody ? <ScheduleTalks userId={userId} /> : null}
-        {hasCustody ? <RestOfTimePrompt userId={userId} /> : <ScheduleOffer userId={userId} onChoose={setChoosing} />}
+        <ScheduleTalks userId={userId} />
+        {usesCustody(household) ? <RestOfTimePrompt userId={userId} /> : <ScheduleOffer userId={userId} onChoose={setChoosing} />}
 
         {/* First of all, for whoever has children to add. */}
         {addsChildren ? <MyChildren userId={userId} onlyWhenEmpty /> : null}

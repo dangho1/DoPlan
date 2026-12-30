@@ -1,4 +1,5 @@
 import { useAnswerSchedule, useScheduleTalks, type ScheduleTalk } from "@/hooks/queries/useScheduleTalks";
+import { useHousehold } from "@/hooks/useHousehold";
 import { useTheme } from "@/hooks/useTheme";
 import { readHouseholdProposal } from "@/lib/householdProposal";
 import { useLanguage } from "@/lib/i18n";
@@ -28,8 +29,11 @@ export function ScheduleTalks({
 }) {
   const { t } = useLanguage();
   const { colors, spacing } = useTheme();
+  const { mayHaveCustody } = useHousehold();
   const talks = useScheduleTalks(userId).filter(
     (talk) =>
+      // For the others it is asked first how they live.
+      talk.children.every(({ id }) => mayHaveCustody(id)) &&
       talk.isFirst &&
       // Said in words on a card of its own.
       (talk.isAgreed || !readHouseholdProposal(talk.proposal, talk.other.userId)),

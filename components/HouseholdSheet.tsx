@@ -7,7 +7,7 @@ import { useShareMore } from "@/hooks/useShareMore";
 import { useTheme } from "@/hooks/useTheme";
 import { isEmptyCustodyPlan } from "@/lib/calendar/custodyPlan";
 import { draftRows } from "@/lib/calendar/custodyMonth";
-import { HOUSEHOLDS, shownHousehold, usesCustody, type Household } from "@/lib/household";
+import { HOUSEHOLDS, shownHousehold, type Household } from "@/lib/household";
 import {
   asksWith,
   childrenToFill,
@@ -106,11 +106,10 @@ export function HouseholdSheet({
     chosen.filter((id) => canShare.some((child) => child.id === id)),
   );
   const toAdd = [...later.map(({ child }) => child), ...canShare];
-  // With days left for any of the others, the schedule has to stay in the app.
+  // The days left for any of the others are still shown.
   const keepsDays =
     items.length < all.length ||
     canShare.some((child) => !chosen.includes(child.id) && !isEmptyCustodyPlan(child.saved));
-  const saves = !asking || !keepsDays ? asking : usesCustody(answered) ? null : "apart";
 
   const takeBack = () => {
     onClose();
@@ -175,7 +174,7 @@ export function HouseholdSheet({
         items,
         declines,
         color: profile?.color || colors.primary,
-        household: saves ?? undefined,
+        household: asking ?? undefined,
       },
       {
         onSuccess: async (waiting) => {

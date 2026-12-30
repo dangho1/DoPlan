@@ -38,10 +38,11 @@ export function HouseholdNotice({
   const { t } = useLanguage();
   const { colors, radius, spacing } = useTheme();
   const offline = useIsOffline();
-  const { household } = useHousehold();
+  const { household, mayHaveCustody } = useHousehold();
   const keep = useKeepHousehold(userId);
   const mine = clashingHousehold(household, proposal, requestedBy);
-  if (!mine) return null;
+  // For a child who lives otherwise, a yes changes nothing for the rest.
+  if (!mine || childIds.every(mayHaveCustody)) return null;
 
   return (
     <View

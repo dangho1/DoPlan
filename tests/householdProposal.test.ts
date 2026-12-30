@@ -3,7 +3,7 @@ import { describe, test } from "node:test";
 import { planToDrafts, rollingToDrafts } from "../lib/calendar/custodyPlan";
 import { everyOtherWeek } from "../lib/calendar/custodyRolling";
 import type { FamilyChild } from "../lib/familySchedule";
-import { childrenToFill, childrenToShare, clashingHousehold, householdAfterYes, householdDrafts, householdProposalOf, invitesWithTalks, isAboutAll, onlyOther, readHouseholdProposal, sharedSince, splitShared } from "../lib/householdProposal";
+import { childrenToFill, childrenToShare, clashingHousehold, householdAfterYes, householdDrafts, householdProposalOf, invitesWithTalks, isAboutAll, livingOtherwise, onlyOther, readHouseholdProposal, sharedSince, splitShared } from "../lib/householdProposal";
 
 const days = (...owners: (string | null)[]) =>
   planToDrafts({ kind: "weekdays", owners: owners.length === 1 ? Array(7).fill(owners[0]) : owners }, ["me", "andy"]);
@@ -86,6 +86,21 @@ describe("asking the other parent about how the children live", () => {
     assert.equal(yes("together", days(null), [kids[0]]), null);
     // Another child is still shared with somebody else.
     assert.equal(yes("apart", days(null)), null);
+  });
+
+  test("those who live together can have a child with days of its own", () => {
+    const at = (minute: number) => ({ since: `2026-12-30T20:0${minute}:00Z` });
+    const list = [{ id: "dodo" }, { id: "gustav" }, { id: "morgan" }];
+    const guardians = { dodo: [at(1), at(2)], gustav: [at(0)], morgan: [at(0), at(8)] };
+    assert.deepEqual(livingOtherwise(list, guardians), ["gustav", "morgan"]);
+    assert.deepEqual(livingOtherwise([list[1]], guardians), []);
+    const two = ["me", "andy"];
+    const all = [{ id: "dodo", adults: two }, { id: "morgan", adults: two }];
+    const yes = (current: "together" | "apart", drafts: ReturnType<typeof days>, id: string) =>
+      householdAfterYes(current, { drafts, requestedBy: "andy" }, all, [{ id }], ["morgan"]);
+    assert.equal(yes("together", shared, "morgan"), null);
+    assert.equal(yes("together", shared, "dodo"), "apart");
+    assert.equal(yes("apart", days(null), "dodo"), "together");
   });
 
   test("a child nobody shares is not in what two parents agree on", () => {

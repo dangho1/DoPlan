@@ -19,7 +19,7 @@ export function ChildActions({ child, userId }: { child: Child; userId: string |
   const router = useRouter();
   // With an account of their own, a child sees the family but does not run it.
   const isKid = useIsKid(child.id);
-  const { hasCustody } = useHousehold();
+  const { hasCustody, custodyOf } = useHousehold();
   const { data: children = [] } = useChildren(userId);
   const [copying, setCopying] = useState(false);
   /** Counts up, so the schedule opens afresh every time. */
@@ -37,7 +37,7 @@ export function ChildActions({ child, userId }: { child: Child; userId: string |
             label: t("child.calendar"),
             onPress: () => router.push({ pathname: "/child/calendar", params }),
           },
-          ...(isKid || !hasCustody
+          ...(isKid || !hasCustody || !custodyOf(child.id)
             ? []
             : [
                 {

@@ -67,17 +67,22 @@ export function useCalendarDays(
   const deleted = useDeletedAccounts();
   const { children, events, recurringActivities, guardians } = data;
   // Kept in the database, for whoever goes back to living apart.
-  const { hasCustody } = useHousehold();
-  const custodySchedules = hasCustody ? data.custodySchedules : NO_SCHEDULES;
-  const overrides = hasCustody ? data.overrides : NO_OVERRIDES;
-  const requests = useCustodyOverrideRequests(
-    hasCustody ? children.map((child) => child.id) : [],
-  ).data;
-  const proposals = useCustodyScheduleProposals(
-    hasCustody ? children.map((child) => child.id) : [],
-    userId,
-  ).data;
-  const { data: links } = useChildGuardians(hasCustody ? children.map((child) => child.id) : []);
+  const { hasCustody, mayHaveCustody } = useHousehold();
+  const custodySchedules = useMemo(
+    () =>
+      hasCustody ? data.custodySchedules.filter((row) => mayHaveCustody(row.child_id)) : NO_SCHEDULES,
+    [mayHaveCustody, data.custodySchedules, hasCustody],
+  );
+  const overrides = useMemo(
+    () => (hasCustody ? data.overrides.filter((row) => mayHaveCustody(row.child_id)) : NO_OVERRIDES),
+    [mayHaveCustody, data.overrides, hasCustody],
+  );
+  const custodyIds = hasCustody
+    ? children.flatMap((child) => (mayHaveCustody(child.id) ? [child.id] : []))
+    : [];
+  const requests = useCustodyOverrideRequests(custodyIds).data;
+  const proposals = useCustodyScheduleProposals(custodyIds, userId).data;
+  const { data: links } = useChildGuardians(custodyIds);
   const waitingSchedules = useMemo(
     () => getWaitingSchedules(
         // Without days there is nothing to show as waiting.

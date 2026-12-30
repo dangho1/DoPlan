@@ -1,18 +1,43 @@
 import { isNotInstalled } from "@/hooks/queries/useExpenses";
 import { refreshSchedules, saveFamilySchedule } from "@/hooks/queries/saveFamilySchedule";
+import { useChildGuardians } from "@/hooks/queries/useChildInvites";
+import { useChildren } from "@/hooks/queries/useChildren";
+import { useCustodySchedules } from "@/hooks/queries/useCopyToChild";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { readHousehold, usesCustody, type Household } from "@/lib/household";
-import { asksWith, householdAfterYes, householdProposalOf } from "@/lib/householdProposal";
+import { asksWith, householdAfterYes, householdProposalOf, livingOtherwise } from "@/lib/householdProposal";
 import { readDeclined } from "@/lib/scheduleOffer";
 import { supabase } from "@/lib/supabase";
 import type { CustodyDrafts } from "@/lib/calendar/custodyPlan";
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useCallback } from "react";
 
-/** How the children live, and whether custody has anything to do with it. */
+/**
+ * How the children live, and whether custody has anything to do with it. Those
+ * who live together may have a child with days of its own, such as every other
+ * week with somebody else: custody is then shown for that child only.
+ */
 export function useHousehold() {
   const { data: user } = useCurrentUser();
   const household = readHousehold(user?.user_metadata?.household);
-  return { household, hasCustody: usesCustody(household) };
+  const isTogether = household === "together";
+  const { data: children = [] } = useChildren(user?.id);
+  const ids = isTogether ? children.map((child) => child.id) : [];
+  const { data: guardians } = useChildGuardians(ids);
+  const { data: schedules } = useCustodySchedules(ids, isTogether);
+  const otherwise = isTogether && guardians ? livingOtherwise(children, guardians) : [];
+  const key = otherwise.join();
+  const usesIt = usesCustody(household);
+  /** Also a child without days, as some may be on their way. */
+  const mayHaveCustody = useCallback(
+    (childId: string) => usesIt || key.split(",").includes(childId),
+    [key, usesIt],
+  );
+  const withDays = (schedules ?? []).flatMap((row) =>
+    otherwise.includes(row.child_id) && row.days_of_week?.length ? [row.child_id] : [],
+  );
+  const custodyOf = (childId: string) => usesIt || withDays.includes(childId);
+  return { household, hasCustody: usesIt || withDays.length > 0, custodyOf, mayHaveCustody };
 }
 
 const savedDeclined = async () =>
@@ -43,7 +68,7 @@ const withdrawOld = async (next: Household, sentFor: readonly string[]) => {
 };
 
 /** The others see whether I use the schedule. */
-const tellOthers = async (household: Household) => {
+const tellOthers = async (household: Household, sentFor: readonly string[]) => {
   const me = (await supabase.auth.getSession()).data.session?.user;
   if (!me) return;
   const { data, error } = await supabase
@@ -51,9 +76,13 @@ const tellOthers = async (household: Household) => {
     .select("child_id")
     .eq("user_id", me.id);
   if (error) throw error;
-  if (data.length === 0) return;
+  // The children who live otherwise still use it.
+  const about = data.filter(
+    (link) => household !== "together" || sentFor.length === 0 || sentFor.includes(link.child_id),
+  );
+  if (about.length === 0) return;
   const { error: notTold } = await supabase.rpc("set_without_schedule", {
-    p_children: data.map((link) => link.child_id),
+    p_children: about.map((link) => link.child_id),
     p_without: asksWith(household),
   });
   if (notTold && !isNotInstalled(notTold)) throw notTold;
@@ -62,7 +91,7 @@ const tellOthers = async (household: Household) => {
 /** Saved with the account, so that it is the same on every phone. */
 const saveHousehold = async (household: Household, sentFor: readonly string[] = []) => {
   await withdrawOld(household, sentFor);
-  await tellOthers(household);
+  await tellOthers(household, sentFor);
   // Whoever uses the schedule again no longer says no to it.
   const declined = usesCustody(household) ? await savedDeclined() : [];
   const { data, error } = await supabase.auth.updateUser({
@@ -89,7 +118,7 @@ export async function followSchedule(
     const ids = mine.data.map((link) => link.child_id);
     const links = await supabase
       .from("user_children")
-      .select("child_id, user_id, role")
+      .select("child_id, user_id, role, created_at")
       .in("child_id", ids);
     if (links.error) throw links.error;
     const next = householdAfterYes(
@@ -102,6 +131,17 @@ export async function followSchedule(
           .map((link) => link.user_id),
       })),
       childIds.map((id) => ({ id })),
+      livingOtherwise(
+        ids.map((id) => ({ id })),
+        Object.fromEntries(
+          ids.map((id) => [
+            id,
+            links.data
+              .filter((link) => link.child_id === id && link.role !== "child")
+              .map((link) => ({ since: link.created_at })),
+          ]),
+        ),
+      ),
     );
     if (!next) return;
     queryClient.setQueryData(["auth", "currentUser"], await saveHousehold(next, childIds));

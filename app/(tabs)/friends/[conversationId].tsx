@@ -370,8 +370,8 @@ export default function ChatConversationScreen() {
   // A new key for each time, so that the form always starts empty.
   const [eventForm, setEventForm] = useState(0);
   const kidOf = useKidChildIds();
-  const { hasCustody } = useHousehold();
-  const careChildren = !hasCustody ? [] : myChildren.filter((child) => !kidOf.includes(child.id));
+  const { hasCustody, custodyOf } = useHousehold();
+  const careChildren = !hasCustody ? [] : myChildren.filter((child) => !kidOf.includes(child.id) && custodyOf(child.id));
   const payerName = (id: string) => (memberNames.get(id) || t("chat.unknown")).trim();
   const typing = useKeyboardState((state) => state.isVisible);
   // What has taken the place of the keyboard.

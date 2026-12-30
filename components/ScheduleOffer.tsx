@@ -44,12 +44,13 @@ export function ScheduleOffer({
   const accept = useSaveHousehold();
   const decline = useDeclineSchedule();
   const keep = useKeepHousehold(userId);
-  const { household } = useHousehold();
+  const { household, mayHaveCustody } = useHousehold();
   if (!userId || !user || !guardians || !schedules || !proposals) return null;
 
   const offer = getScheduleOffer({
     userId,
-    children,
+    // Those who live otherwise have days without that being a question.
+    children: children.filter((child) => !mayHaveCustody(child.id)),
     guardians,
     schedules,
     proposals,

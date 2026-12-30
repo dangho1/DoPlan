@@ -1,5 +1,6 @@
 import { useFamilySchedule } from "@/hooks/queries/useFamilySchedule";
 import type { ScheduleTalk } from "@/hooks/queries/useScheduleTalks";
+import { useHousehold } from "@/hooks/useHousehold";
 import { useTheme } from "@/hooks/useTheme";
 import { useLanguage } from "@/lib/i18n";
 import { Ionicons } from "@expo/vector-icons";
@@ -19,7 +20,12 @@ import { AppText, Button, Card } from "./ui";
 export function FamilySchedule({ userId }: { userId: string | undefined }) {
   const { t } = useLanguage();
   const { colors, spacing } = useTheme();
-  const { children, talks } = useFamilySchedule(userId);
+  const { household, mayHaveCustody } = useHousehold();
+  const { children: family, talks } = useFamilySchedule(userId);
+  const children = family?.filter(
+    // Whoever lives with us both needs no days.
+    (child) => mayHaveCustody(child.id) && !(household === "together" && child.isMissing),
+  );
   const [open, setOpen] = useState(false);
   const [answering, setAnswering] = useState<ScheduleTalk | null>(null);
   const talk = talks.find((item) => !item.isAgreed);

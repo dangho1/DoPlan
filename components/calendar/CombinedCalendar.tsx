@@ -321,7 +321,7 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
         showsVerticalScrollIndicator={false}
       >
         <HouseholdAsk userId={user?.id} childId={childId} />
-        {hasCustody ? <ScheduleTalks userId={user?.id} childId={childId} onlyShows /> : null}
+        <ScheduleTalks userId={user?.id} childId={childId} onlyShows />
         {/* Rolls away with the month when you read further down. */}
         {children.length > 1 || (hasChildren && !childId) ? (
           <View style={{ marginHorizontal: -spacing.page }}>

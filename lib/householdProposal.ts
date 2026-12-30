@@ -116,6 +116,23 @@ export function splitShared<T extends { child: { sharedAt: number | null } }>(
 }
 
 /**
+ * The children who live otherwise than the two who live together say: shared
+ * later, or only mine. They keep their custody days until they are added.
+ */
+export const livingOtherwise = (
+  children: readonly { id: string }[],
+  guardians: Readonly<Record<string, readonly { since: string | null; isKid?: boolean }[]>>,
+): string[] =>
+  splitShared(
+    children.map(({ id }) => ({
+      child: {
+        id,
+        sharedAt: sharedSince((guardians[id] ?? []).filter(({ isKid }) => !isKid)),
+      },
+    })),
+  ).later.map(({ child }) => child.id);
+
+/**
  * Invites from whoever also says that we live together belong to that question.
  * The rest, and those for a child's own account, are asked about on their own.
  */
@@ -175,27 +192,38 @@ export const childrenToShare = <T extends Pick<FamilyChild, "id" | "adults">>(
 
 /**
  * Whether a yes to "we live together" is the whole answer for this account, or
- * whether it shares other children with somebody else.
+ * whether it shares other children with somebody else. Those shared with whoever
+ * asks can keep their days, as they are shown for them alone.
  */
 export const isAboutAll = (
   shared: readonly { id: string; adults: readonly string[] }[],
   asked: readonly { id: string }[],
-) => shared.every((child) => child.adults.length < 2 || asked.some(({ id }) => id === child.id));
+  requestedBy: string | null = null,
+) =>
+  shared.every(
+    (child) =>
+      child.adults.length < 2 ||
+      asked.some(({ id }) => id === child.id) ||
+      (child.adults.length === 2 && !!requestedBy && child.adults.includes(requestedBy)),
+  );
 
 /**
  * What a yes to a schedule changes in how the children live for whoever says
  * it, or null when that stays. With days to share they live apart, also when
- * this account said something else before.
+ * this account said something else before, unless it is only about children who
+ * live otherwise than the rest.
  */
 export function householdAfterYes(
   current: Household | null,
   proposal: { drafts: CustodyDrafts; requestedBy: string | null },
   shared: readonly { id: string; adults: readonly string[] }[],
   asked: readonly { id: string }[],
+  otherwise: readonly string[] = [],
 ): Household | null {
+  const isAside = current === "together" && asked.every(({ id }) => otherwise.includes(id));
   const next =
     readHouseholdProposal(proposal.drafts, proposal.requestedBy) !== "together"
-      ? usesCustody(current) ? current : "apart"
-      : isAboutAll(shared, asked) ? "together" : current;
+      ? usesCustody(current) || isAside ? current : "apart"
+      : isAboutAll(shared, asked, proposal.requestedBy) ? "together" : current;
   return next === current ? null : next;
 }
