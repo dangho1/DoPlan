@@ -198,6 +198,8 @@ export function StartGuide({
     children.length === 0 &&
     invites.length === 0;
 
+  const isLow = asksOther || asksMore || current === "parent";
+
   /** The names with what is in the field, or null when that can't be added. */
   const withTyped = () => {
     const taken = children
@@ -345,11 +347,11 @@ export function StartGuide({
           maxWidth: 640,
           width: "100%",
           alignSelf: "center",
-          // Only a question: it goes down to its answers, near the thumb.
-          ...(asksOther ? { flexGrow: 1, paddingBottom: 0 } : null),
+          // Little on the page: it goes down to the buttons, near the thumb.
+          ...(isLow ? { flexGrow: 1, paddingBottom: 0 } : null),
         }}
       >
-        {asksOther ? <LogoHero /> : null}
+        {isLow ? <LogoHero /> : null}
         <AppText variant="headline" accessibilityRole="header">
           {title}
         </AppText>
@@ -577,7 +579,7 @@ export function StartGuide({
           paddingHorizontal: spacing.lg,
           paddingTop: spacing.md,
           paddingBottom: Math.max(insets.bottom, spacing.md),
-          borderTopWidth: asksOther ? 0 : 1,
+          borderTopWidth: isLow ? 0 : 1,
           borderTopColor: colors.line,
           maxWidth: 640,
           width: "100%",

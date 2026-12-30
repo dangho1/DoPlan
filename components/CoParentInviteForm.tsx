@@ -37,7 +37,7 @@ export function CoParentInviteForm({
   moreChildIds?: string[];
   onInvited?: (displayName: string) => void;
   onCodeSent?: () => void;
-  /** Only for the other parent: the code first, and the rest folded away. */
+  /** Only for the other parent: a link, which works with an account and without. */
   simple?: boolean;
 }) {
   const { t } = useLanguage();
@@ -61,7 +61,6 @@ export function CoParentInviteForm({
   const { data: pending = [] } = usePendingInvites(childIds);
   const inviteByEmail = useInviteChildGuardian(childIds[0], childIds.slice(1), role);
   const inviteById = useInviteChildGuardianById(childIds[0], childIds.slice(1), role);
-  const [searches, setSearches] = useState(false);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -126,7 +125,7 @@ export function CoParentInviteForm({
     />
   );
   // Without codes, this is the only way.
-  const showsSearch = !simple || !codesReady || searches;
+  const showsSearch = !simple || !codesReady;
 
   return (
     <View style={{ gap: spacing.sm }}>
@@ -186,14 +185,6 @@ export function CoParentInviteForm({
         )}
       </AppText>
       {codesReady ? code : null}
-      {showsSearch ? null : (
-        <Button
-          label={t("invite.alreadyHasDoPlan")}
-          variant="ghost"
-          size="sm"
-          onPress={() => setSearches(true)}
-        />
-      )}
       {showsSearch ? <Field
         label={t(codesReady ? "invite.orOnDoPlan" : "invite.onDoPlan")}
         placeholder={t("childSettings.invitePlaceholder")}
