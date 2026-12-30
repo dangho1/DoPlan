@@ -21,6 +21,9 @@ export function appLink(path: string): string {
   return Linking.createURL(normalized.replace(/^\//, ""));
 }
 
+/** Where somebody without the app gets it. The website has no download. */
+export const APP_STORE_URL = "https://apps.apple.com/app/id6755515880";
+
 export const inviteLink = (inviteId: string) => appLink(`/invite/${inviteId}`);
 /**
  * A web page also where the app is not installed, as it leads to the App Store,

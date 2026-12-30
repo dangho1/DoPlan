@@ -14,6 +14,7 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useOpenChat } from "@/hooks/useOpenChat";
 import { useTheme } from "@/hooks/useTheme";
 import { matchesSearch } from "@/lib/chat/chatSearch";
+import { APP_STORE_URL } from "@/lib/appLinks";
 import { useLanguage } from "@/lib/i18n";
 import { findPerson } from "@/lib/profileSearch";
 import type { FriendWithMessages, UserSearchResult } from "@/lib/types";
@@ -21,7 +22,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
 import { useLocalSearchParams } from "expo-router";
 import React, { useEffect, useRef, useState } from "react";
-import { Alert, Pressable, ScrollView, View } from "react-native";
+import { Alert, Pressable, ScrollView, Share, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 /** Everyone you can write to: who asks to be added, who already is, and finding someone new. */
@@ -159,6 +160,16 @@ export default function PeopleScreen() {
               <AppText variant="footnote" tone="secondary" style={{ padding: spacing.sm }}>
                 {t("messages.noNewPeople", { query })}
               </AppText>
+            ) : null}
+            {searchResults?.length === 0 ? (
+              <Button
+                label={t("invite.tellAboutApp")}
+                icon="share-outline"
+                variant="secondary"
+                onPress={() =>
+                  void Share.share({ message: t("messages.tellMessage", { link: APP_STORE_URL }) }).catch(() => {})
+                }
+              />
             ) : null}
             <RowGroup>
               {newPeople.map((result) => (
