@@ -12,6 +12,7 @@ import {
   asksWith,
   childrenToFill,
   childrenToShare,
+  onlyOther,
   splitShared,
   householdDrafts,
   type HouseholdProposal,
@@ -86,11 +87,20 @@ export function HouseholdSheet({
         .map((other) => [other.userId, other.name || t("child.guardian")]),
     ),
   ];
-  const others = asked.map(([, name]) => name).join(", ");
-  // Whoever lives together may want the other one to see all the children.
-  const partnerId = asking === "together" && asked.length === 1 ? asked[0][0] : null;
+  // Whoever lives together may want the other one to see all the children, also
+  // when that has been said already and there is nothing more to ask.
+  const partner = onlyOther(family ?? [], userId);
+  const partnerName =
+    (family ?? []).flatMap((child) => child.others).find((other) => other.userId === partner)
+      ?.name || t("child.guardian");
+  const others = asked.length > 0 ? asked.map(([, name]) => name).join(", ") : partnerName;
+  const partnerId = asking === "together" ? partner : null;
   const { data: invites } = usePendingInvites((family ?? []).map((child) => child.id));
-  const canShare = partnerId && invites ? childrenToShare(family ?? [], partnerId, invites) : [];
+  // Not waiting for the invites: a choice that is missing would look like there is none.
+  const sharable = partner ? childrenToShare(family ?? [], partner, invites ?? []) : [];
+  const canShare = partnerId ? sharable : [];
+  /** Only about the other children, as the rest has been said. */
+  const onlyAdds = items.length === 0 && canShare.length > 0;
   const more = useShareMore(chosen.filter((id) => canShare.some((child) => child.id === id)));
   const toAdd = [...later.map(({ child }) => child), ...canShare];
   // With days left for any of the others, the schedule has to stay in the app.
@@ -122,9 +132,15 @@ export function HouseholdSheet({
     const theirs = family.filter((child) => child.isTheirs);
     if (asksWith(next)) {
       if (householdDrafts(next, family, userId, next !== answered).length > 0) return setAsking(next);
-      if (next === answered) return onClose();
+      const adds = next === "together" && sharable.length > 0;
+      if (next === answered) return adds ? setAsking(next) : onClose();
       const asks = family.filter((child) => child.asksHousehold);
-      if (asks.length === 0) return saveOnly(next);
+      if (asks.length === 0) {
+        // It has been asked already, and the days of the others are still in use.
+        return adds && sharable.some((child) => !isEmptyCustodyPlan(child.saved))
+          ? setAsking(next)
+          : saveOnly(next);
+      }
       onClose();
       return showToast(
         t("copy.answerFirst", { name: asks.map((child) => child.name).join(", ") }),
@@ -140,6 +156,14 @@ export function HouseholdSheet({
     }
     onClose();
     if (family.length > 0) setTimeout(() => setFilling(true), 450);
+  };
+
+  const add = async () => {
+    if (!partnerId) return;
+    const isInvited = await more.share(partnerId, canShare.map(({ id }) => id));
+    if (!isInvited) return;
+    onClose();
+    showToast(t("home.sent"));
   };
 
   const send = () =>
@@ -173,13 +197,17 @@ export function HouseholdSheet({
         onClose={takeBack}
         title={
           asking
-            ? t("household.changeTo", { household: t(HOUSEHOLD_TEXT[asking].label) })
+            ? onlyAdds
+              ? t(HOUSEHOLD_TEXT[asking].label)
+              : t("household.changeTo", { household: t(HOUSEHOLD_TEXT[asking].label) })
             : t("household.title")
         }
         subtitle={
-          asking
-            ? t(asking === "alone" ? "household.daysAlone" : "household.daysTogether", { name: others })
-            : t("household.changeHint")
+          onlyAdds
+            ? undefined
+            : asking
+              ? t(asking === "alone" ? "household.daysAlone" : "household.daysTogether", { name: others })
+              : t("household.changeHint")
         }
         scrollKey={asking ?? "choose"}
         footer={
@@ -193,11 +221,11 @@ export function HouseholdSheet({
                 onPress={takeBack}
               />
               <Button
-                label={t("calendar.sendProposal")}
+                label={t(onlyAdds ? "connect.invite" : "calendar.sendProposal")}
                 style={{ flex: 1 }}
                 loading={ask.isPending || more.isPending}
-                disabled={offline || ask.isPending || more.isPending || items.length === 0}
-                onPress={send}
+                disabled={offline || ask.isPending || more.isPending || (onlyAdds ? chosen.length === 0 : items.length === 0)}
+                onPress={onlyAdds ? () => void add() : send}
               />
             </View>
           ) : undefined
@@ -212,7 +240,7 @@ export function HouseholdSheet({
               </AppText>
             ) : null}
             {toAdd.length > 0 ? (
-              <View style={{ marginTop: spacing.lg }}>
+              <View style={{ marginTop: first.length > 0 ? spacing.lg : 0 }}>
                 <ShareMoreChoices
                   name={others}
                   items={toAdd}
@@ -226,7 +254,7 @@ export function HouseholdSheet({
                             ? [t("household.addMoreInvite", { name: others })]
                             : []),
                         ].join(" ")
-                      : keepsDays
+                      : keepsDays && !onlyAdds
                         ? t("household.addMoreHint")
                         : undefined
                   }
