@@ -351,7 +351,10 @@ export function StartGuide({
           : t(asksOther ? "start.otherBody" : asksMore ? "start.moreBody" : "start.childrenBodyAlone"),
     },
     living: {
-      title: t("start.livingTitle", { name: isEach ? planOf : who }),
+      // By name: some may have been here before, and this is not about them.
+      title: isEach
+        ? t("start.livingTitle", { name: planOf })
+        : t(names.length > 1 ? "start.livingTitleAll" : "start.livingTitle", { name: list(names) }),
       body: null,
     },
     // With children from before, it has to say which of them this is about.
