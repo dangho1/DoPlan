@@ -3,7 +3,7 @@ import { describe, test } from "node:test";
 import { planToDrafts, rollingToDrafts } from "../lib/calendar/custodyPlan";
 import { everyOtherWeek } from "../lib/calendar/custodyRolling";
 import type { FamilyChild } from "../lib/familySchedule";
-import { childrenToFill, clashingHousehold, householdAfterYes, householdDrafts, householdProposalOf, isAboutAll, readHouseholdProposal } from "../lib/householdProposal";
+import { childrenToFill, childrenToShare, clashingHousehold, householdAfterYes, householdDrafts, householdProposalOf, isAboutAll, readHouseholdProposal } from "../lib/householdProposal";
 
 const days = (...owners: (string | null)[]) =>
   planToDrafts({ kind: "weekdays", owners: owners.length === 1 ? Array(7).fill(owners[0]) : owners }, ["me", "andy"]);
@@ -89,6 +89,15 @@ describe("asking the other parent about how the children live", () => {
     const [first, ...rest] = childrenToFill(list, "me");
     assert.deepEqual([first.id, first.pending, first.isMissing, rest.length], ["a", null, true, 0]);
     assert.deepEqual(childrenToFill([list[1]], "me").map(({ id }) => id), ["b"]);
+  });
+
+  test("only children nobody else has are offered to the one I live with, and once", () => {
+    const list = [child(), child({ id: "gustav", adults: ["me"] }), child({ id: "lisa", adults: ["me", "sam"] })];
+    const ids = (invites: { child_id: string; invited_user_id: string }[]) =>
+      childrenToShare(list, "andy", invites).map(({ id }) => id);
+    assert.deepEqual(ids([]), ["gustav"]);
+    assert.deepEqual(ids([{ child_id: "gustav", invited_user_id: "sam" }]), ["gustav"]);
+    assert.deepEqual(ids([{ child_id: "gustav", invited_user_id: "andy" }]), []);
   });
 
   test("a yes only changes the account when no other shared child is left", () => {

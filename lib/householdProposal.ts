@@ -90,6 +90,21 @@ export const childrenToFill = <T extends FamilyChild & { isMissing: boolean }>(
 };
 
 /**
+ * The children only I have, which can be shared with whoever I say I live with.
+ * Not one that they have an invite for already.
+ */
+export const childrenToShare = <T extends FamilyChild>(
+  children: readonly T[],
+  otherId: string,
+  invites: readonly { child_id: string; invited_user_id: string }[],
+): T[] =>
+  children.filter(
+    (child) =>
+      child.adults.length < 2 &&
+      !invites.some((invite) => invite.child_id === child.id && invite.invited_user_id === otherId),
+  );
+
+/**
  * Whether a yes to "we live together" is the whole answer for this account, or
  * whether it shares other children with somebody else.
  */
