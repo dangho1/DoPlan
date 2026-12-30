@@ -1,5 +1,6 @@
 import { HouseholdChoices } from "@/components/HouseholdChoices";
-import { AppText, Button, LogoMark } from "@/components/ui";
+import { LogoHero } from "@/components/LogoHero";
+import { AppText, Button } from "@/components/ui";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useSaveHousehold } from "@/hooks/useHousehold";
 import { useTheme } from "@/hooks/useTheme";
@@ -44,8 +45,8 @@ export function HouseholdQuestion({ onSaved }: { onSaved: (household: Household)
         alignSelf: "center",
       }}
     >
-      <LogoMark size={44} />
-      <AppText variant="title" accessibilityRole="header" style={{ marginTop: spacing.xl }}>
+      <LogoHero />
+      <AppText variant="headline" accessibilityRole="header">
         {t("household.question")}
       </AppText>
       <AppText

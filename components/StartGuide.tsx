@@ -1,6 +1,7 @@
 import { CodeSheet } from "@/components/CodeSheet";
 import { CoParentInviteForm } from "@/components/CoParentInviteForm";
 import { InviteAnswer } from "@/components/InviteAnswer";
+import { LogoHero } from "@/components/LogoHero";
 import { CustodyPlanEditor } from "@/components/calendar/CustodyPlanEditor";
 import { CustodyMonth } from "@/components/calendar/CustodyMonth";
 import {
@@ -36,7 +37,7 @@ import { sameName } from "@/lib/names";
 import { addName, mySchedule, otherParentId, type ChosenSchedule } from "@/lib/startGuide";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { KeyboardAvoidingView, Platform, Pressable, Share, type TextInput, View } from "react-native";
+import { KeyboardAvoidingView, Platform, Pressable, type TextInput, View } from "react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -344,8 +345,11 @@ export function StartGuide({
           maxWidth: 640,
           width: "100%",
           alignSelf: "center",
+          // Only a question: it goes down to its answers, near the thumb.
+          ...(asksOther ? { flexGrow: 1, paddingBottom: 0 } : null),
         }}
       >
+        {asksOther ? <LogoHero /> : null}
         <AppText variant="headline" accessibilityRole="header">
           {title}
         </AppText>
@@ -354,7 +358,7 @@ export function StartGuide({
             {body}
           </AppText>
         ) : null}
-        <View style={{ height: body ? spacing.xl : spacing.md }} />
+        <View style={{ height: body && !asksOther ? spacing.xl : spacing.md }} />
 
         {current === "children" ? (
           <>
@@ -573,7 +577,7 @@ export function StartGuide({
           paddingHorizontal: spacing.lg,
           paddingTop: spacing.md,
           paddingBottom: Math.max(insets.bottom, spacing.md),
-          borderTopWidth: 1,
+          borderTopWidth: asksOther ? 0 : 1,
           borderTopColor: colors.line,
           maxWidth: 640,
           width: "100%",
@@ -585,7 +589,6 @@ export function StartGuide({
             <Button
               label={t("start.otherYes")}
               icon="ticket-outline"
-              variant="secondary"
               size="lg"
               onPress={() => setCodeOpen(true)}
             />
@@ -595,13 +598,6 @@ export function StartGuide({
               variant="secondary"
               size="lg"
               onPress={() => setIsFirst(true)}
-            />
-            <Button
-              label={t("start.otherAsk")}
-              variant="ghost"
-              onPress={() =>
-                void Share.share({ message: t("start.otherAskMessage") }).catch(() => {})
-              }
             />
           </View>
         ) : asksMore ? (
