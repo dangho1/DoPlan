@@ -60,8 +60,7 @@ function openTarget(target: PushTarget) {
     case "todos":
       router.push("/todos");
       break;
-    // At the top of Home.
-    case "handover":
+    case "top":
       void queryClient.invalidateQueries({ queryKey: ["handoverNotes"] });
       router.navigate("/(tabs)");
       break;

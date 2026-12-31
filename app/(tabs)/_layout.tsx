@@ -8,6 +8,7 @@ import { usePrepareOffline } from "@/hooks/usePrepareOffline";
 import { useActivityReminders } from "@/hooks/useActivityReminders";
 import { useCalendarRealtime } from "@/hooks/useCalendarRealtime";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { WeekNotice } from "@/components/WeekNotice";
 import { usePackingReminders } from "@/hooks/usePackingReminders";
 import { useSwishReturn } from "@/hooks/useSwishReturn";
 import { useSharedListUpdates } from "@/hooks/queries/useSharedLists";
@@ -61,6 +62,8 @@ export default function TabLayout() {
   );
 
   return (
+    <>
+    <WeekNotice userId={user?.id} />
     <Tabs
       // Back from a child's page leads to where it was opened, not always Home.
       backBehavior="history"
@@ -149,5 +152,6 @@ export default function TabLayout() {
       />
       <Tabs.Screen name="settings" options={{ href: null }} />
     </Tabs>
+    </>
   );
 }

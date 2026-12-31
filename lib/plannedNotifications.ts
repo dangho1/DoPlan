@@ -6,6 +6,7 @@ import { Platform } from "react-native";
 const KINDS = {
   todo: { prefix: "todo:", max: 30 },
   packing: { prefix: "packing:", max: 8 },
+  week: { prefix: "week:", max: 2 },
 } as const;
 
 type Kind = keyof typeof KINDS;

@@ -12,6 +12,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { CalmNotices } from "@/components/CalmNotices";
+import { WeekNoticeSetting } from "@/components/WeekNoticeSetting";
 import {
   AppText,
   Button,
@@ -199,6 +200,7 @@ export default function NotificationSettingsScreen() {
             />
           </View>
 
+          <WeekNoticeSetting />
         </Card>
 
         {isKid ? null : (

@@ -178,7 +178,8 @@ export function silencePhone(): Promise<void> {
 
 export type PushTarget =
   | { target: "todos" }
-  | { target: "handover" }
+  /** The top of Home. */
+  | { target: "top" }
   | { target: "chat"; conversationId?: string }
   | { target: "calendar"; childId: string; date?: string; info: boolean }
   | { target: "inbox" }
@@ -194,7 +195,8 @@ export function readPushTarget(
     case "home":
       return { target: "inbox" };
     case "handover":
-      return { target: "handover" };
+    case "week":
+      return { target: "top" };
     case "todos":
       return { target: "todos" };
     case "chat":
