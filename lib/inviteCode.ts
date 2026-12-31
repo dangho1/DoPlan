@@ -44,18 +44,3 @@ export function groupInvites<T extends { invited_by?: string; inviter_name: stri
   }
   return [...groups.values()];
 }
-
-/**
- * Your own children with the same name as one you have just been let in to: two
- * parents who started on their own have often added the same child. Only those
- * that nobody else shares.
- */
-export const findDoubles = <T extends { id: string; name: string }>(
-  mine: readonly T[],
-  invitedNames: readonly string[],
-  guardians: Readonly<Record<string, readonly unknown[]>>,
-): T[] => {
-  const plain = (name: string) => name.trim().toLowerCase();
-  const names = invitedNames.map(plain);
-  return mine.filter(({ id, name }) => names.includes(plain(name)) && guardians[id]?.length === 1);
-};

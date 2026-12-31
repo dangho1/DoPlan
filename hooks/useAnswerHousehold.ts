@@ -31,7 +31,7 @@ export function useAnswerHousehold(userId: string | undefined) {
   const send = async (talk: ScheduleTalk, invites: CoParentInvite[], yesTo: readonly string[]) => {
     const isYes = (childId: string) => yesTo.includes(childId);
     const accepted = invites.filter((invite) => isYes(invite.child_id));
-    const twice = doubles.find(accepted.map((invite) => invite.child_name));
+    const twice = doubles.find(accepted);
     setAnswering(yesTo.length > 0 ? "yes" : "no");
     try {
       // First, as the account only says "together" when it is about all the children.

@@ -4,6 +4,7 @@ import { useIsKid } from "@/hooks/queries/useKids";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useHousehold } from "@/hooks/useHousehold";
 import { useShareMore } from "@/hooks/useShareMore";
+import { useDoubles } from "@/hooks/useDoubles";
 import { useTheme } from "@/hooks/useTheme";
 import { childrenToShare, onlyOther, readShareAsked } from "@/lib/householdProposal";
 import { useLanguage } from "@/lib/i18n";
@@ -78,6 +79,8 @@ export function ShareMoreCard({ userId }: { userId: string }) {
   const { data: invites } = usePendingInvites(ids);
   const [chosen, setChosen] = useState<string[]>([]);
   const more = useShareMore(userId, chosen);
+  // Sharing one that is there twice would give the other parent both.
+  const twice = useDoubles().left.map(({ mine }) => mine.id);
   if (isKid || household !== "together" || !guardians || !invites) return null;
 
   const family = children.map(({ id, name }) => ({
@@ -88,7 +91,9 @@ export function ShareMoreCard({ userId }: { userId: string }) {
   const otherId = onlyOther(family, userId);
   if (!otherId) return null;
   const asked = readShareAsked(user?.user_metadata?.share_asked);
-  const items = childrenToShare(family, otherId, invites).filter(({ id }) => !asked.includes(id));
+  const items = childrenToShare(family, otherId, invites).filter(
+    ({ id }) => !asked.includes(id) && !twice.includes(id),
+  );
   if (items.length === 0) return null;
   const shown = items.map(({ id }) => id);
   const name =

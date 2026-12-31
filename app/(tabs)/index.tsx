@@ -37,6 +37,7 @@ import { HouseholdAsk } from "../../components/HouseholdAsk";
 import { HouseholdSheet } from "@/components/HouseholdSheet";
 import { usesCustody } from "@/lib/household";
 import type { HouseholdProposal } from "@/lib/householdProposal";
+import { DoublesCard } from "../../components/DoublesCard";
 import { ScheduleOffer } from "../../components/ScheduleOffer";
 import { ScheduleTalks } from "../../components/ScheduleTalks";
 import { TodaySummary } from "../../components/TodaySummary";
@@ -167,6 +168,7 @@ export default function HomeScreen() {
       >
         {/* Invitations need an answer, so they go above everything (DOP-193). */}
         <CoParentInvites />
+        <DoublesCard />
 
         <HouseholdAsk userId={userId} />
         <ScheduleTalks userId={userId} />

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cleanCode, codeFromLink, findCode, findDoubles, groupInvites, showCode } from "../lib/inviteCode";
+import { cleanCode, codeFromLink, findCode, groupInvites, showCode } from "../lib/inviteCode";
 
 test("a code can be typed with small letters, spaces and dashes", () => {
   assert.equal(cleanCode(" k7m-4px "), "K7M4PX");
@@ -21,15 +21,6 @@ test("invites from one person are one question", () => {
   const invite = (invited_by: string, asKid = false) => ({ invited_by, inviter_name: "Thai", asKid });
   const groups = groupInvites([invite("1"), invite("2"), invite("1"), invite("1", true)]);
   assert.deepEqual(groups.map((group) => group.length), [2, 1, 1]);
-});
-
-test("a child both parents had added is found, but not one that is shared already", () => {
-  const mine = [{ id: "a", name: "Alva " }, { id: "b", name: "Bo" }, { id: "c", name: "Cleo" }];
-  const guardians = { a: ["me"], b: ["me", "other"], c: ["me"] };
-  assert.deepEqual(findDoubles(mine, ["alva", "Bo"], guardians), [mine[0]]);
-  assert.deepEqual(findDoubles(mine, ["Dag"], guardians), []);
-  // Not known who shares it: nothing to remove.
-  assert.deepEqual(findDoubles(mine, ["Alva"], {}), []);
 });
 
 test("the code is read from an invite link, and from no other", () => {

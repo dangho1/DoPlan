@@ -34,7 +34,7 @@ export function InviteAnswer({
     setAnswering(accept);
     const doubles =
       accept && !invites[0].asKid
-        ? twice.find(invites.map((invite) => invite.child_name))
+        ? twice.find(invites)
         : [];
     try {
       await allOf(
