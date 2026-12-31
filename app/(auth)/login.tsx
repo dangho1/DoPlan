@@ -5,6 +5,7 @@ import { KeyboardAwareScrollView, KeyboardToolbar } from "react-native-keyboard-
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText, Button, DateField, Field, LogoMark } from "../../components/ui";
 import { CountryField } from "../../components/CountryField";
+import { SocialSignIn, TermsNote } from "../../components/SocialSignIn";
 import { useTheme } from "../../hooks/useTheme";
 import { authErrorKey } from "../../lib/authErrors";
 import { readCountry } from "../../lib/country";
@@ -489,6 +490,13 @@ export default function AuthForm({
             </Pressable>
           ) : null}
 
+          {/* Whoever began with Apple or Google has no password to write. */}
+          {!isSignup ? (
+            <View style={{ gap: 10, marginBottom: spacing.md }}>
+              <SocialSignIn />
+            </View>
+          ) : null}
+
           <View
             style={{
               flexDirection: "row",
@@ -507,6 +515,8 @@ export default function AuthForm({
               </AppText>
             </Pressable>
           </View>
+
+          {!isSignup ? <TermsNote /> : null}
         </View>
       </KeyboardAwareScrollView>
 
