@@ -5,6 +5,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 export type NotificationPreferences = ChangePreferences & {
   push_enabled: boolean;
   event_alerts_enabled: boolean;
+  /** When what the other parent does arrives as one notice, "HH:MM:SS". Null: each at once. */
+  calm_at?: string | null;
+  calm_timezone?: string | null;
 };
 
 const DEFAULTS: NotificationPreferences = {

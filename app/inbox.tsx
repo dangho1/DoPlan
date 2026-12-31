@@ -36,6 +36,7 @@ import { describeSchedule } from "@/components/calendar/ScheduleInWords";
 import type { CustodyDrafts } from "@/lib/calendar/custodyPlan";
 import { HOUSEHOLD_ASKS, HOUSEHOLD_SENT, HouseholdAnswer } from "@/components/HouseholdAsk";
 import { HOUSEHOLD_TEXT } from "@/components/HouseholdChoices";
+import { forgetCalmNotices } from "@/lib/calmNotices";
 import { fullReasonOf } from "@/lib/guardianLimit";
 import { householdProposalOf } from "@/lib/householdProposal";
 import { tellInvitedFull } from "@/lib/tellFull";
@@ -167,6 +168,7 @@ export default function InboxScreen() {
   useFocusEffect(
     useCallback(() => {
       void refresh();
+      void forgetCalmNotices("updates");
     }, [refresh]),
   );
 

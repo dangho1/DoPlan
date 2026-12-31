@@ -1,3 +1,4 @@
+import { forgetCalmNotices } from '@/lib/calmNotices'
 import { supabase } from '@/lib/supabase'
 import { track } from '@/lib/analytics'
 import type { Message } from '@/lib/types'
@@ -422,6 +423,7 @@ export function useMarkMessagesRead(
           .neq('sender_id', currentUserId!)
           .eq('read', false)
         if (error) throw error
+        void forgetCalmNotices({ conversationId })
         return
       }
 
@@ -449,6 +451,7 @@ export function useMarkAllMessagesRead(currentUserId: string | undefined) {
     mutationFn: async () => {
       const { error } = await supabase.rpc('mark_all_messages_read')
       if (error) throw error
+      void forgetCalmNotices('messages')
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['messages'] })

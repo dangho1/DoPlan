@@ -104,6 +104,16 @@ const PAGES: Record<PageWithTip, { title: TranslationKey; rows: Row[] }> = {
       { icon: "people-outline", text: "tip.custodyApprove" },
     ],
   },
+  calm: {
+    title: "calm.title",
+    rows: [
+      { icon: "moon-outline", text: "calm.gathered" },
+      { icon: "flash-outline", text: "calm.soon" },
+      { icon: "phone-portrait-outline", text: "calm.inApp" },
+      { icon: "lock-closed-outline", text: "calm.private" },
+      { icon: "call-outline", text: "calm.urgent" },
+    ],
+  },
 };
 
 /** What a page is for: only what goes for this family. */

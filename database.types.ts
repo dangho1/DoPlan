@@ -206,6 +206,19 @@ export type Database = {
         }
         Relationships: []
       }
+      calm_pushes: {
+        Row: {
+          id: string
+          user_id: string
+          is_message: boolean
+          conversation_id: string | null
+          created_at: string
+        }
+        ComputedFields: never
+        Insert: never
+        Update: never
+        Relationships: []
+      }
       care_requests: {
         Row: {
           accepted_by: string | null
@@ -1198,6 +1211,8 @@ export type Database = {
           custody_days_require_approval: boolean
           custody_schedules_require_approval: boolean
           muted: string[]
+          calm_at: string | null
+          calm_timezone: string | null
           activities_require_approval: boolean
           event_alerts_enabled: boolean
           push_enabled: boolean
@@ -1209,6 +1224,8 @@ export type Database = {
           custody_days_require_approval?: boolean
           custody_schedules_require_approval?: boolean
           muted?: string[]
+          calm_at?: string | null
+          calm_timezone?: string | null
           activities_require_approval?: boolean
           event_alerts_enabled?: boolean
           push_enabled?: boolean
@@ -1219,6 +1236,8 @@ export type Database = {
           custody_days_require_approval?: boolean
           custody_schedules_require_approval?: boolean
           muted?: string[]
+          calm_at?: string | null
+          calm_timezone?: string | null
           activities_require_approval?: boolean
           event_alerts_enabled?: boolean
           push_enabled?: boolean

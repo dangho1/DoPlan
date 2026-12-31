@@ -11,6 +11,7 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { CalmNotices } from "@/components/CalmNotices";
 import {
   AppText,
   Button,
@@ -176,6 +177,8 @@ export default function NotificationSettingsScreen() {
               trackColor={{ true: colors.primary, false: colors.lineStrong }}
             />
           </View>
+
+          <CalmNotices />
 
           <View style={{ height: 1, backgroundColor: colors.line }} />
 
