@@ -1,4 +1,5 @@
 import { fetchBlockedUsers } from '@/hooks/queries/useModeration'
+import { translate } from '@/lib/i18n'
 import { shownNames } from '@/lib/names'
 import { supabase } from '@/lib/supabase'
 import type { FriendRequest, FriendWithMessages } from '@/lib/types'
@@ -172,21 +173,24 @@ export function useSentRequests(userId: string | undefined) {
 
       if (error) throw error
 
-      const profiles = await fetchProfiles(data.map((request) => request.friend_id))
-      return data.flatMap((request): FriendRequest[] => {
-        const profile = profiles.get(request.friend_id)
-        if (!profile) return []
-        const { user_id, display_name, username, avatar_url } = profile
-        return [
-          {
-            friendship_id: request.id,
-            user_id,
-            display_name,
-            username,
-            avatar_url,
-            created_at: request.created_at,
-          },
-        ]
+      if (data.length === 0) return []
+
+      // Whoever is asked keeps their profile to themselves until they say yes.
+      const { data: found } = await supabase
+        .from('profile_directory')
+        .select('user_id, display_name, username, avatar_url')
+        .in('user_id', data.map((request) => request.friend_id))
+      return data.map((request): FriendRequest => {
+        const person = found?.find(({ user_id }) => user_id === request.friend_id)
+        // Without a name it is still there, so that it can be taken back.
+        return {
+          friendship_id: request.id,
+          user_id: request.friend_id,
+          display_name: person?.display_name || translate('messages.member'),
+          username: person?.username ?? null,
+          avatar_url: person?.avatar_url ?? null,
+          created_at: request.created_at,
+        }
       })
     },
     enabled: !!userId,
