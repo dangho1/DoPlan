@@ -28,6 +28,7 @@ import { useColorScheme } from "@/hooks/useColorScheme";
 import { useSharedCosts } from "@/hooks/queries/useSharedCosts";
 import { useExpenseForm } from "@/components/payments/useExpenseForm";
 import { useTodoForm } from "@/components/todos/useTodoForm";
+import { isSharedCosts } from "@/lib/sharedCosts";
 import { useSubscription } from "@/lib/subscription";
 import { getAddChoices, type AddFormKind } from "./AddChoices";
 import { useRouter } from "expo-router";
@@ -600,6 +601,7 @@ export function ChildCalendarSheets({
     router.push("/paywall");
   }, [costChosen, isPro, checkingPro, onLeave, router]);
   const switchAddForm = (to: AddFormKind) => {
+    carryChildren(to);
     setOverrideFromAdd(true);
     setAddEventModalVisible(to === "event");
     setOverrideModalVisible(to === "responsibility");
@@ -752,6 +754,37 @@ export function ChildCalendarSheets({
     setLoadedChildId(null);
     setTarget(null);
     if (forMe && !canRepeatOwn) setNewEventRepeat("none");
+  };
+  /** Who it is for goes along to the next form, so that it is chosen only once. */
+  const carryChildren = (to: AddFormKind) => {
+    let ids = chosenChildIds;
+    let mine = forMe;
+    if (todoVisible) {
+      ids = todoForm.childIds.filter((id) => id !== PERSONAL_ID);
+      mine = todoForm.childIds.includes(PERSONAL_ID);
+    } else if (costVisible) {
+      // A cost is never for yourself, and may be without a child.
+      const chosen = costForm.chosenChildIds?.filter((id) => !isSharedCosts(id));
+      if (chosen?.length) ids = chosen;
+    }
+    ids = ids.filter((id) => childOptions.some((option) => option.id === id));
+
+    // The event and who is responsible hold the same choice, so it is kept there.
+    if (ids.join() !== chosenChildIds.join()) {
+      const first = childOptions.find(({ id }) => id === ids[0]);
+      if (first) {
+        setExtraChildIds(ids.slice(1));
+        chooseOverrideChild(first);
+      } else {
+        clearChildren();
+      }
+    }
+    setForMe(mine);
+    if (mine && ids.length === 0 && !canRepeatOwn) setNewEventRepeat("none");
+    if (to === "todo") todoForm.setChildIds([...ids, ...(mine && offerPersonal ? [PERSONAL_ID] : [])]);
+    if (to === "cost" && !costForm.chosenChildIds?.some(isSharedCosts)) {
+      costForm.setChosenChildIds(ids.length > 0 ? ids : null);
+    }
   };
   // Only an event can be for you: responsibility is about the children.
   const offersMe = addEventModalVisible && offerPersonal;

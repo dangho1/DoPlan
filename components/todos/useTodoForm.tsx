@@ -37,7 +37,13 @@ export function useTodoForm({
   /** Whether it can be for yourself. */
   offerPersonal?: boolean;
   onDone: () => void;
-}): { body: React.ReactNode; footer: React.ReactNode } {
+}): {
+  body: React.ReactNode;
+  footer: React.ReactNode;
+  /** Who it is for, yourself as `PERSONAL_ID`. */
+  childIds: string[];
+  setChildIds: (ids: string[]) => void;
+} {
   const { t } = useLanguage();
   const { spacing } = useTheme();
   const { data: user } = useCurrentUser();
@@ -200,6 +206,8 @@ export function useTodoForm({
     ]);
 
   return {
+    childIds,
+    setChildIds: setPickedIds,
     footer: <Button label={t(todo ? "common.save" : "todo.add")} loading={busy} onPress={save} />,
     body: (
       <View>

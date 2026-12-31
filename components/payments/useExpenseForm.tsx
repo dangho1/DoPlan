@@ -557,6 +557,9 @@ export function useExpenseForm({
 
   return {
     reset,
+    /** What has been chosen, or null when nobody has touched it. */
+    chosenChildIds: chosen,
+    setChosenChildIds: setChosen,
     title: chat
       ? t("payments.request")
       : t(
