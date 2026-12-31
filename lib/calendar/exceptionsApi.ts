@@ -2,9 +2,10 @@ import { notRemoved } from "@/lib/removals";
 import { supabase } from "@/lib/supabase";
 import { PAUSING_BREAK_TYPE, pausedOccurrences } from "./breaks";
 import type { OccurrenceExceptionRow } from "./exceptions";
+import { PERSONAL_ID } from "./personal";
 import { getShiftedDate, parseLocalDateInput } from "./utils";
 
-type Series = { id: string; child_id: string };
+type Series = { id: string; child_id: string | null };
 
 /**
  * What a break cancels between two `YYYY-MM-DD` dates (inclusive). Only once it
@@ -17,14 +18,20 @@ export async function fetchPausedOccurrences(
 ): Promise<OccurrenceExceptionRow[]> {
   const from = parseLocalDateInput(fromKey);
   const to = parseLocalDateInput(toKey);
-  if (activities.length === 0 || !from || !to) return [];
+  // Breaks are the children's; nothing of your own is paused by one.
+  const childIds = [
+    ...new Set(
+      activities.flatMap(({ child_id }) => (child_id && child_id !== PERSONAL_ID ? [child_id] : [])),
+    ),
+  ];
+  if (childIds.length === 0 || !from || !to) return [];
 
   const { data, error } = await supabase
     .from("calendar_events")
     .select("id, child_id, start_time, end_time")
     .eq("event_type", PAUSING_BREAK_TYPE)
     .eq("approval_status", "approved")
-    .in("child_id", [...new Set(activities.map((activity) => activity.child_id))])
+    .in("child_id", childIds)
     .gt("end_time", from.toISOString())
     .lt("start_time", getShiftedDate(to, "next").toISOString());
 

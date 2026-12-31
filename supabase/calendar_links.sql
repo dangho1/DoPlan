@@ -94,7 +94,8 @@ as $$
                               join me on me.user_id = uc.user_id)
     ), activities as (
         select a.* from public.recurring_activities a
-         where a.child_id in (select id from mine)
+         where (a.child_id in (select id from mine)
+                or (a.child_id is null and a.user_id in (select user_id from me)))
            and a.is_active
            and a.approval_status <> 'declined'
     )

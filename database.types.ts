@@ -1380,7 +1380,7 @@ export type Database = {
           activity_name: string
           activity_type: string | null
           approval_status: string
-          child_id: string
+          child_id: string | null
           color: string | null
           created_at: string | null
           days_of_week: number[]
@@ -1391,6 +1391,8 @@ export type Database = {
           is_active: boolean | null
           location: string | null
           notes: string | null
+          /** Set by the database, on what is for no child. */
+          own_user_id: string | null
           recurrence: string
           recurrence_start: string | null
           start_time: string
@@ -1402,7 +1404,7 @@ export type Database = {
           activity_name: string
           activity_type?: string | null
           approval_status?: string
-          child_id: string
+          child_id?: string | null
           color?: string | null
           created_at?: string | null
           days_of_week: number[]
@@ -1423,7 +1425,7 @@ export type Database = {
           activity_name?: string
           activity_type?: string | null
           approval_status?: string
-          child_id?: string
+          child_id?: string | null
           color?: string | null
           created_at?: string | null
           days_of_week?: number[]

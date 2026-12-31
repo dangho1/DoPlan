@@ -37,7 +37,9 @@ export function usePendingActivities(childIds: readonly string[]) {
             ? [{ ...event, child_id: event.child_id, activity_name: event.activity_name }]
             : [],
         ),
-        series: series.data,
+        series: series.data.flatMap((row) =>
+          row.child_id ? [{ ...row, child_id: row.child_id }] : [],
+        ),
       }
     },
     enabled: childIds.length > 0,

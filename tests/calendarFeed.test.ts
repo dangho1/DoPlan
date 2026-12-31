@@ -194,3 +194,10 @@ test("the other parent has a name once they have joined", () => {
   assert.match(joined, /hos Andy/);
   assert.doesNotMatch(joined, /Den andra/);
 });
+
+test("your own that repeats is yours, and makes you busy", () => {
+  const items = feed({ activities: [{ ...swimming, child_id: null }] });
+  assert.ok(items.length > 10);
+  assert.equal(items[0].SUMMARY, "Simning");
+  assert.notEqual(items[0].TRANSP, "TRANSPARENT");
+});

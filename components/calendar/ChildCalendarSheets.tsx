@@ -147,8 +147,11 @@ import {
   type HandoverRule,
 } from "@/lib/calendar/handover";
 import { followSchedule, useHousehold } from "@/hooks/useHousehold";
+import { SeriesSheet } from "@/components/calendar/SeriesSheet";
+import { useCanRepeatOwn } from "@/hooks/queries/useOwnRepeating";
 import { HouseholdNotice } from "@/components/HouseholdNotice";
 import { PERSONAL_ID } from "@/lib/calendar/personal";
+import type { EventPerson } from "@/lib/calendar/eventsTogether";
 import { sharedGuardianIds, toggleChild } from "@/lib/calendar/severalChildren";
 import {
   countRangeDays,
@@ -368,6 +371,8 @@ export function ChildCalendarSheets({
     end: string;
     cancelled: boolean;
   } | null>(null);
+  /** Everyone in a series that is being changed, when it is for you as well. */
+  const [ownSeries, setOwnSeries] = useState<EventPerson[] | null>(null);
   const [newEventName, setNewEventName] = useState("");
   const [newEventLocation, setNewEventLocation] = useState("");
   const [newEventNotes, setNewEventNotes] = useState("");
@@ -679,6 +684,7 @@ export function ChildCalendarSheets({
   // An event can be for yourself as well, or for nobody else.
   const [forMe, setForMe] = useState(personal);
   const onlyMe = forMe && !target;
+  const canRepeatOwn = useCanRepeatOwn(authUser?.id);
   const reading = useReadText({
     values: {
       range: overrideRange,
@@ -699,13 +705,11 @@ export function ChildCalendarSheets({
           : before.end,
       );
     },
-    // Repeating activities are stored per child.
-    repeats: !onlyMe,
+    repeats: !onlyMe || canRepeatOwn,
   });
   const toggleMe = () => {
     setForMe((previous) => !previous);
-    // Repeating activities are stored per child.
-    if (!target) setNewEventRepeat("none");
+    if (!target && !canRepeatOwn) setNewEventRepeat("none");
   };
   const todoForm = useTodoForm({
     childOptions,
@@ -745,7 +749,7 @@ export function ChildCalendarSheets({
     setOverrideRequests([]);
     setLoadedChildId(null);
     setTarget(null);
-    if (forMe) setNewEventRepeat("none");
+    if (forMe && !canRepeatOwn) setNewEventRepeat("none");
   };
   // Only an event can be for you: responsibility is about the children.
   const offersMe = addEventModalVisible && offerPersonal;
@@ -1218,12 +1222,13 @@ export function ChildCalendarSheets({
   };
 
   const fetchRecurringActivities = async () => {
+    if (!resolvedChildId && !personal) return;
     try {
-      const { data, error } = await supabase
-        .from("recurring_activities")
-        .select("*")
-        .eq("child_id", resolvedChildId)
-        .eq("is_active", true);
+      const all = supabase.from("recurring_activities").select("*").eq("is_active", true);
+      // The database only gives you your own of those without a child.
+      const { data, error } = await (resolvedChildId
+        ? all.eq("child_id", resolvedChildId)
+        : all.is("child_id", null));
 
       if (error) {
         console.error("Error fetching recurring activities:", error);
@@ -1232,6 +1237,7 @@ export function ChildCalendarSheets({
 
       const activities = notRemoved(data || []).map((activity) => ({
         ...activity,
+        child_id: activity.child_id ?? PERSONAL_ID,
         color: activity.color ?? theme.tint,
       }));
       setRecurringActivities(activities);
@@ -2404,7 +2410,8 @@ export function ChildCalendarSheets({
     addEventModalVisible ||
     editEventModalVisible ||
     overrideModalVisible ||
-    occurrenceDraft !== null;
+    occurrenceDraft !== null ||
+    ownSeries !== null;
 
   const handleDayViewPanStateChange = (
     event: PanGestureHandlerStateChangeEvent,
@@ -2527,7 +2534,20 @@ export function ChildCalendarSheets({
     setEditEventModalVisible(true);
   };
 
+  // One of your own may have been changed for the day before.
+  useEffect(() => {
+    if (askedPersonal && mode === "event") void fetchRecurringActivities();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const openSeries = () => {
+    const people = occurrenceDraft ? getPeople(occurrenceDraft.activityId) : [];
+    // It is on no child's page, so it is changed here.
+    if (personal || people.some(({ childId }) => childId === PERSONAL_ID)) {
+      setOccurrenceDraft(null);
+      setOwnSeries(people.map((person) => ({ ...person, childId: person.childId || PERSONAL_ID })));
+      return;
+    }
     // The modal would otherwise stay on top of the activities.
     setOccurrenceDraft(null);
     setDayVisible(false);
@@ -3015,7 +3035,13 @@ export function ChildCalendarSheets({
           recurrence_start: overrideRange.from,
         };
 
-        const rows = chosen.map((item) => ({
+        const people: { id: string | null; name: string; color: string }[] = [
+          ...chosen,
+          ...(forMe && canRepeatOwn
+            ? [{ id: null, name: translate("custody.you"), color: colors.primary }]
+            : []),
+        ];
+        const rows = people.map((item) => ({
             id: newId(),
             child_id: item.id,
             user_id: userData.user.id,
@@ -3036,8 +3062,8 @@ export function ChildCalendarSheets({
             eventName,
           )) === "queued";
         added.push({ table: "recurring_activities", ids: rows.map(({ id }) => id) });
-        // Your own events do not repeat: you get the first one.
-        if (forMe) await saveEvents([null], firstDay);
+        // Until the database can repeat your own, you get the first one.
+        if (forMe && !canRepeatOwn) await saveEvents([null], firstDay);
 
         {
           const occurrence = nextOccurrence(
@@ -3050,7 +3076,7 @@ export function ChildCalendarSheets({
               activityId: row.id,
               title: row.activity_name,
               startTimeISO: occurrence!.toISOString(),
-              childName: chosen.find((item) => item.id === row.child_id)?.name ?? "",
+              childName: people.find((item) => item.id === row.child_id)?.name ?? "",
               minutesBefore: newEventAlertMinutes,
             });
           }
@@ -3692,7 +3718,9 @@ export function ChildCalendarSheets({
         title={
           getPeople(occurrenceDraft.activityId).length > 1
             ? translate("calendar.thisDate")
-            : translate("calendar.occurrenceTitle", { name: resolvedChildName })
+            : translate("calendar.occurrenceTitle", {
+                name: personal ? translate("personal.me") : resolvedChildName,
+              })
         }
         subtitle={translate("calendar.occurrenceSubtitle", {
           date: new Date(
@@ -4386,14 +4414,13 @@ export function ChildCalendarSheets({
     // The second week in a row it is a series, and is entered once.
     const offersWeekly =
       !copying &&
-      !onlyMe &&
-      !forMe &&
+      (!forMe || canRepeatOwn) &&
       days === 1 &&
       (newEventRepeat === "none" || newEventRepeat === "weekly") &&
       firstDay !== null &&
       wasWeekBefore(past, {
         name: reading.read?.name ?? newEventName,
-        childIds: chosenChildIds,
+        childIds: [...chosenChildIds, ...(forMe ? [null] : [])],
         date: firstDay,
         start: newEventAllDay ? "00:00" : startTime,
       });
@@ -4582,7 +4609,7 @@ export function ChildCalendarSheets({
         {showMore ? (
           <>
         {copying ? null : renderBreakSwitch()}
-        {onlyMe ? null : (
+        {onlyMe && !canRepeatOwn ? null : (
         <>
         <AppText variant="label" tone="secondary" style={{ marginBottom: 6 }}>
           {translate("calendar.repeat")}
@@ -4615,7 +4642,7 @@ export function ChildCalendarSheets({
         </View>
         </>
         )}
-        {newEventRepeat !== "none" && forMe ? (
+        {newEventRepeat !== "none" && forMe && !canRepeatOwn ? (
           <AppText variant="caption" tone="secondary" style={{ marginBottom: 12 }}>
             {translate("personal.repeatHint")}
           </AppText>
@@ -4718,6 +4745,16 @@ export function ChildCalendarSheets({
       />
 
       {renderOccurrenceSheet()}
+      {ownSeries ? (
+        <SeriesSheet
+          people={ownSeries}
+          onClose={() => setOwnSeries(null)}
+          onChanged={() => {
+            void fetchRecurringActivities();
+            refreshFamilyViews();
+          }}
+        />
+      ) : null}
 
       {/* Custody Schedule Modal */}
       <Sheet

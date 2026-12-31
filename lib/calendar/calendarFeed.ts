@@ -46,7 +46,7 @@ export type FeedData = {
   }[];
   activities: {
     id: string;
-    child_id: string;
+    child_id: string | null;
     activity_name: string;
     days_of_week: number[];
     recurrence: string | null;

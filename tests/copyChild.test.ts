@@ -25,6 +25,7 @@ const activity = (changes: Partial<RecurringActivity> = {}): RecurringActivity =
   is_active: true,
   location: "Hall",
   notes: null,
+  own_user_id: null,
   recurrence: "weekly",
   recurrence_start: null,
   start_time: "17:00:00",

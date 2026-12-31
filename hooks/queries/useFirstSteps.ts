@@ -26,7 +26,11 @@ export function useHasBegun(userId: string | undefined, childIds: readonly strin
           .select("id")
           .or(childIds.length > 0 ? `child_id.in.(${childIds.join(",")}),${mine}` : mine)
           .limit(1),
-        supabase.from("recurring_activities").select("id").in("child_id", [...childIds]).limit(1),
+        supabase
+          .from("recurring_activities")
+          .select("id")
+          .or(childIds.length > 0 ? `child_id.in.(${childIds.join(",")}),${mine}` : mine)
+          .limit(1),
         // Also those done long ago, which the list no longer has.
         supabase.from("todos").select("id").limit(1),
       ]);

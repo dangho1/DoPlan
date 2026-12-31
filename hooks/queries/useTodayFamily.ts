@@ -63,13 +63,16 @@ export function useFamilySearch(children: ChildRef[], term: string, includeChild
 
       const end = new Date(now);
       end.setDate(end.getDate() + 366);
+      const repeating = series.data.flatMap((row) =>
+        row.child_id ? [{ ...row, child_id: row.child_id }] : [],
+      );
       const exceptions = indexOccurrenceExceptions(await fetchOccurrenceExceptions(
-        series.data, dayKey(now), dayKey(end),
+        repeating, dayKey(now), dayKey(end),
       ));
 
       const nameFor = (childId: string | null) =>
         children.find((child) => child.id === childId)?.name ?? "";
-      const recurring = series.data.flatMap((activity) => {
+      const recurring = repeating.flatMap((activity) => {
         const hit = nextSearchHit(activity, query, exceptions, now);
         return hit
           ? [{ ...hit, childName: nameFor(hit.childId), sentAt: activity.created_at }]

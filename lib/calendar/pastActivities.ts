@@ -47,7 +47,7 @@ const normal = (text: string) => text.trim().toLocaleLowerCase();
  */
 export function wasWeekBefore(
   past: readonly PastActivity[],
-  next: { name: string; childIds: readonly string[]; date: Date; start: string },
+  next: { name: string; /** Null for yourself. */ childIds: readonly (string | null)[]; date: Date; start: string },
 ): boolean {
   const name = normal(next.name);
   if (!name || next.childIds.length === 0) return false;

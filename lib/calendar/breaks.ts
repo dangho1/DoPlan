@@ -25,7 +25,7 @@ export const isDayOff = (
  * every time, so moving or deleting the break brings the activities back.
  */
 export const pausedOccurrences = (
-  activities: readonly { id: string; child_id: string }[],
+  activities: readonly { id: string; child_id: string | null }[],
   breaks: readonly { child_id: string | null; start_time: string; end_time: string }[],
 ): OccurrenceExceptionRow[] =>
   breaks.flatMap((item) => {

@@ -71,3 +71,10 @@ describe("the same as the week before", () => {
     assert.equal(wasWeekBefore([on(8), on(22)], next), false);
   });
 });
+
+test("your own, two weeks in a row, is a series too", () => {
+  const before = { name: "Gym", childId: null, start: "18:00", end: "19:00", location: null, at: new Date(2026, 11, 22, 18).toISOString() };
+  const next = { name: "gym", date: new Date(2026, 11, 29), start: "18:00" };
+  assert.ok(wasWeekBefore([before], { ...next, childIds: [null] }));
+  assert.ok(!wasWeekBefore([before], { ...next, childIds: ["dodo"] }));
+});
