@@ -1,4 +1,3 @@
-import { useCalmNotices } from "@/components/CalmNotices";
 import { TipRows, type PageWithTip } from "@/components/PageTip";
 import { WelcomeGuide } from "@/components/WelcomeGuide";
 import { AppText, RowGroup, Screen, ScreenHeader } from "@/components/ui";
@@ -21,7 +20,6 @@ export default function GuidesScreen() {
   const { data: user } = useCurrentUser();
   const { data: children = [] } = useChildren(user?.id);
   const isKid = useIsKid();
-  const { isShown: hasCalm } = useCalmNotices();
   const { hasCustody } = useHousehold();
   const [open, setOpen] = useState<PageWithTip | null>(null);
   const [firstOpen, setFirstOpen] = useState(false);
@@ -46,7 +44,7 @@ export default function GuidesScreen() {
     { tip: "chat", title: t("chat.title"), icon: "chatbubble-outline" },
     { tip: "todos", title: t("todo.title"), icon: "checkbox-outline" },
     { tip: "inbox", title: t("inbox.title"), icon: "notifications-outline" },
-    { tip: "calm", title: t("calm.title"), icon: "moon-outline", hidden: !hasCalm },
+    { tip: "calm", title: t("calm.title"), icon: "moon-outline" },
     { tip: "profile", title: t("tab.profile"), icon: "person-outline", hidden: !hasChildren },
     { tip: "expenses", title: t("expenses.title"), icon: "wallet-outline", hidden: !hasChildren },
     {

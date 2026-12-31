@@ -1,21 +1,21 @@
--- Calm notices: what the other parent does arrives once a day
--- ===========================================================
--- Whoever finds each notice from the other parent hard to get can choose a time
--- of day (`notification_preferences.calm_at`). What comes from somebody who
--- shares a child with them then waits, and arrives as one neutral notice that
--- says how much there is, and not from whom or what.
+-- Calm notices: what others do arrives once a day
+-- ===============================================
+-- Whoever gets too many notices can choose a time of day
+-- (`notification_preferences.calm_at`). What others add, change and ask then
+-- waits, and arrives as one neutral notice that says how much there is, and not
+-- from whom or what. For everybody, however they live and with or without
+-- children.
 --
 -- Not kept waiting:
 --   * messages in the chat, where something can be urgent
---   * what is about today or tomorrow: a day, an activity, a to-do, or a new
---     schedule
---   * what comes from anybody else, a child with an account of its own included
+--   * invitations to share a child, which the other one often waits for
+--   * what is about today or tomorrow: a day, an activity, a to-do, a shared
+--     list or a new schedule
 --
 -- Only when each notice arrives changes. In the app everything shows at once.
 --
 -- Replaces send_translated_push(). Run after push_language.sql, push_answers.sql,
--- change_settings.sql and child_accounts.sql, and again after
--- re-running either of the first two. Idempotent. Needs pg_cron, as
+-- and again after re-running either of them. Idempotent. Needs pg_cron, as
 -- custody_request_reminders.sql does.
 
 begin;
@@ -139,6 +139,7 @@ as $$
 declare
     tomorrow date := p_today + 1;
     this_one xid := pg_current_xact_id()::xid;
+    is_soon boolean;
 begin
     if p_data ->> 'date' ~ '^\d{4}-\d\d-\d\d'
        and left(p_data ->> 'date', 10)::date between p_today and tomorrow then
@@ -151,6 +152,18 @@ begin
     end if;
     if p_sender is null then
         return false;
+    end if;
+
+    -- Shared lists came with chat_polls_lists.sql, which may not have been run.
+    if p_data ->> 'target' = 'todos' and to_regclass('public.shared_list_members') is not null then
+        execute 'select exists (
+            select 1 from public.shared_list_members m
+              join public.shared_lists l on l.id = m.list_id
+             where m.xmin = $1 and m.user_id = $2 and l.due_date between $3 and $4)'
+           into is_soon using this_one, p_user, p_today, tomorrow;
+        if is_soon then
+            return true;
+        end if;
     end if;
 
     return exists (
@@ -208,14 +221,7 @@ begin
           from public.notification_preferences np
          where np.user_id = any (target_user_ids)
            and np.calm_at is not null
-           and push_data ->> 'target' is distinct from 'chat'
-           and (sender is null or exists (
-               select 1
-                 from public.user_children mine
-                 join public.user_children theirs on theirs.child_id = mine.child_id
-                where mine.user_id = np.user_id and mine.role = 'guardian'
-                  and theirs.user_id = sender and theirs.role = 'guardian'
-           ))
+           and coalesce(push_data ->> 'target', '') not in ('chat', 'home')
     loop
         -- If it cannot be told, or not be kept, it arrives at once.
         begin
