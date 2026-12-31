@@ -83,8 +83,13 @@ export function CalmNotices() {
               {t("calm.title")}
             </AppText>
             <AppText variant="caption" tone="secondary">
-              {t(isAlone ? "calm.alone" : "calm.description")}
+              {t("calm.description")}
             </AppText>
+            {isAlone ? (
+              <AppText variant="caption" tone="secondary" style={{ marginTop: spacing.xs }}>
+                {t("calm.alone")}
+              </AppText>
+            ) : null}
           </View>
           <Switch
             accessibilityLabel={t("calm.title")}

@@ -295,8 +295,8 @@ const en = {
   "notifications.remindersDescription":
     "Alerts before a calendar event or a recurring activity.",
   "calm.title": "Calm notices",
-  "calm.description": "What the other parent changes in one notice a day. Not the chat.",
-  "calm.alone": "Starts when you share a child with somebody in the app.",
+  "calm.description": "One notice a day instead of many, when the other parent changes or asks something. Chat messages arrive as usual.",
+  "calm.alone": "Used when you share a child with another adult in the app.",
   "calm.time": "Every day at",
   "calm.turnOn": "Turn on",
   "calm.gathered": "What the other parent adds, changes and asks arrives in one notice a day.",
@@ -2312,8 +2312,8 @@ const sv: Record<TranslationKey, string> = {
   "notifications.remindersDescription":
     "Avisering före en kalenderhändelse eller en återkommande aktivitet.",
   "calm.title": "Lugna notiser",
-  "calm.description": "Det den andra föräldern ändrar i en enda notis om dagen. Inte chatten.",
-  "calm.alone": "Börjar gälla när du delar ett barn med någon i appen.",
+  "calm.description": "En notis om dagen i stället för många, när den andra föräldern ändrar eller frågar något. Chatten kommer som vanligt.",
+  "calm.alone": "Används när du delar ett barn med en annan vuxen i appen.",
   "calm.time": "Varje dag klockan",
   "calm.turnOn": "Slå på",
   "calm.gathered": "Det den andra föräldern lägger till, ändrar och frågar om kommer i en enda notis om dagen.",
