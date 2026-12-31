@@ -40,6 +40,7 @@ import type { HouseholdProposal } from "@/lib/householdProposal";
 import { DoublesCard } from "../../components/DoublesCard";
 import { ScheduleOffer } from "../../components/ScheduleOffer";
 import { ScheduleTalks } from "../../components/ScheduleTalks";
+import { WeekAhead } from "../../components/WeekAhead";
 import { TodaySummary } from "../../components/TodaySummary";
 import { usePullToRefresh } from "@/hooks/usePullToRefresh";
 import { useHousehold } from "@/hooks/useHousehold";
@@ -193,6 +194,7 @@ export default function HomeScreen() {
           </>
         )}
 
+        <WeekAhead userId={userId} />
         <TodaySummary userId={userId} />
 
         {/* Whoever said they have no children finds it under Profile. */}

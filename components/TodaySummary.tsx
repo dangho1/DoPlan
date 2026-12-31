@@ -2,6 +2,8 @@ import { FADED } from "@/constants/theme";
 import { EventPeople } from "@/components/calendar/EventPeople";
 import type { AgendaEvent, HandoverLine } from "@/components/calendar/DayAgenda";
 import { useDayActions } from "@/components/calendar/useDayActions";
+import { AllDone } from "@/components/AllDone";
+import { Countdown } from "@/components/Countdown";
 import { FirstSteps } from "@/components/FirstSteps";
 import { QuickActions } from "@/components/QuickActions";
 import { openTodos } from "@/components/TodoSwipe";
@@ -53,6 +55,7 @@ export function TodaySummary({ userId }: { userId: string | undefined }) {
         userId={userId}
         actions={actions}
         todos={dueOn(days[0])}
+        soon={children ? <Countdown userId={userId} items={children} /> : null}
         begin={<FirstSteps userId={userId} onAdd={actions.add} />}
         footer={
           unavailable ? null : (
@@ -84,6 +87,7 @@ function DaySummary({
   userId,
   actions,
   todos,
+  soon,
   begin,
   footer,
 }: {
@@ -92,6 +96,8 @@ function DaySummary({
   userId: string | undefined;
   actions: DayActions;
   todos: Todo[];
+  /** What there is to look forward to. */
+  soon?: React.ReactNode;
   /** What to start with, while there is little here. */
   begin?: React.ReactNode;
   footer?: React.ReactNode;
@@ -101,6 +107,7 @@ function DaySummary({
     useFamilyDays(userId, date);
   if (!hasLoaded) return null;
 
+  const isToday = formatLocalDateKey(date) === formatLocalDateKey(new Date());
   const events = getEventsForDate(date);
   const notes = getNotesForDate(date);
   const people = [
@@ -139,6 +146,7 @@ function DaySummary({
       </View>
 
       <Notes notes={notes} />
+      {soon}
 
       {people.map((person) => (
         <View
@@ -186,6 +194,9 @@ function DaySummary({
           }}
         >
           <TodoRows todos={todos} underDay={formatLocalDateKey(date)} />
+          {isToday && todos.length > 0 && todos.every(({ status }) => status === "done") ? (
+            <AllDone />
+          ) : null}
           {footer}
         </View>
       ) : null}

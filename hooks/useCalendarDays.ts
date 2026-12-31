@@ -452,6 +452,28 @@ export function useCalendarDays(
     };
   };
 
+  const lastOwners = (day: Date, childId: string) => {
+    const owners = slotsFor(childId, day).at(-1)?.owners;
+    return owners && !owners.includes(NO_ONE_ID) ? owners : null;
+  };
+
+  /** "With Andy": whoever has the child when the day ends. Null when nobody is scheduled. */
+  const getHolderText = (day: Date, childId: string): string | null => {
+    const owners = lastOwners(day, childId);
+    return owners && t("custody.with", { who: ownerNames(owners) });
+  };
+
+  /** Whether the child goes from this account to somebody else that day. */
+  const leavesMe = (day: Date, childId: string): boolean => {
+    const owners = lastOwners(day, childId);
+    return (
+      !!userId &&
+      !!owners &&
+      !owners.includes(userId) &&
+      !!lastOwners(getShiftedDate(day, "prev"), childId)?.includes(userId)
+    );
+  };
+
   // Children whose birthday (month/day, any year) falls on `day`.
   const getBirthdaysForDate = (day: Date): string[] =>
     visibleChildren
@@ -482,6 +504,8 @@ export function useCalendarDays(
     slotsFor,
     getEventsForDate,
     getCustodyText,
+    getHolderText,
+    leavesMe,
     getBirthdaysForDate,
     getNotesForDate,
   };
