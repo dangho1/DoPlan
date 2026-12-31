@@ -421,59 +421,6 @@ export default function ChildSettings({
         </Section>
 
         <Section
-          title={t("childSettings.calendarColour")}
-          description={t("childSettings.colourDescription", { name: currentChildName })}
-        >
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.md }}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={t("childSettings.automaticColour")}
-              accessibilityState={{ selected: childColor === null }}
-              onPress={() => handleSelectChildColor(null)}
-              disabled={savingColor}
-              style={{
-                paddingHorizontal: spacing.md,
-                height: 40,
-                borderRadius: 20,
-                alignItems: "center",
-                justifyContent: "center",
-                backgroundColor: colors.surface,
-                borderWidth: 1,
-                borderColor: childColor === null ? colors.ink : colors.line,
-              }}
-            >
-              <AppText variant="caption" tone="secondary">
-                {t("childSettings.auto")}
-              </AppText>
-            </Pressable>
-            {CHILD_COLOR_SWATCHES.map((swatch) => (
-              <Pressable
-                key={swatch}
-                accessibilityRole="button"
-                accessibilityLabel={t("childSettings.colourOption", { colour: swatch })}
-                accessibilityState={{ selected: childColor === swatch }}
-                onPress={() => handleSelectChildColor(swatch)}
-                disabled={savingColor}
-                style={{
-                  width: 40,
-                  height: 40,
-                  borderRadius: 20,
-                  backgroundColor: swatch,
-                  alignItems: "center",
-                  justifyContent: "center",
-                  borderWidth: childColor === swatch ? 3 : 0,
-                  borderColor: colors.ink,
-                }}
-              >
-                {childColor === swatch ? (
-                  <Ionicons name="checkmark" size={18} color="#FFFFFF" />
-                ) : null}
-              </Pressable>
-            ))}
-          </View>
-        </Section>
-
-        <Section
           title={t("childSettings.parents")}
           description={t("childSettings.parentsDescription")}
         >
@@ -528,9 +475,6 @@ export default function ChildSettings({
                 gap: spacing.sm,
               }}
             >
-              {currentUser && !amKid ? (
-                <StopSharing userId={currentUser.id} childId={resolvedChildId} />
-              ) : null}
               {pendingInvites.map((invite) => (
                 <View
                   key={invite.id}
@@ -591,12 +535,70 @@ export default function ChildSettings({
           </Card>
         </Section>
 
+        <Section
+          title={t("childSettings.calendarColour")}
+          description={t("childSettings.colourDescription", { name: currentChildName })}
+        >
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.md }}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t("childSettings.automaticColour")}
+              accessibilityState={{ selected: childColor === null }}
+              onPress={() => handleSelectChildColor(null)}
+              disabled={savingColor}
+              style={{
+                paddingHorizontal: spacing.md,
+                height: 40,
+                borderRadius: 20,
+                alignItems: "center",
+                justifyContent: "center",
+                backgroundColor: colors.surface,
+                borderWidth: 1,
+                borderColor: childColor === null ? colors.ink : colors.line,
+              }}
+            >
+              <AppText variant="caption" tone="secondary">
+                {t("childSettings.auto")}
+              </AppText>
+            </Pressable>
+            {CHILD_COLOR_SWATCHES.map((swatch) => (
+              <Pressable
+                key={swatch}
+                accessibilityRole="button"
+                accessibilityLabel={t("childSettings.colourOption", { colour: swatch })}
+                accessibilityState={{ selected: childColor === swatch }}
+                onPress={() => handleSelectChildColor(swatch)}
+                disabled={savingColor}
+                style={{
+                  width: 40,
+                  height: 40,
+                  borderRadius: 20,
+                  backgroundColor: swatch,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  borderWidth: childColor === swatch ? 3 : 0,
+                  borderColor: colors.ink,
+                }}
+              >
+                {childColor === swatch ? (
+                  <Ionicons name="checkmark" size={18} color="#FFFFFF" />
+                ) : null}
+              </Pressable>
+            ))}
+          </View>
+        </Section>
+
         {loading || amKid ? null : (
           <Section
             title={t(
               otherGuardians.length > 0 ? "childSettings.leaveSection" : "childSettings.removeChild",
             )}
           >
+            {currentUser ? (
+              <View style={{ marginBottom: spacing.sm }}>
+                <StopSharing userId={currentUser.id} childId={resolvedChildId} />
+              </View>
+            ) : null}
             <Button
               label={t(
                 otherGuardians.length > 0 ? "childSettings.leaveChild" : "common.deleteItem",

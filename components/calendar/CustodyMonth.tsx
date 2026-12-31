@@ -270,7 +270,7 @@ export function CustodyMonth({
       <View>
         <View style={{ flexDirection: "row", marginBottom: 4 }}>
           <View style={{ width: WEEK_NUMBER_WIDTH, alignItems: "center" }}>
-            <AppText variant="caption" tone="muted">
+            <AppText variant="caption" tone="muted" maxFontSizeMultiplier={1.15}>
               {t("calendar.weekShort")}
             </AppText>
           </View>
@@ -281,6 +281,7 @@ export function CustodyMonth({
               tone="muted"
               align="center"
               numberOfLines={1}
+              maxFontSizeMultiplier={1.3}
               style={{ flex: 1 }}
             >
               {/* 1 January 2024 was a Monday. */}
@@ -292,7 +293,7 @@ export function CustodyMonth({
           return (
             <View key={index} style={{ flexDirection: "row", alignItems: "center" }}>
               <View style={{ width: WEEK_NUMBER_WIDTH, alignItems: "center" }}>
-                <AppText variant="caption" tone="muted">
+                <AppText variant="caption" tone="muted" maxFontSizeMultiplier={1.15}>
                   {getIsoWeekNumber(week[0].date)}
                 </AppText>
               </View>

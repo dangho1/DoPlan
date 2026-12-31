@@ -214,7 +214,7 @@ export function useTodoForm({
         {options.length > 1 ? (
           <View style={{ marginBottom: spacing.sm }}>
             <AppText variant="label" tone="secondary" style={{ marginBottom: 4 }}>
-              {t("todo.forWhom")}
+              {t("personal.who")}
             </AppText>
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
               <Chip

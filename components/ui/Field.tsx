@@ -67,6 +67,7 @@ export const Field = forwardRef<TextInput, FieldProps>(function Field(
         ) : null}
         <TextInput
           ref={ref}
+          maxFontSizeMultiplier={1.5}
           {...rest}
           secureTextEntry={secure && !revealed}
           placeholderTextColor={colors.inkTertiary}

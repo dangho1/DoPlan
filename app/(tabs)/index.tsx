@@ -26,6 +26,7 @@ import {
   IconButton,
   Screen,
   Sheet,
+  SHEET_DISMISS_MS,
 } from "../../components/ui";
 import { CoParentInvites } from "../../components/CoParentInvites";
 import { MyChildren } from "../../components/MyChildren";
@@ -44,6 +45,8 @@ import { HandoverToday } from "../../components/handover/HandoverToday";
 import { WeekAhead } from "../../components/WeekAhead";
 import { TodaySummary } from "../../components/TodaySummary";
 import { usePullToRefresh } from "@/hooks/usePullToRefresh";
+import { useDayActions } from "@/components/calendar/useDayActions";
+import { PERSONAL_ID } from "@/lib/calendar/personal";
 import { useHousehold } from "@/hooks/useHousehold";
 import { useFamilySearch } from "@/hooks/queries/useTodayFamily";
 
@@ -78,7 +81,9 @@ export default function HomeScreen() {
   const [choosing, setChoosing] = useState<HouseholdProposal | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
+  const { openDay, sheets: daySheets } = useDayActions(userId);
   const { data: searchResults, message: searchMessage } = useFamilySearch(
+    userId,
     children.map((child) => ({
       id: child.id,
       name: child.name,
@@ -128,22 +133,19 @@ export default function HomeScreen() {
               day: "numeric",
             })}
           </AppText>
-          <AppText variant="headline" style={{ marginTop: 2 }} numberOfLines={1}>
+          <AppText variant="headline" style={{ marginTop: 2 }} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
             {displayName ? `${greeting}, ${displayName}` : greeting}
           </AppText>
         </View>
         <View style={{ flexDirection: "row", gap: spacing.sm }}>
-          {/* It looks through what the children have. */}
-          {children.length > 0 ? (
-            <IconButton
-              icon="search"
-              label={t("home.searchFamily")}
-              onPress={() => {
-                setSearchTerm("");
-                setSearchOpen(true);
-              }}
-            />
-          ) : null}
+          <IconButton
+            icon="search"
+            label={t("home.searchFamily")}
+            onPress={() => {
+              setSearchTerm("");
+              setSearchOpen(true);
+            }}
+          />
           <NotificationBell />
         </View>
       </View>
@@ -224,7 +226,7 @@ export default function HomeScreen() {
           label=""
           value={searchTerm}
           onChangeText={setSearchTerm}
-          placeholder={t("home.searchPlaceholder")}
+          placeholder={t(children.length > 0 ? "home.searchPlaceholder" : "home.searchOwnPlaceholder")}
           icon="search-outline"
           autoCapitalize="none"
           autoFocus
@@ -255,6 +257,11 @@ export default function HomeScreen() {
             accessibilityRole="button"
             onPress={() => {
               setSearchOpen(false);
+              // Your own is in no child's calendar, so its day is shown here.
+              if (event.childId === PERSONAL_ID) {
+                setTimeout(() => openDay(new Date(event.startTime)), SHEET_DISMISS_MS);
+                return;
+              }
               router.push({
                 pathname: "/child/calendar",
                 params: {
@@ -304,6 +311,7 @@ export default function HomeScreen() {
           </AppText>
         ) : null}
       </Sheet>
+      {daySheets}
     </Screen>
   );
 }

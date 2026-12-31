@@ -36,6 +36,8 @@ import {
   useNotificationPreferences,
   useUpdateNotificationPreferences,
 } from "@/hooks/queries/useNotificationPreferences";
+import { useChildGuardians } from "@/hooks/queries/useChildInvites";
+import { useChildren } from "@/hooks/queries/useChildren";
 import { useIsKid } from "@/hooks/queries/useKids";
 import { useTheme } from "@/hooks/useTheme";
 import { cancelAllEventAlerts } from "@/lib/eventNotifications";
@@ -134,6 +136,15 @@ export default function NotificationSettingsScreen() {
 
   // A child approves nothing, and is not told what the guardians decide.
   const isKid = useIsKid();
+  // Custody is changed by somebody who shares a child with you, and nobody else.
+  const { data: children = [] } = useChildren(userId);
+  const { data: guardians = {} } = useChildGuardians(children.map(({ id }) => id));
+  const sharesChild = Object.values(guardians).some((people) =>
+    people.some((person) => !person.isKid && person.userId !== userId),
+  );
+  const kinds = CHANGE_KINDS.filter(
+    (kind) => sharesChild || (kind !== "custody_schedule" && kind !== "custody_day"),
+  );
 
   const rowStyle = {
     flexDirection: "row" as const,
@@ -206,7 +217,7 @@ export default function NotificationSettingsScreen() {
         {isKid ? null : (
           <Section title={t("changes.settings")} description={t("changes.settingsHint")}>
             <Card>
-              {CHANGE_KINDS.map((kind) => (
+              {kinds.map((kind) => (
                 <View key={kind} style={{ paddingVertical: spacing.sm }}>
                   <AppText variant="callout" weight="600" style={{ marginBottom: 6 }}>
                     {t(`changes.kind.${kind}`)}

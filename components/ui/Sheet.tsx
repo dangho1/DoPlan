@@ -19,6 +19,12 @@ import { useTheme } from "@/hooks/useTheme";
 import { translate } from "@/lib/i18n";
 import { AppText } from "./AppText";
 
+/**
+ * How long a Sheet takes to slide away. iOS drops a modal that is presented
+ * while another one is still being dismissed.
+ */
+export const SHEET_DISMISS_MS = 600;
+
 /** One row of buttons and the space around it. */
 const FOOTER_ROOM = 96;
 

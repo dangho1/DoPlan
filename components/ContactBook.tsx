@@ -424,7 +424,7 @@ export function ContactBook({
       {allIds.length > 1 ? (
         <>
           <AppText variant="label" tone="secondary" style={{ marginBottom: spacing.sm }}>
-            {t("contacts.forWhom")}
+            {t("personal.who")}
           </AppText>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
             <Chip

@@ -130,7 +130,7 @@ export function CareRequestSheet({
       {childList.length > 1 ? (
         <View style={{ marginBottom: spacing.sm }}>
           <AppText variant="label" tone="secondary" style={{ marginBottom: 4 }}>
-            {t("payments.child")}
+            {t("personal.who")}
           </AppText>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
             <Chip

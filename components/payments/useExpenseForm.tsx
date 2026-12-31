@@ -609,7 +609,7 @@ export function useExpenseForm({
       <>
         {showsChoice ? (
           <View style={{ marginBottom: spacing.sm }}>
-            {label(t(offersShared || isShared ? "personal.who" : "payments.child"))}
+            {label(t("personal.who"))}
             <View style={chips}>
               {children.length > 1 ? (
                 <Chip

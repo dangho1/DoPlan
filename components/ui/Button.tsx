@@ -105,6 +105,7 @@ export function Button({
           <AppText
             variant={size === "sm" ? "label" : "subhead"}
             weight="600"
+            maxFontSizeMultiplier={1.4}
             style={{ color: labelColor }}
           >
             {label}

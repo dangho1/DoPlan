@@ -195,10 +195,24 @@ function FamilyTile({
     >
       <Ionicons name={icon} size={24} color={colors.primary} />
       <View style={{ flex: 1 }}>
-        <AppText variant="callout" weight="600" numberOfLines={1}>
+        <AppText
+          variant="callout"
+          weight="600"
+          numberOfLines={1}
+          maxFontSizeMultiplier={1.4}
+          adjustsFontSizeToFit
+          minimumFontScale={0.7}
+        >
           {title}
         </AppText>
-        <AppText variant="caption" tone="secondary" numberOfLines={1}>
+        <AppText
+          variant="caption"
+          tone="secondary"
+          numberOfLines={1}
+          maxFontSizeMultiplier={1.4}
+          adjustsFontSizeToFit
+          minimumFontScale={0.7}
+        >
           {hint ?? t("expenses.family")}
         </AppText>
       </View>

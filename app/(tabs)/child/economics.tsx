@@ -405,7 +405,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
                 justifyContent: "space-between",
               }}
             >
-              <View>
+              <View style={{ flex: 1 }}>
                 <AppText variant="footnote" tone="secondary">
                   {t(SPENT_KEYS[timeFilter])}
                 </AppText>

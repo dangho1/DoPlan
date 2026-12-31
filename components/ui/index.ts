@@ -16,7 +16,7 @@ export { RowGroup } from "./RowGroup";
 export { Screen, ScreenScroll } from "./Screen";
 export { Section } from "./Section";
 export { Chip, Segmented } from "./Segmented";
-export { Sheet } from "./Sheet";
+export { SHEET_DISMISS_MS, Sheet } from "./Sheet";
 export { Skeleton, SkeletonRow } from "./Skeleton";
 export { TimeField, formatTimeLabel, normalizeTime } from "./TimeField";
 export { showToast, ToastHost } from "./Toast";

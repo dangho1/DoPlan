@@ -71,8 +71,8 @@ export function StopSharing({ userId, childId }: { userId: string; childId: stri
     <>
       <Button
         label={t("household.stopSharingWith", { name })}
-        variant="secondary"
-        size="sm"
+        variant="ghost"
+        icon="people-outline"
         onPress={() => setOpen(true)}
       />
       <Sheet

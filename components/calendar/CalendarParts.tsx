@@ -95,7 +95,7 @@ export function TodayButton({ onPress }: { onPress: () => void }) {
         backgroundColor: colors.primarySoft,
       }}
     >
-      <AppText variant="caption" tone="primary">
+      <AppText variant="caption" tone="primary" maxFontSizeMultiplier={1.4}>
         {t("home.today")}
       </AppText>
     </Pressable>
@@ -229,11 +229,11 @@ export function MonthCard({
     >
       <View style={{ flexDirection: "row", marginBottom: 4 }}>
         <View style={{ width: WEEK_NUMBER_WIDTH, alignItems: "center" }}>
-          <AppText variant="caption" tone="muted">{t("calendar.weekShort")}</AppText>
+          <AppText variant="caption" tone="muted" maxFontSizeMultiplier={1.15}>{t("calendar.weekShort")}</AppText>
         </View>
         {cells.slice(0, 7).map(({ date: day }) => (
           <View key={day.getDay()} style={{ flex: 1, alignItems: "center" }}>
-            <AppText variant="caption" tone="muted">
+            <AppText variant="caption" tone="muted" maxFontSizeMultiplier={1.3}>
               {day.toLocaleDateString(locale, { weekday: "short" })}
             </AppText>
           </View>

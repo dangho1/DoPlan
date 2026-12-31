@@ -16,7 +16,7 @@ import { TodoRows } from "@/components/todos/TodoRows";
 import { MonthPicker } from "./MonthPicker";
 import { ChildFilter, DaysOfMonth, daysByMonth, MonthCard, ShownMonth, TodayButton, capitalized } from "./CalendarParts";
 import type { MonthStripHandle } from "./MonthStrip";
-import { AppText, Button, EmptyState, Field, IconButton, ScreenHeader, Sheet } from "@/components/ui";
+import { AppText, Button, EmptyState, Field, IconButton, ScreenHeader, Sheet, SHEET_DISMISS_MS } from "@/components/ui";
 import { useIsOffline } from "@/lib/network";
 import { useIsKid, useKidChildIds } from "@/hooks/queries/useKids";
 import { useFamilySearch } from "@/hooks/queries/useTodayFamily";
@@ -69,12 +69,6 @@ type CalendarAction = {
   personal?: boolean;
   event?: AgendaEvent["source"];
 };
-
-/**
- * How long a Sheet takes to slide away. iOS drops a modal that is presented
- * while another one is still being dismissed.
- */
-const SHEET_DISMISS_MS = 600;
 
 export default function CombinedCalendar({ onBack, childId, date }: CombinedCalendarProps) {
   const { colors, spacing } = useTheme();
@@ -134,6 +128,7 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
   } | null>(null);
   const openOutside = useOpenOutsideEvent();
   const search = useFamilySearch(
+    user?.id,
     children.map(({ id, name, color }) => ({ id, name, color })),
     searchTerm,
     false,

@@ -441,7 +441,7 @@ const Week = memo(function Week({
               pointerEvents="none"
               style={{ position: "absolute", top: 11, left: 2 }}
             >
-              <AppText style={{ fontSize: 9, lineHeight: 11 }}>🎂</AppText>
+              <AppText maxFontSizeMultiplier={1} style={{ fontSize: 9, lineHeight: 11 }}>🎂</AppText>
             </View>
           ) : null}
 
@@ -472,6 +472,8 @@ const Week = memo(function Week({
           <AppText
             variant="caption"
             numberOfLines={1}
+            // The days are as wide as the screen lets them be.
+            maxFontSizeMultiplier={isFirst ? 1.15 : 1.4}
             weight={isSelected || isToday || isFirst ? "700" : "500"}
             style={{
               color: isSelected
@@ -509,7 +511,7 @@ const Week = memo(function Week({
   return (
     <View style={{ flexDirection: "row", height: ROW_HEIGHT }}>
       <View style={{ width: WEEK_NUMBER_WIDTH, alignItems: "center", justifyContent: "center" }}>
-        <AppText variant="caption" tone="muted">{getIsoWeekNumber(dayInWeek(week, 0))}</AppText>
+        <AppText variant="caption" tone="muted" maxFontSizeMultiplier={1.15}>{getIsoWeekNumber(dayInWeek(week, 0))}</AppText>
       </View>
       {[0, 1, 2, 3, 4, 5, 6].map(renderDay)}
     </View>
