@@ -54,7 +54,7 @@ export function Segmented<T extends string>({
               borderRadius: radius.sm,
               alignItems: "center",
               justifyContent: "center",
-              backgroundColor: selected ? colors.surface : "transparent",
+              backgroundColor: selected ? colors.segmentOn : "transparent",
               opacity: pressed ? 0.75 : 1,
               shadowColor: selected ? "#0E1411" : "transparent",
               shadowOffset: { width: 0, height: 1 },

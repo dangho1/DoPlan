@@ -15,6 +15,8 @@ export const palette = {
     canvas: "#F4F6F3",
     surface: "#FFFFFF",
     surfaceSunken: "#EAEEE8",
+    /** The chosen part of a segmented control, raised from surfaceSunken. */
+    segmentOn: "#FFFFFF",
     surfaceOverlay: "rgba(22, 32, 27, 0.42)",
 
     // Ink
@@ -66,6 +68,7 @@ export const palette = {
     canvas: "#0E1411",
     surface: "#161E1A",
     surfaceSunken: "#1D2721",
+    segmentOn: "#3B4F45",
     surfaceOverlay: "rgba(0, 0, 0, 0.62)",
 
     ink: "#EEF2EE",

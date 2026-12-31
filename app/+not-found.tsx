@@ -35,7 +35,7 @@ export default function NotFoundScreen() {
         <Button
           label={t("common.goHome")}
           onPress={() => router.replace("/(tabs)")}
-          style={{ marginTop: spacing.xxl, maxWidth: 280 }}
+          style={{ marginTop: spacing.xxl, alignSelf: "center", width: "100%", maxWidth: 280 }}
         />
       </View>
     </>

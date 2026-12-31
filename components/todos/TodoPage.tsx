@@ -52,7 +52,7 @@ export function TodoPage({ onBack }: { onBack?: () => void }) {
         backFallback="/(tabs)"
         hideBell
         right={
-          <IconButton icon="add" label={t("todo.new")} onPress={openForm} />
+          <IconButton icon="add" label={t("todo.new")} onPress={openForm} filled />
         }
       />
       <OfflineBar />

@@ -498,7 +498,6 @@ export default function ChildSettings({
                   <Avatar
                     name={shownName(parent)}
                     size={40}
-                    color={colors.primarySoft}
                   />
                   <View style={{ flex: 1 }}>
                     <AppText variant="callout">
@@ -541,7 +540,7 @@ export default function ChildSettings({
                     gap: spacing.md,
                   }}
                 >
-                  <Avatar name={invite.email} size={40} color={colors.primarySoft} />
+                  <Avatar name={invite.email} size={40} />
                   <View style={{ flex: 1 }}>
                     <AppText variant="callout" numberOfLines={1}>
                       {invite.email}
