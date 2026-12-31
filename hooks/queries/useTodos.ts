@@ -75,7 +75,7 @@ export type TodoChange = TodoInput & Partial<Pick<Todo, "visible_to">>;
 export type TodoPatch = { id: string; patch: TodoChange | { status: TodoStatus } };
 
 /** Rows that change the same way go in one statement, so they stay together. */
-async function updateTodos(changes: readonly TodoPatch[]) {
+export async function updateTodos(changes: readonly TodoPatch[]) {
   const same = new Map<string, TodoPatch[]>();
   for (const change of changes) {
     const key = JSON.stringify(change.patch);

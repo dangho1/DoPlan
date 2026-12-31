@@ -11,7 +11,9 @@ import {
   updatePushLanguage,
   type PushTarget,
 } from "@/lib/pushNotifications";
+import { answerNotification, setUpNotificationButtons } from "@/lib/answerNotification";
 import { useLanguage } from "@/lib/i18n";
+import { readAnswer, type NotificationAnswer } from "@/lib/notificationAnswers";
 
 /** Requests and answers live there, whichever child they are about. */
 const openInbox = () => router.navigate("/inbox");
@@ -75,7 +77,9 @@ export function usePushNotifications(userId: string | undefined) {
   const { language } = useLanguage();
   const rootNavigationState = useRootNavigationState();
   const navigationReady = Boolean(rootNavigationState?.key);
-  const pendingTarget = useRef<PushTarget | null>(null);
+  const pendingTarget = useRef<{ target: PushTarget; answer: NotificationAnswer | null } | null>(
+    null,
+  );
   const handledResponseIds = useRef(new Set<string>());
 
   useEffect(() => {
@@ -104,17 +108,30 @@ export function usePushNotifications(userId: string | undefined) {
     if (userId) void updatePushLanguage(userId, language);
   }, [userId, language]);
 
+  useEffect(() => {
+    void setUpNotificationButtons().catch((error) =>
+      console.warn("[push] could not set up the buttons:", error),
+    );
+  }, [language]);
+
   const flushPendingTarget = useCallback(() => {
     if (!userId || !navigationReady) return;
-    const target = pendingTarget.current;
-    if (!target) return;
+    const pending = pendingTarget.current;
+    if (!pending) return;
+    const { target, answer } = pending;
 
     pendingTarget.current = null;
+    if (answer) {
+      void answerNotification(answer, userId).then((done) => {
+        if (!done) openTarget(target);
+      });
+      return;
+    }
     try {
       openTarget(target);
     } catch (error) {
       console.warn("[push] could not open notification target:", error);
-      pendingTarget.current = target;
+      pendingTarget.current = pending;
     }
   }, [navigationReady, userId]);
 
@@ -124,14 +141,13 @@ export function usePushNotifications(userId: string | undefined) {
       if (handledResponseIds.current.has(responseId)) return;
       handledResponseIds.current.add(responseId);
 
-      const target = readPushTarget(
-        response.notification.request.content.data as
-          | Record<string, unknown>
-          | undefined,
-      );
+      const data = response.notification.request.content.data as
+        | Record<string, unknown>
+        | undefined;
+      const target = readPushTarget(data);
       if (!target) return;
 
-      pendingTarget.current = target;
+      pendingTarget.current = { target, answer: readAnswer(response.actionIdentifier, data) };
       flushPendingTarget();
 
       // Consume the response so a remount does not route a second time.

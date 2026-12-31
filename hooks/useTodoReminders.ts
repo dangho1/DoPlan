@@ -10,6 +10,7 @@ import { getCustodySlots, NO_ONE_ID, OTHER_PREFIX } from "@/lib/calendar/custody
 import { formatLocalDateKey, parseLocalDateInput } from "@/lib/calendar/utils";
 import { getLocale, useLanguage } from "@/lib/i18n";
 import { isOffline } from "@/lib/network";
+import { TODO_CATEGORY } from "@/lib/notificationAnswers";
 import { listAsTodo } from "@/lib/sharedLists";
 import { supabase } from "@/lib/supabase";
 import { syncReminders, type PlannedNotification } from "@/lib/plannedNotifications";
@@ -114,7 +115,7 @@ export function useTodoReminders(userId: string | undefined) {
         const todo = together[0];
         const reminders = new Map<
           string,
-          ReturnType<typeof planTodoReminders>[number] & { names: string[] }
+          ReturnType<typeof planTodoReminders>[number] & { names: string[]; ids: string[] }
         >();
         for (const row of together) {
           const name = children.find(({ id }) => id === row.child_id)?.name.trim();
@@ -122,7 +123,8 @@ export function useTodoReminders(userId: string | undefined) {
           for (const reminder of planTodoReminders(row, holderFor(row), now)) {
             const key = `${reminder.kind}:${reminder.day}`;
             const names = [...(reminders.get(key)?.names ?? []), ...(name ? [name] : [])];
-            reminders.set(key, { ...reminder, names });
+            const ids = [...(reminders.get(key)?.ids ?? []), row.id];
+            reminders.set(key, { ...reminder, names, ids });
           }
         }
         const due = parseLocalDateInput(todo.due_date)?.toLocaleDateString(getLocale(), {
@@ -131,7 +133,7 @@ export function useTodoReminders(userId: string | undefined) {
           month: "long",
         });
         return [...reminders.values()].map(
-          ({ kind, day, at, names }): PlannedNotification => {
+          ({ kind, day, at, names, ids }): PlannedNotification => {
             const child = names.join(", ");
             const days = daysBetween(day, todo.due_date);
             const daysLeft = days === 1 ? t("todo.dueTomorrow") : t("todo.daysLeft", { count: String(days) });
@@ -139,7 +141,10 @@ export function useTodoReminders(userId: string | undefined) {
             return {
               id: `${todo.id}:${kind}:${day}`,
               at,
-              data: { target: "todos" },
+              // A list is done when everything on it is, so it has no button.
+              ...(todos.some(({ id }) => id === todo.id)
+                ? { data: { target: "todos", todoIds: ids }, category: TODO_CATEGORY }
+                : { data: { target: "todos" } }),
               title: child ? `${child}: ${todo.title}` : todo.title,
               body:
                 kind === "start"
