@@ -8,6 +8,7 @@ import { readHousehold, usesCustody, type Household } from "@/lib/household";
 import { asksWith, householdAfterYes, householdProposalOf, livingOtherwise } from "@/lib/householdProposal";
 import { readDeclined } from "@/lib/scheduleOffer";
 import { supabase } from "@/lib/supabase";
+import { allOf } from "@/lib/allOf";
 import type { CustodyDrafts } from "@/lib/calendar/custodyPlan";
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
@@ -90,8 +91,7 @@ const tellOthers = async (household: Household, sentFor: readonly string[]) => {
 
 /** Saved with the account, so that it is the same on every phone. */
 const saveHousehold = async (household: Household, sentFor: readonly string[] = []) => {
-  await withdrawOld(household, sentFor);
-  await tellOthers(household, sentFor);
+  await allOf([withdrawOld(household, sentFor), tellOthers(household, sentFor)]);
   // Whoever uses the schedule again no longer says no to it.
   const declined = usesCustody(household) ? await savedDeclined() : [];
   const { data, error } = await supabase.auth.updateUser({

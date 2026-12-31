@@ -1,10 +1,10 @@
-import { isAuthRetryableFetchError, Session } from "@supabase/supabase-js";
+import { isAuthRetryableFetchError, Session, type User } from "@supabase/supabase-js";
 import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
 import { createAsyncStoragePersister } from "@tanstack/query-async-storage-persister";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Linking from "expo-linking";
 import { Stack, usePathname } from "expo-router";
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import { Alert, Platform, StyleSheet, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
@@ -288,14 +288,19 @@ export default function RootLayout() {
     );
   }
 
+  return <SignedIn user={session.user} />;
+}
+
+/** By itself, so that it is not all drawn again each time somebody goes to another page. */
+const SignedIn = memo(function SignedIn({ user }: { user: User }) {
   return (
     <KeyboardProvider>
       <PersistQueryClientProvider client={queryClient} persistOptions={persistOptions}>
         <GestureHandlerRootView style={styles.gestureRoot}>
           <SafeAreaProvider>
             <View style={styles.keyboardContainer}>
-              <CountryGate user={session.user}>
-                <SubscriptionProvider userId={session.user.id}>
+              <CountryGate user={user}>
+                <SubscriptionProvider userId={user.id}>
                   <TodoSwipe>
                     <Stack
                       screenOptions={{
@@ -326,7 +331,7 @@ export default function RootLayout() {
                       />
                     </Stack>
                   </TodoSwipe>
-                  <FirstTimeGuide user={session.user} />
+                  <FirstTimeGuide user={user} />
                 </SubscriptionProvider>
               </CountryGate>
               <ToastHost />
@@ -336,7 +341,7 @@ export default function RootLayout() {
       </PersistQueryClientProvider>
     </KeyboardProvider>
   );
-}
+});
 
 const styles = StyleSheet.create({
   gestureRoot: {

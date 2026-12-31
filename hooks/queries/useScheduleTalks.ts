@@ -3,6 +3,7 @@ import { useChildren } from "@/hooks/queries/useChildren";
 import { proposeSchedule, useCustodySchedules } from "@/hooks/queries/useCopyToChild";
 import { useCustodyScheduleProposals } from "@/hooks/queries/useCustodyScheduleProposals";
 import { followSchedule } from "@/hooks/useHousehold";
+import { allOf } from "@/lib/allOf";
 import type { CustodyDrafts } from "@/lib/calendar/custodyPlan";
 import { scheduleDrafts } from "@/lib/copyChild";
 import { readHouseholdProposal } from "@/lib/householdProposal";
@@ -152,7 +153,7 @@ export function useAnswerSchedule(userId: string | undefined) {
         }),
       );
       let isSent = answer.answer === "other";
-      for (const { id, requestId } of talk.children) {
+      await allOf(talk.children.map(async ({ id, requestId }) => {
         if (answer.answer === "other") {
           await proposeSchedule(id, userId!, answer.proposalFor(id));
         }
@@ -165,12 +166,12 @@ export function useAnswerSchedule(userId: string | undefined) {
           await proposeSchedule(id, userId!, talk.proposal);
           isSent = true;
         }
-      }
+      }));
       if (
         answer.answer === "yes" &&
         readHouseholdProposal(talk.proposal, talk.other.userId) === "leave"
       ) {
-        for (const { id } of talk.children) await leave(id, userId!);
+        await allOf(talk.children.map(({ id }) => leave(id, userId!)));
       } else if (answer.answer === "yes") {
         await followSchedule(
           queryClient,

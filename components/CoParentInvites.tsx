@@ -22,9 +22,9 @@ export function CoParentInvites() {
   // The others are in the question about how the children live.
   const { alone: invites } = useJoinedInvites(user?.id);
   useFocusEffect(React.useCallback(() => {
-    void refetch();
+    void refetch({ cancelRefetch: false });
     const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "active") void refetch();
+      if (state === "active") void refetch({ cancelRefetch: false });
     });
     return () => subscription.remove();
   }, [refetch]));

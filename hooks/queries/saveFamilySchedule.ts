@@ -1,4 +1,5 @@
 import { proposeSchedule } from "@/hooks/queries/useCopyToChild";
+import { allOf } from "@/lib/allOf";
 import type { CustodyDrafts } from "@/lib/calendar/custodyPlan";
 import { sameGuardians } from "@/lib/copyChild";
 import type { FamilyChild } from "@/lib/familySchedule";
@@ -73,7 +74,7 @@ export async function saveFamilySchedule(
     if (error) throw error;
   }
   if (shared.length === 0) return [];
-  for (const { child, drafts } of shared) await proposeSchedule(child.id, userId, drafts);
+  await allOf(shared.map(({ child, drafts }) => proposeSchedule(child.id, userId, drafts)));
   await declineProposals(theirs.data.map(({ id }) => id));
 
   // It already applies when nobody else wants to approve it.

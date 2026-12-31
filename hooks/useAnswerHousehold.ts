@@ -2,6 +2,7 @@ import { showToast } from "@/components/ui";
 import { useRespondChildInvite, type CoParentInvite } from "@/hooks/queries/useChildInvites";
 import { useAnswerSchedule, type ScheduleTalk } from "@/hooks/queries/useScheduleTalks";
 import { useDoubles } from "@/hooks/useDoubles";
+import { allOf } from "@/lib/allOf";
 import { fullReasonOf } from "@/lib/guardianLimit";
 import { readHouseholdProposal } from "@/lib/householdProposal";
 import { useLanguage } from "@/lib/i18n";
@@ -34,9 +35,11 @@ export function useAnswerHousehold(userId: string | undefined) {
     setAnswering(yesTo.length > 0 ? "yes" : "no");
     try {
       // First, as the account only says "together" when it is about all the children.
-      for (const invite of invites) {
-        await respond.mutateAsync({ inviteId: invite.invite_id, accept: isYes(invite.child_id) });
-      }
+      await allOf(
+        invites.map((invite) =>
+          respond.mutateAsync({ inviteId: invite.invite_id, accept: isYes(invite.child_id) }),
+        ),
+      );
       const yes = onlyWith(talk, isYes);
       const no = onlyWith(talk, (id) => !isYes(id));
       if (no.children.length > 0) await answer.mutateAsync({ talk: no, answer: "no" });

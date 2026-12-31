@@ -1,5 +1,6 @@
 import { useInviteChildGuardianById } from "@/hooks/queries/useChildInvites";
 import { refreshSchedules } from "@/hooks/queries/saveFamilySchedule";
+import { allOf } from "@/lib/allOf";
 import { fullReasonOf } from "@/lib/guardianLimit";
 import { readShareAsked } from "@/lib/householdProposal";
 import { putAside } from "@/lib/previousSchedule";
@@ -61,13 +62,15 @@ export function useShareMore(userId: string, chosen: readonly string[]) {
           .in("child_id", [...chosen])
           .eq("user_id", userId);
         if (rowsError) throw rowsError;
-        for (const { id, ...row } of rows) {
-          const { error } = await supabase
-            .from("custody_schedules")
-            .update(putAside(row) as any)
-            .eq("id", id);
-          if (error) throw error;
-        }
+        await allOf(
+          rows.map(async ({ id, ...row }) => {
+            const { error } = await supabase
+              .from("custody_schedules")
+              .update(putAside(row) as any)
+              .eq("id", id);
+            if (error) throw error;
+          }),
+        );
         refreshSchedules(queryClient);
       }
     } catch (failure) {

@@ -57,7 +57,9 @@ export function FirstTimeGuide({ user }: { user: User }) {
   const checks = isNew && seen === false && seenCalendar === false;
   useEffect(() => {
     if (!checks) return;
-    void Promise.all([refetch(), refetchChildren(), refetchInvites()]).finally(() =>
+    // What is already on its way will do.
+    const once = { cancelRefetch: false };
+    void Promise.all([refetch(once), refetchChildren(once), refetchInvites(once)]).finally(() =>
       setHasChecked(true),
     );
   }, [checks, refetch, refetchChildren, refetchInvites]);

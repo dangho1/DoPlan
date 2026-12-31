@@ -156,7 +156,10 @@ export default function InboxScreen() {
   const refresh = useCallback(
     () =>
       Promise.all(
-        INBOX_QUERIES.map((key) => queryClient.invalidateQueries({ queryKey: [key] })),
+        INBOX_QUERIES.map((key) =>
+          // What is already on its way is new enough.
+          queryClient.invalidateQueries({ queryKey: [key] }, { cancelRefetch: false }),
+        ),
       ),
     [queryClient],
   );

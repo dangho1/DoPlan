@@ -1,6 +1,7 @@
 import { useRespondChildInvite, type CoParentInvite } from "@/hooks/queries/useChildInvites";
 import { useDoubles } from "@/hooks/useDoubles";
 import { useTheme } from "@/hooks/useTheme";
+import { allOf } from "@/lib/allOf";
 import { fullReasonOf } from "@/lib/guardianLimit";
 import { useLanguage } from "@/lib/i18n";
 import { tellInvitedFull } from "@/lib/tellFull";
@@ -36,9 +37,9 @@ export function InviteAnswer({
         ? twice.find(invites.map((invite) => invite.child_name))
         : [];
     try {
-      for (const { invite_id } of invites) {
-        await respond.mutateAsync({ inviteId: invite_id, accept });
-      }
+      await allOf(
+        invites.map(({ invite_id }) => respond.mutateAsync({ inviteId: invite_id, accept })),
+      );
       onDone?.(accept);
       twice.askSoon(doubles);
     } catch (failure) {

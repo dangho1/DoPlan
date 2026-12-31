@@ -239,7 +239,7 @@ export function MyChildren({
   const queryClient = useQueryClient();
   useFocusEffect(
     useCallback(() => {
-      void queryClient.invalidateQueries({ queryKey: ["childGuardians"] });
+      void queryClient.invalidateQueries({ queryKey: ["childGuardians"] }, { cancelRefetch: false });
     }, [queryClient]),
   );
 

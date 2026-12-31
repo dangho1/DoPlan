@@ -1,4 +1,5 @@
 import { proposeSchedule } from "@/hooks/queries/useCopyToChild";
+import { allOf } from "@/lib/allOf";
 import type { CustodyDrafts } from "@/lib/calendar/custodyPlan";
 import type { CustodyDraft } from "@/lib/calendar/types";
 import { supabase } from "@/lib/supabase";
@@ -74,7 +75,7 @@ export function useProposeSchedules(userId: string | undefined) {
 
   return useMutation({
     mutationFn: async (proposals: { childId: string; drafts: CustodyDrafts }[]) => {
-      for (const { childId, drafts } of proposals) await proposeSchedule(childId, userId!, drafts);
+      await allOf(proposals.map(({ childId, drafts }) => proposeSchedule(childId, userId!, drafts)));
     },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: ["custodyScheduleProposals"] });
