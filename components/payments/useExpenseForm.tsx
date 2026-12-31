@@ -155,8 +155,12 @@ export function useExpenseForm({
   const differ = about.length > 0 && !common;
   const money = (value: number) => formatMoney(value, currency, getLocale());
 
+  // Before a child is chosen: those who share them all, so that who paid is there
+  // from the start and the form does not jump.
   const parentsOf = useQueries({
-    queries: childIds.map((id) => childParentsQuery(id)),
+    queries: (childIds.length > 0 || chat ? childIds : children.map(({ id }) => id)).map((id) =>
+      childParentsQuery(id),
+    ),
   });
   const loading = parentsOf.some((query) => query.isLoading);
   // Only those who share all of the children can pay for, or share, the same cost.
@@ -263,7 +267,7 @@ export function useExpenseForm({
       .map((guardian) => [guardian.userId, guardian.name]),
   );
   const notLinked =
-    chat || saved || loading || people.length === 0
+    chat || saved || loading || childIds.length === 0 || people.length === 0
       ? []
       : [...others].map(([id, name]) =>
           t("expenses.notLinked", {
