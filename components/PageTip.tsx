@@ -20,7 +20,7 @@ type Row = {
 } & ({ icon: keyof typeof Ionicons.glyphMap } | { sign: CalendarSignKind });
 
 /** The same icons as on the page, so that they are easy to find there. */
-export type PageWithTip = Exclude<Tip, "guide" | "connect">;
+export type PageWithTip = Exclude<Tip, "guide" | "connect" | "first">;
 
 const PAGES: Record<PageWithTip, { title: TranslationKey; rows: Row[] }> = {
   home: {

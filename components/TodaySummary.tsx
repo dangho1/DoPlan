@@ -2,6 +2,7 @@ import { FADED } from "@/constants/theme";
 import { EventPeople } from "@/components/calendar/EventPeople";
 import type { AgendaEvent, HandoverLine } from "@/components/calendar/DayAgenda";
 import { useDayActions } from "@/components/calendar/useDayActions";
+import { FirstSteps } from "@/components/FirstSteps";
 import { QuickActions } from "@/components/QuickActions";
 import { openTodos } from "@/components/TodoSwipe";
 import { TodoRows } from "@/components/todos/TodoRows";
@@ -52,6 +53,7 @@ export function TodaySummary({ userId }: { userId: string | undefined }) {
         userId={userId}
         actions={actions}
         todos={dueOn(days[0])}
+        begin={<FirstSteps userId={userId} onAdd={actions.add} />}
         footer={
           unavailable ? null : (
             <AllTodos
@@ -82,6 +84,7 @@ function DaySummary({
   userId,
   actions,
   todos,
+  begin,
   footer,
 }: {
   title: string;
@@ -89,6 +92,8 @@ function DaySummary({
   userId: string | undefined;
   actions: DayActions;
   todos: Todo[];
+  /** What to start with, while there is little here. */
+  begin?: React.ReactNode;
   footer?: React.ReactNode;
 }) {
   const { colors, spacing } = useTheme();
@@ -168,6 +173,8 @@ function DaySummary({
           </View>
         </View>
       ))}
+
+      {begin}
 
       {todos.length > 0 || footer ? (
         <View
