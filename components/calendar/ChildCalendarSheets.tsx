@@ -19,6 +19,8 @@ import { familyCalendarKey, useFamilyCalendar, type FamilyCalendarData } from "@
 import { isOffline } from "@/lib/network";
 import { newId, type OutboxTable } from "@/lib/outbox";
 import { askAboutWaitingRow } from "@/hooks/queries/useOutbox";
+import { useReadText } from "@/hooks/useReadText";
+import { ReadAs } from "@/components/ReadAs";
 import { getOutbox, saveOrQueue } from "@/lib/outboxStore";
 import { notRemoved } from "@/lib/removals";
 import { beforeChange, removeWithUndo, undoAdded } from "@/lib/undoable";
@@ -677,6 +679,29 @@ export function ChildCalendarSheets({
   // An event can be for yourself as well, or for nobody else.
   const [forMe, setForMe] = useState(personal);
   const onlyMe = forMe && !target;
+  const reading = useReadText({
+    values: {
+      range: overrideRange,
+      allDay: newEventAllDay,
+      start: startTime,
+      end: endTime,
+      repeat: newEventRepeat,
+    },
+    apply: (read, before) => {
+      setOverrideRange(read?.days ?? before.range);
+      setCopiedDays(null);
+      setNewEventRepeat(read?.repeat ?? before.repeat);
+      setNewEventAllDay(read?.start ? false : before.allDay);
+      setStartTime(read?.start ?? before.start);
+      setEndTime(
+        read?.start
+          ? read.end ?? suggestedEnd(read.start, before.start, before.end)
+          : before.end,
+      );
+    },
+    // Repeating activities are stored per child.
+    repeats: !onlyMe,
+  });
   const toggleMe = () => {
     setForMe((previous) => !previous);
     // Repeating activities are stored per child.
@@ -2598,6 +2623,7 @@ export function ChildCalendarSheets({
   };
 
   const resetAddEventForm = () => {
+    reading.forget();
     setForMe(false);
     setExtraChildIds([]);
     setNewEventName("");
@@ -2861,7 +2887,8 @@ export function ChildCalendarSheets({
     }
     const firstDay = parseLocalDateInput(overrideRange.from);
     const lastDay = parseLocalDateInput(overrideRange.to);
-    const eventName = newEventName.trim() || (addingBreak ? translate("calendar.break") : "");
+    const eventName =
+      (!addingBreak && reading.read?.name) || newEventName.trim() || (addingBreak ? translate("calendar.break") : "");
     const allDay = addingBreak || newEventAllDay;
     const repeat = addingBreak ? "none" : newEventRepeat;
     if (!firstDay || !lastDay || !eventName) {
@@ -2992,7 +3019,7 @@ export function ChildCalendarSheets({
             id: newId(),
             child_id: item.id,
             user_id: userData.user.id,
-            activity_name: newEventName,
+            activity_name: eventName,
             ...schedule,
             location: newEventLocation.trim(),
             notes: newEventNotes.trim(),
@@ -3021,7 +3048,7 @@ export function ChildCalendarSheets({
           for (const row of occurrence ? rows : []) {
             await scheduleActivityAlert({
               activityId: row.id,
-              title: row.activity_name || newEventName,
+              title: row.activity_name,
               startTimeISO: occurrence!.toISOString(),
               childName: chosen.find((item) => item.id === row.child_id)?.name ?? "",
               minutesBefore: newEventAlertMinutes,
@@ -4290,7 +4317,7 @@ export function ChildCalendarSheets({
           past.filter(({ childId }) =>
             childId === null ? offerPersonal : childOptions.some(({ id }) => id === childId),
           ),
-          newEventName,
+          reading.read?.name ?? newEventName,
           chosenChildIds,
         );
   const isAllDay = (item: PastActivity) => item.start === "00:00" && item.end === "23:59";
@@ -4313,7 +4340,10 @@ export function ChildCalendarSheets({
   const fillInFrom = (item: PastActivity) => {
     setNewEventName(item.name);
     setSuggestionUsed(true);
-    if (item.start && item.end) {
+    // The time just written goes before the one it had last time.
+    const keepsTime = !!reading.read?.start;
+    reading.forget();
+    if (item.start && item.end && !keepsTime) {
       setNewEventAllDay(isAllDay(item));
       if (!isAllDay(item)) {
         setStartTime(item.start);
@@ -4439,11 +4469,24 @@ export function ChildCalendarSheets({
           onChangeText={(text) => {
             setNewEventName(text);
             setSuggestionUsed(false);
+            if (copying) return;
+            reading.onChangeText(text);
+            // A child named in it is who it is for, unless somebody is chosen.
+            const words = text.toLocaleLowerCase().split(/[\s,.]+/);
+            const [first, ...rest] = childOptions.filter(({ name }) =>
+              words.includes(name.trim().toLocaleLowerCase()),
+            );
+            if (!first || target || forMe) return;
+            toggleChosenChild(first);
+            setExtraChildIds(rest.map(({ id }) => id));
           }}
           placeholder={translate("calendar.eventPlaceholder")}
           autoCapitalize="sentences"
-          containerStyle={suggestions.length > 0 ? { marginBottom: spacing.sm } : undefined}
+          containerStyle={
+            suggestions.length > 0 || reading.read ? { marginBottom: spacing.sm } : undefined
+          }
         />
+        <ReadAs read={reading.read} onDismiss={reading.dismiss} />
         {suggestions.length > 0 ? (
           <View style={{ marginBottom: spacing.sm }}>
             {suggestions.map((item) => (

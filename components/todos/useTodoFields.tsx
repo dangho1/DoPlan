@@ -1,4 +1,6 @@
+import { ReadAs } from "@/components/ReadAs";
 import { AppText, DateField, Field, Segmented } from "@/components/ui";
+import { useReadText } from "@/hooks/useReadText";
 import { useTheme } from "@/hooks/useTheme";
 import { formatLocalDateKey, parseLocalDateInput } from "@/lib/calendar/utils";
 import { getLocale, useLanguage } from "@/lib/i18n";
@@ -56,6 +58,23 @@ export function useTodoFields({
     initialDays?.start_date ??
       (usesPickedDays ? (initialStart < today ? today : initialStart) : undefined),
   );
+  const reading = useReadText({
+    values: { isDated, due, ownStart },
+    apply: (read, before) => {
+      setIsDated(!!read?.days || before.isDated);
+      setDue(read?.days?.to ?? before.due);
+      // Several days begin on the first of them.
+      setOwnStart(
+        !read?.days
+          ? before.ownStart
+          : read.days.from === read.days.to
+            ? undefined
+            : read.days.from,
+      );
+    },
+    times: false,
+    repeats: false,
+  });
   const planned = ownStart ?? suggestStart(due, today);
   const start = planned > due ? due : planned;
   // A start after the due day takes the due day along, just as far ahead.
@@ -79,7 +98,7 @@ export function useTodoFields({
 
   return {
     values: {
-      title: title.trim(),
+      title: reading.read?.name ?? title.trim(),
       notes: notes.trim() || null,
       start_date: isDated ? start : initial && !initialDays ? initial.start_date : today,
       due_date: isDated ? due : NO_DUE_DATE,
@@ -94,11 +113,16 @@ export function useTodoFields({
         <Field
           label={t(isList ? "list.name" : "todo.what")}
           value={title}
-          onChangeText={setTitle}
+          onChangeText={(text) => {
+            setTitle(text);
+            if (!initial) reading.onChangeText(text);
+          }}
           placeholder={t(isList ? "list.namePlaceholder" : "todo.whatPlaceholder")}
           autoCapitalize="sentences"
           maxLength={120}
+          containerStyle={reading.read ? { marginBottom: 0 } : undefined}
         />
+        <ReadAs read={reading.read} onDismiss={reading.dismiss} />
         {afterTitle}
         <View style={{ marginBottom: spacing.sm }}>
           <Segmented
