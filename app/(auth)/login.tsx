@@ -93,14 +93,6 @@ export default function AuthForm({
   const clearError = (key: keyof Errors) =>
     setErrors((current) => (current[key] ? { ...current, [key]: undefined } : current));
 
-  const formatPhoneNumber = (text: string) => {
-    const numbers = text.replace(/\D/g, "").slice(0, 10);
-    if (numbers.length <= 3) setPhoneNumber(numbers);
-    else if (numbers.length <= 6) setPhoneNumber(`(${numbers.slice(0, 3)}) ${numbers.slice(3)}`);
-    else
-      setPhoneNumber(`(${numbers.slice(0, 3)}) ${numbers.slice(3, 6)}-${numbers.slice(6)}`);
-  };
-
   const validate = () => {
     const next: Errors = {};
     if (!isEmail(email)) next.email = t("auth.validEmail");
@@ -414,7 +406,9 @@ export default function AuthForm({
               <Field
                 label={t("auth.phoneOptional")}
                 value={phoneNumber}
-                onChangeText={formatPhoneNumber}
+                // As it is written: a number looks different in each country.
+                onChangeText={setPhoneNumber}
+                maxLength={25}
                 keyboardType="phone-pad"
                 textContentType="telephoneNumber"
                 placeholder={t("auth.phonePlaceholder")}
