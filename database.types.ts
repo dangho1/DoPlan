@@ -210,8 +210,6 @@ export type Database = {
         Row: {
           id: string
           user_id: string
-          is_message: boolean
-          conversation_id: string | null
           created_at: string
         }
         ComputedFields: never

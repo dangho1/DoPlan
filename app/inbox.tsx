@@ -168,8 +168,8 @@ export default function InboxScreen() {
   useFocusEffect(
     useCallback(() => {
       void refresh();
-      void forgetCalmNotices("updates");
-    }, [refresh]),
+      if (user?.id) void forgetCalmNotices(user.id);
+    }, [refresh, user?.id]),
   );
 
   // --- Texts ----------------------------------------------------------------

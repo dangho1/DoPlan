@@ -17,18 +17,23 @@ import { Alert, Switch, View } from "react-native";
 
 const USUAL_TIME = "18:00";
 
-/** Whether there is another parent whose notices can wait. */
-export function useHasOtherParent(): boolean {
+/**
+ * Not for a child's own account, nor for whoever has no children. With nobody
+ * to share them with yet it can be chosen all the same, and says when it starts.
+ */
+export function useCalmNotices() {
   const { data: user } = useCurrentUser();
   const isKid = useIsKid();
   const { data: children = [] } = useChildren(user?.id);
   const { data: guardians } = useChildGuardians(children.map((child) => child.id));
-  return (
-    !isKid &&
-    Object.values(guardians ?? {}).some((people) =>
-      people.some((person) => !person.isKid && person.userId !== user?.id),
-    )
-  );
+  return {
+    isShown: !isKid && children.length > 0,
+    isAlone:
+      !!guardians &&
+      !Object.values(guardians).some((people) =>
+        people.some((person) => !person.isKid && person.userId !== user?.id),
+      ),
+  };
 }
 
 /** What the other parent does in one notice a day. Explained the first time it is switched on. */
@@ -40,12 +45,12 @@ export function CalmNotices() {
   const update = useUpdateNotificationPreferences(user?.id);
   const { data: seen } = useSeenTip("calm", user?.id);
   const markSeen = useMarkTipSeen("calm", user?.id);
-  const hasOtherParent = useHasOtherParent();
+  const { isShown, isAlone } = useCalmNotices();
   const [guideOpen, setGuideOpen] = useState(false);
   const [firstTime, setFirstTime] = useState(USUAL_TIME);
 
   const time = preferences?.calm_at?.slice(0, 5) ?? null;
-  if (!hasOtherParent && !time) return null;
+  if (!isShown && !time) return null;
 
   const save = (next: string | null, onSaved?: () => void) =>
     update.mutate(
@@ -78,7 +83,7 @@ export function CalmNotices() {
               {t("calm.title")}
             </AppText>
             <AppText variant="caption" tone="secondary">
-              {t("calm.description")}
+              {t(isAlone ? "calm.alone" : "calm.description")}
             </AppText>
           </View>
           <Switch

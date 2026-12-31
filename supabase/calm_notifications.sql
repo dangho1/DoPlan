@@ -6,14 +6,15 @@
 -- says how much there is, and not from whom or what.
 --
 -- Not kept waiting:
---   * what is about today or tomorrow: a day, an activity, a to-do, a new
---     schedule, or a message with a word such as "sick", "today" or "hospital"
+--   * messages in the chat, where something can be urgent
+--   * what is about today or tomorrow: a day, an activity, a to-do, or a new
+--     schedule
 --   * what comes from anybody else, a child with an account of its own included
 --
 -- Only when each notice arrives changes. In the app everything shows at once.
 --
 -- Replaces send_translated_push(). Run after push_language.sql, push_answers.sql,
--- care_requests.sql, change_settings.sql and child_accounts.sql, and again after
+-- change_settings.sql and child_accounts.sql, and again after
 -- re-running either of the first two. Idempotent. Needs pg_cron, as
 -- custody_request_reminders.sql does.
 
@@ -26,12 +27,10 @@ alter table public.notification_preferences
     add column if not exists calm_at time,
     add column if not exists calm_timezone text;
 
--- What waits. Not what it said: only what is needed to count it.
+-- What waits. Not what it said: it is only counted.
 create table if not exists public.calm_pushes (
     id uuid primary key default gen_random_uuid(),
     user_id uuid not null references auth.users(id) on delete cascade,
-    is_message boolean not null,
-    conversation_id uuid references public.conversations(id) on delete cascade,
     created_at timestamptz not null default now()
 );
 create index if not exists calm_pushes_user_idx on public.calm_pushes (user_id, created_at);
@@ -129,7 +128,6 @@ create or replace function public.push_is_soon(
     p_sender uuid,
     p_user uuid,
     p_data jsonb,
-    p_text text,
     p_today date
 )
 returns boolean
@@ -149,13 +147,6 @@ begin
     -- A time with a zone. Within a day of it, whatever the zone.
     if p_data ->> 'start' ~ '^\d{4}-\d\d-\d\d[T ]\d\d:'
        and (p_data ->> 'start')::timestamptz between now() - interval '3 hours' and now() + interval '36 hours' then
-        return true;
-    end if;
-    -- Better one notice too many than a sick child that nobody hears of.
-    if p_data ->> 'target' = 'chat' and p_text ~* ('\m(akut\w*|brådskande|bråttom|olyck\w*|sjukhus\w*|ambulans\w*'
-        || '|112|sjuk|sjuka|kräk\w*|spy\w*|feber|skadad|skadat|idag|i dag|ikväll|i kväll|inatt|i natt|imorgon|i morgon|imorn|ring mig'
-        || '|urgent\w*|emergency|accident|hospital\w*|ambulance|911|sick|ill|vomit\w*|fever|injured'
-        || '|today|tonight|tomorrow|call me)\M') then
         return true;
     end if;
     if p_sender is null then
@@ -182,15 +173,10 @@ begin
          where t.xmin = this_one and t.created_by = p_sender
            and p_data ->> 'target' = 'todos'
            and t.due_date between p_today and tomorrow
-    ) or exists (
-        select 1 from public.care_requests c, jsonb_array_elements(c.days) day
-         where c.xmin = this_one
-           and c.conversation_id::text = p_data ->> 'conversationId'
-           and (day ->> 'date')::date between p_today and tomorrow
     );
 end;
 $$;
-revoke all on function public.push_is_soon(uuid, uuid, jsonb, text, date) from public, anon, authenticated;
+revoke all on function public.push_is_soon(uuid, uuid, jsonb, date) from public, anon, authenticated;
 
 create or replace function public.send_translated_push(
     target_user_ids uuid[],
@@ -222,6 +208,7 @@ begin
           from public.notification_preferences np
          where np.user_id = any (target_user_ids)
            and np.calm_at is not null
+           and push_data ->> 'target' is distinct from 'chat'
            and (sender is null or exists (
                select 1
                  from public.user_children mine
@@ -232,12 +219,10 @@ begin
     loop
         -- If it cannot be told, or not be kept, it arrives at once.
         begin
-            waits := not public.push_is_soon(sender, person.user_id, push_data, body_en,
+            waits := not public.push_is_soon(sender, person.user_id, push_data,
                                              public.calm_clock(person.calm_timezone)::date);
             if waits then
-                insert into public.calm_pushes (user_id, is_message, conversation_id)
-                values (person.user_id, coalesce(push_data ->> 'target' = 'chat', false),
-                        (push_data ->> 'conversationId')::uuid);
+                insert into public.calm_pushes (user_id) values (person.user_id);
                 at_once := array_remove(at_once, person.user_id);
             end if;
         exception when others then
@@ -267,8 +252,7 @@ set search_path = public, pg_temp
 as $$
 declare
     person record;
-    messages integer;
-    others integer;
+    news integer;
 begin
     for person in
         select waiting.user_id, np.calm_at, coalesce(np.push_enabled, true) as wants,
@@ -285,11 +269,10 @@ begin
                         person.clock::date + person.calm_at
                         - case when person.clock::time < person.calm_at then interval '1 day' else interval '0' end
                     ))
-            returning p.is_message
+            returning p.id
         )
-        select count(*) filter (where is_message), count(*) filter (where not is_message)
-          into messages, others from taken;
-        if messages + others = 0 or not person.wants then
+        select count(*) into news from taken;
+        if news = 0 or not person.wants then
             continue;
         end if;
 
@@ -297,16 +280,10 @@ begin
             perform public.push_now(
                 array[person.user_id],
                 'Today''s notices',
-                concat_ws(' · ',
-                    case when messages = 1 then '1 message' when messages > 1 then messages || ' messages' end,
-                    case when others = 1 then '1 update' when others > 1 then others || ' updates' end)
-                    || '. Look when it suits you.',
+                case when news = 1 then '1 update' else news || ' updates' end || '. Look when it suits you.',
                 'Dagens notiser',
-                concat_ws(' · ',
-                    case when messages = 1 then '1 meddelande' when messages > 1 then messages || ' meddelanden' end,
-                    case when others = 1 then '1 nyhet' when others > 1 then others || ' nyheter' end)
-                    || '. Titta när det passar dig.',
-                jsonb_build_object('target', case when others = 0 then 'chat' else 'home' end)
+                case when news = 1 then '1 nyhet' else news || ' nyheter' end || '. Titta när det passar dig.',
+                jsonb_build_object('target', 'home')
             );
         exception when others then
             raise warning 'calm notices: %', sqlerrm;

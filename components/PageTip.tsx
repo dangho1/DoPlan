@@ -108,10 +108,10 @@ const PAGES: Record<PageWithTip, { title: TranslationKey; rows: Row[] }> = {
     title: "calm.title",
     rows: [
       { icon: "moon-outline", text: "calm.gathered" },
+      { icon: "chatbubble-outline", text: "calm.chat" },
       { icon: "flash-outline", text: "calm.soon" },
       { icon: "phone-portrait-outline", text: "calm.inApp" },
       { icon: "lock-closed-outline", text: "calm.private" },
-      { icon: "call-outline", text: "calm.urgent" },
     ],
   },
 };
