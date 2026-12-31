@@ -40,6 +40,7 @@ import { useChildGuardians } from "@/hooks/queries/useChildInvites";
 import { useChildren } from "@/hooks/queries/useChildren";
 import { useIsKid } from "@/hooks/queries/useKids";
 import { useTheme } from "@/hooks/useTheme";
+import { alertNotSaved } from "@/lib/alertNotSaved";
 import { cancelAllEventAlerts } from "@/lib/eventNotifications";
 import { useLanguage } from "@/lib/i18n";
 import {
@@ -82,12 +83,21 @@ export default function NotificationSettingsScreen() {
     refreshPermission();
   }, [refreshPermission]);
 
+  /** What the phone does follows only what was saved. */
+  const saveToggle = (patch: Parameters<typeof updatePreferences.mutateAsync>[0]) =>
+    updatePreferences.mutateAsync(patch).then(
+      () => true,
+      (error: unknown) => {
+        alertNotSaved(error);
+        return false;
+      },
+    );
+
   const handlePushToggle = async (enabled: boolean) => {
     if (!userId) return;
 
     if (!enabled) {
-      await unregisterPushNotifications(userId);
-      updatePreferences.mutate({ push_enabled: false });
+      if (await saveToggle({ push_enabled: false })) await unregisterPushNotifications(userId);
       return;
     }
 
@@ -109,15 +119,13 @@ export default function NotificationSettingsScreen() {
       return;
     }
 
-    updatePreferences.mutate({ push_enabled: true });
-    await registerPushNotifications(userId);
+    if (await saveToggle({ push_enabled: true })) await registerPushNotifications(userId);
   };
 
   const handleEventAlertsToggle = async (enabled: boolean) => {
     if (!userId) return;
 
-    updatePreferences.mutate({ event_alerts_enabled: enabled });
-    if (!enabled) {
+    if ((await saveToggle({ event_alerts_enabled: enabled })) && !enabled) {
       await cancelAllEventAlerts();
     }
   };

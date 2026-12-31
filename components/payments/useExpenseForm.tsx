@@ -23,6 +23,8 @@ import { commonCurrency, currencyForRegion, formatMoney } from "@/lib/currency";
 import { describeReasons } from "@/lib/familyExpenses";
 import { getLocale, useLanguage } from "@/lib/i18n";
 import { readHousehold } from "@/lib/household";
+import { isOffline } from "@/lib/network";
+import { isConnectionError } from "@/lib/outbox";
 import { usesSwish } from "@/lib/paymentMethod";
 import { uploadReceipt } from "@/lib/receipts";
 import { getInterval, type Interval } from "@/lib/recurringExpenses";
@@ -317,15 +319,34 @@ export function useExpenseForm({
 
   const photo = receipt && "uri" in receipt ? receipt.uri : null;
   /** One for each child, as they need not be shared with the same people. Null when it failed. */
-  const uploadReceipts = async (): Promise<(string | null)[] | null> => {
+  /**
+   * Null when nothing should be saved. A photo can't wait for internet but a
+   * cost can, so with `mayWait` it may be saved without the photo.
+   */
+  const uploadReceipts = async (mayWait = false): Promise<(string | null)[] | null> => {
     const path = receipt && "path" in receipt ? receipt.path : null;
     if (!photo) return childIds.map(() => path);
     try {
       setUploading(true);
       return await Promise.all(childIds.map((id) => uploadReceipt(id, photo)));
-    } catch {
-      Alert.alert(t("expenses.receiptFailed"), t("common.tryAgain"));
-      return null;
+    } catch (cause) {
+      if (!isOffline() && !isConnectionError(cause)) {
+        Alert.alert(t("expenses.receiptFailed"), t("common.tryAgain"));
+        return null;
+      }
+      if (!mayWait) {
+        Alert.alert(t("expenses.photoNeedsInternet"), t("care.needsInternet"));
+        return null;
+      }
+      return await new Promise((resolve) =>
+        Alert.alert(t("expenses.photoNeedsInternet"), t("expenses.photoLater"), [
+          { text: t("common.cancel"), style: "cancel", onPress: () => resolve(null) },
+          {
+            text: t("expenses.saveWithoutPhoto"),
+            onPress: () => resolve(childIds.map(() => null)),
+          },
+        ]),
+      );
     } finally {
       setUploading(false);
     }
@@ -462,7 +483,7 @@ export function useExpenseForm({
       return;
     }
 
-    const receipts = await uploadReceipts();
+    const receipts = await uploadReceipts(!editing);
     if (!receipts) return;
     // Only whoever paid can take it away again.
     const mine = rows.every(({ payer_user_id: by }) => !by || by === userId);
@@ -483,7 +504,7 @@ export function useExpenseForm({
           if (editing) showToast(t("common.saved"), undoChange ?? undefined);
           else {
             showToast(
-              t("expenses.added"),
+              t(isOffline() ? "offline.saved" : "expenses.added"),
               mine ? undoAdded([{ table: "expenses", ids }]) : undefined,
             );
           }

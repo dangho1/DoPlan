@@ -1059,6 +1059,8 @@ export function ChildCalendarSheets({
   };
 
   const fetchEvents = async () => {
+    // What is your own belongs to no child: there is nothing to look up here.
+    if (!resolvedChildId) return;
     try {
       const year = currentMonth.getFullYear();
       const month = currentMonth.getMonth();

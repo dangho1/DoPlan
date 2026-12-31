@@ -179,7 +179,7 @@ export function useTodoForm({
         onSuccess: ({ result, ids }) => {
           onDone();
           showToast(
-            t(result === "queued" ? "offline.waiting" : "todo.saved"),
+            t(result === "queued" ? "offline.saved" : "todo.saved"),
             undoAdded([{ table: "todos", ids }]),
           );
         },

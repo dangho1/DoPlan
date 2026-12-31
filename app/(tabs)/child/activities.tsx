@@ -14,6 +14,8 @@ import {
   useToggleActivity,
 } from "@/hooks/queries/useActivities";
 import type { RecurringActivity } from "@/lib/types";
+import { alertNotSaved } from "@/lib/alertNotSaved";
+import { isOffline } from "@/lib/network";
 import { supabase } from "@/lib/supabase";
 import { useLanguage } from "@/lib/i18n";
 import { removeWithUndo, undoAdded } from "@/lib/undoable";
@@ -42,6 +44,7 @@ import {
   IconButton, Chip, DateField,
   ScreenHeader,
   Sheet,
+  SHEET_DISMISS_MS,
   TimeField,
   formatTimeLabel,
   showToast,
@@ -269,7 +272,7 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
           setOpen(false);
           resetForm();
           showToast(
-            t("common.saved"),
+            t(isOffline() ? "offline.saved" : "common.saved"),
             editing ? undefined : undoAdded([{ table: "recurring_activities", ids: savedIds }]),
           );
 
@@ -791,11 +794,13 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
               icon={editing.is_active ? "pause-circle-outline" : "play-circle-outline"}
               variant="secondary"
               onPress={() => {
+                if (isOffline()) return alertNotSaved();
                 setOpen(false);
-                toggleActivity.mutate({
-                  activityId: editing.id,
-                  isActive: editing.is_active ?? true,
-                });
+                toggleActivity.mutate(
+                  { activityId: editing.id, isActive: editing.is_active ?? true },
+                  // Not while the sheet is closing: it would be lost.
+                  { onError: (error) => setTimeout(() => alertNotSaved(error), SHEET_DISMISS_MS) },
+                );
               }}
             />
             <Button

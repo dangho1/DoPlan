@@ -204,6 +204,11 @@ export function StartGuide({
     invites.length === 0;
 
   const isLow = current !== "living";
+  // With the keyboard up, many names would push what is asked out of sight, so it
+  // is moved above them. Both heights shrink as much by that: it stays decided.
+  const [room, setRoom] = useState(0);
+  const [needed, setNeeded] = useState(0);
+  const isPinned = isLow && isTyping && needed > room + 1;
   const keepLow = () => {
     if (isLow && isTyping) scroller.current?.scrollToEnd({ animated: false });
   };
@@ -364,6 +369,12 @@ export function StartGuide({
     },
   }[current];
 
+  const heading = (
+    <AppText variant="headline" accessibilityRole="header">
+      {title}
+    </AppText>
+  );
+
   const page = (
     <Screen>
       <ScreenHeader
@@ -401,6 +412,19 @@ export function StartGuide({
         ))}
       </View>
 
+      {isPinned ? (
+        <View
+          style={{
+            paddingHorizontal: spacing.lg,
+            paddingTop: spacing.xl,
+            maxWidth: 640,
+            width: "100%",
+            alignSelf: "center",
+          }}
+        >
+          {heading}
+        </View>
+      ) : null}
       <KeyboardAwareScrollView
         ref={scroller}
         style={{ flex: 1 }}
@@ -408,13 +432,19 @@ export function StartGuide({
         // Down by the buttons, what is typed in is above the keyboard already. The
         // last of a long list is kept there too.
         enabled={!isLow}
-        onLayout={keepLow}
-        onContentSizeChange={keepLow}
+        onLayout={({ nativeEvent }) => {
+          setRoom(nativeEvent.layout.height);
+          keepLow();
+        }}
+        onContentSizeChange={(_width, height) => {
+          setNeeded(height);
+          keepLow();
+        }}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{
           paddingHorizontal: spacing.lg,
-          paddingTop: spacing.xl,
+          paddingTop: isPinned ? 0 : spacing.xl,
           paddingBottom: spacing.xxl,
           maxWidth: 640,
           width: "100%",
@@ -425,9 +455,7 @@ export function StartGuide({
       >
         {/* The keyboard needs the space. What is below stays where it is. */}
         {isLow && !isTyping ? <LogoHero /> : null}
-        <AppText variant="headline" accessibilityRole="header">
-          {title}
-        </AppText>
+        {isPinned ? null : heading}
         {body ? (
           <AppText variant="body" tone="secondary" style={{ marginTop: spacing.xs }}>
             {body}

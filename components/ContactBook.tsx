@@ -45,6 +45,7 @@ import {
   type PhoneContact,
 } from "@/lib/contactImport";
 import { getLocale, useLanguage } from "@/lib/i18n";
+import { isOffline } from "@/lib/network";
 import { removeWithUndo, undoAdded } from "@/lib/undoable";
 
 const NO_CHILDREN: Child[] = [];
@@ -194,7 +195,7 @@ export function ContactBook({
           setOpen(false);
           resetForm();
           showToast(
-            t("common.saved"),
+            t(isOffline() ? "offline.saved" : "common.saved"),
             editing ? undefined : undoAdded([{ table: "contacts", ids }]),
           );
         },

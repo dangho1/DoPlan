@@ -13,6 +13,7 @@ import {
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useOpenChat } from "@/hooks/useOpenChat";
 import { useTheme } from "@/hooks/useTheme";
+import { alertNotSaved } from "@/lib/alertNotSaved";
 import { matchesSearch } from "@/lib/chat/chatSearch";
 import { APP_STORE_URL } from "@/lib/appLinks";
 import { useLanguage } from "@/lib/i18n";
@@ -102,7 +103,9 @@ export default function PeopleScreen() {
       {
         text: t("messages.remove"),
         style: "destructive",
-        onPress: () => friend.friendship_id && removeFriend.mutate(friend.friendship_id),
+        onPress: () =>
+          friend.friendship_id &&
+          removeFriend.mutate(friend.friendship_id, { onError: alertNotSaved }),
       },
     ]);
   };
@@ -241,7 +244,9 @@ export default function PeopleScreen() {
                       label={t("messages.decline")}
                       size="sm"
                       variant="ghost"
-                      onPress={() => denyRequest.mutate(request.friendship_id)}
+                      onPress={() =>
+                        denyRequest.mutate(request.friendship_id, { onError: alertNotSaved })
+                      }
                       style={{ flex: 1 }}
                     />
                   </View>
@@ -323,7 +328,9 @@ export default function PeopleScreen() {
                     label={t("common.cancel")}
                     size="sm"
                     variant="ghost"
-                    onPress={() => cancelRequest.mutate(request.friendship_id)}
+                    onPress={() =>
+                      cancelRequest.mutate(request.friendship_id, { onError: alertNotSaved })
+                    }
                   />
                 </View>
               ))}
