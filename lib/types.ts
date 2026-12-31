@@ -85,8 +85,6 @@ export type FriendWithMessages = {
   avatar_url: string | null
   status: string
   created_at: string | null
-  unread_count: number
-  last_message: string | null
   last_message_time: string | null
 }
 

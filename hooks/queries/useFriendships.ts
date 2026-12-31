@@ -34,6 +34,35 @@ export async function fetchFamilyIds(userId: string) {
   )
 }
 
+async function fetchProfiles(userIds: string[]) {
+  if (userIds.length === 0) return new Map<string, never>()
+  const { data, error } = await supabase
+    .from('user_profiles')
+    .select('user_id, first_name, display_name, username, avatar_url')
+    .in('user_id', userIds)
+  if (error) throw error
+  return new Map(data.map((profile) => [profile.user_id, profile]))
+}
+
+/** When something was last written to or by each person, going by the latest messages. */
+async function fetchLastWrote(userId: string) {
+  const { data, error } = await supabase
+    .from('messages')
+    .select('sender_id, receiver_id, created_at')
+    .not('receiver_id', 'is', null)
+    .or(`sender_id.eq.${userId},receiver_id.eq.${userId}`)
+    .order('created_at', { ascending: false })
+    .limit(300)
+  // It only decides the order: the people are there without it.
+  if (error) return new Map<string, string>()
+  const latest = new Map<string, string>()
+  for (const { sender_id, receiver_id, created_at } of data) {
+    const other = sender_id === userId ? receiver_id : sender_id
+    if (other && created_at && !latest.has(other)) latest.set(other, created_at)
+  }
+  return latest
+}
+
 /** Everyone to write to: those who share a child, first, and those who said yes. */
 export function useFriends(userId: string | undefined) {
   return useQuery({
@@ -59,51 +88,23 @@ export function useFriends(userId: string | undefined) {
           .map((person) => ({ id: null, person, status: 'accepted', created_at: null })),
       ]
 
-      const friendsData: FriendWithMessages[] = []
-
-      for (const friendship of people) {
-        const friendUserId = friendship.person
-
-        const { data: profile } = await supabase
-          .from('user_profiles')
-          .select('user_id, first_name, display_name, username, avatar_url')
-          .eq('user_id', friendUserId)
-          .single()
-
-        if (!profile) continue
-
-        const { count: unreadCount } = await supabase
-          .from('messages')
-          .select('*', { count: 'exact', head: true })
-          .eq('sender_id', friendUserId)
-          .eq('receiver_id', userId!)
-          .eq('read', false)
-
-        const { data: lastMsg } = await supabase
-          .from('messages')
-          .select('content, created_at')
-          .or(
-            `and(sender_id.eq.${userId},receiver_id.eq.${friendUserId}),and(sender_id.eq.${friendUserId},receiver_id.eq.${userId})`,
-          )
-          .order('created_at', { ascending: false })
-          .limit(1)
-          .single()
-
-        friendsData.push({
-          friendship_id: friendship.id,
-          is_family: familyIds.includes(profile.user_id),
-          user_id: profile.user_id,
-          display_name: profile.display_name,
-          username: profile.username,
-          avatar_url: profile.avatar_url,
-          status: friendship.status,
-          created_at: friendship.created_at,
-          first_name: profile.first_name,
-          unread_count: unreadCount ?? 0,
-          last_message: lastMsg?.content ?? null,
-          last_message_time: lastMsg?.created_at ?? null,
-        })
-      }
+      // Asked once for everybody, however many they are.
+      const [profiles, lastWrote] = await Promise.all([
+        fetchProfiles(people.map(({ person }) => person)),
+        fetchLastWrote(userId!),
+      ])
+      const friendsData: FriendWithMessages[] = people.flatMap(({ id, person, status, created_at }) => {
+        const profile = profiles.get(person)
+        if (!profile) return []
+        return {
+          ...profile,
+          friendship_id: id,
+          is_family: familyIds.includes(person),
+          status,
+          created_at,
+          last_message_time: lastWrote.get(person) ?? null,
+        }
+      })
 
       const names = shownNames(friendsData)
       for (const friend of friendsData) {
@@ -137,28 +138,22 @@ export function useFriendRequests(userId: string | undefined) {
 
       if (error) throw error
 
-      const requestsData: FriendRequest[] = []
-
-      for (const request of data ?? []) {
-        const { data: profile } = await supabase
-          .from('user_profiles')
-          .select('user_id, display_name, username, avatar_url')
-          .eq('user_id', request.user_id)
-          .single()
-
-        if (profile) {
-          requestsData.push({
+      const profiles = await fetchProfiles(data.map((request) => request.user_id))
+      return data.flatMap((request): FriendRequest[] => {
+        const profile = profiles.get(request.user_id)
+        if (!profile) return []
+        const { user_id, display_name, username, avatar_url } = profile
+        return [
+          {
             friendship_id: request.id,
-            user_id: profile.user_id,
-            display_name: profile.display_name,
-            username: profile.username,
-            avatar_url: profile.avatar_url,
+            user_id,
+            display_name,
+            username,
+            avatar_url,
             created_at: request.created_at,
-          })
-        }
-      }
-
-      return requestsData
+          },
+        ]
+      })
     },
     enabled: !!userId,
     staleTime: 30 * 1000,
@@ -177,28 +172,22 @@ export function useSentRequests(userId: string | undefined) {
 
       if (error) throw error
 
-      const sentData: FriendRequest[] = []
-
-      for (const request of data ?? []) {
-        const { data: profile } = await supabase
-          .from('user_profiles')
-          .select('user_id, display_name, username, avatar_url')
-          .eq('user_id', request.friend_id)
-          .single()
-
-        if (profile) {
-          sentData.push({
+      const profiles = await fetchProfiles(data.map((request) => request.friend_id))
+      return data.flatMap((request): FriendRequest[] => {
+        const profile = profiles.get(request.friend_id)
+        if (!profile) return []
+        const { user_id, display_name, username, avatar_url } = profile
+        return [
+          {
             friendship_id: request.id,
-            user_id: profile.user_id,
-            display_name: profile.display_name,
-            username: profile.username,
-            avatar_url: profile.avatar_url,
+            user_id,
+            display_name,
+            username,
+            avatar_url,
             created_at: request.created_at,
-          })
-        }
-      }
-
-      return sentData
+          },
+        ]
+      })
     },
     enabled: !!userId,
     staleTime: 30 * 1000,
