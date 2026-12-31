@@ -534,9 +534,9 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
           <View style={{ marginBottom: spacing.md }}>
             <Segmented
               options={[
+                { value: "unpaid", label: t("expenses.isUnpaid") },
+                { value: "paid", label: t("expenses.isPaid") },
                 { value: "all", label: t("expenses.all") },
-                { value: "unpaid", label: t("expenses.unpaid") },
-                { value: "paid", label: t("expenses.paid") },
               ]}
               value={paidFilter}
               onChange={setPaidFilter}

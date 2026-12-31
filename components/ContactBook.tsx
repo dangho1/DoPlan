@@ -476,7 +476,7 @@ export function ContactBook({
     <View style={{ flex: 1, backgroundColor: colors.canvas, paddingTop: insets.top }}>
       <ScreenHeader
         title={t("contacts.title")}
-        subtitle={childId ? childName || undefined : t("contacts.allChildren")}
+        subtitle={childId ? childName || undefined : t("expenses.family")}
         showBack
         backFallback="/(tabs)/profile"
         right={
