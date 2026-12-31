@@ -261,8 +261,12 @@ export function useCoParentSuggestions(userId: string | undefined) {
         .select("user_id, display_name, username, avatar_url")
         .in("user_id", [...candidateIds.keys()]);
 
+      const rank = (id: string | null) =>
+        candidateIds.get(id ?? "") === "home.coParent" ? 0 : 1;
       return (profiles ?? [])
         .filter((profile) => !!profile.user_id)
+        // Whoever shares a child already is the most likely one.
+        .sort((a, b) => rank(a.user_id) - rank(b.user_id))
         .slice(0, 8)
         .map((profile) => ({
           user_id: profile.user_id as string,

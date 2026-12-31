@@ -25,8 +25,8 @@ import { InviteCode } from "./InviteCode";
 import { AppText, Avatar, Button, Chip, Field, Segmented } from "./ui";
 
 /**
- * A code for whoever is not on DoPlan yet, and under it the ways to reach those
- * who are: e-mail, @username, or a tap on someone you already know (DOP-161).
+ * A code for whoever is not on DoPlan yet, and the ways to reach those who are:
+ * e-mail, @username, or a tap on someone you already know (DOP-161).
  */
 export function CoParentInviteForm({
   userId,
@@ -42,7 +42,7 @@ export function CoParentInviteForm({
   moreChildIds?: string[];
   onInvited?: (displayName: string) => void;
   onCodeSent?: () => void;
-  /** Only for the other parent: a link, which works with an account and without. */
+  /** Only for the other parent: those you know first, and a link that works without an account. */
   simple?: boolean;
 }) {
   const { t } = useLanguage();
@@ -123,8 +123,13 @@ export function CoParentInviteForm({
 
   // Only people you already know, so that nobody finds strangers here.
   const needle = input.trim().replace(/^@/, "").toLocaleLowerCase();
-  const people = suggestions.filter(
+  const kids = Object.values(guardians ?? {}).flatMap((adults) =>
+    adults.filter(({ isKid }) => isKid).map(({ userId: kid }) => kid),
+  );
+  const matching = suggestions.filter(
     (person) =>
+      // A child's own account is nobody's parent.
+      (role === "child" || !kids.includes(person.user_id)) &&
       // Not those who share all of these already.
       !(
         childIds.length > 0 &&
@@ -133,6 +138,8 @@ export function CoParentInviteForm({
       (person.display_name.toLocaleLowerCase().includes(needle) ||
         (person.username ?? "").toLocaleLowerCase().includes(needle)),
   );
+  // The code stays in sight below them.
+  const people = simple ? matching.slice(0, 3) : matching;
   const code = (
     <InviteCode
       userId={userId}
@@ -144,6 +151,70 @@ export function CoParentInviteForm({
   );
   // Without codes, this is the only way.
   const showsSearch = !simple || !codesReady;
+
+  /** One tap for somebody you know already, instead of a code (DOP-161). */
+  const known = (
+    <>
+      {!input.trim() && people.length > 0 ? (
+        <AppText variant="label" tone="secondary">{t("home.suggestions")}</AppText>
+      ) : null}
+      {people.map((suggestion) => {
+        const invited =
+          childIds.length > 0 &&
+          childIds.every((id) =>
+            pending.some(
+              (invite) => invite.child_id === id && invite.invited_user_id === suggestion.user_id,
+            ),
+          );
+        const detail = invited ? t("childSettings.invitePending") : suggestion.reason && t(suggestion.reason);
+        return (
+          <Pressable
+            key={suggestion.user_id}
+            accessibilityRole="button"
+            accessibilityLabel={invited ? `${suggestion.display_name}: ${t("childSettings.invitePending")}` : t("childSettings.inviteName", { name: suggestion.display_name })}
+            disabled={busy || invited || childIds.length === 0}
+            onPress={() => void send(suggestion)}
+            style={({ pressed }) => ({
+              flexDirection: "row",
+              alignItems: "center",
+              gap: spacing.md,
+              padding: spacing.md,
+              marginBottom: spacing.sm,
+              borderRadius: radius.md,
+              backgroundColor: colors.surface,
+              borderWidth: 1,
+              borderColor: colors.line,
+              opacity: busy ? 0.6 : pressed ? 0.85 : 1,
+            })}
+          >
+            <Avatar
+              uri={suggestion.avatar_url}
+              name={suggestion.display_name}
+              size={38}
+            />
+            <View style={{ flex: 1 }}>
+              <AppText variant="callout" weight="600" numberOfLines={1}>
+                {suggestion.display_name}
+                {suggestion.username ? (
+                  <AppText variant="caption" tone="secondary">{`  @${suggestion.username}`}</AppText>
+                ) : null}
+              </AppText>
+              {detail ? (
+                <AppText variant="caption" tone="secondary" numberOfLines={1}>
+                  {detail}
+                </AppText>
+              ) : null}
+            </View>
+            <Ionicons
+              name={invited ? "checkmark-circle-outline" : "person-add-outline"}
+              size={20}
+              color={colors.primary}
+            />
+          </Pressable>
+        );
+      })}
+    </>
+  );
 
   const roles = simple ? null : (
     <Segmented
@@ -225,6 +296,7 @@ export function CoParentInviteForm({
           ))}
         </View>
       ) : null}
+      {simple && codesReady ? known : null}
       <AppText variant="footnote" tone="secondary">
         {t(
           role === "child"
@@ -267,64 +339,7 @@ export function CoParentInviteForm({
           {t("childSettings.inviteNotice", { name: sent })}
         </AppText>
       ) : null}
-      {showsSearch && !input.trim() && people.length > 0 ? (
-        <AppText variant="label" tone="secondary">{t("home.suggestions")}</AppText>
-      ) : null}
-      {(showsSearch ? people : []).map((suggestion) => {
-        const invited =
-          childIds.length > 0 &&
-          childIds.every((id) =>
-            pending.some(
-              (invite) => invite.child_id === id && invite.invited_user_id === suggestion.user_id,
-            ),
-          );
-        const detail = invited ? t("childSettings.invitePending") : suggestion.reason && t(suggestion.reason);
-        return (
-          <Pressable
-            key={suggestion.user_id}
-            accessibilityRole="button"
-            accessibilityLabel={invited ? `${suggestion.display_name}: ${t("childSettings.invitePending")}` : t("childSettings.inviteName", { name: suggestion.display_name })}
-            disabled={busy || invited || childIds.length === 0}
-            onPress={() => void send(suggestion)}
-            style={({ pressed }) => ({
-              flexDirection: "row",
-              alignItems: "center",
-              gap: spacing.md,
-              padding: spacing.md,
-              marginBottom: spacing.sm,
-              borderRadius: radius.md,
-              backgroundColor: colors.surface,
-              borderWidth: 1,
-              borderColor: colors.line,
-              opacity: busy ? 0.6 : pressed ? 0.85 : 1,
-            })}
-          >
-            <Avatar
-              uri={suggestion.avatar_url}
-              name={suggestion.display_name}
-              size={38}
-            />
-            <View style={{ flex: 1 }}>
-              <AppText variant="callout" weight="600" numberOfLines={1}>
-                {suggestion.display_name}
-                {suggestion.username ? (
-                  <AppText variant="caption" tone="secondary">{`  @${suggestion.username}`}</AppText>
-                ) : null}
-              </AppText>
-              {detail ? (
-                <AppText variant="caption" tone="secondary" numberOfLines={1}>
-                  {detail}
-                </AppText>
-              ) : null}
-            </View>
-            <Ionicons
-              name={invited ? "checkmark-circle-outline" : "person-add-outline"}
-              size={20}
-              color={colors.primary}
-            />
-          </Pressable>
-        );
-      })}
+      {simple && codesReady ? null : known}
     </View>
   );
 }
