@@ -17,8 +17,8 @@ import { useUpcomingEvents } from "@/hooks/queries/useUpcomingEvents";
 import { useIsKid } from "@/hooks/queries/useKids";
 import { useHousehold } from "@/hooks/useHousehold";
 import { useTheme } from "@/hooks/useTheme";
-import { ageLabel, isValidBirthDate, toDate } from "@/lib/dateUtils";
-import { getLocale, useLanguage } from "@/lib/i18n";
+import { ageLabel, isValidBirthDate, shortWhen, toDate } from "@/lib/dateUtils";
+import { useLanguage } from "@/lib/i18n";
 import { useIsOffline } from "@/lib/network";
 import type { Child } from "@/lib/types";
 import { Ionicons } from "@expo/vector-icons";
@@ -61,14 +61,7 @@ function ChildCard({ child, coParents, open, onPress, children }: ChildCardProps
     .join(", ");
 
   const nextStart = toDate(next?.startTime);
-  const nextLabel = nextStart
-    ? `${nextStart.toLocaleDateString(getLocale(), {
-        weekday: "short",
-      })} · ${nextStart.toLocaleTimeString(getLocale(), {
-        hour: "numeric",
-        minute: "2-digit",
-      })}`
-    : null;
+  const nextLabel = nextStart ? shortWhen(nextStart) : null;
 
   return (
     <View style={{ flexDirection: "row" }}>

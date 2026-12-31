@@ -19,6 +19,24 @@ export function toDate(value: Date | string | null | undefined): Date | null {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
+/**
+ * When something is on, in a few words. The weekday alone means the nearest
+ * one, so what is a week away or more says its date.
+ */
+export function shortWhen(start: Date, now: Date = new Date()): string {
+  const days = Math.round(
+    (new Date(start.getFullYear(), start.getMonth(), start.getDate()).getTime() -
+      new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()) /
+      86_400_000,
+  );
+  const day = start.toLocaleDateString(
+    getLocale(),
+    days >= 0 && days < 7 ? { weekday: "short" } : { day: "numeric", month: "short" },
+  );
+  const time = start.toLocaleTimeString(getLocale(), { hour: "numeric", minute: "2-digit" });
+  return `${day} · ${time}`;
+}
+
 export function parseBirthDate(value?: string | null): Date | null {
   if (!value) return null;
 

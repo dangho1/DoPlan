@@ -5,6 +5,7 @@ import {
   type FamilyGuardian,
 } from "@/hooks/queries/useFamilyCalendar";
 import { useFormerPeople } from "@/hooks/queries/useFormerPeople";
+import { useHousehold } from "@/hooks/useHousehold";
 import { OTHER_PREFIX } from "@/lib/calendar/custodyDay";
 import { useLanguage } from "@/lib/i18n";
 import { listHandovers } from "@/lib/packing";
@@ -28,10 +29,24 @@ export const ownerName = (
         formerPeople[owner] ||
         t("child.guardian");
 
+/** The custody the calendar shows too: the rest is only kept for whoever goes back to living apart. */
+export const shownCustody = (
+  data: FamilyCalendarData | undefined,
+  { hasCustody, mayHaveCustody }: Pick<ReturnType<typeof useHousehold>, "hasCustody" | "mayHaveCustody">,
+) => {
+  if (!data) return null;
+  const isShown = (row: { child_id: string }) => hasCustody && mayHaveCustody(row.child_id);
+  return {
+    schedules: data.custodySchedules.filter(isShown),
+    overrides: data.overrides.filter(isShown),
+  };
+};
+
 /** The handovers of the coming weeks for all the children, and who takes over. */
 export function useUpcomingHandovers(userId: string | undefined) {
   const { t } = useLanguage();
   const formerPeople = useFormerPeople();
+  const household = useHousehold();
   const children = useChildren(userId);
   const now = new Date();
   const last = new Date(now.getFullYear(), now.getMonth(), now.getDate() + PACKING_DAYS_AHEAD);
@@ -54,10 +69,7 @@ export function useUpcomingHandovers(userId: string | undefined) {
     children: children.data ?? [],
     now,
     daysAhead: PACKING_DAYS_AHEAD,
-    custodyOn: (day) => {
-      const data = byMonth.get(day.getMonth());
-      return data ? { schedules: data.custodySchedules, overrides: data.overrides } : null;
-    },
+    custodyOn: (day) => shownCustody(byMonth.get(day.getMonth()), household),
   }).map((handover) => ({
     ...handover,
     who: handover.owners.map((owner) => ownerName(owner, userId, guardians, formerPeople, t)).join(", "),

@@ -138,11 +138,13 @@ export function useExpenseForm({
   const isMemberOf = (childId: string, id: string) =>
     id === userId || !!guardians[childId]?.some((guardian) => guardian.userId === id);
 
-  // Most of what is paid is about a child, so one is chosen from the start: in a
-  // chat the first one that everyone there shares.
+  // Most of what is paid in a chat is about a child, so the first one that everyone
+  // there shares is chosen. Otherwise only an only child is: one of several is easily missed.
   const firstChild = chat
     ? children.find(({ id }) => chat.people.every((person) => isMemberOf(id, person.userId)))
-    : children[0];
+    : children.length === 1
+      ? children[0]
+      : undefined;
   const childIds = saved
     ? [saved.child_id]
     : (chosen ?? (initialChildIds.length > 0 ? initialChildIds : firstChild ? [firstChild.id] : []));
