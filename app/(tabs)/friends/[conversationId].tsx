@@ -71,6 +71,8 @@ import {
   reactionForUser,
   summarizeReactions,
 } from "@/lib/chat/reactions";
+import { firstOfDays } from "@/lib/chat/days";
+import { formatLocalDateKey, parseLocalDateInput } from "@/lib/calendar/utils";
 import { insertAt, THUMB, type TextSelection } from "@/lib/chat/composer";
 import { NO_EDITS } from "@/lib/chat/photoEdits";
 import {
@@ -274,6 +276,7 @@ export default function ChatConversationScreen() {
     () => placeDepartures(messages, departures, loadedMessages.length >= messageLimit),
     [departures, loadedMessages.length, messageLimit, messages],
   );
+  const days = useMemo(() => firstOfDays(messages), [messages]);
   const waitingItem = (id: string) => waitingMessages.find(({ row }) => row.id === id)?.item;
   // Search keeps the whole chat on screen and highlights the hits in place.
   const {
@@ -1264,6 +1267,35 @@ export default function ChatConversationScreen() {
       </AppText>
     ));
 
+  /** Above the first message of each day, as the messages only say the time. */
+  const renderDay = (messageId: string) => {
+    const key = days.get(messageId);
+    const date = key ? parseLocalDateInput(key) : null;
+    if (!date) return null;
+    const now = new Date();
+    const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+    return (
+      <AppText
+        variant="caption"
+        tone="secondary"
+        weight="600"
+        align="center"
+        style={{ paddingTop: spacing.md, paddingBottom: spacing.sm }}
+      >
+        {key === formatLocalDateKey(now)
+          ? t("changes.today")
+          : key === formatLocalDateKey(yesterday)
+            ? t("changes.yesterday")
+            : date.toLocaleDateString(getLocale(), {
+                weekday: "long",
+                day: "numeric",
+                month: "long",
+                ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
+              })}
+      </AppText>
+    );
+  };
+
   const renderPayers = ({ message, open }: { message: Message; open: boolean }) => {
     const payments = paymentsIn(message);
     if (payments.length === 0) return null;
@@ -1310,6 +1342,7 @@ export default function ChatConversationScreen() {
       return (
         <>
           {renderDepartures(placedDepartures.before.get(item.id))}
+          {renderDay(item.id)}
           <AppText
             variant="caption"
             tone="secondary"
@@ -1331,6 +1364,7 @@ export default function ChatConversationScreen() {
     return (
       <>
       {renderDepartures(placedDepartures.before.get(item.id))}
+      {renderDay(item.id)}
       <View
         style={{
           flexDirection: "row",
