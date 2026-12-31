@@ -10,7 +10,7 @@ import { useChild } from "@/hooks/queries/useChildren";
 import { useIsKid } from "@/hooks/queries/useKids";
 import { usePastActivities } from "@/hooks/queries/usePastActivities";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
-import { suggestActivities, type PastActivity } from "@/lib/calendar/pastActivities";
+import { suggestActivities, wasWeekBefore, type PastActivity } from "@/lib/calendar/pastActivities";
 import { useQueryClient } from "@tanstack/react-query";
 import type { ChildGuardian } from "@/hooks/queries/useChildInvites";
 import { useLapsedRequests } from "@/hooks/queries/useLapsedRequests";
@@ -4382,6 +4382,21 @@ export function ChildCalendarSheets({
         day: "numeric",
         month: "short",
       }) ?? "";
+    const firstDay = parseLocalDateInput(overrideRange.from);
+    // The second week in a row it is a series, and is entered once.
+    const offersWeekly =
+      !copying &&
+      !onlyMe &&
+      !forMe &&
+      days === 1 &&
+      (newEventRepeat === "none" || newEventRepeat === "weekly") &&
+      firstDay !== null &&
+      wasWeekBefore(past, {
+        name: reading.read?.name ?? newEventName,
+        childIds: chosenChildIds,
+        date: firstDay,
+        start: newEventAllDay ? "00:00" : startTime,
+      });
     const repeatOptions = [
       { value: "none", label: translate("calendar.once") },
       { value: "weekly", label: translate("calendar.everyWeek") },
@@ -4390,7 +4405,8 @@ export function ChildCalendarSheets({
     ] as const;
     // What is chosen under "More options" is never hidden when it is folded.
     const chosenMore = [
-      newEventRepeat === "none"
+      // The switch says it already.
+      newEventRepeat === "none" || offersWeekly
         ? null
         : repeatOptions.find((option) => option.value === newEventRepeat)?.label,
       newEventLocation.trim(),
@@ -4545,6 +4561,15 @@ export function ChildCalendarSheets({
             </View>
           </View>
         ) : null}
+
+        {offersWeekly
+          ? renderSwitch(
+              translate("calendar.everyWeek"),
+              newEventRepeat === "weekly",
+              () => setNewEventRepeat((previous) => (previous === "weekly" ? "none" : "weekly")),
+              translate("calendar.sameAsWeekBefore"),
+            )
+          : null}
 
         {renderMoreToggle(showMore, () => setShowMore((previous) => !previous))}
 

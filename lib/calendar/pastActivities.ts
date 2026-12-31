@@ -11,6 +11,8 @@ export type PastActivity = {
   location: string | null;
   /** When it was, to put the latest first. */
   at: string;
+  /** Repeats already. */
+  isSeries?: boolean;
 };
 
 const SHOWN = 3;
@@ -37,6 +39,32 @@ export const pastFromEvent = (event: {
 };
 
 const normal = (text: string) => text.trim().toLocaleLowerCase();
+
+/**
+ * Whether the same thing was on a week before, at the same time and for every
+ * chosen child: then it is a series, and not something to enter every week. Not
+ * when it repeats already, or has been entered for the week after too.
+ */
+export function wasWeekBefore(
+  past: readonly PastActivity[],
+  next: { name: string; childIds: readonly string[]; date: Date; start: string },
+): boolean {
+  const name = normal(next.name);
+  if (!name || next.childIds.length === 0) return false;
+  const dayFrom = (days: number) =>
+    formatLocalDateKey(
+      new Date(next.date.getFullYear(), next.date.getMonth(), next.date.getDate() + days),
+    );
+  const [before, after] = [dayFrom(-7), dayFrom(7)];
+  return next.childIds.every((childId) => {
+    const same = past.filter(
+      (item) => item.childId === childId && item.start === next.start && normal(item.name) === name,
+    );
+    const isOn = (day: string) =>
+      same.some((item) => !item.isSeries && formatLocalDateKey(new Date(item.at)) === day);
+    return !same.some(({ isSeries }) => isSeries) && isOn(before) && !isOn(after);
+  });
+}
 
 /**
  * One suggestion per name that has a word beginning with what is written. A

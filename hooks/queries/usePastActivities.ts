@@ -42,6 +42,7 @@ export function usePastActivities(userId: string | undefined, enabled: boolean) 
           end: item.end_time.slice(0, 5),
           location: item.location?.trim() || null,
           at: item.created_at ?? since.toISOString(),
+          isSeries: true,
         })),
       ].filter(({ name }) => name);
     },
