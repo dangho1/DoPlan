@@ -6,7 +6,6 @@ import { useChildGuardians } from "@/hooks/queries/useChildInvites";
 import { useChildren } from "@/hooks/queries/useChildren";
 import {
   useContactsOf,
-  useDeleteContacts,
   useImportContacts,
   useSaveContact,
 } from "@/hooks/queries/useContacts";
@@ -37,6 +36,7 @@ import {
   RowGroup,
   ScreenHeader,
   Sheet,
+  showToast,
 } from "./ui";
 import {
   changedNumbers,
@@ -45,6 +45,7 @@ import {
   type PhoneContact,
 } from "@/lib/contactImport";
 import { getLocale, useLanguage } from "@/lib/i18n";
+import { removeWithUndo, undoAdded } from "@/lib/undoable";
 
 const NO_CHILDREN: Child[] = [];
 
@@ -89,7 +90,6 @@ export function ContactBook({
     [childId, contactRows],
   );
   const saveContact = useSaveContact();
-  const deleteContacts = useDeleteContacts();
   const importContacts = useImportContacts();
 
   // Which children the form or the import is about.
@@ -190,9 +190,13 @@ export function ContactBook({
         childIds,
       },
       {
-        onSuccess: () => {
+        onSuccess: (ids) => {
           setOpen(false);
           resetForm();
+          showToast(
+            t("common.saved"),
+            editing ? undefined : undoAdded([{ table: "contacts", ids }]),
+          );
         },
         onError: () => setError(t("contacts.saveFailed")),
       },
@@ -369,11 +373,12 @@ export function ContactBook({
 
   const confirmDelete = (contact: ContactGroup) => {
     const remove = (rows: ContactGroup["rows"]) => {
-      setOpen(false);
-      deleteContacts.mutate(
-        rows.map((row) => row.id),
-        { onError: () => Alert.alert(t("contacts.deleteFailed"), t("common.tryAgain")) },
-      );
+      try {
+        removeWithUndo("contacts", rows.map((row) => row.id));
+        setOpen(false);
+      } catch {
+        Alert.alert(t("contacts.deleteFailed"), t("common.tryAgain"));
+      }
     };
     const own = contact.rows.filter((row) => row.child_id === childId);
     const several = contact.rows.length > 1;

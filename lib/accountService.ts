@@ -1,10 +1,12 @@
 import { retryPushRegistration, unregisterBeforeSignOut } from "./pushNotifications";
+import { removeNow } from "./removals";
 import { supabase } from "./supabase";
 
 /** Signs out, after telling the database to stop sending pushes to this phone. */
 export async function signOut(): Promise<{ error: unknown }> {
   const { data } = await supabase.auth.getSession();
   const userId = data.session?.user.id;
+  await removeNow();
   if (userId) await unregisterBeforeSignOut(userId);
   const { error } = await supabase.auth.signOut();
   // Still signed in, so the pushes go on.

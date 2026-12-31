@@ -10,13 +10,13 @@ import {
   useActivities,
   useActivityExceptions,
   useClearActivityExceptions,
-  useDeleteActivity,
   useSaveActivity,
   useToggleActivity,
 } from "@/hooks/queries/useActivities";
 import type { RecurringActivity } from "@/lib/types";
 import { supabase } from "@/lib/supabase";
 import { useLanguage } from "@/lib/i18n";
+import { removeWithUndo, undoAdded } from "@/lib/undoable";
 import {
   EVENT_ALERT_OPTIONS,
   formatAlertLabel,
@@ -44,6 +44,7 @@ import {
   Sheet,
   TimeField,
   formatTimeLabel,
+  showToast,
 } from "../../../components/ui";
 
 interface ActivitiesProps {
@@ -103,7 +104,6 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
     refetch: refetchActivities,
   } = useActivities(resolvedChildId);
   const saveActivity = useSaveActivity(resolvedChildId);
-  const deleteActivity = useDeleteActivity();
   const toggleActivity = useToggleActivity();
 
   // The same activity for other children, when it was added for several.
@@ -268,6 +268,10 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
 
           setOpen(false);
           resetForm();
+          showToast(
+            t("common.saved"),
+            editing ? undefined : undoAdded([{ table: "recurring_activities", ids: savedIds }]),
+          );
 
           // Make the reminder choice stick after creation, and re-arm the
           // local notification for the next occurrence (DOP-163). Reminders
@@ -342,8 +346,12 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
   const confirmDelete = (activity: RecurringActivity) => {
     const people = getPeople(activity);
     const remove = (rowIds: string[]) => {
-      setOpen(false);
-      deleteActivity.mutate(rowIds);
+      try {
+        removeWithUndo("recurring_activities", rowIds);
+        setOpen(false);
+      } catch {
+        Alert.alert(t("common.deleteFailed"), t("common.tryAgain"));
+      }
     };
     Alert.alert(t("activities.deleteTitle"), t("activities.deleteBody", { name: activity.activity_name }), [
       { text: t("common.cancel"), style: "cancel" },

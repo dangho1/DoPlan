@@ -6,6 +6,7 @@ import { useTheme } from "@/hooks/useTheme";
 import { PERSONAL_ID } from "@/lib/calendar/personal";
 import { useLanguage } from "@/lib/i18n";
 import { newId } from "@/lib/outbox";
+import { beforeChange, removeWithUndo, undoAdded } from "@/lib/undoable";
 import { planTodoMove, visibleToOf, type Todo } from "@/lib/todos";
 import React, { useRef, useState } from "react";
 import { Alert, View } from "react-native";
@@ -41,7 +42,7 @@ export function useTodoForm({
   const { spacing } = useTheme();
   const { data: user } = useCurrentUser();
   const { unavailable } = useTodos(user?.id);
-  const { add, change, move, remove } = useTodoActions(user?.id);
+  const { add, change, move } = useTodoActions(user?.id);
 
   const { values, renderFields } = useTodoFields({
     initial: todo,
@@ -93,7 +94,7 @@ export function useTodoForm({
     user && guardians?.[childId]
       ? visibleToOf(guardians[childId].map(({ userId }) => userId), hidden, user.id)
       : null;
-  const busy = add.isPending || change.isPending || move.isPending || remove.isPending;
+  const busy = add.isPending || change.isPending || move.isPending;
 
   const failed = (error: unknown) =>
     isTodosMissing(error)
@@ -141,7 +142,25 @@ export function useTodoForm({
         );
         return;
       }
-      change.mutate(kept, { onSuccess: onDone, onError: failed });
+      void beforeChange(
+        "todos",
+        kept.map(({ id }) => id),
+        [
+          "title",
+          "notes",
+          "start_date",
+          "due_date",
+          ...(kept.some(({ patch }) => "visible_to" in patch) ? ["visible_to"] : []),
+        ],
+      ).then((undo) =>
+        change.mutate(kept, {
+          onSuccess: () => {
+            onDone();
+            showToast(t("common.saved"), undo);
+          },
+          onError: failed,
+        }),
+      );
       return;
     }
     add.mutate(
@@ -151,9 +170,12 @@ export function useTodoForm({
         visibleTo: Object.fromEntries(childIds.map((id) => [id, visibleToFor(id)])),
       },
       {
-        onSuccess: (result) => {
+        onSuccess: ({ result, ids }) => {
           onDone();
-          showToast(t(result === "queued" ? "offline.waiting" : "todo.saved"));
+          showToast(
+            t(result === "queued" ? "offline.waiting" : "todo.saved"),
+            undoAdded([{ table: "todos", ids }]),
+          );
         },
         onError: failed,
       },
@@ -166,7 +188,14 @@ export function useTodoForm({
       {
         text: t("common.delete"),
         style: "destructive",
-        onPress: () => remove.mutate(together.map(({ id }) => id), { onSuccess: onDone, onError: failed }),
+        onPress: () => {
+          try {
+            removeWithUndo("todos", together.map(({ id }) => id));
+            onDone();
+          } catch (error) {
+            failed(error);
+          }
+        },
       },
     ]);
 

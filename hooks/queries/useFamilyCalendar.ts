@@ -1,5 +1,6 @@
 import type { Tables } from '@/database.types'
 import { shownNames } from '@/lib/names'
+import { notRemoved } from '@/lib/removals'
 import { supabase } from '@/lib/supabase'
 import type { CustodyOverride, DayTimeRanges, WeekPattern } from '@/lib/calendar/types'
 import type { OccurrenceExceptionRow } from '@/lib/calendar/exceptions'
@@ -196,7 +197,7 @@ export const familyCalendarQuery = (
       if (childIds.length === 0) {
         const [eventsRes, guardians] = await Promise.all([eventsQuery, fetchGuardians([userId!])])
         if (eventsRes.error) throw eventsRes.error
-        return { ...EMPTY_CALENDAR, events: withOwner(eventsRes.data), guardians }
+        return { ...EMPTY_CALENDAR, events: withOwner(notRemoved(eventsRes.data)), guardians }
       }
 
       const [eventsRes, recurringRes] = await Promise.all([
@@ -265,8 +266,8 @@ export const familyCalendarQuery = (
 
       return {
         children,
-        events: withOwner(eventsRes.data),
-        recurringActivities: recurringRes.data ?? [],
+        events: withOwner(notRemoved(eventsRes.data)),
+        recurringActivities: notRemoved(recurringRes.data ?? []),
         exceptions,
         overrides: (overrideRows ?? []) as CustodyOverride[],
         custodySchedules: withJoinedParents(custodySchedules, userChildrenData ?? []),

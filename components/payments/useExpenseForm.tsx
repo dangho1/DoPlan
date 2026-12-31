@@ -5,8 +5,6 @@ import {
   childParentsQuery,
   isNotInstalled,
   useCanAskOutside,
-  useDeleteExpense,
-  useDeleteRecurringExpense,
   useSaveExpense,
   useSaveRecurringExpense,
   type RecurringExpense,
@@ -41,6 +39,7 @@ import {
 } from "@/lib/settleUp";
 import { useSubscription } from "@/lib/subscription";
 import type { Expense } from "@/lib/types";
+import { beforeChange, removeWithUndo, undoAdded } from "@/lib/undoable";
 import { useQueries } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import React, { useState } from "react";
@@ -132,9 +131,7 @@ export function useExpenseForm({
   const [error, setError] = useState<string | null>(null);
 
   const saveExpense = useSaveExpense();
-  const deleteExpense = useDeleteExpense(saved?.child_id);
   const saveRecurring = useSaveRecurringExpense();
-  const deleteRecurring = useDeleteRecurringExpense(saved?.child_id);
   const { send, sending } = useSendRequest(userId);
 
   const { data: guardians = {} } = useChildGuardians(children.map((child) => child.id));
@@ -429,6 +426,12 @@ export function useExpenseForm({
 
     const receipts = await uploadReceipts();
     if (!receipts) return;
+    // Only whoever paid can take it away again.
+    const mine = rows.every(({ payer_user_id: by }) => !by || by === userId);
+    const undoChange =
+      editing &&
+      (await beforeChange("expenses", [editing.id], Object.keys({ ...rows[0], date, receipt_url: null })
+        .filter((column) => column !== "child_id")));
     saveExpense.mutate(
       {
         expenses: rows.map((row, index) => ({ ...row, date, receipt_url: receipts[index] })),
@@ -436,15 +439,31 @@ export function useExpenseForm({
         userId,
         editingId: editing?.id,
       },
-      whenSaved,
+      {
+        ...whenSaved,
+        onSuccess: (ids) => {
+          if (editing) showToast(t("common.saved"), undoChange ?? undefined);
+          else {
+            showToast(
+              t("expenses.added"),
+              mine ? undoAdded([{ table: "expenses", ids }]) : undefined,
+            );
+          }
+          onClose();
+        },
+      },
     );
   };
 
   const confirmDelete = () => {
     if (!saved) return;
-    const done = {
-      onSuccess: onClose,
-      onError: () => Alert.alert(t("common.deleteFailed"), t("common.tryAgain")),
+    const remove = () => {
+      try {
+        removeWithUndo(editing ? "expenses" : "recurring_expenses", [saved.id]);
+        onClose();
+      } catch {
+        Alert.alert(t("common.deleteFailed"), t("common.tryAgain"));
+      }
     };
     Alert.alert(
       t(editing ? "expenses.deleteTitle" : "expenses.recurringDeleteTitle"),
@@ -454,8 +473,7 @@ export function useExpenseForm({
         {
           text: t("common.delete"),
           style: "destructive",
-          onPress: () =>
-            editing ? deleteExpense.mutate(saved.id, done) : deleteRecurring.mutate(saved.id, done),
+          onPress: remove,
         },
       ],
     );

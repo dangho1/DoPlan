@@ -20,6 +20,8 @@ import { isOffline } from "@/lib/network";
 import { newId, type OutboxTable } from "@/lib/outbox";
 import { askAboutWaitingRow } from "@/hooks/queries/useOutbox";
 import { getOutbox, saveOrQueue } from "@/lib/outboxStore";
+import { notRemoved } from "@/lib/removals";
+import { beforeChange, removeWithUndo, undoAdded } from "@/lib/undoable";
 import { useColorScheme } from "@/hooks/useColorScheme";
 import { useExpenseForm } from "@/components/payments/useExpenseForm";
 import { useTodoForm } from "@/components/todos/useTodoForm";
@@ -47,7 +49,6 @@ import {
   type PanGestureHandlerStateChangeEvent,
 } from "react-native-gesture-handler";
 import {
-  cancelEventAlert,
   formatAlertLabel,
   getPersistedReminders,
   rescheduleEventAlertFromPreference,
@@ -1014,7 +1015,7 @@ export function ChildCalendarSheets({
         return;
       }
 
-      const loadedEvents = (data || []).map((event) => ({
+      const loadedEvents = notRemoved(data || []).map((event) => ({
         ...event,
         activity_name: event.activity_name ?? "",
         child_id: event.child_id ?? "",
@@ -1204,7 +1205,7 @@ export function ChildCalendarSheets({
         return;
       }
 
-      const activities = (data || []).map((activity) => ({
+      const activities = notRemoved(data || []).map((activity) => ({
         ...activity,
         color: activity.color ?? theme.tint,
       }));
@@ -1715,6 +1716,18 @@ export function ChildCalendarSheets({
 
   // The calendar underneath and the Home summaries have their own caches, so
   // refresh them as soon as something actually changes (DOP-153).
+  // The month and child on the screen when Undo is pressed, not when it was offered.
+  const reloadDay = useRef(() => {});
+  reloadDay.current = () => {
+    void fetchEvents();
+    // A break may have paused them.
+    void fetchRecurringActivities();
+  };
+  const onUndone = () => {
+    refreshFamilyViews();
+    reloadDay.current();
+  };
+
   const refreshFamilyViews = () => {
     void queryClient.invalidateQueries({ queryKey: ["familyCalendar"] });
     void queryClient.invalidateQueries({ queryKey: ["upcomingEvents"] });
@@ -2734,6 +2747,12 @@ export function ChildCalendarSheets({
       ),
     );
 
+    const undo = await beforeChange(
+      "calendar_events",
+      [event.id],
+      ["start_time", "end_time"],
+      onUndone,
+    );
     const { error } = await supabase
       .from("calendar_events")
       .update({ start_time: startIso, end_time: endIso })
@@ -2744,6 +2763,7 @@ export function ChildCalendarSheets({
       fetchEvents();
       return;
     }
+    showToast(translate("common.saved"), undo);
     refreshFamilyViews();
 
     await rescheduleEventAlertFromPreference({
@@ -2919,6 +2939,7 @@ export function ChildCalendarSheets({
       }
 
       let queued = false;
+      const added: { table: "calendar_events" | "recurring_activities"; ids: string[] }[] = [];
 
       /** One row each, null for yourself, from the first day to `until`. */
       const saveEvents = async (childIds: (string | null)[], until: Date) => {
@@ -2942,6 +2963,7 @@ export function ChildCalendarSheets({
           eventName,
         );
         if (result === "queued") queued = true;
+        added.push({ table: "calendar_events", ids: rows.map(({ id }) => id) });
 
         for (const row of rows) {
           await scheduleEventAlert({
@@ -2986,6 +3008,7 @@ export function ChildCalendarSheets({
             rows,
             eventName,
           )) === "queued";
+        added.push({ table: "recurring_activities", ids: rows.map(({ id }) => id) });
         // Your own events do not repeat: you get the first one.
         if (forMe) await saveEvents([null], firstDay);
 
@@ -3028,7 +3051,11 @@ export function ChildCalendarSheets({
               ),
         location: newEventLocation.trim(),
       });
-      showToast(translate(queued ? "offline.saved" : addingBreak ? "calendar.breakAdded" : "calendar.eventAdded"));
+      showToast(
+        translate(queued ? "offline.saved" : addingBreak ? "calendar.breakAdded" : "calendar.eventAdded"),
+        // The chat has been told about it already.
+        onEventAdded ? undefined : undoAdded(added, onUndone),
+      );
       refreshFamilyViews();
       // The day view loads its own child again when the form was for another.
       if (mode === "day" && resolvedChildId !== initialChild?.id) return;
@@ -3072,21 +3099,14 @@ export function ChildCalendarSheets({
     setEditMore(false);
   };
 
-  const handleDeleteEvent = async () => {
+  const handleDeleteEvent = () => {
     if (!selectedEvent) return;
     const ids = getChosenPeople(selectedEvent.id).map(({ rowId }) => rowId);
 
     try {
-      const { error } = await supabase.from("calendar_events").delete().in("id", ids);
-      if (error) throw error;
-
-      // One at a time: they are all kept in one list on the phone.
-      for (const id of ids) await cancelEventAlert(id);
+      removeWithUndo("calendar_events", ids, onUndone);
+      setEvents((previous) => notRemoved(previous));
       closeEditEvent();
-      refreshFamilyViews();
-      fetchEvents();
-      // A break may have paused them.
-      fetchRecurringActivities();
     } catch (error) {
       console.error("Error deleting event:", error);
       Alert.alert(translate("common.deleteFailed"), translate("common.tryAgain"));
@@ -3132,6 +3152,12 @@ export function ChildCalendarSheets({
         if (!(await confirmClashes(clashes, translate("activities.saveAnyway")))) return;
       }
 
+      const undo = await beforeChange(
+        "calendar_events",
+        chosen.map(({ rowId }) => rowId),
+        ["activity_name", "location", "notes", "start_time", "end_time", "event_type"],
+        onUndone,
+      );
       const { error } = await supabase
         .from("calendar_events")
         .update({
@@ -3155,6 +3181,7 @@ export function ChildCalendarSheets({
       }
 
       closeEditEvent();
+      showToast(translate("common.saved"), undo);
       refreshFamilyViews();
       fetchEvents();
       // A break may have paused them.

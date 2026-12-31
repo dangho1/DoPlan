@@ -1,3 +1,4 @@
+import { notRemoved } from "@/lib/removals";
 import { supabase } from "@/lib/supabase";
 import { PAUSING_BREAK_TYPE, pausedOccurrences } from "./breaks";
 import type { OccurrenceExceptionRow } from "./exceptions";
@@ -20,14 +21,14 @@ export async function fetchPausedOccurrences(
 
   const { data, error } = await supabase
     .from("calendar_events")
-    .select("child_id, start_time, end_time")
+    .select("id, child_id, start_time, end_time")
     .eq("event_type", PAUSING_BREAK_TYPE)
     .eq("approval_status", "approved")
     .in("child_id", [...new Set(activities.map((activity) => activity.child_id))])
     .gt("end_time", from.toISOString())
     .lt("start_time", getShiftedDate(to, "next").toISOString());
 
-  return error ? [] : pausedOccurrences(activities, data ?? []);
+  return error ? [] : pausedOccurrences(activities, notRemoved(data ?? []));
 }
 
 /**

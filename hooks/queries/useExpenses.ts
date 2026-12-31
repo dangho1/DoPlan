@@ -7,6 +7,7 @@ import type { Database, Tables } from '@/database.types'
 import { track } from '@/lib/analytics'
 import { newId } from '@/lib/outbox'
 import { saveOrQueue } from '@/lib/outboxStore'
+import { notRemoved } from '@/lib/removals'
 import type { ChildPart } from '@/lib/settleUp'
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
@@ -21,7 +22,7 @@ export const expensesQuery = (childId: string | undefined) =>
         .order('date', { ascending: false })
 
       if (error) throw error
-      return (data ?? []) as Expense[]
+      return notRemoved((data ?? []) as Expense[])
     },
     enabled: !!childId,
     staleTime: 2 * 60 * 1000,
@@ -102,34 +103,17 @@ export function useSaveExpense() {
         const { error } = await supabase.from('expenses').update(changes).eq('id', editingId)
 
         if (error) throw error
-      } else {
-        await saveOrQueue(
-          userId,
-          'expenses',
-          expenses.map((expense) => ({ ...expense, id: newId(), user_id: userId })),
-          label,
-        )
-        track('expense_created')
+        return []
       }
+      const rows = expenses.map((expense) => ({ ...expense, id: newId(), user_id: userId }))
+      await saveOrQueue(userId, 'expenses', rows, label)
+      track('expense_created')
+      return rows.map(({ id }) => id)
     },
     onSuccess: (_, { expenses }) => {
       for (const { child_id } of expenses) {
         queryClient.invalidateQueries({ queryKey: ['expenses', child_id] })
       }
-    },
-  })
-}
-
-export function useDeleteExpense(childId: string | undefined) {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: async (expenseId: string) => {
-      const { error } = await supabase.from('expenses').delete().eq('id', expenseId)
-      if (error) throw error
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['expenses', childId] })
     },
   })
 }
@@ -196,7 +180,7 @@ export const recurringExpensesQuery = (childId: string | undefined) =>
         .order('day_of_month')
 
       if (error) throw error
-      return (data ?? []) as RecurringExpense[]
+      return notRemoved((data ?? []) as RecurringExpense[])
     },
     enabled: !!childId,
     staleTime: 2 * 60 * 1000,
@@ -266,24 +250,6 @@ export function useSaveRecurringExpense() {
         queryClient.invalidateQueries({ queryKey: ['recurringExpenses'] }),
         queryClient.invalidateQueries({ queryKey: ['expenses'] }),
       ])
-    },
-  })
-}
-
-export function useDeleteRecurringExpense(childId: string | undefined) {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: async (templateId: string) => {
-      const { error } = await supabase
-        .from('recurring_expenses')
-        .delete()
-        .eq('id', templateId)
-
-      if (error) throw error
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['recurringExpenses', childId] })
     },
   })
 }
