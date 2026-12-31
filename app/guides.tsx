@@ -40,6 +40,12 @@ export default function GuidesScreen() {
       icon: "people-outline",
       hidden: !hasChildren || !hasCustody || isKid,
     },
+    {
+      tip: "handover",
+      title: t("handover.title"),
+      icon: "swap-horizontal",
+      hidden: !hasChildren || !hasCustody || isKid,
+    },
     { tip: "messages", title: t("tab.messages"), icon: "chatbubbles-outline" },
     { tip: "chat", title: t("chat.title"), icon: "chatbubble-outline" },
     { tip: "todos", title: t("todo.title"), icon: "checkbox-outline" },

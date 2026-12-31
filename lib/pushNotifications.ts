@@ -178,6 +178,7 @@ export function silencePhone(): Promise<void> {
 
 export type PushTarget =
   | { target: "todos" }
+  | { target: "handover" }
   | { target: "chat"; conversationId?: string }
   | { target: "calendar"; childId: string; date?: string; info: boolean }
   | { target: "inbox" }
@@ -192,6 +193,8 @@ export function readPushTarget(
     // An invitation to share a child.
     case "home":
       return { target: "inbox" };
+    case "handover":
+      return { target: "handover" };
     case "todos":
       return { target: "todos" };
     case "chat":

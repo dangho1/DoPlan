@@ -1,4 +1,5 @@
 import * as Notifications from "expo-notifications";
+import { queryClient } from "@/lib/queryClient";
 import { router, useRootNavigationState } from "expo-router";
 import { onlineManager } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef } from "react";
@@ -58,6 +59,11 @@ function openTarget(target: PushTarget) {
       break;
     case "todos":
       router.push("/todos");
+      break;
+    // At the top of Home.
+    case "handover":
+      void queryClient.invalidateQueries({ queryKey: ["handoverNotes"] });
+      router.navigate("/(tabs)");
       break;
     default:
       router.push("/(tabs)");

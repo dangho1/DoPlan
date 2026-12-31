@@ -1112,6 +1112,54 @@ export type Database = {
           },
         ]
       }
+      handover_notes: {
+        Row: {
+          child_id: string
+          day: string
+          from_user: string
+          id: string
+          items: string[]
+          note: string | null
+          seen_at: string | null
+          seen_by: string | null
+          sent_at: string
+          to_users: string[]
+        }
+        ComputedFields: never
+        Insert: {
+          child_id: string
+          day: string
+          from_user: string
+          id?: string
+          items?: string[]
+          note?: string | null
+          seen_at?: string | null
+          seen_by?: string | null
+          sent_at?: string
+          to_users: string[]
+        }
+        Update: {
+          child_id?: string
+          day?: string
+          from_user?: string
+          id?: string
+          items?: string[]
+          note?: string | null
+          seen_at?: string | null
+          seen_by?: string | null
+          sent_at?: string
+          to_users?: string[]
+        }
+        Relationships: [
+          {
+            foreignKeyName: "handover_notes_child_id_fkey"
+            columns: ["child_id"]
+            isOneToOne: false
+            referencedRelation: "children"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       messages: {
         Row: {
           attachment_name: string | null
@@ -2311,6 +2359,11 @@ export type Database = {
         Returns: Json
       }
       send_friend_request: { Args: { friend_email: string }; Returns: Json }
+      see_handover: { Args: { p_ids: string[] }; Returns: undefined }
+      send_handover: {
+        Args: { p_day: string; p_notes: Json; p_to: string[] }
+        Returns: undefined
+      }
       send_translated_push: {
         Args: {
           body_en: string

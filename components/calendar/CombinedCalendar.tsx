@@ -10,6 +10,7 @@ import {
 import { PickedDaysBar } from "@/components/calendar/PickedDaysBar";
 import { useOpenOutsideEvent } from "@/components/calendar/useDayActions";
 import { PackingSheet } from "@/components/calendar/PackingSheet";
+import { HandoverNotesOn } from "@/components/handover/HandoverNotesOn";
 import { DayAgenda, type AgendaEvent, type Packing } from "@/components/calendar/DayAgenda";
 import { TodoRows } from "@/components/todos/TodoRows";
 import { MonthPicker } from "./MonthPicker";
@@ -288,6 +289,7 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
         handovers={handovers}
         waiting={waiting}
         onOpenWaiting={() => router.push("/inbox")}
+        written={<HandoverNotesOn day={dateKey} of={visibleChildren} />}
         packingFor={(ids) => (dateKey < formatLocalDateKey(new Date()) ? null : packingFor(ids, dateKey))}
         changeHandoverFor={(ids) =>
           dateKey < formatLocalDateKey(new Date()) ? undefined : changeHandoverFor(ids, day)

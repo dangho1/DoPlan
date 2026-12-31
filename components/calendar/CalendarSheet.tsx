@@ -20,6 +20,7 @@ import {
   ShownMonth,
   TodayButton,
 } from "./CalendarParts";
+import { HandoverNotesOn } from "@/components/handover/HandoverNotesOn";
 import { DayAgenda } from "./DayAgenda";
 import { MonthPicker } from "./MonthPicker";
 import type { MonthStripHandle } from "./MonthStrip";
@@ -146,6 +147,7 @@ function Months({
         custody={custody}
         handovers={handovers}
         waiting={waiting}
+        written={<HandoverNotesOn day={dateKey} of={visibleChildren} />}
         packingFor={(ids) => {
           const text = describePacking(
             allChildren

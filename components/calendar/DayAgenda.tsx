@@ -97,6 +97,8 @@ interface DayAgendaProps {
   packingFor: (childIds: string[]) => Packing | null;
   /** Opens a change for this day only, or nothing for who may not make one. */
   changeHandoverFor: (childIds: string[]) => (() => void) | undefined;
+  /** What was written when the children changed hands. */
+  written?: React.ReactNode;
   /** Holiday and birthdays. */
   notes: string[];
   /** These are left out where the day is only to be read. */
@@ -119,6 +121,7 @@ export function DayAgenda({
   waiting,
   onOpenWaiting,
   packingFor,
+  written,
   changeHandoverFor,
   notes,
   onOpenDay,
@@ -297,6 +300,8 @@ export function DayAgenda({
                 ))}
             </View>
           ) : null}
+
+          {written}
 
           {waiting.map((line) => (
             <Pressable

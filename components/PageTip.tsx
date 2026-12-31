@@ -104,6 +104,15 @@ const PAGES: Record<PageWithTip, { title: TranslationKey; rows: Row[] }> = {
       { icon: "people-outline", text: "tip.custodyApprove" },
     ],
   },
+  handover: {
+    title: "handover.title",
+    rows: [
+      { icon: "swap-horizontal", text: "handover.guideDay", custody: true },
+      { icon: "checkmark-circle-outline", text: "handover.guideTick", custody: true },
+      { icon: "eye-outline", text: "handover.guideSeen", custody: true },
+      { icon: "calendar-outline", text: "handover.guideBack", custody: true },
+    ],
+  },
   calm: {
     title: "calm.title",
     rows: [

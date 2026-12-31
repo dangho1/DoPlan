@@ -82,13 +82,13 @@ export type PackingReminder = {
   childIds: string[];
 };
 
-type Custody = {
+export type Custody = {
   schedules: Parameters<typeof getCustodySlots>[2];
   overrides: readonly CustodyOverride[];
 };
 
 /** Every time somebody new takes over, and who had the child until then. */
-const takeovers = (slots: readonly CustodySlot[], previous: readonly CustodySlot[]) =>
+export const takeovers = (slots: readonly CustodySlot[], previous: readonly CustodySlot[]) =>
   slots.flatMap(({ start, owners }, index) => {
     const before = index > 0 ? slots[index - 1].owners : previous[previous.length - 1]?.owners;
     return before && owners.some((owner) => !before.includes(owner))
@@ -97,7 +97,7 @@ const takeovers = (slots: readonly CustodySlot[], previous: readonly CustodySlot
   });
 
 /** What is agreed for a handover that comes as the day begins, unless it is a time. */
-const agreedFor = (childId: string, date: Date, minute: number, custody: Custody) => {
+export const agreedFor = (childId: string, date: Date, minute: number, custody: Custody) => {
   if (minute > 0) return null;
   const rule = getHandoverRule(childId, date, custody.schedules, custody.overrides);
   return rule?.kind === "custom" ? null : rule;

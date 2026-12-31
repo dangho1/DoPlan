@@ -40,6 +40,7 @@ import type { HouseholdProposal } from "@/lib/householdProposal";
 import { DoublesCard } from "../../components/DoublesCard";
 import { ScheduleOffer } from "../../components/ScheduleOffer";
 import { ScheduleTalks } from "../../components/ScheduleTalks";
+import { HandoverToday } from "../../components/handover/HandoverToday";
 import { WeekAhead } from "../../components/WeekAhead";
 import { TodaySummary } from "../../components/TodaySummary";
 import { usePullToRefresh } from "@/hooks/usePullToRefresh";
@@ -91,6 +92,7 @@ export default function HomeScreen() {
     void queryClient.invalidateQueries({ queryKey: ["familyCalendar"] });
     void queryClient.invalidateQueries({ queryKey: ["childInvites"] });
     void queryClient.invalidateQueries({ queryKey: ["todos"] });
+    void queryClient.invalidateQueries({ queryKey: ["handoverNotes"] });
     void queryClient.invalidateQueries({ queryKey: ["childGuardians"] });
     // What the other parent has asked about custody.
     void queryClient.invalidateQueries({ queryKey: ["custodyScheduleProposals"] });
@@ -170,6 +172,7 @@ export default function HomeScreen() {
         {/* Invitations need an answer, so they go above everything (DOP-193). */}
         <CoParentInvites />
         <DoublesCard />
+        <HandoverToday userId={userId} />
 
         <HouseholdAsk userId={userId} />
         <ScheduleTalks userId={userId} />
