@@ -929,7 +929,11 @@ export type Database = {
         Row: {
           amount: number
           category: string
-          child_id: string
+          child_id: string | null
+          /** Only when it is not about a child. */
+          currency: string | null
+          /** Filled in by the database, from shared_costs.sql. */
+          own_user_id: string | null
           created_at: string | null
           date: string
           description: string
@@ -951,7 +955,8 @@ export type Database = {
         Insert: {
           amount: number
           category?: string
-          child_id: string
+          child_id?: string | null
+          currency?: string | null
           created_at?: string | null
           date: string
           description: string
@@ -972,7 +977,8 @@ export type Database = {
         Update: {
           amount?: number
           category?: string
-          child_id?: string
+          child_id?: string | null
+          currency?: string | null
           created_at?: string | null
           date?: string
           description?: string
@@ -1531,7 +1537,11 @@ export type Database = {
           interval_unit: string
           amount: number
           category: string
-          child_id: string
+          child_id: string | null
+          /** Only when it is not about a child. */
+          currency: string | null
+          /** Filled in by the database, from shared_costs.sql. */
+          own_user_id: string | null
           created_at: string
           day_of_month: number
           description: string
@@ -1551,7 +1561,8 @@ export type Database = {
           interval_unit?: string
           amount: number
           category?: string
-          child_id: string
+          child_id?: string | null
+          currency?: string | null
           created_at?: string
           day_of_month?: number
           description: string
@@ -1570,7 +1581,8 @@ export type Database = {
           interval_unit?: string
           amount?: number
           category?: string
-          child_id?: string
+          child_id?: string | null
+          currency?: string | null
           created_at?: string
           day_of_month?: number
           description?: string
@@ -2048,6 +2060,11 @@ export type Database = {
       }
     }
     Functions: {
+      add_due_shared_costs: { Args: { p_today: string }; Returns: number }
+      shared_cost_people: {
+        Args: Record<PropertyKey, never>
+        Returns: { user_id: string; name: string | null }[]
+      }
       add_due_recurring_expenses: {
         Args: { p_child: string; p_today: string }
         Returns: number

@@ -25,6 +25,7 @@ import { getOutbox, saveOrQueue } from "@/lib/outboxStore";
 import { notRemoved } from "@/lib/removals";
 import { beforeChange, removeWithUndo, undoAdded } from "@/lib/undoable";
 import { useColorScheme } from "@/hooks/useColorScheme";
+import { useSharedCosts } from "@/hooks/queries/useSharedCosts";
 import { useExpenseForm } from "@/components/payments/useExpenseForm";
 import { useTodoForm } from "@/components/todos/useTodoForm";
 import { useSubscription } from "@/lib/subscription";
@@ -606,11 +607,12 @@ export function ChildCalendarSheets({
     setCostChosen(to === "cost");
   };
 
+  const { canShareCosts } = useSharedCosts(authUser?.id);
   const renderAddChoice = (value: AddFormKind) => (
     <View style={{ marginBottom: spacing.sm }}>
       <Segmented
         fitLabels
-        options={getAddChoices(isKid, childOptions.length > 0, hasCustody).map(({ kind, label }) => ({
+        options={getAddChoices(isKid, childOptions.length > 0, hasCustody, canShareCosts).map(({ kind, label }) => ({
           value: kind,
           label: translate(label),
         }))}

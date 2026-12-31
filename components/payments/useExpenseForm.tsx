@@ -5,13 +5,16 @@ import {
   childParentsQuery,
   isNotInstalled,
   useCanAskOutside,
+  useExpenses,
   useSaveExpense,
   useSaveRecurringExpense,
   type RecurringExpense,
 } from "@/hooks/queries/useExpenses";
 import { useKidChildIds } from "@/hooks/queries/useKids";
+import { useSharedCosts } from "@/hooks/queries/useSharedCosts";
 import { useUserProfile } from "@/hooks/queries/useUserProfile";
 import { findPayerId, getParentName, getReasons, useChildBalances } from "@/hooks/useChildBalances";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useSendRequest } from "@/hooks/useSendRequest";
 import { useTheme } from "@/hooks/useTheme";
 import { formatLocalDateKey } from "@/lib/calendar/utils";
@@ -19,6 +22,7 @@ import { getCountry } from "@/lib/country";
 import { commonCurrency, currencyForRegion, formatMoney } from "@/lib/currency";
 import { describeReasons } from "@/lib/familyExpenses";
 import { getLocale, useLanguage } from "@/lib/i18n";
+import { readHousehold } from "@/lib/household";
 import { usesSwish } from "@/lib/paymentMethod";
 import { uploadReceipt } from "@/lib/receipts";
 import { getInterval, type Interval } from "@/lib/recurringExpenses";
@@ -37,6 +41,7 @@ import {
   withSharers,
   type SplitChoice,
 } from "@/lib/settleUp";
+import { getFirstSharers, isSharedCosts, sharedCostCurrency } from "@/lib/sharedCosts";
 import { useSubscription } from "@/lib/subscription";
 import type { Expense } from "@/lib/types";
 import { beforeChange, removeWithUndo, undoAdded } from "@/lib/undoable";
@@ -99,6 +104,9 @@ export function useExpenseForm({
   // A child's own account does not add costs, but can ask for money in a chat.
   const children = allChildren.filter((child) => chat || !kidOf.includes(child.id));
   const saved = editing ?? editingRecurring;
+  // Rent, food and the like. In a chat it is only a request when no child is chosen.
+  const { canShareCosts, newGroup } = useSharedCosts(userId);
+  const offersShared = !chat && !saved && canShareCosts && kidOf.length === 0;
 
   const firstDate = () => {
     const now = formatLocalDateKey(new Date());
@@ -144,11 +152,17 @@ export function useExpenseForm({
     ? children.find(({ id }) => chat.people.every((person) => isMemberOf(id, person.userId)))
     : children.length === 1
       ? children[0]
-      : undefined;
+      : children.length === 0 && offersShared
+        ? newGroup
+        : undefined;
   const childIds = saved
     ? [saved.child_id]
     : (chosen ?? (initialChildIds.length > 0 ? initialChildIds : firstChild ? [firstChild.id] : []));
-  const about = allChildren.filter((child) => childIds.includes(child.id));
+  const sharedId = childIds.find(isSharedCosts);
+  const isShared = !!sharedId;
+  const about = isShared
+    ? [{ ...newGroup, id: sharedId, currency: sharedCostCurrency(sharedId) }]
+    : allChildren.filter((child) => childIds.includes(child.id));
   const childNames = about.map((child) => child.name.trim()).join(", ");
   const common = commonCurrency(about.length > 0 ? about : children);
   const currency = common ?? currencyForRegion(getCountry());
@@ -170,20 +184,23 @@ export function useExpenseForm({
   const memberIds = parents.map((parent) => parent.user_id);
   const today = formatLocalDateKey(new Date());
   const me = parents.find((parent) => parent.user_id === userId);
+  // Whoever is no longer a friend stays in what they are in already.
+  const isInSaved = (id: string) =>
+    !!saved && (saved.payer_user_id === id || !!saved.shared_with?.includes(id));
   const people: Person[] = chat
     ? [
         { id: userId, name: me ? getParentName(me) : (profile?.display_name ?? "") },
         ...chat.people.map((person) => ({ id: person.userId, name: person.name })),
       ]
     : parents
-        .filter((parent) => canPay(parent, today))
+        .filter((parent) => canPay(parent, today) && (!parent.isFormer || isInSaved(parent.user_id)))
         .map((parent) => ({ id: parent.user_id, name: getParentName(parent) }));
   const isPerson = (id: string | null) => people.some((person) => person.id === id);
   const nameOf = (id: string) => people.find((person) => person.id === id)?.name ?? "";
 
   // One cost for several children is not what one of them has paid.
   const childPayer =
-    !chat && about.length === 1 && !loading ? getChildPayer(about[0], parents, today) : null;
+    !chat && !isShared && about.length === 1 && !loading ? getChildPayer(about[0], parents, today) : null;
   const payers = childPayer ? [...people, childPayer] : people;
   const isPayer = (id: string | null) => payers.some((person) => person.id === id);
 
@@ -201,12 +218,26 @@ export function useExpenseForm({
         : (people[0]?.id ?? null);
   const payer = payers.find((person) => person.id === payerId)?.name ?? typedPayer;
 
+  // The same as last time: it is most often shared with the same people.
+  const { data: sharedCosts } = useExpenses(isShared && !saved ? sharedId : undefined);
+  const { data: account } = useCurrentUser();
+  const firstSharers = isShared
+    ? getFirstSharers(
+        userId,
+        sharedCosts ?? [],
+        people.map(({ id }) => id),
+        readHousehold(account?.user_metadata?.household) === "together"
+          ? parents.filter((parent) => parent.isFamily && !parent.isKid).map(({ user_id }) => user_id)
+          : [],
+      )
+    : getDefaultSharers(parents, today);
+
   const split: SplitChoice = chosenSplit?.sharers.every(isPerson)
     ? chosenSplit
     : saved
       ? getSplitChoice(withSharers({ ...saved, date: editing?.date ?? today }, parents), memberIds)
       : {
-          sharers: chat ? people.map(({ id }) => id) : getDefaultSharers(parents, today),
+          sharers: chat ? people.map(({ id }) => id) : firstSharers,
           parts: null,
         };
 
@@ -267,7 +298,7 @@ export function useExpenseForm({
       .map((guardian) => [guardian.userId, guardian.name]),
   );
   const notLinked =
-    chat || saved || loading || childIds.length === 0 || people.length === 0
+    chat || saved || isShared || loading || childIds.length === 0 || people.length === 0
       ? []
       : [...others].map(([id, name]) =>
           t("expenses.notLinked", {
@@ -382,7 +413,8 @@ export function useExpenseForm({
         split,
         total,
         userId,
-        getDefaultSharers(parentsOf[index].data ?? [], isRepeating ? today : date),
+        // Without a child there is nobody it is shared with unless they are chosen.
+        isShared ? [] : getDefaultSharers(parentsOf[index].data ?? [], isRepeating ? today : date),
         saved,
       );
       if (!shares) return setError(t("expenses.needShares"));
@@ -485,6 +517,9 @@ export function useExpenseForm({
     );
   };
 
+  const showsChoice =
+    !saved &&
+    (children.length > 1 || ((!!chat || offersShared || isShared) && children.length > 0));
   const saving = uploading || sending || saveExpense.isPending || saveRecurring.isPending;
 
   /** Empty again, for a new cost in a sheet that stays. */
@@ -532,7 +567,7 @@ export function useExpenseForm({
               : "expenses.newTitle",
         ),
     subtitle:
-      saved || (!chat && children.length === 1) ? about.map(({ name }) => name.trim())[0] : undefined,
+      saved || (!chat && !showsChoice && children.length === 1) ? about.map(({ name }) => name.trim())[0] : undefined,
     footer: saved ? (
       <View style={{ flexDirection: "row", gap: spacing.md }}>
         <Button
@@ -569,9 +604,9 @@ export function useExpenseForm({
     ),
     body: (
       <>
-        {!saved && (children.length > 1 || (chat && children.length > 0)) ? (
+        {showsChoice ? (
           <View style={{ marginBottom: spacing.sm }}>
-            {label(t("payments.child"))}
+            {label(t(offersShared || isShared ? "personal.who" : "payments.child"))}
             <View style={chips}>
               {children.length > 1 ? (
                 <Chip
@@ -595,11 +630,18 @@ export function useExpenseForm({
                     choose(
                       childIds.includes(id)
                         ? childIds.filter((other) => other !== id)
-                        : [...childIds, id],
+                        : [...childIds.filter((other) => !isSharedCosts(other)), id],
                     )
                   }
                 />
               ))}
+              {offersShared || isShared ? (
+                <Chip
+                  label={t("expenses.withoutChild")}
+                  selected={isShared}
+                  onPress={() => choose([sharedId ?? newGroup.id])}
+                />
+              ) : null}
             </View>
             {childIds.length > 1
               ? caption(t(common ? "expenses.splitByChild" : "payments.currenciesDiffer"))
@@ -633,7 +675,7 @@ export function useExpenseForm({
               setDescription(value);
               setError(null);
             }}
-            placeholder={t("payments.whatPlaceholder")}
+            placeholder={t(isShared ? "expenses.sharedPlaceholder" : "payments.whatPlaceholder")}
             autoCapitalize="sentences"
             maxLength={saved ? undefined : 50}
             autoFocus={autoFocus && !saved && childIds.length > 0}
@@ -696,6 +738,17 @@ export function useExpenseForm({
           />
         ) : null}
 
+        {isShared && !loading
+          ? caption(
+              t(
+                people.length === 1
+                  ? "expenses.sharedNobody"
+                  : involved.every((id) => id === userId)
+                    ? "personal.hint"
+                    : "expenses.sharedSeenBy",
+              ),
+            )
+          : null}
         {notLinked.length > 0 ? caption(notLinked.join("\n")) : null}
 
         {kind === "debt" || editing ? null : (

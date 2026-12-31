@@ -1,7 +1,9 @@
 import { fetchFormerPeople } from '@/hooks/queries/useFormerPeople'
 import { formatLocalDateKey } from '@/lib/calendar/utils'
 import { shownNames } from '@/lib/names'
+import { isSharedCosts, sharedCostCurrency } from '@/lib/sharedCosts'
 import { supabase } from '@/lib/supabase'
+import { fetchFamilyIds } from '@/hooks/queries/useFriendships'
 import type { Expense, ExpenseInsert, UserProfile } from '@/lib/types'
 import type { Database, Tables } from '@/database.types'
 import { track } from '@/lib/analytics'
@@ -11,18 +13,39 @@ import { notRemoved } from '@/lib/removals'
 import type { ChildPart } from '@/lib/settleUp'
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
+/** The rows go by the same id as what they were asked for by. */
+const under = <T extends { child_id: string | null }>(id: string, rows: readonly T[] | null) =>
+  (rows ?? []).map((row) => ({ ...row, child_id: id }))
+
+/** For one child, or without any in one currency. Nothing before shared_costs.sql has been run. */
+async function loadCosts<T extends { child_id: string | null }>(
+  id: string,
+  ofChild: () => PromiseLike<{ data: T[] | null; error: unknown }>,
+  shared: (currency: string) => PromiseLike<{ data: T[] | null; error: unknown }>,
+) {
+  const currency = sharedCostCurrency(id)
+  const { data, error } = await (currency ? shared(currency) : ofChild())
+  if (currency && isNotInstalled(error)) return []
+  if (error) throw error
+  return under(id, data)
+}
+
 export const expensesQuery = (childId: string | undefined) =>
   queryOptions({
     queryKey: ['expenses', childId],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from('expenses')
-        .select('*')
-        .eq('child_id', childId!)
-        .order('date', { ascending: false })
-
-      if (error) throw error
-      return notRemoved((data ?? []) as Expense[])
+      const load = () => supabase.from('expenses').select('*')
+      return notRemoved<Expense>(
+        await loadCosts(
+          childId!,
+          () => load().eq('child_id', childId!).order('date', { ascending: false }),
+          (currency) =>
+            load()
+              .is('child_id', null)
+              .eq('currency', currency)
+              .order('date', { ascending: false }),
+        ),
+      )
     },
     enabled: !!childId,
     staleTime: 2 * 60 * 1000,
@@ -32,10 +55,77 @@ export function useExpenses(childId: string | undefined) {
   return useQuery(expensesQuery(childId))
 }
 
+type CostPerson = Pick<
+  UserProfile,
+  'user_id' | 'email' | 'display_name' | 'first_name' | 'last_name' | 'phone_number' | 'birth_date'
+> & {
+  isKid?: boolean
+  shownName?: string
+  /** Shares a child with you. Only said about costs without a child. */
+  isFamily?: boolean
+  /** In an earlier cost, but nobody to share a new one with. */
+  isFormer?: boolean
+}
+
+/** Who a cost without a child can be shared with: me first, then family and friends. */
+async function fetchCostPeople(): Promise<CostPerson[]> {
+  const me = (await supabase.auth.getSession()).data.session?.user.id
+  if (!me) return []
+  const [familyIds, friends, involved] = await Promise.all([
+    fetchFamilyIds(me),
+    supabase
+      .from('friendships')
+      .select('user_id, friend_id')
+      .eq('status', 'accepted')
+      .or(`user_id.eq.${me},friend_id.eq.${me}`),
+    supabase.rpc('shared_cost_people'),
+  ])
+  if (friends.error) throw friends.error
+  if (involved.error && !isNotInstalled(involved.error)) throw involved.error
+  const friendIds = friends.data.map((row) => (row.user_id === me ? row.friend_id : row.user_id))
+  const known = [...new Set([me, ...familyIds, ...friendIds])]
+  const before = (involved.data ?? []).filter(({ user_id }) => !known.includes(user_id))
+
+  const [profiles, links] = await Promise.all([
+    supabase
+      .from('user_profiles')
+      .select('user_id, email, display_name, first_name, last_name, phone_number, birth_date')
+      .in('user_id', known),
+    // Every column, as `role` is not there until child_accounts.sql has been run.
+    supabase.from('user_children').select('*').in('user_id', known),
+  ])
+  if (profiles.error) throw profiles.error
+  if (links.error) throw links.error
+  const kids = new Set(
+    links.data.filter(({ role }) => role === 'child').map(({ user_id }) => user_id),
+  )
+  const people: CostPerson[] = [
+    ...known.flatMap((id) => {
+      const profile = profiles.data.find(({ user_id }) => user_id === id)
+      return profile
+        ? [{ ...profile, isKid: kids.has(id), isFamily: familyIds.includes(id) }]
+        : []
+    }),
+    ...before.map(({ user_id, name }) => ({
+      user_id,
+      email: '',
+      display_name: name ?? '',
+      first_name: name ?? '',
+      last_name: '',
+      phone_number: null,
+      birth_date: '',
+      isFormer: true,
+    })),
+  ]
+  const names = shownNames(people)
+  return people.map((person) => ({ ...person, shownName: names.get(person.user_id) }))
+}
+
 export const childParentsQuery = (childId: string | undefined) =>
   queryOptions({
     queryKey: ['childParents', childId],
-    queryFn: async () => {
+    queryFn: async (): Promise<CostPerson[]> => {
+      if (isSharedCosts(childId)) return fetchCostPeople()
       const { data: userChildrenData, error: userChildrenError } = await supabase
         .from('user_children')
         .select('*')
@@ -60,16 +150,7 @@ export const childParentsQuery = (childId: string | undefined) =>
         ...profile,
         shownName: names.get(profile.user_id),
         isKid: kids.has(profile.user_id),
-      })) as (Pick<
-        UserProfile,
-        | 'user_id'
-        | 'email'
-        | 'display_name'
-        | 'first_name'
-        | 'last_name'
-        | 'phone_number'
-        | 'birth_date'
-      > & { isKid?: boolean; shownName?: string })[]
+      }))
     },
     enabled: !!childId,
     staleTime: 5 * 60 * 1000,
@@ -165,22 +246,24 @@ export function useUpdateCurrency() {
   })
 }
 
-export type RecurringExpense = Tables<'recurring_expenses'>
+export type RecurringExpense = Omit<Tables<'recurring_expenses'>, 'child_id'> & {
+  child_id: string
+}
 export type ExpenseSettlement = Tables<'expense_settlements'>
 
 export const recurringExpensesQuery = (childId: string | undefined) =>
   queryOptions({
     queryKey: ['recurringExpenses', childId],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from('recurring_expenses')
-        .select('*')
-        .eq('child_id', childId!)
-        .eq('is_active', true)
-        .order('day_of_month')
-
-      if (error) throw error
-      return notRemoved((data ?? []) as RecurringExpense[])
+      const load = () => supabase.from('recurring_expenses').select('*').eq('is_active', true)
+      return notRemoved<RecurringExpense>(
+        await loadCosts(
+          childId!,
+          () => load().eq('child_id', childId!).order('day_of_month'),
+          (currency) =>
+            load().is('child_id', null).eq('currency', currency).order('day_of_month'),
+        ),
+      )
     },
     enabled: !!childId,
     staleTime: 2 * 60 * 1000,
@@ -210,6 +293,8 @@ export function useSaveRecurringExpense() {
         | 'added_until'
         | 'shared_with'
         | 'share_weights'
+        | 'currency'
+        | 'own_user_id'
       > &
         Partial<Pick<RecurringExpense, 'shared_with' | 'share_weights'>>)[]
       userId: string
@@ -242,9 +327,7 @@ export function useSaveRecurringExpense() {
         .filter((template) => template.start_date <= now)
         .map((template) => template.child_id)
       await Promise.all(
-        [...new Set(due)].map((id) =>
-          supabase.rpc('add_due_recurring_expenses', { p_child: id, p_today: now }),
-        ),
+        [...new Set(due)].map((id) => addDue(id, now)),
       )
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['recurringExpenses'] }),
@@ -254,6 +337,12 @@ export function useSaveRecurringExpense() {
   })
 }
 
+/** The recurring costs of a child, or all of mine without one, that are due. */
+const addDue = (id: string, today: string) =>
+  isSharedCosts(id)
+    ? supabase.rpc('add_due_shared_costs', { p_today: today })
+    : supabase.rpc('add_due_recurring_expenses', { p_child: id, p_today: today })
+
 /**
  * Adds what has become due since last time. Before recurring_expense_intervals.sql
  * has been run: this month's expense row for every active template that is due.
@@ -262,11 +351,11 @@ export function useSaveRecurringExpense() {
  */
 async function addDueExpenses(childId: string, templates: RecurringExpense[]) {
   const now = new Date()
-  const { error: dueError } = await supabase.rpc('add_due_recurring_expenses', {
-    p_child: childId,
-    p_today: formatLocalDateKey(now),
-  })
-  if (!dueError) return
+  const { error: dueError } = await addDue(childId, formatLocalDateKey(now))
+  if (!dueError || isSharedCosts(childId)) {
+    if (dueError) throw dueError
+    return
+  }
   if (!isNotInstalled(dueError)) throw dueError
 
   const period = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`

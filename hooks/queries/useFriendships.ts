@@ -12,7 +12,7 @@ export class FriendshipExistsError extends Error {
 }
 
 /** Those who share any of the children, except whoever has been blocked. */
-async function fetchFamilyIds(userId: string) {
+export async function fetchFamilyIds(userId: string) {
   const { data: mine, error } = await supabase
     .from('user_children')
     .select('child_id')

@@ -15,6 +15,7 @@ import {
 import { useAddChild, useChildren } from "@/hooks/queries/useChildren";
 import { useUpcomingEvents } from "@/hooks/queries/useUpcomingEvents";
 import { useIsKid } from "@/hooks/queries/useKids";
+import { useSharedCosts } from "@/hooks/queries/useSharedCosts";
 import { useHousehold } from "@/hooks/useHousehold";
 import { useTheme } from "@/hooks/useTheme";
 import { ageLabel, isValidBirthDate, shortWhen, toDate } from "@/lib/dateUtils";
@@ -163,10 +164,13 @@ function ChildCard({ child, coParents, open, onPress, children }: ChildCardProps
 function FamilyTile({
   icon,
   title,
+  hint,
   onPress,
 }: {
   icon: React.ComponentProps<typeof Ionicons>["name"];
   title: string;
+  /** For the whole family when nothing else is said. */
+  hint?: string;
   onPress: () => void;
 }) {
   const { colors, radius, spacing } = useTheme();
@@ -174,7 +178,7 @@ function FamilyTile({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${title}. ${t("expenses.family")}`}
+      accessibilityLabel={`${title}. ${hint ?? t("expenses.family")}`}
       onPress={onPress}
       style={({ pressed }) => ({
         flex: 1,
@@ -195,7 +199,7 @@ function FamilyTile({
           {title}
         </AppText>
         <AppText variant="caption" tone="secondary" numberOfLines={1}>
-          {t("expenses.family")}
+          {hint ?? t("expenses.family")}
         </AppText>
       </View>
     </Pressable>
@@ -219,6 +223,7 @@ export function MyChildren({
   const { t } = useLanguage();
   const offline = useIsOffline();
   const isKid = useIsKid();
+  const { canShareCosts, newGroup } = useSharedCosts(userId);
   const {
     data: children = [],
     isPending,
@@ -391,7 +396,7 @@ export function MyChildren({
             </RowGroup>
 
             <View style={{ flexDirection: "row", gap: spacing.md, marginBottom: spacing.md }}>
-              {children.length > 1 ? (
+              {children.length > 1 || (canShareCosts && !isKid) ? (
                 <FamilyTile
                   icon="wallet-outline"
                   title={t("expenses.title")}
@@ -417,6 +422,19 @@ export function MyChildren({
           </>
         )}
 
+        {/* Costs need no child, only somebody to share them with. */}
+        {!isPending && children.length === 0 && canShareCosts && !onlyWhenEmpty ? (
+          <View style={{ flexDirection: "row", marginTop: spacing.md }}>
+            <FamilyTile
+              icon="wallet-outline"
+              title={t("expenses.title")}
+              hint={t("expenses.shareHint")}
+              onPress={() =>
+                router.push({ pathname: "/child/economics", params: { childId: newGroup.id } })
+              }
+            />
+          </View>
+        ) : null}
         {isPending || onlyWhenEmpty ? null : (
           <ConnectParents userId={userId} style={{ marginTop: spacing.md }} />
         )}

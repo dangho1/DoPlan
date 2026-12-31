@@ -5,8 +5,9 @@ export type Child = Tables<'children'>
 export type ChildInsert = TablesInsert<'children'>
 export type ChildUpdate = TablesUpdate<'children'>
 
-export type Expense = Tables<'expenses'>
-export type ExpenseInsert = TablesInsert<'expenses'>
+/** `child_id` is one from `lib/sharedCosts.ts` when it is not about a child. */
+export type Expense = Omit<Tables<'expenses'>, 'child_id'> & { child_id: string }
+export type ExpenseInsert = Omit<TablesInsert<'expenses'>, 'child_id'> & { child_id: string }
 export type ExpenseUpdate = TablesUpdate<'expenses'>
 
 export type RecurringActivity = Tables<'recurring_activities'>

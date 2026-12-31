@@ -14,6 +14,7 @@ import {
 import { getChildCalendarColor } from "@/constants/ChildColors";
 import { useChildren } from "@/hooks/queries/useChildren";
 import { useMyPayments, usePaymentNames, type ExpenseSettlement } from "@/hooks/queries/useExpenses";
+import { useSharedCosts } from "@/hooks/queries/useSharedCosts";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { getPayerName } from "@/hooks/useChildBalances";
 import { useFamilyExpenses } from "@/hooks/useFamilyExpenses";
@@ -59,7 +60,10 @@ export default function FamilyExpensesScreen() {
   const { data: currentUser } = useCurrentUser();
   const userId = currentUser?.id;
   const { data: children = NO_CHILDREN } = useChildren(userId);
-  const { family, failed, refetch } = useFamilyExpenses(children, userId, {
+  // What is not about a child is listed after them.
+  const { groups } = useSharedCosts(userId);
+  const lists = useMemo(() => [...children, ...groups], [children, groups]);
+  const { family, failed, refetch } = useFamilyExpenses(lists, userId, {
     addDue: isPro,
   });
   // Also what is asked for in a chat without being about a child.
@@ -157,6 +161,10 @@ export default function FamilyExpensesScreen() {
       params: { childId: child.id, childName: child.name },
     });
 
+  /** Costs and requests without a child are one line for each currency. */
+  const groupCurrencies = new Set(groups.map(({ currency }) => currency));
+  const looseCosts = ownCosts.filter((payment) => !groupCurrencies.has(currencyOf(payment)));
+
   const childLine = (child: Child, amount: string) => (
     <Pressable
       key={child.id}
@@ -238,18 +246,23 @@ export default function FamilyExpensesScreen() {
           ))}
         </View>
         <View style={{ marginTop: spacing.sm }}>
-          {children.map((child) =>
+          {lists.map((child) =>
             childLine(
               child,
               money(
                 visible
                   .filter((item) => item.child.id === child.id)
-                  .reduce((total, { expense }) => total + expense.amount, 0),
+                  .reduce((total, { expense }) => total + expense.amount, 0) +
+                  (groups.includes(child)
+                    ? ownCosts
+                        .filter((payment) => currencyOf(payment) === child.currency)
+                        .reduce((total, { amount }) => total + amount, 0)
+                    : 0),
                 child.currency ?? "",
               ),
             ),
           )}
-          {ownCosts.length > 0 ? (
+          {looseCosts.length > 0 ? (
             <View
               style={{
                 flexDirection: "row",
@@ -262,7 +275,7 @@ export default function FamilyExpensesScreen() {
               <AppText variant="callout" style={{ flex: 1 }}>
                 {t("expenses.withoutChild")}
               </AppText>
-              <AppText variant="callout">{sum(amountsOf(ownCosts))}</AppText>
+              <AppText variant="callout">{sum(amountsOf(looseCosts))}</AppText>
             </View>
           ) : null}
         </View>
