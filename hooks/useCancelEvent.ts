@@ -1,3 +1,4 @@
+import { alertNotSaved } from "@/lib/alertNotSaved";
 import type { AgendaEvent } from "@/components/calendar/DayAgenda";
 import { showToast } from "@/components/ui";
 import { useKidChildIds } from "@/hooks/queries/useKids";
@@ -6,7 +7,6 @@ import { cancelledType, restoredType } from "@/lib/calendar/cancelled";
 import { useLanguage } from "@/lib/i18n";
 import { supabase } from "@/lib/supabase";
 import { useQueryClient } from "@tanstack/react-query";
-import { Alert } from "react-native";
 
 type What = {
   name: string;
@@ -44,7 +44,7 @@ export function useSetCancelled() {
           .in("id", what.ids);
     if (error) {
       console.error("Error calling off:", error);
-      Alert.alert(t("common.saveFailed"), t("common.tryAgain"));
+      alertNotSaved();
       return;
     }
 

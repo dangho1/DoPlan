@@ -1,7 +1,8 @@
+import { alertFailed } from "@/lib/alertNotSaved";
 import { Ionicons } from "@expo/vector-icons";
 import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
 import React from "react";
-import { ActivityIndicator, Alert, View } from "react-native";
+import { ActivityIndicator, View } from "react-native";
 import {
   AppText,
   Button,
@@ -48,7 +49,7 @@ export default function InviteScreen() {
         onError: (failure) => {
           const reason = fullReasonOf(failure);
           if (reason) tellInvitedFull(reason, () => router.replace("/(tabs)"));
-          else Alert.alert(t(accept ? "messages.acceptFailed" : "home.declineFailed"), t("common.tryAgain"));
+          else alertFailed(t(accept ? "messages.acceptFailed" : "home.declineFailed"));
         },
       },
     );

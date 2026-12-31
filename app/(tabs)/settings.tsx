@@ -1,3 +1,4 @@
+import { alertFailed } from "@/lib/alertNotSaved";
 import { Ionicons } from "@expo/vector-icons";
 import { deleteCurrentUserAccount, signOut } from "@/lib/accountService";
 import { useChildren } from "@/hooks/queries/useChildren";
@@ -77,7 +78,7 @@ export default function SettingsScreen() {
     setLoading(true);
     const { error: signOutError } = await signOut();
     setLoading(false);
-    if (signOutError) Alert.alert(t("settings.signOutError"), t("common.tryAgain"));
+    if (signOutError) alertFailed(t("settings.signOutError"));
   };
 
   const handleResetPassword = async () => {
@@ -100,7 +101,7 @@ export default function SettingsScreen() {
     setLoading(false);
 
     if (resetError) {
-      Alert.alert(t("settings.resetEmailError"), t("common.tryAgain"));
+      alertFailed(t("settings.resetEmailError"));
       return;
     }
     Alert.alert(t("settings.resetEmailSentTitle"), t("settings.resetEmailSentBody"));
@@ -422,7 +423,7 @@ export default function SettingsScreen() {
           updateCurrency.mutate(
             { childIds: children.map(({ id }) => id), currency: code },
             {
-              onError: () => Alert.alert(t("expenses.currencyFailed"), t("common.tryAgain")),
+              onError: () => alertFailed(t("expenses.currencyFailed")),
             },
           );
         }}

@@ -13,11 +13,14 @@ export function WaitingRows({
   childId,
   childIds = childId ? [childId] : [],
   loaded,
+  empty = null,
 }: {
   table: OutboxTable;
   childId?: string;
   childIds?: string[];
   loaded: readonly { id: string }[];
+  /** Shown when nothing waits either: "nothing yet" is wrong next to what does. */
+  empty?: React.ReactNode;
 }) {
   const { t } = useLanguage();
   const { colors, radius, spacing } = useTheme();
@@ -32,6 +35,7 @@ export function WaitingRows({
       ) === index,
   );
 
+  if (rows.length === 0) return empty;
   return rows.map(({ row, item }) => (
     <Pressable
       key={row.id}

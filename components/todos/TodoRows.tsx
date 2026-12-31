@@ -1,3 +1,4 @@
+import { alertFailed } from "@/lib/alertNotSaved";
 import { AppText, Button, RowGroup, showToast } from "@/components/ui";
 import { getChildCalendarColor } from "@/constants/ChildColors";
 import { useChildGuardians } from "@/hooks/queries/useChildInvites";
@@ -12,7 +13,7 @@ import { useLanguage } from "@/lib/i18n";
 import { daysBetween, hasDueDate, todosTogether, type Todo, type TodoStatus } from "@/lib/todos";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useState } from "react";
-import { Alert, Pressable, View } from "react-native";
+import { Pressable, View } from "react-native";
 import { TodoSheet } from "./TodoSheet";
 import { useWhenText } from "./useWhenText";
 
@@ -76,7 +77,7 @@ export function TodoRows({
   const setStatus = (together: Todo[], status: TodoStatus) =>
     change.mutate(
       together.map(({ id }) => ({ id, patch: { status } })),
-      { onError: () => Alert.alert(t("common.error"), t("common.tryAgain")) },
+      { onError: () => alertFailed(t("common.error")) },
     );
 
   const rows = todosTogether(todos).map((together) => {

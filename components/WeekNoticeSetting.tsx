@@ -1,3 +1,4 @@
+import { alertNotSaved } from "@/lib/alertNotSaved";
 import { AppText, TimeField } from "@/components/ui";
 import { useNotificationPreferences } from "@/hooks/queries/useNotificationPreferences";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
@@ -6,7 +7,7 @@ import { useSaveWeekNotice, useWeekNotice } from "@/hooks/useWeekNotice";
 import { useLanguage } from "@/lib/i18n";
 import { WEEK_NOTICE_TIME } from "@/lib/weekAhead";
 import React from "react";
-import { Alert, Switch, View } from "react-native";
+import { Switch, View } from "react-native";
 
 /** The week ahead as a notice on Sunday: on or off, and when. */
 export function WeekNoticeSetting() {
@@ -21,7 +22,7 @@ export function WeekNoticeSetting() {
 
   const change = (next: string | null) =>
     save.mutate(next, {
-      onError: () => Alert.alert(t("common.saveFailed"), t("common.tryAgain")),
+      onError: () => alertNotSaved(),
     });
 
   return (

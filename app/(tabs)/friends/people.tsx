@@ -1,3 +1,4 @@
+import { alertFailed, alertNotSaved } from "@/lib/alertNotSaved";
 import { AppText, Avatar, Button, EmptyState, Field, RowGroup, ScreenHeader } from "@/components/ui";
 import {
   FriendshipExistsError,
@@ -13,7 +14,6 @@ import {
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useOpenChat } from "@/hooks/useOpenChat";
 import { useTheme } from "@/hooks/useTheme";
-import { alertNotSaved } from "@/lib/alertNotSaved";
 import { matchesSearch } from "@/lib/chat/chatSearch";
 import { APP_STORE_URL } from "@/lib/appLinks";
 import { useLanguage } from "@/lib/i18n";
@@ -235,7 +235,7 @@ export default function PeopleScreen() {
                       size="sm"
                       onPress={() =>
                         acceptRequest.mutate(request.friendship_id, {
-                          onError: () => Alert.alert(t("messages.acceptFailed"), t("common.tryAgain")),
+                          onError: () => alertFailed(t("messages.acceptFailed")),
                         })
                       }
                       style={{ flex: 1 }}

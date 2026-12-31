@@ -1,3 +1,4 @@
+import { alertFailed } from "@/lib/alertNotSaved";
 import { CodeSheet } from "@/components/CodeSheet";
 import { CoParentInviteForm } from "@/components/CoParentInviteForm";
 import { InviteAnswer } from "@/components/InviteAnswer";
@@ -340,7 +341,7 @@ export function StartGuide({
             { childId: created[name], isShared: false },
             {
               onSuccess: () => drop(name),
-              onError: () => Alert.alert(t("childSettings.deleteFailed"), t("common.tryAgain")),
+              onError: () => alertFailed(t("childSettings.deleteFailed")),
             },
           ),
       },

@@ -1,3 +1,4 @@
+import { alertFailed } from "@/lib/alertNotSaved";
 import { CHILD_COLOR_SWATCHES } from "@/constants/ChildColors";
 import { ageLabel, formatBirthDate, isValidBirthDate } from "@/lib/dateUtils";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
@@ -169,7 +170,7 @@ export default function ChildSettings({
     setSavingColor(false);
 
     if (error) {
-      Alert.alert(t("childSettings.colourError"), t("common.tryAgain"));
+      alertFailed(t("childSettings.colourError"));
       return;
     }
 
@@ -249,7 +250,7 @@ export default function ChildSettings({
     setSavingChild(false);
 
     if (error) {
-      Alert.alert(t("childSettings.saveError"), t("common.tryAgain"));
+      alertFailed(t("childSettings.saveError"));
       return;
     }
 
@@ -295,7 +296,7 @@ export default function ChildSettings({
               .eq("user_id", parent.user_id)
               .eq("child_id", resolvedChildId);
             if (error) {
-              Alert.alert(t("childSettings.removeFailed"), t("common.tryAgain"));
+              alertFailed(t("childSettings.removeFailed"));
               return;
             }
             fetchParents();
@@ -520,7 +521,7 @@ export default function ChildSettings({
                     onPress={() =>
                       revokeInvite.mutate(invite.id, {
                         onError: () =>
-                          Alert.alert(t("childSettings.cancelFailed"), t("common.tryAgain")),
+                          alertFailed(t("childSettings.cancelFailed")),
                       })
                     }
                   />

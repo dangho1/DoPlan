@@ -1,3 +1,4 @@
+import { alertFailed, alertNotSaved } from "@/lib/alertNotSaved";
 import { PageTip } from "@/components/PageTip";
 import { WaitingRows } from "@/components/WaitingRows";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
@@ -7,6 +8,7 @@ import {
   getNextDue,
 } from "@/lib/recurringExpenses";
 import { useTheme } from "@/hooks/useTheme";
+import { useWaitingRows } from "@/hooks/queries/useOutbox";
 import { useChild, useChildren } from "@/hooks/queries/useChildren";
 import {
   useExpenses,
@@ -182,6 +184,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
     return expenses.filter((expense) => expense.date >= start);
   }, [expenses, timeFilter]);
 
+  const isWaiting = useWaitingRows("expenses").some(({ row }) => row.child_id === resolvedChildId);
   const visibleExpenses = useMemo(() => {
     const list =
       paidFilter === "paid"
@@ -250,7 +253,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
     const save = () =>
       toggleExpensePaid.mutate(
         { expenseId: expense.id, paid: !paid, userId },
-        { onError: () => Alert.alert(t("common.saveFailed"), t("common.tryAgain")) },
+        { onError: () => alertNotSaved() },
       );
     // Someone outside the app paid: nobody owes anybody anything.
     if (getPayerId(expense) !== userId) return save();
@@ -346,7 +349,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
     if (code === currency) return;
     if (!resolvedChildId) return;
     updateChildCurrency.mutate({ childIds: [resolvedChildId], currency: code }, {
-      onError: () => Alert.alert(t("expenses.currencyFailed"), t("common.tryAgain")),
+      onError: () => alertFailed(t("expenses.currencyFailed")),
     });
   };
 
@@ -564,7 +567,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
               title={t("expenses.loadFailed")}
               onRetry={() => refetchExpenses()}
             />
-          ) : visibleExpenses.length === 0 ? (
+          ) : expenses.length === 0 && isWaiting ? null : visibleExpenses.length === 0 ? (
             <EmptyState
               icon="wallet-outline"
               title={expenses.length === 0 ? t("expenses.emptyTitle") : t("expenses.emptyFiltered")}

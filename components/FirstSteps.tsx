@@ -1,3 +1,4 @@
+import { alertFailed } from "@/lib/alertNotSaved";
 import type { AddFormKind } from "@/components/calendar/AddChoices";
 import { useChildren } from "@/hooks/queries/useChildren";
 import { useHasBegun, useSaveBirthdays } from "@/hooks/queries/useFirstSteps";
@@ -11,7 +12,7 @@ import { useLanguage, type TranslationKey } from "@/lib/i18n";
 import { useIsOffline } from "@/lib/network";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useState } from "react";
-import { Alert, Pressable, View } from "react-native";
+import { Pressable, View } from "react-native";
 import { AppText, Button, DateField, Sheet, showToast } from "./ui";
 
 const STEPS: Record<FirstStep, { icon: keyof typeof Ionicons.glyphMap; text: TranslationKey }> = {
@@ -127,7 +128,7 @@ function BirthdaySheet({
       onClose();
       showToast(t("first.saved"));
     } catch {
-      Alert.alert(t("childSettings.saveError"), t("common.tryAgain"));
+      alertFailed(t("childSettings.saveError"));
     }
   };
 

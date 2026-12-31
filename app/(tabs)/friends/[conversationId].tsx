@@ -1,3 +1,4 @@
+import { alertFailed } from "@/lib/alertNotSaved";
 import { PageTip } from "@/components/PageTip";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useKeyboardState } from "react-native-keyboard-controller";
@@ -441,7 +442,7 @@ export default function ChatConversationScreen() {
     const active = reactionForUser(message.reactions, currentUserId) === emoji;
     setMessageReaction.mutate(
       { messageId: message.id, emoji: active ? null : emoji },
-      { onError: () => Alert.alert(t("chat.reactionFailed")) },
+      { onError: () => alertFailed(t("chat.reactionFailed")) },
     );
     setActionMessage(null);
   };
@@ -461,7 +462,7 @@ export default function ChatConversationScreen() {
               setManageOpen(false);
               if (!isGroup) router.replace("/(tabs)/friends");
             },
-            onError: () => Alert.alert(t("block.failed", { name }), t("common.tryAgain")),
+            onError: () => alertFailed(t("block.failed", { name })),
           }),
       },
     ]);
@@ -516,10 +517,7 @@ export default function ChatConversationScreen() {
       { messageId: message.id, pinned },
       {
         onError: (error) =>
-          Alert.alert(
-            t("chat.pinFailed"),
-            t(isNotInstalled(error) ? "changes.notReady" : "common.tryAgain"),
-          ),
+          alertFailed(t("chat.pinFailed"), isNotInstalled(error) ? t("changes.notReady") : undefined),
       },
     );
   };
@@ -551,7 +549,7 @@ export default function ChatConversationScreen() {
         onPress: () => {
           setActionMessage(null);
           deleteMessage.mutate(message, {
-            onError: () => Alert.alert(t("chat.deleteFailed")),
+            onError: () => alertFailed(t("chat.deleteFailed")),
           });
           if (replyingTo?.id === message.id) setReplyingTo(null);
         },
@@ -812,7 +810,7 @@ export default function ChatConversationScreen() {
       });
       return true;
     } catch {
-      Alert.alert(t("chat.attachmentFailed"), t("chat.tryAgain"));
+      alertFailed(t("chat.attachmentFailed"), t("chat.tryAgain"));
       return false;
     } finally {
       setUploadingAttachment(false);
@@ -953,7 +951,7 @@ export default function ChatConversationScreen() {
         previousPath: conversation?.avatar_path,
       });
     } catch {
-      Alert.alert(t("chat.photoFailed"), t("chat.tryAgain"));
+      alertFailed(t("chat.photoFailed"), t("chat.tryAgain"));
     } finally {
       setChoosingPhoto(false);
     }
@@ -1176,7 +1174,7 @@ export default function ChatConversationScreen() {
       { conversationId, participantIds: selectedFriendIds },
       {
         onSuccess: () => setSelectedFriendIds([]),
-        onError: () => Alert.alert(t("chat.addFailed"), t("common.tryAgain")),
+        onError: () => alertFailed(t("chat.addFailed")),
       },
     );
   };
@@ -1191,7 +1189,7 @@ export default function ChatConversationScreen() {
         onPress: () =>
           removeParticipant.mutate(
             { conversationId, participantId },
-            { onError: () => Alert.alert(t("chat.removeFailed"), t("common.tryAgain")) },
+            { onError: () => alertFailed(t("chat.removeFailed")) },
           ),
       },
     ]);
@@ -1232,7 +1230,7 @@ export default function ChatConversationScreen() {
         onPress: () =>
           leaveConversation.mutate(conversationId, {
             onSuccess: leaveScreen,
-            onError: () => Alert.alert(t("chat.updateFailed"), t("common.tryAgain")),
+            onError: () => alertFailed(t("chat.updateFailed")),
           }),
       },
     ]);
@@ -1242,7 +1240,7 @@ export default function ChatConversationScreen() {
     if (!conversationId) return;
     setAdmin.mutate(
       { conversationId, memberId, isAdmin: !adminIds.includes(memberId) },
-      { onError: () => Alert.alert(t("chat.adminFailed"), t("common.tryAgain")) },
+      { onError: () => alertFailed(t("chat.adminFailed")) },
     );
   };
 
@@ -2233,7 +2231,7 @@ export default function ChatConversationScreen() {
             onPress={() =>
               setChatPinned.mutate(
                 { conversationId, pinned: !chatPinned },
-                { onError: () => Alert.alert(t("chat.pinFailed"), t("common.tryAgain")) },
+                { onError: () => alertFailed(t("chat.pinFailed")) },
               )
             }
             style={({ pressed }) => ({
@@ -2313,7 +2311,7 @@ export default function ChatConversationScreen() {
                   { conversationId, title: titleDraft },
                   {
                     onError: () =>
-                      Alert.alert(t("chat.renameFailed"), t("common.tryAgain")),
+                      alertFailed(t("chat.renameFailed")),
                   },
                 );
               }}
@@ -2344,7 +2342,7 @@ export default function ChatConversationScreen() {
                 disabled={choosingPhoto || setPhoto.isPending}
                 onPress={() => setPhoto.mutate(
                   { conversationId, avatarPath: null, previousPath: conversation.avatar_path },
-                  { onError: () => Alert.alert(t("chat.photoFailed"), t("chat.tryAgain")) },
+                  { onError: () => alertFailed(t("chat.photoFailed"), t("chat.tryAgain")) },
                 )}
               />
             ) : null}
@@ -2382,7 +2380,7 @@ export default function ChatConversationScreen() {
                   if (!conversationId || selected) return;
                   setTheme.mutate(
                     { conversationId, theme: option.key },
-                    { onError: () => Alert.alert(t("chat.themeFailed")) },
+                    { onError: () => alertFailed(t("chat.themeFailed")) },
                   );
                 }}
                 style={{ alignItems: "center", width: 64, gap: 4 }}

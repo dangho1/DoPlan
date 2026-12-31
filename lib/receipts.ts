@@ -1,9 +1,10 @@
+import { alertFailed } from "@/lib/alertNotSaved";
 import { translate } from "@/lib/i18n";
 import { newId } from "@/lib/outbox";
 import { withoutPlace } from "@/lib/preparePhoto";
 import { isSharedCosts } from "@/lib/sharedCosts";
 import { supabase } from "@/lib/supabase";
-import { Alert, Linking } from "react-native";
+import { Linking } from "react-native";
 
 /** Saves a photo where those who share the child, or the cost, can see it, and says where. */
 export async function uploadReceipt(childId: string, uri: string): Promise<string> {
@@ -24,6 +25,6 @@ export async function openReceipt(path: string) {
     if (error || !data?.signedUrl) throw error;
     await Linking.openURL(data.signedUrl);
   } catch {
-    Alert.alert(translate("expenses.receiptOpenFailed"), translate("common.tryAgain"));
+    alertFailed(translate("expenses.receiptOpenFailed"));
   }
 }

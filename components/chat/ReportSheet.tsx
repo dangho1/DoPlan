@@ -1,5 +1,6 @@
+import { alertFailed } from "@/lib/alertNotSaved";
 import React, { useEffect, useState } from "react";
-import { Alert, Pressable, View } from "react-native";
+import { Pressable, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { AppText, Button, Field, Sheet } from "@/components/ui";
 import {
@@ -51,7 +52,7 @@ export function ReportSheet({ target, onClose, onReported }: ReportSheetProps) {
       },
       {
         onSuccess: () => onReported(target),
-        onError: () => Alert.alert(t("report.failed"), t("common.tryAgain")),
+        onError: () => alertFailed(t("report.failed")),
       },
     );
   };

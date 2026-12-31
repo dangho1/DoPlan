@@ -1,3 +1,4 @@
+import { alertNotSaved } from "@/lib/alertNotSaved";
 import { PageTip } from "@/components/PageTip";
 import { FADED } from "@/constants/theme";
 import { useFormerPeople } from "@/hooks/queries/useFormerPeople";
@@ -220,7 +221,7 @@ export default function InboxScreen() {
     );
     return words ? `${words.title}\n${words.body}` : t("inbox.newSchedule");
   };
-  const failed = () => Alert.alert(t("common.tryAgain"));
+  const failed = () => alertNotSaved();
 
   const timeText = (group: OverrideRequestGroup) => {
     const { days, times } = describeRequestDays(group);

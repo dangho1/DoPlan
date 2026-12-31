@@ -1,3 +1,4 @@
+import { alertFailed } from "@/lib/alertNotSaved";
 import React, { useState } from "react";
 import { Alert, View } from "react-native";
 import { AppText, Button, Chip, Field, Segmented, Sheet, TimeField, showToast } from "@/components/ui";
@@ -138,7 +139,7 @@ export function RequestReplySheet({
           } else if ((error as { code?: string }).code === "23505") {
             Alert.alert(t("custody.alreadyWaiting"), t("custody.alreadyWaitingBody"));
           } else {
-            Alert.alert(t("common.error"), t("custody.requestFailed"));
+            alertFailed(t("common.error"), t("custody.requestFailed"));
           }
         },
       },

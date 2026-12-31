@@ -1,3 +1,4 @@
+import { alertFailed, alertNotSaved } from "@/lib/alertNotSaved";
 import { householdProposalOf } from "@/lib/householdProposal";
 import { PageTip } from "@/components/PageTip";
 import { Colors } from "@/constants/Colors";
@@ -1910,7 +1911,7 @@ export function ChildCalendarSheets({
         );
         return;
       }
-      Alert.alert(translate("common.error"), translate("custody.scheduleSaveFailed"));
+      alertFailed(translate("common.error"), translate("custody.scheduleSaveFailed"));
     }
   };
 
@@ -2000,7 +2001,7 @@ export function ChildCalendarSheets({
         );
         return;
       }
-      Alert.alert(translate("common.error"), translate("custody.approveFailed"));
+      alertFailed(translate("common.error"), translate("custody.approveFailed"));
     } finally {
       setCustodyRequestBusy(false);
     }
@@ -2021,7 +2022,7 @@ export function ChildCalendarSheets({
       closeWhenAnswered(translate("custody.rejectedBody"));
     } catch (error) {
       console.error("Error rejecting custody change request:", error);
-      Alert.alert(translate("common.error"), translate("custody.rejectFailed"));
+      alertFailed(translate("common.error"), translate("custody.rejectFailed"));
     } finally {
       setCustodyRequestBusy(false);
     }
@@ -2311,7 +2312,7 @@ export function ChildCalendarSheets({
         );
         return;
       }
-      Alert.alert(translate("common.error"), translate("custody.daySaveFailed"));
+      alertFailed(translate("common.error"), translate("custody.daySaveFailed"));
     } finally {
       setOverrideSaving(false);
     }
@@ -2402,7 +2403,7 @@ export function ChildCalendarSheets({
         );
         return;
       }
-      Alert.alert(translate("common.error"), translate("custody.dayRemoveFailed"));
+      alertFailed(translate("common.error"), translate("custody.dayRemoveFailed"));
     }
   };
 
@@ -2646,7 +2647,7 @@ export function ChildCalendarSheets({
 
     if (error) {
       console.error("Error saving recurring exception:", error);
-      Alert.alert(translate("calendar.dateUpdateFailed"), translate("common.tryAgain"));
+      alertFailed(translate("calendar.dateUpdateFailed"));
       return;
     }
 
@@ -2672,7 +2673,7 @@ export function ChildCalendarSheets({
       .eq("occurrence_date", occurrenceDraft.date);
 
     if (error) {
-      Alert.alert(translate("calendar.dateResetFailed"), translate("common.tryAgain"));
+      alertFailed(translate("calendar.dateResetFailed"));
       return;
     }
 
@@ -2782,7 +2783,7 @@ export function ChildCalendarSheets({
       series = (data as unknown as RecurringActivity) ?? undefined;
     }
     if (!series) {
-      Alert.alert(translate("common.error"), translate("common.tryAgain"));
+      alertFailed(translate("common.error"));
       return;
     }
     openCopy(
@@ -2842,7 +2843,7 @@ export function ChildCalendarSheets({
       .eq("id", event.id);
 
     if (error) {
-      Alert.alert(translate("calendar.moveFailed"), translate("common.tryAgain"));
+      alertFailed(translate("calendar.moveFailed"));
       fetchEvents();
       return;
     }
@@ -2910,7 +2911,7 @@ export function ChildCalendarSheets({
 
               if (error) {
                 console.error("ICS import failed:", error);
-                Alert.alert(translate("calendar.importFailed"), translate("common.tryAgain"));
+                alertFailed(translate("calendar.importFailed"));
                 return;
               }
 
@@ -3153,7 +3154,7 @@ export function ChildCalendarSheets({
       else await Promise.all([fetchEvents(), fetchRecurringActivities()]);
     } catch (error) {
       console.error("Error adding event:", error);
-      Alert.alert(translate("common.error"), translate("calendar.addFailed"));
+      alertFailed(translate("common.error"), translate("calendar.addFailed"));
     }
   };
 
@@ -3197,9 +3198,8 @@ export function ChildCalendarSheets({
       removeWithUndo("calendar_events", ids, onUndone);
       setEvents((previous) => notRemoved(previous));
       closeEditEvent();
-    } catch (error) {
-      console.error("Error deleting event:", error);
-      Alert.alert(translate("common.deleteFailed"), translate("common.tryAgain"));
+    } catch {
+      alertNotSaved();
     }
   };
 
@@ -3278,7 +3278,7 @@ export function ChildCalendarSheets({
       fetchRecurringActivities();
     } catch (error) {
       console.error("Error updating event:", error);
-      Alert.alert(translate("common.saveFailed"), translate("common.tryAgain"));
+      alertNotSaved();
     }
   };
 

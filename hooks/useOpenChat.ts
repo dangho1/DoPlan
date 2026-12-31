@@ -1,8 +1,10 @@
+import { alertFailed } from "@/lib/alertNotSaved";
 import { useConversations, useOpenMainChat } from "@/hooks/queries/useConversations";
 import { FriendshipExistsError, useSendFriendRequest } from "@/hooks/queries/useFriendships";
 import { showToast } from "@/components/ui";
 import { findMainChat } from "@/lib/chat/mainChat";
 import { useLanguage } from "@/lib/i18n";
+import { isOffline } from "@/lib/network";
 import type { ConversationWithDetails, FriendWithMessages } from "@/lib/types";
 import { useRouter } from "expo-router";
 import { useMemo } from "react";
@@ -43,7 +45,7 @@ export function useOpenChat(userId: string | undefined, { replace = false } = {}
   const explainFailure = (error: Error, people: FriendWithMessages[]) => {
     const person = people.find(({ friendship_id }) => !friendship_id);
     if (!person || !error.message.includes("only start chats")) {
-      Alert.alert(t("messages.startFailed"), t("common.tryAgain"));
+      alertFailed(t("messages.startFailed"));
       return;
     }
     Alert.alert(t("messages.askTitle", { name: person.display_name }), t("messages.askBody"), [
@@ -75,6 +77,8 @@ export function useOpenChat(userId: string | undefined, { replace = false } = {}
       return;
     }
     if (!userId || openMainChat.isPending) return;
+    // Said at once, instead of after a few tries.
+    if (isOffline()) return alertFailed(t("messages.startFailed"));
     openMainChat.mutate(friend.user_id, {
       onSuccess: (conversationId) => {
         onOpened?.();

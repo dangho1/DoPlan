@@ -1,3 +1,4 @@
+import { alertFailed, alertNotSaved } from "@/lib/alertNotSaved";
 import { Ionicons } from "@expo/vector-icons";
 import * as Notifications from "expo-notifications";
 import { useRouter } from "expo-router";
@@ -40,7 +41,6 @@ import { useChildGuardians } from "@/hooks/queries/useChildInvites";
 import { useChildren } from "@/hooks/queries/useChildren";
 import { useIsKid } from "@/hooks/queries/useKids";
 import { useTheme } from "@/hooks/useTheme";
-import { alertNotSaved } from "@/lib/alertNotSaved";
 import { cancelAllEventAlerts } from "@/lib/eventNotifications";
 import { useLanguage } from "@/lib/i18n";
 import {
@@ -135,10 +135,7 @@ export default function NotificationSettingsScreen() {
     if (!userId || Object.keys(patch).length === 0) return;
     updatePreferences.mutate(patch, {
       onError: (error) =>
-        Alert.alert(
-          t("common.saveFailed"),
-          t(isNotInstalled(error) ? "changes.notReady" : "common.tryAgain"),
-        ),
+        alertFailed(t("common.saveFailed"), isNotInstalled(error) ? t("changes.notReady") : undefined),
     });
   };
 

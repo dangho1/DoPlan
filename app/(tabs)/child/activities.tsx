@@ -1,3 +1,4 @@
+import { alertFailed, alertNotSaved } from "@/lib/alertNotSaved";
 import { WaitingRows } from "@/components/WaitingRows";
 import { ActivityDecision } from "@/components/calendar/ActivityDecision";
 import { WhoToChange } from "@/components/calendar/EventPeople";
@@ -14,7 +15,6 @@ import {
   useToggleActivity,
 } from "@/hooks/queries/useActivities";
 import type { RecurringActivity } from "@/lib/types";
-import { alertNotSaved } from "@/lib/alertNotSaved";
 import { isOffline } from "@/lib/network";
 import { supabase } from "@/lib/supabase";
 import { useLanguage } from "@/lib/i18n";
@@ -353,7 +353,7 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
         removeWithUndo("recurring_activities", rowIds);
         setOpen(false);
       } catch {
-        Alert.alert(t("common.deleteFailed"), t("common.tryAgain"));
+        alertNotSaved();
       }
     };
     Alert.alert(t("activities.deleteTitle"), t("activities.deleteBody", { name: activity.activity_name }), [
@@ -446,16 +446,23 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
             />
           ) : null}
 
-          <WaitingRows table="recurring_activities" childId={resolvedChildId} loaded={activities} />
-          {activities.length === 0 ? (
-            <EmptyState
-              icon="repeat-outline"
-              title={t("activities.emptyTitle")}
-              message={t("activities.emptyMessage")}
-              actionLabel={isKid ? undefined : t("activities.emptyAction")}
-              onAction={isKid ? undefined : openAdd}
-            />
-          ) : visibleActivities.length === 0 ? (
+          <WaitingRows
+            table="recurring_activities"
+            childId={resolvedChildId}
+            loaded={activities}
+            empty={
+              activities.length === 0 ? (
+                <EmptyState
+                  icon="repeat-outline"
+                  title={t("activities.emptyTitle")}
+                  message={t("activities.emptyMessage")}
+                  actionLabel={isKid ? undefined : t("activities.emptyAction")}
+                  onAction={isKid ? undefined : openAdd}
+                />
+              ) : null
+            }
+          />
+          {activities.length === 0 ? null : visibleActivities.length === 0 ? (
             <EmptyState
               icon="search-outline"
               title={t("activities.noMatches")}
@@ -578,7 +585,7 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
               onPress={() =>
                 clearExceptions.mutate(chosen.map(({ rowId }) => rowId!), {
                   onError: () =>
-                    Alert.alert(t("activities.resetFailed"), t("common.tryAgain")),
+                    alertFailed(t("activities.resetFailed")),
                 })
               }
             />

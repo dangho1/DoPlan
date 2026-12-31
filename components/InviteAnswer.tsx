@@ -1,3 +1,4 @@
+import { alertFailed } from "@/lib/alertNotSaved";
 import { useRespondChildInvite, type CoParentInvite } from "@/hooks/queries/useChildInvites";
 import { useDoubles } from "@/hooks/useDoubles";
 import { useTheme } from "@/hooks/useTheme";
@@ -7,7 +8,7 @@ import { useLanguage } from "@/lib/i18n";
 import { tellInvitedFull } from "@/lib/tellFull";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useState } from "react";
-import { Alert, View } from "react-native";
+import { View } from "react-native";
 import { AppText, Button } from "./ui";
 
 /** Who invites you to which children, with one yes or no for all of them. */
@@ -46,7 +47,7 @@ export function InviteAnswer({
       const reason = fullReasonOf(failure);
       if (reason) return tellInvitedFull(reason, () => onDone?.(false));
       // Those that were answered are gone from the list, and the rest can be tried again.
-      Alert.alert(t(accept ? "messages.acceptFailed" : "home.declineFailed"), t("common.tryAgain"));
+      alertFailed(t(accept ? "messages.acceptFailed" : "home.declineFailed"));
     } finally {
       setAnswering(null);
     }

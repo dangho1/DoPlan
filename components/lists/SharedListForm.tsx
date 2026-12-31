@@ -1,3 +1,4 @@
+import { alertFailed } from "@/lib/alertNotSaved";
 import { AppText, Button, Chip, Field, Sheet, showToast } from "@/components/ui";
 import { useTodoFields } from "@/components/todos/useTodoFields";
 import { useChildGuardians } from "@/hooks/queries/useChildInvites";
@@ -76,7 +77,7 @@ export function SharedListForm({
   const failed = (cause: unknown) =>
     isNotInstalled(cause)
       ? Alert.alert(t("list.notReady"), t("inbox.reminderUnavailableBody"))
-      : Alert.alert(t("list.notSaved"), t("common.tryAgain"));
+      : alertFailed(t("list.notSaved"));
 
   const save = async () => {
     const name = existing?.title ?? values.title;

@@ -1,3 +1,4 @@
+import { alertFailed } from "@/lib/alertNotSaved";
 import { CalendarLinkRows } from "@/components/CalendarLinkRows";
 import { AppText, Card, Screen, ScreenHeader, Section } from "@/components/ui";
 import {
@@ -39,7 +40,7 @@ export default function PhoneCalendarScreen() {
       onError: (error) =>
         error instanceof CalendarLinkNotReady
           ? Alert.alert(t("calendarLink.notReady"), t("calendarLink.notReadyBody"))
-          : Alert.alert(t("calendarLink.failed"), t("common.tryAgain")),
+          : alertFailed(t("calendarLink.failed")),
     });
   const turnOffLink = () =>
     Alert.alert(t("calendarLink.turnOff"), t("calendarLink.turnOffBody"), [

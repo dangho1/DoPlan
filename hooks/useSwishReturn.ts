@@ -1,3 +1,4 @@
+import { alertFailed } from "@/lib/alertNotSaved";
 import { showToast } from "@/components/ui";
 import type { ExpenseSettlement } from "@/hooks/queries/useExpenses";
 import { useSavePaid } from "@/hooks/useSavePaid";
@@ -6,7 +7,7 @@ import { forgetStartedSwish, getStartedSwish } from "@/lib/payWithSwish";
 import type { StartedSwish } from "@/lib/startedSwish";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
-import { Alert, AppState } from "react-native";
+import { AppState } from "react-native";
 
 /** As long as the message with Undo is there. Once saved, the payer cannot take it back. */
 const UNDO_MS = 6000;
@@ -34,7 +35,7 @@ export function useSwishReturn(userId: string | undefined) {
       } catch {
         // The buttons are there again, so it can be said by hand.
         void reload();
-        Alert.alert(translate("expenses.recordFailed"), translate("common.tryAgain"));
+        alertFailed(translate("expenses.recordFailed"));
       }
     };
 

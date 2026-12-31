@@ -1,3 +1,4 @@
+import { alertNotSaved } from "@/lib/alertNotSaved";
 import { CustodyMonth } from "@/components/calendar/CustodyMonth";
 import { usePendingInvites } from "@/hooks/queries/useChildInvites";
 import { useFamilySchedule } from "@/hooks/queries/useFamilySchedule";
@@ -22,7 +23,7 @@ import { useIsOffline } from "@/lib/network";
 import { ScheduleChanged } from "@/lib/scheduleTalk";
 import { router } from "expo-router";
 import React, { useEffect, useState } from "react";
-import { Alert, View } from "react-native";
+import { View } from "react-native";
 import { ChildNames } from "./ChildNames";
 import { FamilyScheduleSheet } from "./FamilyScheduleSheet";
 import { HOUSEHOLD_TEXT, HouseholdChoices } from "./HouseholdChoices";
@@ -122,7 +123,7 @@ export function HouseholdSheet({
         onClose();
         then?.();
       },
-      onError: () => Alert.alert(t("household.saveFailed")),
+      onError: () => alertNotSaved(),
     });
 
   const choose = (next: Household) => {

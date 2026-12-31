@@ -1,3 +1,4 @@
+import { alertFailed } from "@/lib/alertNotSaved";
 import { FADED } from "@/constants/theme";
 import { AppText, Button } from "@/components/ui";
 import { PaymentActions } from "@/components/payments/PaymentActions";
@@ -11,7 +12,7 @@ import { sendPaymentProof } from "@/lib/sendPaymentProof";
 import { getPaymentStatus, isLapsedPayment, type PaymentStatus } from "@/lib/settleUp";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useState } from "react";
-import { Alert, View } from "react-native";
+import { View } from "react-native";
 
 /** The icon and colour that go with where a payment stands. */
 export const paymentStatusLook = (status: PaymentStatus, colors: ThemeColors) =>
@@ -60,7 +61,7 @@ export function PaymentCard({
     try {
       await sendPaymentProof(userId, payment.id);
     } catch {
-      Alert.alert(t("payments.proofFailed"), t("common.tryAgain"));
+      alertFailed(t("payments.proofFailed"));
     } finally {
       setSending(false);
     }

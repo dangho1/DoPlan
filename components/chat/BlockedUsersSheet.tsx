@@ -1,3 +1,4 @@
+import { alertFailed } from "@/lib/alertNotSaved";
 import React from "react";
 import { Alert, View } from "react-native";
 import { AppText, Avatar, Button, Sheet } from "@/components/ui";
@@ -28,7 +29,7 @@ export function BlockedUsersSheet({
         text: t("block.unblock"),
         onPress: () =>
           unblock.mutate(id, {
-            onError: () => Alert.alert(t("block.unblockFailed"), t("common.tryAgain")),
+            onError: () => alertFailed(t("block.unblockFailed")),
           }),
       },
     ]);

@@ -1,3 +1,4 @@
+import { alertNotSaved } from "@/lib/alertNotSaved";
 import { showToast } from "@/components/ui";
 import { todosQuery, updateTodos } from "@/hooks/queries/useTodos";
 import { AlreadyDecidedError, decideOverrideRequests } from "@/lib/calendar/custodyRequestsApi";
@@ -12,7 +13,7 @@ import {
 } from "@/lib/notificationAnswers";
 import { queryClient } from "@/lib/queryClient";
 import * as Notifications from "expo-notifications";
-import { Alert, Platform } from "react-native";
+import { Platform } from "react-native";
 
 /**
  * The buttons that show when a notice is held down, in the language of the app.
@@ -68,7 +69,7 @@ async function finishTodos(ids: string[], userId: string) {
           id,
           patch: { status: before.find((todo) => todo.id === id)?.status ?? "open" },
         })),
-      ).catch(() => Alert.alert(translate("common.saveFailed"), translate("common.tryAgain"))),
+      ).catch(() => alertNotSaved()),
   });
 }
 
@@ -93,7 +94,7 @@ export async function answerNotification(
       refresh(["custodyOverrideRequests", "answeredRequests"]);
       showToast(translate("inbox.alreadyAnswered"));
     } else {
-      Alert.alert(translate("common.saveFailed"), translate("common.tryAgain"));
+      alertNotSaved();
     }
     return false;
   }

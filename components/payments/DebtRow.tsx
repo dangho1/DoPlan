@@ -1,3 +1,4 @@
+import { alertFailed } from "@/lib/alertNotSaved";
 import { PaymentActions } from "@/components/payments/PaymentActions";
 import { PaymentRequestSheet } from "@/components/payments/PaymentRequestSheet";
 import { SwishNumberSheet } from "@/components/payments/SwishNumberSheet";
@@ -135,7 +136,7 @@ export function DebtRow({
       await savePaid(paid);
       if (message) showToast(message);
     } catch {
-      Alert.alert(t("expenses.recordFailed"), t("common.tryAgain"));
+      alertFailed(t("expenses.recordFailed"));
     } finally {
       setSaving(false);
     }

@@ -4,6 +4,7 @@ import { useChildGuardians } from "@/hooks/queries/useChildInvites";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useTheme } from "@/hooks/useTheme";
 import { PERSONAL_ID } from "@/lib/calendar/personal";
+import { alertNotSaved } from "@/lib/alertNotSaved";
 import { useLanguage } from "@/lib/i18n";
 import { newId } from "@/lib/outbox";
 import { beforeChange, removeWithUndo, undoAdded } from "@/lib/undoable";
@@ -105,7 +106,7 @@ export function useTodoForm({
   const failed = (error: unknown) =>
     isTodosMissing(error)
       ? Alert.alert(t("todo.unavailable"), t("todo.unavailableBody"))
-      : Alert.alert(t("common.error"), t("common.tryAgain"));
+      : alertNotSaved(error);
 
   const save = () => {
     if (!values.title) {

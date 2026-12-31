@@ -1,3 +1,4 @@
+import { alertFailed } from "@/lib/alertNotSaved";
 import { HouseholdChoices } from "@/components/HouseholdChoices";
 import { LogoHero } from "@/components/LogoHero";
 import { AppText, Button } from "@/components/ui";
@@ -9,7 +10,7 @@ import { HOUSEHOLDS, type Household } from "@/lib/household";
 import { useLanguage } from "@/lib/i18n";
 import { useIsOffline } from "@/lib/network";
 import React, { useState } from "react";
-import { Alert, ScrollView, View } from "react-native";
+import { ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 /** The first thing a new account is asked, as it decides what the app shows. */
@@ -27,7 +28,7 @@ export function HouseholdQuestion({ onSaved }: { onSaved: (household: Household)
     setLeaving(true);
     const { error } = await signOut();
     setLeaving(false);
-    if (error) Alert.alert(t("settings.signOutError"), t("common.tryAgain"));
+    if (error) alertFailed(t("settings.signOutError"));
   };
 
   return (

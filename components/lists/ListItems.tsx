@@ -1,3 +1,4 @@
+import { alertFailed } from "@/lib/alertNotSaved";
 import { AppText } from "@/components/ui";
 import { FADED } from "@/constants/theme";
 import { useSharedListDone, useSharedListItems } from "@/hooks/queries/useSharedLists";
@@ -30,7 +31,7 @@ export function ListItems({
   const setDone = useSharedListDone(userId);
   const nameOf = (id: string) =>
     list.people.find((person) => person.user_id === id)?.name?.trim() || t("chat.unknown");
-  const failed = () => Alert.alert(t("common.error"), t("common.tryAgain"));
+  const failed = () => alertFailed(t("common.error"));
   const online = () => {
     if (!isOffline()) return true;
     Alert.alert(t("offline.needsInternet"), t("care.needsInternet"));

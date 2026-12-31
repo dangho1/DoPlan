@@ -1,3 +1,4 @@
+import { alertFailed, alertNotSaved } from "@/lib/alertNotSaved";
 import { AppText, Button, Chip, DateField, Field, Sheet, TimeField, showToast } from "@/components/ui";
 import { useTheme } from "@/hooks/useTheme";
 import { confirmClashes, fetchClashes } from "@/lib/calendar/clashesApi";
@@ -55,7 +56,7 @@ export function SeriesSheet({
       .then(({ data }) => {
         if (cancelled) return;
         if (!data) {
-          Alert.alert(translate("common.error"), translate("common.tryAgain"));
+          alertFailed(translate("common.error"));
           return onClose();
         }
         setDraft({
@@ -138,7 +139,7 @@ export function SeriesSheet({
       onChanged();
     } catch (error) {
       console.error("Error updating series:", error);
-      Alert.alert(t("common.saveFailed"), t("common.tryAgain"));
+      alertNotSaved();
     } finally {
       setSaving(false);
     }
@@ -149,7 +150,7 @@ export function SeriesSheet({
       removeWithUndo("recurring_activities", chosen.map(({ rowId }) => rowId), onChanged);
       onClose();
     } catch {
-      Alert.alert(t("common.deleteFailed"), t("common.tryAgain"));
+      alertNotSaved();
     }
   };
 

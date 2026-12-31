@@ -1,3 +1,4 @@
+import { alertFailed } from "@/lib/alertNotSaved";
 import { useInviteChildGuardianById } from "@/hooks/queries/useChildInvites";
 import { refreshSchedules } from "@/hooks/queries/saveFamilySchedule";
 import { allOf } from "@/lib/allOf";
@@ -8,7 +9,6 @@ import { useLanguage } from "@/lib/i18n";
 import { supabase } from "@/lib/supabase";
 import { tellInviterFull } from "@/lib/tellFull";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Alert } from "react-native";
 
 /** Remembered with the account, so that the same child is asked about once. */
 function useMarkShareAsked() {
@@ -76,7 +76,7 @@ export function useShareMore(userId: string, chosen: readonly string[]) {
     } catch (failure) {
       const reason = fullReasonOf(failure);
       if (reason) tellInviterFull(reason);
-      else Alert.alert(t("childSettings.inviteFailed"), t("common.tryAgain"));
+      else alertFailed(t("childSettings.inviteFailed"));
       return false;
     }
     await put(shown);

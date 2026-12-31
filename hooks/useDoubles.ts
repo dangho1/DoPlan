@@ -1,3 +1,4 @@
+import { alertFailed, alertNotSaved } from "@/lib/alertNotSaved";
 import { useChildGuardians } from "@/hooks/queries/useChildInvites";
 import { useChildren, useDeleteChild } from "@/hooks/queries/useChildren";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
@@ -52,7 +53,7 @@ export function useDoubles() {
 
   const keep = (double: Double) =>
     keepBoth.mutate(double, {
-      onError: () => Alert.alert(t("household.saveFailed"), t("common.tryAgain")),
+      onError: () => alertNotSaved(),
     });
 
   /** Asks about one child at a time whether the one you added yourself can go. */
@@ -75,7 +76,7 @@ export function useDoubles() {
             await deleteChild.mutateAsync({ childId: double.mine.id, isShared: false });
             askAbout(rest);
           } catch {
-            Alert.alert(t("childSettings.deleteFailed"), t("common.tryAgain"));
+            alertFailed(t("childSettings.deleteFailed"));
           }
         },
       },

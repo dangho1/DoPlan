@@ -1,3 +1,4 @@
+import { alertFailed } from "@/lib/alertNotSaved";
 import { PageTip } from "@/components/PageTip";
 import { ChatRow } from "@/components/chat/ChatRow";
 import { useOpenChat } from "@/hooks/useOpenChat";
@@ -16,7 +17,7 @@ import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useQueryClient } from "@tanstack/react-query";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Alert, Pressable, RefreshControl, ScrollView, View } from "react-native";
+import { Pressable, RefreshControl, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   AppText,
@@ -189,7 +190,7 @@ export default function FriendshipsScreen() {
           { conversationId: chat.id, pinned: !pinned },
           {
             onSuccess: () => showToast(t(pinned ? "messages.chatUnpinned" : "messages.chatPinned")),
-            onError: () => Alert.alert(t("chat.pinFailed"), t("common.tryAgain")),
+            onError: () => alertFailed(t("chat.pinFailed")),
           },
         )
       }

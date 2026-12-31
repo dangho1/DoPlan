@@ -1,3 +1,4 @@
+import { alertFailed } from "@/lib/alertNotSaved";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useEffect, useState } from "react";
 import { Alert, Pressable, View } from "react-native";
@@ -189,7 +190,7 @@ export default function AuthForm({
     }
 
     if (!session?.user && !user) {
-      Alert.alert(t("auth.createFailed"), t("common.tryAgain"));
+      alertFailed(t("auth.createFailed"));
       return;
     }
 

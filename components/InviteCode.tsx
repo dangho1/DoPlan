@@ -1,3 +1,4 @@
+import { alertFailed } from "@/lib/alertNotSaved";
 import type { InviteRole } from "@/hooks/queries/useChildInvites";
 import { isNotInstalled } from "@/hooks/queries/useExpenses";
 import {
@@ -68,7 +69,7 @@ export function InviteCode({
     } catch (failure) {
       if (isNotInstalled(failure)) {
         await Share.share({ message: t("start.shareMessage") }).catch(() => {});
-      } else Alert.alert(t("childSettings.inviteFailed"), t("common.tryAgain"));
+      } else alertFailed(t("childSettings.inviteFailed"));
     }
   };
 
@@ -81,7 +82,7 @@ export function InviteCode({
         style: "destructive",
         onPress: () =>
           revoke.mutate(code, {
-            onError: () => Alert.alert(t("invite.stopFailed"), t("common.tryAgain")),
+            onError: () => alertFailed(t("invite.stopFailed")),
           }),
       },
     ]);

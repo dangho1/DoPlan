@@ -1,3 +1,4 @@
+import { alertFailed } from "@/lib/alertNotSaved";
 import { DateRangeField } from "@/components/calendar/DateRangeField";
 import { describeRequestDays } from "@/components/calendar/requestText";
 import {
@@ -107,7 +108,7 @@ export function CareRequestSheet({
         onError: (cause) =>
           isNotInstalled(cause)
             ? Alert.alert(t("care.notReady"), t("inbox.reminderUnavailableBody"))
-            : Alert.alert(t("care.sendFailed"), t("common.tryAgain")),
+            : alertFailed(t("care.sendFailed")),
       },
     );
   };

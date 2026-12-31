@@ -1,3 +1,4 @@
+import { alertFailed } from "@/lib/alertNotSaved";
 import { AppText, Button, Field, IconButton, Sheet } from "@/components/ui";
 import { useWhenText } from "@/components/todos/useWhenText";
 import { useSharedListActions, useSharedListItems } from "@/hooks/queries/useSharedLists";
@@ -43,7 +44,7 @@ export function SharedListSheet({
     setText("");
     change({ kind: "add", title }, () => {
       setText((written) => written || title);
-      Alert.alert(t("common.error"), t("common.tryAgain"));
+      alertFailed(t("common.error"));
     });
   };
 
@@ -56,7 +57,7 @@ export function SharedListSheet({
         onPress: () =>
           leave.mutate(list.id, {
             onSuccess: onClose,
-            onError: () => Alert.alert(t("common.error"), t("common.tryAgain")),
+            onError: () => alertFailed(t("common.error")),
           }),
       },
     ]);

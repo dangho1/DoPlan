@@ -1,3 +1,4 @@
+import { alertFailed, alertNotSaved } from "@/lib/alertNotSaved";
 import { showToast } from "@/components/ui";
 import { cancelEventAlert, setActivityReminder } from "@/lib/eventNotifications";
 import { translate } from "@/lib/i18n";
@@ -6,7 +7,7 @@ import { removeWaitingRow } from "@/lib/outboxStore";
 import { queryClient } from "@/lib/queryClient";
 import { hide, removeLater, removeNow, show, withoutRemoved } from "@/lib/removals";
 import { supabase } from "@/lib/supabase";
-import { Alert, AppState } from "react-native";
+import { AppState } from "react-native";
 
 const CALENDAR = [
   "familyCalendar",
@@ -51,7 +52,7 @@ async function removeRows(table: Table, ids: readonly string[], onChanged?: () =
   const { data, error } = await supabase.from(table).delete().in("id", [...ids]).select("id");
   if (error) {
     console.error(`Error deleting from ${table}:`, error);
-    Alert.alert(translate("common.deleteFailed"), translate("common.tryAgain"));
+    alertFailed(translate("common.deleteFailed"));
   }
   // What the database kept is shown again.
   const removed = error ? [] : data.map(({ id }) => id);
@@ -137,7 +138,7 @@ export async function beforeChange(
           ),
         );
         if (results.some(({ error }) => error)) {
-          Alert.alert(translate("common.saveFailed"), translate("common.tryAgain"));
+          alertNotSaved();
         }
         refresh(table);
         onChanged?.();

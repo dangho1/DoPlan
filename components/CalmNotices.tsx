@@ -1,3 +1,4 @@
+import { alertFailed } from "@/lib/alertNotSaved";
 import { TipRows } from "@/components/PageTip";
 import { AppText, Button, Sheet, TimeField } from "@/components/ui";
 import { isNotInstalled } from "@/hooks/queries/useExpenses";
@@ -10,7 +11,7 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useTheme } from "@/hooks/useTheme";
 import { useLanguage } from "@/lib/i18n";
 import React, { useState } from "react";
-import { Alert, Switch, View } from "react-native";
+import { Switch, View } from "react-native";
 
 const USUAL_TIME = "18:00";
 
@@ -37,10 +38,7 @@ export function CalmNotices() {
       {
         onSuccess: onSaved,
         onError: (error) =>
-          Alert.alert(
-            t("common.saveFailed"),
-            t(isNotInstalled(error) ? "changes.notReady" : "common.tryAgain"),
-          ),
+          alertFailed(t("common.saveFailed"), isNotInstalled(error) ? t("changes.notReady") : undefined),
       },
     );
 

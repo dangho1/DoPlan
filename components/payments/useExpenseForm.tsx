@@ -1,3 +1,4 @@
+import { alertFailed, alertNotSaved } from "@/lib/alertNotSaved";
 import { AppText, Button, Chip, DateField, Field, Segmented, showToast } from "@/components/ui";
 import { useChildGuardians } from "@/hooks/queries/useChildInvites";
 import { useChildren } from "@/hooks/queries/useChildren";
@@ -331,7 +332,7 @@ export function useExpenseForm({
       return await Promise.all(childIds.map((id) => uploadReceipt(id, photo)));
     } catch (cause) {
       if (!isOffline() && !isConnectionError(cause)) {
-        Alert.alert(t("expenses.receiptFailed"), t("common.tryAgain"));
+        alertFailed(t("expenses.receiptFailed"));
         return null;
       }
       if (!mayWait) {
@@ -521,7 +522,7 @@ export function useExpenseForm({
         removeWithUndo(editing ? "expenses" : "recurring_expenses", [saved.id]);
         onClose();
       } catch {
-        Alert.alert(t("common.deleteFailed"), t("common.tryAgain"));
+        alertNotSaved();
       }
     };
     Alert.alert(

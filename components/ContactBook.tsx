@@ -1,3 +1,4 @@
+import { alertFailed, alertNotSaved } from "@/lib/alertNotSaved";
 import { WaitingRows } from "@/components/WaitingRows";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useIsKid } from "@/hooks/queries/useKids";
@@ -306,7 +307,7 @@ export function ContactBook({
         rows: contact.rows,
         childIds: contact.rows.map((row) => row.child_id),
       },
-      { onError: () => Alert.alert(t("contacts.saveFailed")) },
+      { onError: () => alertNotSaved() },
     );
   };
 
@@ -367,7 +368,7 @@ export function ContactBook({
           setSyncOpen(false);
           if (imported === 0) Alert.alert(t("contacts.alreadySaved"));
         },
-        onError: () => Alert.alert(t("contacts.importFailed"), t("common.tryAgain")),
+        onError: () => alertFailed(t("contacts.importFailed")),
       },
     );
   };
@@ -378,7 +379,7 @@ export function ContactBook({
         removeWithUndo("contacts", rows.map((row) => row.id));
         setOpen(false);
       } catch {
-        Alert.alert(t("contacts.deleteFailed"), t("common.tryAgain"));
+        alertNotSaved();
       }
     };
     const own = contact.rows.filter((row) => row.child_id === childId);
@@ -561,20 +562,23 @@ export function ContactBook({
             table="contacts"
             childIds={childId ? [childId] : allIds}
             loaded={contactRows}
+            empty={
+              contacts.length === 0 ? (
+                <EmptyState
+                  icon="people-outline"
+                  title={t("contacts.emptyTitle")}
+                  message={
+                    childName
+                      ? t("contacts.emptyMessageNamed", { name: childName })
+                      : t("contacts.emptyMessage")
+                  }
+                  actionLabel={isKid ? undefined : t("contacts.emptyAction")}
+                  onAction={isKid ? undefined : openAdd}
+                />
+              ) : null
+            }
           />
-          {contacts.length === 0 ? (
-            <EmptyState
-              icon="people-outline"
-              title={t("contacts.emptyTitle")}
-              message={
-                childName
-                  ? t("contacts.emptyMessageNamed", { name: childName })
-                  : t("contacts.emptyMessage")
-              }
-              actionLabel={isKid ? undefined : t("contacts.emptyAction")}
-              onAction={isKid ? undefined : openAdd}
-            />
-          ) : visibleContacts.length === 0 ? (
+          {contacts.length === 0 ? null : visibleContacts.length === 0 ? (
             <EmptyState
               icon="search-outline"
               title={t("contacts.noMatches")}
