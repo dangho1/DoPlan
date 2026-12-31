@@ -15,7 +15,7 @@ type Row = {
   text: TranslationKey;
   /** Not for a child's own account, which can't do it. */
   adult?: boolean;
-  /** Only means something to whoever shares the children with somebody who lives apart. */
+  /** Only for whoever shares the children with somebody who lives apart, or with false only for the others. */
   custody?: boolean;
 } & ({ icon: keyof typeof Ionicons.glyphMap } | { sign: CalendarSignKind });
 
@@ -51,7 +51,8 @@ const PAGES: Record<PageWithTip, { title: TranslationKey; rows: Row[] }> = {
   chat: {
     title: "tip.chatTitle",
     rows: [
-      { icon: "add-circle", text: "tip.chatMore" },
+      { icon: "add-circle", text: "tip.chatMore", custody: true },
+      { icon: "add-circle", text: "tip.chatMorePlain", custody: false },
       { icon: "hand-left-outline", text: "tip.chatHold" },
     ],
   },
@@ -140,8 +141,9 @@ export function TipRows({ tip, color }: { tip: PageWithTip; color?: string }) {
       ? { sign: "dot", text: "guide.dot" }
       : { sign: "dots", text: isKid || !hasCustody ? "guide.dotColour" : "guide.dotSame" };
 
+  const usesCustody = hasCustody && children?.length !== 0;
   return PAGES[tip].rows
-    .filter(({ adult, custody }) => (!adult || !isKid) && (!custody || (hasCustody && children?.length !== 0)))
+    .filter(({ adult, custody }) => (!adult || !isKid) && (custody ?? usesCustody) === usesCustody)
     .map((row) => ("sign" in row && row.sign === "dot" ? { ...row, ...dot } : row))
     .map((row) => (
       <View key={row.text} style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
