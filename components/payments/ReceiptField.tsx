@@ -14,14 +14,18 @@ export type Receipt = { path: string } | { uri: string };
 export function ReceiptField({
   value,
   onChange,
+  canPick,
 }: {
   value: Receipt | null;
   onChange: (value: Receipt | null) => void;
+  /** Asked before the photos open, which are part of Pro. */
+  canPick: () => boolean;
 }) {
   const { t } = useLanguage();
   const { radius, spacing } = useTheme();
 
   const pick = async () => {
+    if (!canPick()) return;
     if (!(await ensurePhotoPermission())) return;
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ["images"],

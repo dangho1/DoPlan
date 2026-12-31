@@ -1,4 +1,5 @@
 import { isNotInstalled } from "@/hooks/queries/useExpenses";
+import { useOpenPaywall } from "@/hooks/useEnsurePro";
 import { useTheme } from "@/hooks/useTheme";
 import {
   type InviteRole,
@@ -13,13 +14,13 @@ import { useChildren } from "@/hooks/queries/useChildren";
 import { useCodesReady } from "@/hooks/queries/useInviteCodes";
 import { useKidChildIds } from "@/hooks/queries/useKids";
 import { Ionicons } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
 import React, { useState } from "react";
 import { Pressable, View } from "react-native";
 import { fullReasonOf, whyFull } from "@/lib/guardianLimit";
 import { useLanguage } from "@/lib/i18n";
 import { tellInviterFull } from "@/lib/tellFull";
 import { findPerson, looksLikeEmail } from "@/lib/profileSearch";
+import { useSubscription } from "@/lib/subscription";
 import type { UserSearchResult } from "@/lib/types";
 import { InviteCode } from "./InviteCode";
 import { AppText, Avatar, Button, Chip, Field, Segmented } from "./ui";
@@ -34,6 +35,7 @@ export function CoParentInviteForm({
   moreChildIds,
   onInvited,
   onCodeSent,
+  onLeave,
   simple = false,
 }: {
   userId: string | undefined;
@@ -42,6 +44,8 @@ export function CoParentInviteForm({
   moreChildIds?: string[];
   onInvited?: (displayName: string) => void;
   onCodeSent?: () => void;
+  /** Closes the sheet it is in before the paywall opens, or it would lie on top. */
+  onLeave?: () => void;
   /** Only for the other parent: those you know first, and a link that works without an account. */
   simple?: boolean;
 }) {
@@ -52,7 +56,10 @@ export function CoParentInviteForm({
   const { data: allChildren = [] } = useChildren(userId);
   const { data: guardians } = useChildGuardians(allChildren.map(({ id }) => id));
   const placesOf = useGuardianPlaces(allChildren.map(({ id }) => id));
-  const router = useRouter();
+  const { isPro, isLoading: checkingPro } = useSubscription();
+  const openPaywall = useOpenPaywall();
+  /** A code is made as soon as this is shown, so not before it is known who is there. */
+  const checked = role === "child" || isPro || (!checkingPro && guardians !== undefined);
   const fullReason = (id: string) =>
     role === "child" ? null : whyFull(guardians?.[id], placesOf(id));
   const hasRoom = (id: string) => !fullReason(id);
@@ -114,7 +121,7 @@ export function CoParentInviteForm({
       }
     } catch (failure) {
       const reason = fullReasonOf(failure);
-      if (reason) tellInviterFull(reason);
+      if (reason) tellInviterFull(reason, () => openPaywall(onLeave));
       else setError(t(isNotInstalled(failure) ? "changes.notReady" : "childSettings.inviteFailed"));
     } finally {
       setBusy(false);
@@ -230,6 +237,8 @@ export function CoParentInviteForm({
     />
   );
 
+  if (!checked && asked.length > 0) return <View>{roles}</View>;
+
   if (noRoom) {
     return (
       <View style={{ gap: spacing.sm }}>
@@ -254,7 +263,7 @@ export function CoParentInviteForm({
           </View>
         </View>
         {noRoom === "child_full" ? null : (
-          <Button label={t("invite.seePro")} size="sm" onPress={() => router.push("/paywall")} />
+          <Button label={t("invite.seePro")} size="sm" onPress={() => openPaywall(onLeave)} />
         )}
       </View>
     );

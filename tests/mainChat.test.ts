@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { findMainChat, splitChats, type ChatIdentity } from "../lib/chat/mainChat";
+import { findMainChat, moreGroupsNeedPro, splitChats, type ChatIdentity } from "../lib/chat/mainChat";
 
 const chat = (
   id: string,
@@ -55,4 +55,13 @@ test("a pinned chat is only listed as pinned, and no other chat becomes the main
   assert.deepEqual(pinned.map(({ id }) => id), ["andy"]);
   assert.deepEqual(main.map(({ id }) => id), ["daisy"]);
   assert.deepEqual(others.map(({ id }) => id), ["extra"]);
+});
+
+test("one group chat of your own is free, a second one is Pro", () => {
+  const group = (created_by: string) => ({ participant_ids: ["me", "andy", "daisy"], created_by });
+  const pair = { participant_ids: ["me", "andy"], created_by: "me" };
+  assert.equal(moreGroupsNeedPro([], "me"), false);
+  // Chats between two never count, and nor do groups somebody else started.
+  assert.equal(moreGroupsNeedPro([pair, pair, group("andy")], "me"), false);
+  assert.equal(moreGroupsNeedPro([pair, group("me")], "me"), true);
 });

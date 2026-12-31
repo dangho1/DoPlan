@@ -3,6 +3,7 @@ import { PageTip } from "@/components/PageTip";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useKeyboardState } from "react-native-keyboard-controller";
 import { useDraft, useHasDraft } from "@/hooks/useDraft";
+import { useEnsurePro } from "@/hooks/useEnsurePro";
 import { useTheme } from "@/hooks/useTheme";
 import {
   useAddConversationParticipants,
@@ -30,7 +31,7 @@ import {
   useSetMessageReaction,
 } from "@/hooks/queries/useMessages";
 import { DEPARTURE_TEXT, placeDepartures, readDepartures, type Departure } from "@/lib/chat/departures";
-import { splitChats } from "@/lib/chat/mainChat";
+import { moreGroupsNeedPro, splitChats } from "@/lib/chat/mainChat";
 import { splitMatches } from "@/lib/chat/searchHighlight";
 import { useTypingIndicator } from "@/hooks/useTypingIndicator";
 import { CareRequestCard } from "@/components/chat/CareRequestCard";
@@ -145,6 +146,7 @@ export default function ChatConversationScreen() {
   const { data: conversation } = useConversation(conversationId, currentUserId);
   const { data: friends = [] } = useFriends(currentUserId);
   const addParticipants = useAddConversationParticipants(currentUserId);
+  const ensurePro = useEnsurePro();
   const removeParticipant = useRemoveConversationParticipant(currentUserId);
   const leaveConversation = useLeaveConversation(currentUserId);
   const setAdmin = useSetConversationAdmin(currentUserId);
@@ -1170,6 +1172,15 @@ export default function ChatConversationScreen() {
 
   const handleAddSelected = () => {
     if (!conversationId || selectedFriendIds.length === 0) return;
+    // One more in a chat between two makes it a group.
+    if (
+      !isGroup &&
+      participantCount + selectedFriendIds.length > 2 &&
+      moreGroupsNeedPro(chats, currentUserId ?? "") &&
+      !ensurePro({ title: "pro.groups", close: () => setManageOpen(false) })
+    ) {
+      return;
+    }
     addParticipants.mutate(
       { conversationId, participantIds: selectedFriendIds },
       {

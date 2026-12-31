@@ -1,6 +1,7 @@
 import { alertFailed } from "@/lib/alertNotSaved";
 import { PageTip } from "@/components/PageTip";
 import { ChatRow } from "@/components/chat/ChatRow";
+import { useEnsurePro } from "@/hooks/useEnsurePro";
 import { useOpenChat } from "@/hooks/useOpenChat";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { usePullToRefresh } from "@/hooks/usePullToRefresh";
@@ -10,7 +11,7 @@ import { useFriendRequests, useFriends } from "@/hooks/queries/useFriendships";
 import { useConversations, useCreateConversation } from "@/hooks/queries/useConversations";
 import { useMarkAllMessagesRead } from "@/hooks/queries/useMessages";
 import { usePinnedChats, useSetChatPinned } from "@/hooks/queries/usePinnedChats";
-import { splitChats } from "@/lib/chat/mainChat";
+import { moreGroupsNeedPro, splitChats } from "@/lib/chat/mainChat";
 import { supabase } from "@/lib/supabase";
 import { Ionicons } from "@expo/vector-icons";
 import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
@@ -63,6 +64,7 @@ export default function FriendshipsScreen() {
   const createConversation = useCreateConversation(userId);
   const { chats, mainChatWith, go, openConversation, openMain, explainFailure, isOpening } =
     useOpenChat(userId);
+  const ensurePro = useEnsurePro();
   const markAllRead = useMarkAllMessagesRead(userId);
   const hasUnread = conversations.some(
     (conversation) => (conversation.unread_count ?? 0) > 0,
@@ -130,6 +132,13 @@ export default function FriendshipsScreen() {
   const handleCreateConversation = () => {
     if (!userId || selectedFriendIds.length === 0) return;
     const isDirect = selectedFriendIds.length === 1;
+    if (
+      !isDirect &&
+      moreGroupsNeedPro(conversations, userId) &&
+      !ensurePro({ title: "pro.groups", close: () => setNewChatOpen(false) })
+    ) {
+      return;
+    }
     const otherFriend = isDirect
       ? friends.find((friend) => friend.user_id === selectedFriendIds[0])
       : undefined;

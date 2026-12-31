@@ -171,8 +171,8 @@ Other dashboard steps:
 
 ## Billing
 
-DoPlan Pro is the optional subscription for shared expenses, receipts and
-settle-up; one purchase covers every guardian a child is shared with. Without a
+DoPlan Pro is the optional subscription for Swish, receipts, recurring costs,
+calendar import, more adults and more group chats; one purchase covers every guardian a child is shared with. Without a
 RevenueCat key billing is disabled (Pro features stay open so the build works)
 and the paywall explains that subscriptions are not configured. The full setup
 checklist (RevenueCat project, store products, entitlement `pro`, webhook,

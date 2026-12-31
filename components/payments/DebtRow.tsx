@@ -5,6 +5,7 @@ import { SwishNumberSheet } from "@/components/payments/SwishNumberSheet";
 import { AppText, Button, showToast } from "@/components/ui";
 import { useCanPayForSeveral, type ExpenseSettlement } from "@/hooks/queries/useExpenses";
 import { getParentName, type Parent } from "@/hooks/useChildBalances";
+import { useEnsurePro } from "@/hooks/useEnsurePro";
 import { useSavePaid } from "@/hooks/useSavePaid";
 import { useTheme } from "@/hooks/useTheme";
 import { getCountry } from "@/lib/country";
@@ -43,7 +44,6 @@ export function DebtRow({
   parents,
   names,
   childList,
-  ensurePro,
 }: {
   debt: Debt;
   /** The costs it is made of. */
@@ -60,10 +60,10 @@ export function DebtRow({
   names?: Record<string, string>;
   /** For their names. */
   childList: readonly { id: string; name: string }[];
-  ensurePro: () => boolean;
 }) {
   const { t } = useLanguage();
   const { colors, spacing } = useTheme();
+  const ensurePro = useEnsurePro();
   const savePaid = useSavePaid(userId);
   const [saving, setSaving] = useState(false);
   const [asking, setAsking] = useState(false);
@@ -127,8 +127,6 @@ export function DebtRow({
     toPay.find((payment) => payment.swish_number)?.swish_number;
   const savedNumber = swishNumber(phone, true);
   const canSwish = usesSwish(getCountry()) && currency === "SEK" && !isForeignNumber(phone);
-  // A request can be paid by anyone; keeping count of a debt is part of Pro.
-  const allowed = () => !everything.rest || ensurePro();
 
   const save = async (paid: SwishPaid, message?: string) => {
     setSaving(true);
@@ -143,7 +141,6 @@ export function DebtRow({
   };
 
   const confirmPaid = () => {
-    if (!allowed()) return;
     const values = { name: otherName, amount: money(payTotal) };
     Alert.alert(t("payments.sentTitle", values), t("payments.sentBody", values), [
       { text: t("common.cancel"), style: "cancel" },
@@ -155,7 +152,6 @@ export function DebtRow({
   };
 
   const confirmReceived = () => {
-    if (!ensurePro()) return;
     const values = { name: otherName, amount: money(rest.amount) };
     Alert.alert(t("payments.gotTitle", values), t("payments.gotBody", values), [
       { text: t("common.cancel"), style: "cancel" },
@@ -313,7 +309,8 @@ export function DebtRow({
                 style={{ flex: 1 }}
                 disabled={saving}
                 onPress={() => {
-                  if (!allowed()) return;
+                  // Ticking it off by hand is free; paying from the app is Pro.
+                  if (!ensurePro()) return;
                   if (savedNumber) openSwish(savedNumber);
                   else setAskNumber(true);
                 }}
@@ -346,9 +343,7 @@ export function DebtRow({
             label={t("payments.request")}
             size="sm"
             style={{ flex: 1 }}
-            onPress={() => {
-              if (ensurePro()) setAsking(true);
-            }}
+            onPress={() => setAsking(true)}
           />
         </View>
       ) : null}

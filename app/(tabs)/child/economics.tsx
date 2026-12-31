@@ -50,6 +50,7 @@ import { ExpenseSheet } from "@/components/payments/ExpenseSheet";
 import { openReceipt } from "@/lib/receipts";
 import { isInHistory, PaymentHistory } from "@/components/payments/PaymentHistory";
 import { findPayerId, getParentName, getPayerName, getReasons, useChildBalances } from "@/hooks/useChildBalances";
+import { useEnsurePro } from "@/hooks/useEnsurePro";
 import { useFreshExpenses } from "@/hooks/useFreshExpenses";
 import type { Expense } from "@/lib/types";
 import { useSubscription } from "@/lib/subscription";
@@ -103,11 +104,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
   const { data: currentUser } = useCurrentUser();
   const userId = currentUser?.id;
   const { isPro, isLoading: checkingPro } = useSubscription();
-  const ensurePro = () => {
-    if (isPro) return true;
-    if (!checkingPro) router.push("/paywall");
-    return false;
-  };
+  const ensurePro = useEnsurePro();
   const {
     data: expenses = [],
     isLoading,
@@ -219,9 +216,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
   const fixedCurrency = isKid || !!sharedCurrency;
   const openSheet = (editing: Expense | null) =>
     setSheet(({ key }) => ({ key: key + 1, open: true, editing }));
-  const openAdd = () => {
-    if (ensurePro()) openSheet(null);
-  };
+  const openAdd = () => openSheet(null);
 
   /** Says who decides, and returns false, when it is someone else. */
   const ensureMine = (expense: Expense) => {
@@ -236,7 +231,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
   };
 
   const openEdit = (expense: Expense) => {
-    if (ensurePro() && ensureMine(expense)) openSheet(expense);
+    if (ensureMine(expense)) openSheet(expense);
   };
 
   // Create this month's row for any due recurring template (idempotent).
@@ -522,7 +517,6 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
                         userId={userId}
                         parents={parents}
                         childList={allChildren}
-                        ensurePro={ensurePro}
                       />
                     );
                   })}

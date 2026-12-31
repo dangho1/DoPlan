@@ -4,7 +4,11 @@ import type { FullReason } from "./guardianLimit";
 import { translate } from "./i18n";
 
 /** To a parent who invites. They can get Pro, so that is where it leads. */
-export function tellInviterFull(reason: FullReason) {
+export function tellInviterFull(
+  reason: FullReason,
+  /** Where a sheet has to be closed first. */
+  openPaywall = () => router.push("/paywall"),
+) {
   if (reason === "child_full") {
     Alert.alert(translate("invite.fullTitle"), translate("invite.full"), [
       { text: translate("tip.done") },
@@ -13,7 +17,7 @@ export function tellInviterFull(reason: FullReason) {
   }
   Alert.alert(translate("invite.proTitle"), translate("invite.pro"), [
     { text: translate("chat.notNow"), style: "cancel" },
-    { text: translate("invite.seePro"), onPress: () => router.push("/paywall") },
+    { text: translate("invite.seePro"), onPress: openPaywall },
   ]);
 }
 

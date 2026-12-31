@@ -52,7 +52,11 @@ contacts and activities.
 
 To try the main flows: Home → tap a child → Calendar (add an event) →
 Economics (add an expense, mark it paid) → Messages. Profile → Settings has
-sign-out and account deletion. No purchases or subscriptions are involved.
+sign-out and account deletion.
+
+DoPlan Pro is an optional auto-renewing subscription (monthly or yearly). The
+paywall is under Profile → Settings → DoPlan Pro, with restore, terms and
+privacy. Everything in the main flows above works without it.
 ```
 
 The demo account intentionally has no co-parent: that flow needs a second
