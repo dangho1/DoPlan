@@ -28,6 +28,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   AppText,
+  LinkedText,
   Avatar,
   Button,
   Chip,
@@ -46,6 +47,7 @@ import {
   type PhoneContact,
 } from "@/lib/contactImport";
 import { getLocale, useLanguage } from "@/lib/i18n";
+import { openPlace } from "@/lib/openLink";
 import { isOffline } from "@/lib/network";
 import { removeWithUndo, undoAdded } from "@/lib/undoable";
 
@@ -666,11 +668,7 @@ export function ContactBook({
                         <Pressable
                           accessibilityRole="link"
                           accessibilityLabel={t("contacts.openMap", { address: contact.address })}
-                          onPress={() =>
-                            Linking.openURL(
-                              `https://maps.apple.com/?q=${encodeURIComponent(contact.address!)}`,
-                            )
-                          }
+                          onPress={() => openPlace(contact.address!)}
                           style={{ flexDirection: "row", alignItems: "center", gap: 6 }}
                         >
                           <Ionicons name="location-outline" size={15} color={colors.primary} />
@@ -688,9 +686,12 @@ export function ContactBook({
                             color={colors.inkTertiary}
                             style={{ marginTop: 2 }}
                           />
-                          <AppText variant="footnote" tone="secondary" style={{ flex: 1 }}>
-                            {contact.notes}
-                          </AppText>
+                          <LinkedText
+                            variant="footnote"
+                            tone="secondary"
+                            style={{ flex: 1 }}
+                            text={contact.notes}
+                          />
                         </View>
                       ) : null}
                     </View>
@@ -768,6 +769,7 @@ export function ContactBook({
         />
         <Field
           label={t("contacts.notes")}
+          opens="links"
           value={notes}
           onChangeText={setNotes}
           placeholder={t("contacts.notesPlaceholder")}

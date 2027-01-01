@@ -1,11 +1,13 @@
 import { Ionicons } from "@expo/vector-icons";
 import { getEventRange } from "@/lib/calendar/eventDays";
 import { getLocale, useLanguage } from "@/lib/i18n";
+import { openPlace } from "@/lib/openLink";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useEffect, useState } from "react";
-import { ActivityIndicator, View } from "react-native";
+import { ActivityIndicator, Pressable, View } from "react-native";
 import {
   AppText,
+  LinkedText,
   Button,
   Card,
   Screen,
@@ -104,7 +106,11 @@ export default function SharedEventScreen() {
               </AppText>
             ) : null}
             {event.location ? (
-              <View
+              <Pressable
+                accessibilityRole="link"
+                accessibilityLabel={t("contacts.openMap", { address: event.location })}
+                onPress={() => openPlace(event.location!)}
+                hitSlop={8}
                 style={{
                   flexDirection: "row",
                   alignItems: "center",
@@ -112,16 +118,19 @@ export default function SharedEventScreen() {
                   marginTop: spacing.md,
                 }}
               >
-                <Ionicons name="location-outline" size={16} color={colors.inkSecondary} />
-                <AppText variant="footnote" tone="secondary">
+                <Ionicons name="location-outline" size={16} color={colors.primary} />
+                <AppText variant="footnote" tone="primary" style={{ flex: 1 }}>
                   {event.location}
                 </AppText>
-              </View>
+              </Pressable>
             ) : null}
             {event.notes ? (
-              <AppText variant="footnote" tone="secondary" style={{ marginTop: spacing.sm }}>
-                {event.notes}
-              </AppText>
+              <LinkedText
+                variant="footnote"
+                tone="secondary"
+                style={{ marginTop: spacing.sm }}
+                text={event.notes}
+              />
             ) : null}
             {event.child_id ? (
               <Button

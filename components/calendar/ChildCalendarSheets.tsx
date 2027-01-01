@@ -3,6 +3,8 @@ import { householdProposalOf } from "@/lib/householdProposal";
 import { PageTip } from "@/components/PageTip";
 import { Colors } from "@/constants/Colors";
 import { getLocale, translate } from "@/lib/i18n";
+import { linksIn } from "@/lib/links";
+import { openLink, openPlace } from "@/lib/openLink";
 import { getChildCalendarColor } from "@/constants/ChildColors";
 import { useSetCancelled } from "@/hooks/useCancelEvent";
 import { useChildrenCustody } from "@/hooks/queries/useChildrenCustody";
@@ -2542,7 +2544,16 @@ export function ChildCalendarSheets({
       Alert.alert(
         event.activity_name || translate("calendar.event"),
         [event.location, event.notes, translate("kid.guardiansChange")].filter(Boolean).join("\n"),
-        [{ text: "OK" }],
+        [
+          ...(event.location?.trim()
+            ? [{ text: translate("link.map"), onPress: () => openPlace(event.location!) }]
+            : []),
+          ...linksIn(event.notes ?? "").map(({ text, url }) => ({
+            text,
+            onPress: () => openLink(url!),
+          })),
+          { text: "OK" },
+        ],
       );
       return;
     }
@@ -3492,6 +3503,7 @@ export function ChildCalendarSheets({
       {editingBreak ? null : (
       <Field
         label={translate("calendar.location")}
+        opens="place"
         value={selectedEvent?.location ?? ""}
         onChangeText={(text) =>
           setSelectedEvent((previous: CalendarEvent | null) =>
@@ -3503,6 +3515,7 @@ export function ChildCalendarSheets({
       )}
       <Field
         label={translate("calendar.notes")}
+        opens="links"
         value={selectedEvent?.notes ?? ""}
         onChangeText={(text) =>
           setSelectedEvent((previous: CalendarEvent | null) =>
@@ -4689,6 +4702,7 @@ export function ChildCalendarSheets({
         ) : null}
             <Field
               label={translate("calendar.location")}
+              opens="place"
               value={newEventLocation}
               onChangeText={setNewEventLocation}
               placeholder={translate("common.optional")}
@@ -4696,6 +4710,7 @@ export function ChildCalendarSheets({
             />
             <Field
               label={translate("calendar.notes")}
+              opens="links"
               value={newEventNotes}
               onChangeText={setNewEventNotes}
               placeholder={translate("common.optional")}

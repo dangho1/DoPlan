@@ -156,6 +156,7 @@ export function useTodoFields({
         </AppText>
         <Field
           label={t("todo.notes")}
+          opens="links"
           value={notes}
           onChangeText={setNotes}
           placeholder={t("todo.notesPlaceholder")}

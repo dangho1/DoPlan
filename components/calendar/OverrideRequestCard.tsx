@@ -1,7 +1,7 @@
 import { FADED } from "@/constants/theme";
 import React from "react";
 import { View } from "react-native";
-import { AppText, Button, Card } from "@/components/ui";
+import { AppText, LinkedText, Button, Card } from "@/components/ui";
 import { useTheme } from "@/hooks/useTheme";
 import { describeRequestDays } from "@/components/calendar/requestText";
 import { getOverrideAssignee, type OverrideRequestGroup } from "@/lib/calendar/custodyRequests";
@@ -82,9 +82,12 @@ export function OverrideRequestCard({
         {detail}
       </AppText>
       {request.note ? (
-        <AppText variant="footnote" tone="muted" style={{ marginTop: 2 }}>
-          “{request.note}”
-        </AppText>
+        <LinkedText
+          variant="footnote"
+          tone="muted"
+          style={{ marginTop: 2 }}
+          text={`“${request.note}”`}
+        />
       ) : null}
 
       {mode === "lapsed" ? (

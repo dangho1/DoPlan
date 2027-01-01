@@ -226,6 +226,7 @@ export function SeriesSheet({
       </View>
       <Field
         label={t("calendar.location")}
+        opens="place"
         value={draft?.location ?? ""}
         onChangeText={(location) => change({ location })}
         placeholder={t("common.optional")}

@@ -11,6 +11,7 @@ export { Field } from "./Field";
 export { HoldButton } from "./HoldButton";
 export { useHold } from "./useHold";
 export { IconButton, ScreenHeader } from "./ScreenHeader";
+export { LinkedText } from "./LinkedText";
 export { Logo, LogoMark } from "./Logo";
 export { RowGroup } from "./RowGroup";
 export { Screen, ScreenScroll } from "./Screen";

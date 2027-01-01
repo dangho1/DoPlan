@@ -33,6 +33,8 @@ import {
 import { DEPARTURE_TEXT, placeDepartures, readDepartures, type Departure } from "@/lib/chat/departures";
 import { moreGroupsNeedPro, splitChats } from "@/lib/chat/mainChat";
 import { splitMatches } from "@/lib/chat/searchHighlight";
+import { linksIn } from "@/lib/links";
+import { openLink } from "@/lib/openLink";
 import { useTypingIndicator } from "@/hooks/useTypingIndicator";
 import { CareRequestCard } from "@/components/chat/CareRequestCard";
 import { CareRequestSheet } from "@/components/chat/CareRequestSheet";
@@ -115,6 +117,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   AppText,
+  LinkedText,
   Avatar,
   Button,
   Field,
@@ -1412,8 +1415,15 @@ export default function ChatConversationScreen() {
             accessibilityHint={t("chat.messageActionsHint")}
             accessibilityActions={[
               { name: "actions", label: t("chat.messageActions") },
+              // The message is read as one, so its links are opened from here.
+              ...linksIn(item.content).map(({ text, url }) => ({
+                name: url!,
+                label: t("link.open", { link: text }),
+              })),
             ]}
             onAccessibilityAction={(event) => {
+              const { actionName } = event.nativeEvent;
+              if (actionName.startsWith("http")) return openLink(actionName);
               if (
                 !waiting &&
                 event.nativeEvent.actionName === "actions" &&
@@ -1496,31 +1506,37 @@ export default function ChatConversationScreen() {
                 onOpen={() => setOpenedList({ id: list.id, visible: true })}
                 onLongPress={openActions}
               />
-            ) : item.content ? (
+            ) : item.content && isMatch ? (
               <AppText
                 variant="callout"
                 style={{ color: mine ? onBubbleColor : colors.ink }}
               >
-                {isMatch
-                  ? splitMatches(item.content, search).map((part, index) =>
-                      part.match ? (
-                        <AppText
-                          key={index}
-                          variant="callout"
-                          style={{
-                            color: "#1F1A10",
-                            backgroundColor: highlighted ? "#F5C451" : "#FBE3A1",
-                            fontWeight: "600",
-                          }}
-                        >
-                          {part.text}
-                        </AppText>
-                      ) : (
-                        part.text
-                      ),
-                    )
-                  : item.content}
+                {splitMatches(item.content, search).map((part, index) =>
+                  part.match ? (
+                    <AppText
+                      key={index}
+                      variant="callout"
+                      style={{
+                        color: "#1F1A10",
+                        backgroundColor: highlighted ? "#F5C451" : "#FBE3A1",
+                        fontWeight: "600",
+                      }}
+                    >
+                      {part.text}
+                    </AppText>
+                  ) : (
+                    part.text
+                  ),
+                )}
               </AppText>
+            ) : item.content ? (
+              <LinkedText
+                variant="callout"
+                style={{ color: mine ? onBubbleColor : colors.ink }}
+                linkColor={mine ? onBubbleColor : undefined}
+                onLongPress={openActions}
+                text={item.content}
+              />
             ) : null}
           </Pressable>
           {reactionSummary.length > 0 ? (

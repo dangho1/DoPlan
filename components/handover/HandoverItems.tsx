@@ -1,4 +1,4 @@
-import { AppText } from "@/components/ui";
+import { LinkedText } from "@/components/ui";
 import { useTheme } from "@/hooks/useTheme";
 import { choiceOf, type HandoverChoice, type HandoverNote } from "@/lib/handoverNotes";
 import { translate, useLanguage, type TranslationKey } from "@/lib/i18n";
@@ -44,9 +44,7 @@ export function HandoverItems({ items, note }: Pick<HandoverNote, "items" | "not
       {rows.map(({ text, icon }, index) => (
         <View key={index} style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
           <Ionicons name={icon} size={18} color={colors.primary} />
-          <AppText variant="callout" style={{ flex: 1 }}>
-            {text}
-          </AppText>
+          <LinkedText variant="callout" style={{ flex: 1 }} text={text} />
         </View>
       ))}
     </View>

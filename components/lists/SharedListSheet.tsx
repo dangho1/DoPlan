@@ -1,5 +1,5 @@
 import { alertFailed } from "@/lib/alertNotSaved";
-import { AppText, Button, Field, IconButton, Sheet } from "@/components/ui";
+import { AppText, LinkedText, Button, Field, IconButton, Sheet } from "@/components/ui";
 import { useWhenText } from "@/components/todos/useWhenText";
 import { useSharedListActions, useSharedListItems } from "@/hooks/queries/useSharedLists";
 import { useTheme } from "@/hooks/useTheme";
@@ -94,9 +94,7 @@ export function SharedListSheet({
         {isListDone(list) ? t("todo.done") : whenText(listAsTodo(list))}
       </AppText>
       {list.notes ? (
-        <AppText variant="callout" style={{ marginTop: spacing.xs }}>
-          {list.notes}
-        </AppText>
+        <LinkedText variant="callout" style={{ marginTop: spacing.xs }} text={list.notes} />
       ) : null}
       <ListItems list={list} items={list.items} userId={userId} removable />
       {list.is_owner ? (

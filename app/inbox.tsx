@@ -10,6 +10,7 @@ import { describeRequestDays } from "@/components/calendar/requestText";
 import { RequestReplySheet, type RequestReply } from "@/components/calendar/RequestReplySheet";
 import {
   AppText,
+  LinkedText,
   Button,
   Card,
   EmptyState,
@@ -1015,9 +1016,7 @@ function RequestCard({
           </AppText>
           {detail ? <AppText variant="footnote">{detail}</AppText> : null}
           {note ? (
-            <AppText variant="footnote" tone="secondary">
-              “{note}”
-            </AppText>
+            <LinkedText variant="footnote" tone="secondary" text={`“${note}”`} />
           ) : null}
           <AppText
             variant="caption"

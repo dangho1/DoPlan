@@ -36,6 +36,7 @@ import { Alert, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   AppText,
+  LinkedText,
   Button,
   EmptyState,
   ErrorState,
@@ -522,9 +523,12 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
                           </AppText>
                         ) : null}
                         {activity.notes ? (
-                          <AppText variant="caption" tone="secondary" numberOfLines={2}>
-                            {activity.notes}
-                          </AppText>
+                          <LinkedText
+                            variant="caption"
+                            tone="secondary"
+                            numberOfLines={2}
+                            text={activity.notes}
+                          />
                         ) : null}
                       </View>
                       {mayEdit ? (
@@ -703,6 +707,7 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
           <>
             <Field
               label={t("activities.location")}
+              opens="place"
               value={location}
               onChangeText={setLocation}
               placeholder={t("common.optional")}
@@ -710,6 +715,7 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
             />
             <Field
               label={t("activities.notes")}
+              opens="links"
               value={notes}
               onChangeText={setNotes}
               placeholder={t("activities.notesPlaceholder")}
