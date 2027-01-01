@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta property="og:title" content="Du är bjuden! · You're invited!">
+<meta property="og:site_name" content="DoPlan">
+<title>DoPlan</title>
+<style>
+  :root { color-scheme: light dark; --bg: #f3f6f3; --ink: #16201b; --soft: #55645c; --card: #fff; --line: #c9d2cc; --green: #2e6b55; --on: #fff; --tint: #e1ece6; --red: #a8322d; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #101613; --ink: #eef3f0; --soft: #a5b3ab; --card: #1a221e; --line: #3a4740; --green: #7cc3a6; --on: #0d1a14; --tint: #20302a; --red: #f0958f; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; min-height: 100dvh; background: var(--bg); color: var(--ink); font: 17px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  main { width: 100%; max-width: 480px; margin: 0 auto; padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); }
+  p { margin: 0; }
+  .event { padding: 20px 16px; border-radius: 20px; background: var(--tint); text-align: center; }
+  h1 { margin: 0 0 6px; font-size: 26px; line-height: 1.2; color: var(--green); overflow-wrap: anywhere; }
+  .event a { color: var(--green); font-weight: 600; overflow-wrap: anywhere; }
+  .by { margin-top: 6px; font-size: 15px; color: var(--soft); }
+  label { display: block; margin: 16px 0 6px; font-size: 15px; color: var(--soft); }
+  input { width: 100%; min-height: 48px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); color: var(--ink); font: inherit; }
+  input:focus-visible, button:focus-visible, a:focus-visible { outline: 3px solid var(--green); outline-offset: 2px; }
+  .guest + .guest { margin-top: 16px; border-top: 1px solid var(--line); }
+  .row { display: flex; gap: 10px; }
+  .row > * { flex: 1; }
+  button, a.button { display: block; min-height: 52px; padding: 13px 16px; border: 1px solid var(--line); border-radius: 16px; background: var(--card); color: var(--ink); font: inherit; font-weight: 600; text-align: center; text-decoration: none; cursor: pointer; }
+  button.main { border-color: var(--green); background: var(--green); color: var(--on); }
+  button.link { display: inline-block; min-height: 44px; margin-top: 4px; padding: 8px 0; border: 0; background: none; color: var(--green); }
+  button:disabled { opacity: .6; }
+  .hint { margin: 10px 0 14px; font-size: 14px; color: var(--soft); }
+  .error { margin: 12px 0; color: var(--red); }
+  .done { margin: 24px 0 20px; text-align: center; }
+  .done h2 { margin: 0 0 4px; font-size: 22px; overflow-wrap: anywhere; }
+  .done p { color: var(--soft); }
+  .stack > * { width: 100%; margin-top: 10px; }
+  .made { margin-top: 24px; text-align: center; font-size: 14px; color: var(--soft); }
+  .made a { color: inherit; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <section class="event" id="event" hidden>
+    <h1 id="title"></h1>
+    <p id="when"></p>
+    <p><a id="place" target="_blank" rel="noopener"></a></p>
+    <p class="by" id="by"></p>
+  </section>
+  <form id="form" novalidate hidden>
+    <div id="guests"></div>
+    <button type="button" class="link" id="more"></button>
+    <p class="hint" id="hint"></p>
+    <p class="error" id="error" role="alert" hidden></p>
+    <div class="row">
+      <button type="button" id="no"></button>
+      <button type="button" class="main" id="yes"></button>
+    </div>
+  </form>
+  <section id="done" hidden>
+    <div class="done" role="status"><h2 id="thanks"></h2><p id="said"></p></div>
+    <div class="stack">
+      <a class="button" id="calendar"></a>
+      <button type="button" id="change"></button>
+    </div>
+  </section>
+  <section class="done" id="message" role="status" hidden><h2 id="messageTitle"></h2><p id="messageBody"></p>
+    <button type="button" class="link" id="again" hidden></button>
+  </section>
+  <p class="made" id="made" hidden><a href="https://apps.apple.com/app/id6755515880" id="madeLink"></a></p>
+</main>
+<script>
+(function () {
+  var SERVER = "https://ifhmpedzbaoehjrevvlr.supabase.co";
+  // The public key, the same as EXPO_PUBLIC_SUPABASE_ANON_KEY in the app. Never
+  // the service role key: everybody who opens the page can read this.
+  var KEY = "PASTE_THE_ANON_KEY_HERE";
+
+  // Add a language by adding its texts here.
+  var TEXTS = {
+    en: {
+      untitled: "You're invited!", by: "Please answer by {date}", who: "Who are you answering for?", another: "Name",
+      allergy: "Allergies (optional)", more: "+ Add one more", remove: "Remove",
+      hint: "Only those who invite you see your answer. It is deleted 30 days afterwards.",
+      no: "Can't come", yes: "Coming", needName: "Write a name first.", failed: "The answer was not sent. Check your internet and try again.",
+      thanks: "Thank you!", coming: "{names}: coming", notComing: "{names}: can't come",
+      calendar: "Add to my calendar", change: "Change the answer",
+      cancelled: "Cancelled", cancelledBody: "This will not happen.", past: "This has already been", pastBody: "It can't be answered any more.",
+      closed: "The invitation is closed", closedBody: "Ask whoever sent it to you.",
+      offline: "The invitation could not be opened", offlineBody: "Check your internet.", again: "Try again", made: "Made with DoPlan, the family calendar"
+    },
+    sv: {
+      untitled: "Du är bjuden!", by: "Svara senast {date}", who: "Vem svarar du för?", another: "Namn",
+      allergy: "Allergier (valfritt)", more: "+ Lägg till en till", remove: "Ta bort",
+      hint: "Bara de som bjuder in ser ditt svar. Det raderas 30 dagar efteråt.",
+      no: "Kan inte", yes: "Kommer", needName: "Skriv ett namn först.", failed: "Svaret skickades inte. Kontrollera internet och försök igen.",
+      thanks: "Tack!", coming: "{names}: kommer", notComing: "{names}: kan inte",
+      calendar: "Lägg in i min kalender", change: "Ändra svaret",
+      cancelled: "Inställt", cancelledBody: "Det här blir inte av.", past: "Det här har redan varit", pastBody: "Det går inte att svara längre.",
+      closed: "Inbjudan är stängd", closedBody: "Fråga den som skickade den till dig.",
+      offline: "Inbjudan kunde inte öppnas", offlineBody: "Kontrollera internet.", again: "Försök igen", made: "Skapad med DoPlan, familjens kalender"
+    }
+  };
+  var languages = navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || "en"];
+  var locale = languages.filter(function (one) { return TEXTS.hasOwnProperty(one.slice(0, 2).toLowerCase()); })[0] || "en-GB";
+  var text = TEXTS[locale.slice(0, 2).toLowerCase()];
+  var get = function (id) { return document.getElementById(id); };
+  var show = function (id, on) { get(id).hidden = !on; };
+  document.documentElement.lang = locale;
+
+  var token = (location.pathname.match(/\/guest\/([A-Za-z0-9]{1,64})\/?$/) || [])[1] || "";
+  var invite = null;
+
+  // Lets the answer be changed from the same phone, and from nowhere else.
+  var secret = "";
+  var place = "doplan-guest-" + token;
+  try { secret = localStorage.getItem(place) || ""; } catch (error) { /* A private window. */ }
+  if (!secret) {
+    secret = Array.from(crypto.getRandomValues(new Uint8Array(16)), function (one) { return ("0" + one.toString(16)).slice(-2); }).join("");
+    try { localStorage.setItem(place, secret); } catch (error) { /* It works until the page is closed. */ }
+  }
+
+  function call(name, body) {
+    return fetch(SERVER + "/rest/v1/rpc/" + name, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", apikey: KEY, Authorization: "Bearer " + KEY },
+      body: JSON.stringify(body)
+    }).then(function (response) {
+      if (!response.ok) throw new Error(String(response.status));
+      return response.json();
+    });
+  }
+
+  function message(title, body, again) {
+    get("messageTitle").textContent = title;
+    get("messageBody").textContent = body;
+    show("message", true); show("again", !!again); show("form", false); show("done", false);
+  }
+
+  // The time where the event is.
+  function format(value, options) {
+    return new Intl.DateTimeFormat(locale, Object.assign({ timeZone: invite.timezone }, options)).format(new Date(value));
+  }
+  function when() {
+    var day = { weekday: "long", day: "numeric", month: "long" };
+    var time = { hour: "2-digit", minute: "2-digit" };
+    var from = format(invite.start, day), to = format(invite.end, day);
+    var text = from + (from === to
+      ? ", " + format(invite.start, time) + "–" + format(invite.end, time)
+      : " " + format(invite.start, time) + " – " + to + " " + format(invite.end, time));
+    return text.charAt(0).toUpperCase() + text.slice(1);
+  }
+
+  function field(guest, name, label, value, limit) {
+    var id = "field" + Math.random().toString(36).slice(2);
+    var caption = document.createElement("label"), input = document.createElement("input");
+    caption.htmlFor = id; caption.textContent = label;
+    input.id = id; input.name = name; input.value = value || ""; input.maxLength = limit; input.autocomplete = "off";
+    if (name === "name") input.autocapitalize = "words";
+    input.addEventListener("input", function () { show("error", false); });
+    guest.append(caption, input);
+    return input;
+  }
+  function addGuest(values) {
+    var guest = document.createElement("div");
+    var first = !get("guests").children.length;
+    guest.className = "guest";
+    var input = field(guest, "name", first ? text.who : text.another, values.name, 40);
+    field(guest, "allergy", text.allergy, values.allergy, 120);
+    if (!first) {
+      var remove = document.createElement("button");
+      remove.type = "button"; remove.className = "link"; remove.textContent = text.remove;
+      remove.addEventListener("click", function () { guest.remove(); show("more", true); });
+      guest.append(remove);
+    }
+    get("guests").append(guest);
+    show("more", get("guests").children.length < 10);
+    return input;
+  }
+
+  function showForm() {
+    get("guests").textContent = "";
+    (invite.answer ? invite.answer.guests : [{}]).forEach(addGuest);
+    show("form", true); show("done", false); show("error", false);
+  }
+
+  function stamp(value) { return new Date(value).toISOString().replace(/[-:]|\.\d+/g, ""); }
+  function calendarLink() {
+    var title = invite.title || text.untitled;
+    if (/Android/i.test(navigator.userAgent)) {
+      return "https://calendar.google.com/calendar/render?action=TEMPLATE&text=" + encodeURIComponent(title) +
+        "&dates=" + stamp(invite.start) + "/" + stamp(invite.end) + "&location=" + encodeURIComponent(invite.location || "");
+    }
+    var plain = function (value) { return value.replace(/[\\;,]/g, "\\$&").replace(/\r?\n/g, "\\n"); };
+    var lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//DoPlan//Guest//EN", "BEGIN:VEVENT",
+      "UID:guest-" + token + "@doplan.se", "DTSTAMP:" + stamp(Date.now()), "DTSTART:" + stamp(invite.start),
+      "DTEND:" + stamp(invite.end), "SUMMARY:" + plain(title)];
+    if (invite.location) lines.push("LOCATION:" + plain(invite.location));
+    return URL.createObjectURL(new Blob([lines.concat("END:VEVENT", "END:VCALENDAR", "").join("\r\n")], { type: "text/calendar;charset=utf-8" }));
+  }
+
+  function showDone() {
+    var names = invite.answer.guests.map(function (guest) { return guest.name; }).join(", ");
+    get("thanks").textContent = text.thanks;
+    get("said").textContent = (invite.answer.coming ? text.coming : text.notComing).replace("{names}", function () { return names; });
+    show("calendar", invite.answer.coming);
+    if (invite.answer.coming) get("calendar").href = calendarLink();
+    show("form", false); show("done", true);
+  }
+
+  function draw() {
+    show("message", false); show("made", true);
+    if (!invite || invite.state === "closed") { show("event", false); return message(text.closed, text.closedBody); }
+    var title = invite.title || text.untitled;
+    document.title = title;
+    get("title").textContent = title;
+    get("when").textContent = when();
+    show("place", !!invite.location);
+    if (invite.location) {
+      get("place").textContent = invite.location;
+      get("place").href = (/iPhone|iPad|Macintosh/.test(navigator.userAgent) ? "https://maps.apple.com/?q=" : "https://www.google.com/maps/search/?api=1&query=") + encodeURIComponent(invite.location);
+    }
+    show("by", !!invite.answerBy && !invite.answer && invite.state === "open");
+    // A day without a time, so not moved to another zone.
+    if (invite.answerBy) get("by").textContent = text.by.replace("{date}", new Intl.DateTimeFormat(locale, { day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(invite.answerBy + "T00:00:00Z")));
+    show("event", true);
+    if (invite.state === "cancelled") return message(text.cancelled, text.cancelledBody);
+    if (invite.state === "past") return message(text.past, text.pastBody);
+    if (invite.answer) showDone(); else showForm();
+  }
+
+  function load() {
+    show("message", false);
+    if (!token) return draw();
+    call("get_guest_invite", { p_token: token, p_secret: secret }).then(function (found) {
+      invite = found;
+      draw();
+    }).catch(function () { message(text.offline, text.offlineBody, true); });
+  }
+
+  function fail(words) { get("error").textContent = words; show("error", true); }
+  function answer(coming) {
+    var guests = Array.from(get("guests").children).map(function (guest) {
+      return { name: guest.querySelector("[name=name]").value.trim(), allergy: guest.querySelector("[name=allergy]").value.trim() };
+    });
+    var empty = guests.findIndex(function (guest, index) { return !guest.name && (index === 0 || guest.allergy); });
+    if (empty >= 0) {
+      fail(text.needName);
+      return get("guests").children[empty].querySelector("[name=name]").focus();
+    }
+    var buttons = [get("yes"), get("no")];
+    buttons.forEach(function (button) { button.disabled = true; });
+    call("answer_guest_invite", {
+      p_token: token, p_secret: secret, p_coming: coming,
+      p_guests: guests.filter(function (guest) { return guest.name; })
+    }).then(function (saved) {
+      invite = saved;
+      draw();
+      scrollTo(0, 0);
+    }).catch(function () {
+      fail(text.failed);
+    }).then(function () { buttons.forEach(function (button) { button.disabled = false; }); });
+  }
+
+  ["more", "hint", "no", "yes", "calendar", "change", "again"].forEach(function (id) { get(id).textContent = text[id]; });
+  get("madeLink").textContent = text.made;
+  if (!/Android/i.test(navigator.userAgent)) get("calendar").setAttribute("download", "doplan.ics");
+  get("more").addEventListener("click", function () { addGuest({}).focus(); });
+  get("no").addEventListener("click", function () { answer(false); });
+  get("form").addEventListener("submit", function (event) { event.preventDefault(); });
+  get("yes").addEventListener("click", function () { answer(true); });
+  get("change").addEventListener("click", showForm);
+  get("again").addEventListener("click", load);
+  load();
+})();
+</script>
+</body>
+</html>

@@ -92,6 +92,7 @@ import {
 } from "@/components/ui";
 import { spacing } from "@/constants/theme";
 import { DateRangeField } from "@/components/calendar/DateRangeField";
+import { EventGuests } from "@/components/calendar/EventGuests";
 import { EventReminder, ReminderChoices } from "@/components/calendar/EventReminder";
 import { ScheduleComparison } from "@/components/calendar/ScheduleComparison";
 import { WhoToChange } from "@/components/calendar/EventPeople";
@@ -3567,6 +3568,16 @@ export function ChildCalendarSheets({
             rows: getPeople(selectedEvent.id).map(({ rowId, name }) => ({ id: rowId, childName: name })),
             title: storedEvent(selectedEvent).activity_name,
             startTimeISO: storedEvent(selectedEvent).start_time,
+          }}
+        />
+      ) : null}
+
+      {selectedEvent?.id && !editingBreak && !selectedCancelled && !isKid ? (
+        <EventGuests
+          event={{
+            ...storedEvent(selectedEvent),
+            ids: getPeople(selectedEvent.id).map(({ rowId }) => rowId),
+            title: storedEvent(selectedEvent).activity_name || translate("calendar.event"),
           }}
         />
       ) : null}

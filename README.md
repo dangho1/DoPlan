@@ -127,6 +127,7 @@ matters only where a file references another, e.g. invites depend on
 | 58 | `handover_notes.sql` | What the next parent needs to know when a child changes hands (`handover_notes`, `send_handover()`, `see_handover()`). Until it is run, Home shows nothing about it. After `push_language.sql` and `child_accounts.sql` |
 | 59 | `own_repeating.sql` | Something of your own can repeat (`recurring_activities` without a child), and only you see it. Until it is run, only what is for a child can repeat, as before. After `recurring_activities_schema.sql`, `recurring_events.sql` and `child_accounts.sql`. Run `calendar_links.sql` again and deploy `calendar-feed` to have it in the calendar link too |
 | 60 | `shared_costs.sql` | Costs that are not about a child, such as rent and food, for yourself or shared with family and friends (`expenses` and `recurring_expenses` without a child). Only those who pay or share one see it. Until it is run, a cost needs a child, as before. After `expense_payments.sql`, `recurring_expense_intervals.sql`, `child_accounts.sql` and `family_safety.sql`; run it again after re-running `expense_payments.sql` |
+| 61 | `event_guests.sql` | Guests to an event, such as a birthday party, answer on a web page without having DoPlan (`event_invites`, `event_answers`, a pg_cron job that deletes the answers after 30 days). **Publish [`docs/guest-page.html`](docs/guest-page.md) first**: the app shows **Invite guests** as soon as this has been run. After `activity_approvals.sql`, `push_language.sql` and `child_accounts.sql` |
 
 **Applied to production:** rows 1–17 were executed against the live project on
 2026-11-21 (RLS verified, data counts unchanged before/after). Any future change
@@ -162,7 +163,8 @@ Other dashboard steps:
 - **Auth → URL Configuration**: allow `doplan://auth/callback` and the
   production HTTPS callback. See [docs/auth-redirects.md](./docs/auth-redirects.md).
 - **Invite page**: the web page behind the invite links lives with the website; the
-  one to publish there is in [docs/invite-page.md](./docs/invite-page.md).
+  one to publish there is in [docs/invite-page.md](./docs/invite-page.md),
+  and the page where guests answer in [docs/guest-page.md](./docs/guest-page.md).
 - **Auth → Providers**: email/password; Apple enabled for iOS; Google is
   optional, see [docs/google-sign-in.md](./docs/google-sign-in.md).
 - **Auth → Users**: create the review account; see

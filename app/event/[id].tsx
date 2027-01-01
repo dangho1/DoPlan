@@ -4,7 +4,7 @@ import { getLocale, useLanguage } from "@/lib/i18n";
 import { openPlace } from "@/lib/openLink";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, View } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, View } from "react-native";
 import {
   AppText,
   LinkedText,
@@ -13,6 +13,7 @@ import {
   Screen,
   ScreenHeader,
 } from "@/components/ui";
+import { GuestLink, GuestList, type GuestEvent } from "@/components/calendar/EventGuests";
 import { useTheme } from "@/hooks/useTheme";
 import { supabase } from "@/lib/supabase";
 
@@ -59,6 +60,12 @@ export default function SharedEventScreen() {
     };
   }, [id]);
 
+  const guestEvent = (shared: SharedEvent): GuestEvent => ({
+    ...shared,
+    ids: [shared.id],
+    title: shared.activity_name || t("calendar.event"),
+  });
+
   const formatRange = () => {
     if (!event) return "";
     const start = new Date(event.start_time);
@@ -91,7 +98,14 @@ export default function SharedEventScreen() {
     <Screen>
       <ScreenHeader title={t("event.shared")} showBack onBack={() => router.back()} />
 
-      <View style={{ flex: 1, justifyContent: "center", paddingHorizontal: spacing.lg }}>
+      <ScrollView
+        contentContainerStyle={{
+          flexGrow: 1,
+          justifyContent: "center",
+          paddingHorizontal: spacing.lg,
+          paddingBottom: spacing.lg,
+        }}
+      >
         {loading ? (
           <ActivityIndicator color={colors.primary} />
         ) : event ? (
@@ -132,6 +146,10 @@ export default function SharedEventScreen() {
                 text={event.notes}
               />
             ) : null}
+            <View style={{ marginTop: spacing.md, gap: spacing.md }}>
+              <GuestList event={guestEvent(event)} />
+              <GuestLink event={guestEvent(event)} />
+            </View>
             {event.child_id ? (
               <Button
                 label={t("event.openCalendar")}
@@ -160,7 +178,7 @@ export default function SharedEventScreen() {
             />
           </Card>
         )}
-      </View>
+      </ScrollView>
     </Screen>
   );
 }
