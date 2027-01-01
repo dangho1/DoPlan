@@ -26,6 +26,7 @@ import {
   useMessageMatches,
   useMessages,
   usePinnedMessages,
+  useQuotedMessages,
   useSetMessagePinned,
   useSendMessage,
   useSetMessageReaction,
@@ -419,6 +420,21 @@ export default function ChatConversationScreen() {
   const messagesById = useMemo(
     () => new Map(messages.map((message) => [message.id, message])),
     [messages],
+  );
+  const olderQuotedIds = useMemo(
+    () =>
+      [...new Set(messages.map((message) => message.reply_to_id))]
+        .filter((id): id is string => !!id && !messagesById.has(id))
+        .sort(),
+    [messages, messagesById],
+  );
+  const { data: olderQuoted = NO_MESSAGES } = useQuotedMessages(
+    currentUserId,
+    effectiveFriendId,
+    conversationId,
+    olderQuotedIds,
+    conversation?.cleared_at ?? null,
+    !!conversation,
   );
 
   const senderLabel = (message: Message) =>
@@ -1335,7 +1351,8 @@ export default function ChatConversationScreen() {
       minute: "2-digit",
     });
     const quoted = item.reply_to_id
-      ? messagesById.get(item.reply_to_id)
+      ? (messagesById.get(item.reply_to_id) ??
+        olderQuoted.find(({ id }) => id === item.reply_to_id))
       : undefined;
     const reactionSummary = summarizeReactions(item.reactions);
     const isMatch = matchIds.has(item.id);
@@ -1415,6 +1432,7 @@ export default function ChatConversationScreen() {
             accessibilityHint={t("chat.messageActionsHint")}
             accessibilityActions={[
               { name: "actions", label: t("chat.messageActions") },
+              ...(quoted ? [{ name: "quoted", label: t("chat.showQuoted") }] : []),
               // The message is read as one, so its links are opened from here.
               ...linksIn(item.content).map(({ text, url }) => ({
                 name: url!,
@@ -1424,6 +1442,7 @@ export default function ChatConversationScreen() {
             onAccessibilityAction={(event) => {
               const { actionName } = event.nativeEvent;
               if (actionName.startsWith("http")) return openLink(actionName);
+              if (actionName === "quoted" && quoted) return void jumpToMessage(quoted);
               if (
                 !waiting &&
                 event.nativeEvent.actionName === "actions" &&
@@ -1461,6 +1480,8 @@ export default function ChatConversationScreen() {
                 mine={mine}
                 onBubbleColor={onBubbleColor}
                 missing={!quoted}
+                onPress={quoted && (() => void jumpToMessage(quoted))}
+                onLongPress={openActions}
               />
             ) : null}
             <AttachmentMessage
@@ -1750,7 +1771,7 @@ export default function ChatConversationScreen() {
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="interactive"
           showsVerticalScrollIndicator={false}
-          extraData={`${JSON.stringify(polls)}:${JSON.stringify(sharedLists)}:${careRequests.map(({ id, status, approval, declined_by }) => id + status + approval + declined_by.length).join()}:${myPayments.map(({ id, status }) => id + status).join()}:${highlightedId ?? ""}:${search}:${currentMatch?.id ?? ""}:${matches.length}:${currentUserId ?? ""}:${waitingMessages.map(({ item }) => `${item.sent}${item.failed}`).join()}`}
+          extraData={`${JSON.stringify(polls)}:${JSON.stringify(sharedLists)}:${careRequests.map(({ id, status, approval, declined_by }) => id + status + approval + declined_by.length).join()}:${myPayments.map(({ id, status }) => id + status).join()}:${highlightedId ?? ""}:${search}:${currentMatch?.id ?? ""}:${matches.length}:${olderQuoted.map(({ id }) => id).join()}:${currentUserId ?? ""}:${waitingMessages.map(({ item }) => `${item.sent}${item.failed}`).join()}`}
           onScroll={({ nativeEvent }) => {
             if (jumpInProgressRef.current) return;
             const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;

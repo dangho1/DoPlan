@@ -1,6 +1,6 @@
 import { useTheme } from "@/hooks/useTheme";
 import React from "react";
-import { View } from "react-native";
+import { Pressable } from "react-native";
 import { AppText } from "../ui";
 
 type QuotedMessageProps = {
@@ -14,6 +14,9 @@ type QuotedMessageProps = {
   onBubbleColor: string;
   /** The quoted message is no longer loaded or was deleted. */
   missing?: boolean;
+  /** Goes to the quoted message. */
+  onPress?: () => void;
+  onLongPress?: () => void;
 };
 
 /**
@@ -26,12 +29,21 @@ export function QuotedMessage({
   mine,
   onBubbleColor,
   missing = false,
+  onPress,
+  onLongPress,
 }: QuotedMessageProps) {
   const { colors } = useTheme();
 
   return (
-    <View
-      style={{
+    <Pressable
+      disabled={!onPress}
+      onPress={onPress}
+      // It takes the touch from the bubble, so holding it is passed on.
+      onLongPress={onLongPress}
+      delayLongPress={280}
+      style={({ pressed }) => ({
+        minHeight: 44,
+        opacity: pressed ? 0.6 : 1,
         borderLeftWidth: 3,
         borderLeftColor: mine ? onBubbleColor : colors.primary,
         backgroundColor: mine ? "rgba(255,255,255,0.16)" : colors.surfaceSunken,
@@ -39,7 +51,7 @@ export function QuotedMessage({
         paddingHorizontal: 8,
         paddingVertical: 5,
         marginBottom: 6,
-      }}
+      })}
     >
       <AppText
         variant="caption"
@@ -62,6 +74,6 @@ export function QuotedMessage({
       >
         {text}
       </AppText>
-    </View>
+    </Pressable>
   );
 }
