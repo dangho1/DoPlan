@@ -16,7 +16,7 @@ export const forgetStartedSwish = (userId: string) => AsyncStorage.removeItem(st
  *
  * Swish only sends people back by itself for companies with an agreement, and
  * never tells the app how a private payment went. So it is written down first,
- * and `useSwishReturn` saves it as paid when the payer is back, also when the
+ * and `useSwishReturn` asks the payer about it when they are back, also when the
  * phone has closed the app in the meantime.
  */
 export async function payWithSwish(
