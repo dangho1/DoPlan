@@ -11,7 +11,8 @@ import { useFriendRequests, useFriends } from "@/hooks/queries/useFriendships";
 import { useConversations, useCreateConversation } from "@/hooks/queries/useConversations";
 import { useMarkAllMessagesRead } from "@/hooks/queries/useMessages";
 import { usePinnedChats, useSetChatPinned } from "@/hooks/queries/usePinnedChats";
-import { moreGroupsNeedPro, splitChats } from "@/lib/chat/mainChat";
+import { chatFilters, isGroupChat, listChats, type ChatFilter } from "@/lib/chat/chatList";
+import { moreGroupsNeedPro } from "@/lib/chat/mainChat";
 import { supabase } from "@/lib/supabase";
 import { Ionicons } from "@expo/vector-icons";
 import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
@@ -24,6 +25,7 @@ import {
   AppText,
   Avatar,
   Button,
+  Chip,
   EmptyState,
   ErrorState,
   Field,
@@ -36,6 +38,13 @@ import {
 } from "../../../components/ui";
 
 const NO_IDS: string[] = [];
+
+const FILTER_LABELS = {
+  all: "messages.filterAll",
+  unread: "messages.filterUnread",
+  groups: "messages.filterGroups",
+  topics: "messages.filterTopics",
+} as const;
 
 export default function FriendshipsScreen() {
   const { colors, spacing, radius } = useTheme();
@@ -71,6 +80,7 @@ export default function FriendshipsScreen() {
   );
   const { data: pinnedIds = NO_IDS } = usePinnedChats(userId);
   const setPinned = useSetChatPinned(userId);
+  const [filter, setFilter] = useState<ChatFilter>("all");
   const [newChatOpen, setNewChatOpen] = useState(false);
   const [selectedFriendIds, setSelectedFriendIds] = useState<string[]>([]);
   const [chatTitle, setChatTitle] = useState("");
@@ -171,13 +181,17 @@ export default function FriendshipsScreen() {
   };
 
 
-  const {
-    pinned: pinnedChats,
-    main: mainChats,
-    others: otherChats,
-  } = useMemo(() => splitChats(chats, userId ?? "", pinnedIds), [chats, userId, pinnedIds]);
+  const filters = useMemo(() => chatFilters(chats), [chats]);
+  // The last group can be gone while its button was chosen.
+  const shownFilter = filters.includes(filter) ? filter : "all";
+  const shownChats = useMemo(
+    () => listChats(chats, shownFilter, pinnedIds),
+    [chats, shownFilter, pinnedIds],
+  );
+  const unreadChats = chats.filter((chat) => (chat.unread_count ?? 0) > 0).length;
   // Friends always have a main chat to tap, also before the first message.
-  const friendsWithoutMain = friends.filter((friend) => !mainChatWith(friend.user_id));
+  const friendsToShow =
+    shownFilter === "all" ? friends.filter((friend) => !mainChatWith(friend.user_id)) : [];
 
   const chatRow = (chat: (typeof chats)[number], pinned = false) => (
     <ChatRow
@@ -186,12 +200,14 @@ export default function FriendshipsScreen() {
       pinned={pinned}
       // Named after its topic, so it also says who it is with.
       detail={
-        chat.participant_ids.length !== 2 ||
-        mainChatWith(chat.other_participant_id ?? "")?.id === chat.id
-          ? undefined
-          : chat.title
-            ? chat.other_participant_name
-            : t("messages.extraChat")
+        isGroupChat(chat)
+          ? t("messages.group")
+          : chat.participant_ids.length !== 2 ||
+              mainChatWith(chat.other_participant_id ?? "")?.id === chat.id
+            ? undefined
+            : chat.title
+              ? chat.other_participant_name
+              : t("messages.extraChat")
       }
       onPress={() => openConversation(chat)}
       onTogglePin={() =>
@@ -257,6 +273,28 @@ export default function FriendshipsScreen() {
         </Pressable>
       </View>
 
+      {chats.length > 0 ? (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={{ flexGrow: 0, marginBottom: spacing.md }}
+          contentContainerStyle={{ paddingHorizontal: spacing.page, gap: spacing.sm }}
+        >
+          {filters.map((option) => (
+            <Chip
+              key={option}
+              label={
+                option === "unread" && unreadChats > 0
+                  ? `${t(FILTER_LABELS[option])} ${unreadChats}`
+                  : t(FILTER_LABELS[option])
+              }
+              selected={option === shownFilter}
+              onPress={() => setFilter(option)}
+            />
+          ))}
+        </ScrollView>
+      ) : null}
+
       <ScrollView
         style={{ flex: 1 }}
         contentContainerStyle={{
@@ -306,40 +344,23 @@ export default function FriendshipsScreen() {
         ) : (
           <>
             <PageTip tip="messages" style={{ marginBottom: spacing.lg }} />
-            {pinnedChats.length > 0 ? (
-              <View style={{ marginBottom: spacing.lg }}>
-                <AppText variant="label" tone="secondary" style={{ paddingHorizontal: spacing.sm, marginBottom: spacing.sm }}>
-                  {t("messages.pinnedChats")}
-                </AppText>
-                <RowGroup>{pinnedChats.map((chat) => chatRow(chat, true))}</RowGroup>
-              </View>
-            ) : null}
-            {mainChats.length + friendsWithoutMain.length > 0 ? (
-              <AppText variant="label" tone="secondary" style={{ paddingHorizontal: spacing.sm, marginBottom: spacing.sm }}>
-                {t("messages.mainChats")}
+            {shownChats.length + friendsToShow.length > 0 ? (
+              <RowGroup>
+                {shownChats.map((chat) => chatRow(chat, pinnedIds.includes(chat.id)))}
+                {friendsToShow.map((friend) => (
+                  <ChatRow
+                    key={friend.user_id}
+                    friend={friend}
+                    busy={isOpening}
+                    onPress={() => openMain(friend)}
+                  />
+                ))}
+              </RowGroup>
+            ) : (
+              <AppText tone="secondary" style={{ textAlign: "center", paddingVertical: spacing.xl }}>
+                {t("messages.noUnread")}
               </AppText>
-            ) : null}
-            <RowGroup>
-              {mainChats.map((chat) => chatRow(chat))}
-              {friendsWithoutMain.map((friend) => (
-                <ChatRow
-                  key={friend.user_id}
-                  friend={friend}
-                  busy={isOpening}
-                  onPress={() => openMain(friend)}
-                />
-              ))}
-            </RowGroup>
-            {otherChats.length > 0 ? (
-              <AppText
-                variant="label"
-                tone="secondary"
-                style={{ paddingHorizontal: spacing.sm, marginTop: spacing.lg, marginBottom: spacing.sm }}
-              >
-                {t("messages.otherChats")}
-              </AppText>
-            ) : null}
-            <RowGroup>{otherChats.map((chat) => chatRow(chat))}</RowGroup>
+            )}
           </>
         )}
       </ScrollView>
