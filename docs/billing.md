@@ -98,15 +98,16 @@ App Store Connect → Your app → Subscriptions. Use the two existing products:
 
 | Product id | Duration | Intended price |
 |---|---|---|
-| `doplan_family_monthly` | 1 month | 49 SEK |
-| `doplan_family_yearly` | 1 year | 499 SEK |
+| `doplan_family_monthly` | 1 month | 69 SEK |
+| `doplan_family_yearly` | 1 year | 499 SEK (may change) |
 
 The price is set in App Store Connect, and the paywall shows whatever the store
 returns. Before launch, check there that both prices match the table and that
 the products are ready to submit. They can't be sold until the Paid Apps
 agreement, tax forms and bank account are active.
 
-Add a free trial (3–14 days) per product if desired; the paywall reads the
+Both products have a free trial of **one week** (Introductory Offers → Free →
+1 week). Remove the old three-day one on the yearly product. The paywall reads the
 trial from StoreKit, so no app change is needed. It is only shown to those who
 can still have it, and the paywall says what is paid today. The phone reminds
 three days before it ends (`lib/trialReminder.ts`). Add localisations

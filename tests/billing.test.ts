@@ -97,7 +97,8 @@ describe("plan labels", () => {
   test("only advertises a free trial when the intro price is zero", () => {
     const trial = (price: number, periodNumberOfUnits: number, periodUnit: string) =>
       trialText({ price, periodNumberOfUnits, periodUnit });
-    assert.deepEqual(trial(0, 7, "DAY"), { key: "paywall.freeDays", count: 7 });
+    assert.deepEqual(trial(0, 3, "DAY"), { key: "paywall.freeDays", count: 3 });
+    assert.deepEqual(trial(0, 7, "DAY"), { key: "paywall.freeWeek", count: 1 });
     assert.deepEqual(trial(0, 1, "WEEK"), { key: "paywall.freeWeek", count: 1 });
     assert.deepEqual(trial(0, 1, "MONTH"), { key: "paywall.freeMonth", count: 1 });
     assert.deepEqual(trial(0, 1, "YEAR"), { key: "paywall.freeMonths", count: 12 });

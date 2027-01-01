@@ -165,6 +165,8 @@ export function trialText(
   if (!introPrice || introPrice.price !== 0) return null;
   const count = Math.max(1, introPrice.periodNumberOfUnits || 1);
   const unit = introPrice.periodUnit?.toLowerCase();
+  // The store can say a week either way.
+  if (unit === "day" && count === 7) return { key: TRIAL_TEXT.week[0], count: 1 };
   if (unit === "year") return { key: TRIAL_TEXT.month[1], count: count * 12 };
   if (unit !== "day" && unit !== "week" && unit !== "month") return null;
   return { key: TRIAL_TEXT[unit][count === 1 ? 0 : 1], count };
