@@ -42,8 +42,8 @@ const NO_IDS: string[] = [];
 const FILTER_LABELS = {
   all: "messages.filterAll",
   unread: "messages.filterUnread",
-  groups: "messages.filterGroups",
-  topics: "messages.filterTopics",
+  main: "messages.filterMain",
+  others: "messages.filterOthers",
 } as const;
 
 export default function FriendshipsScreen() {
@@ -181,17 +181,19 @@ export default function FriendshipsScreen() {
   };
 
 
-  const filters = useMemo(() => chatFilters(chats), [chats]);
-  // The last group can be gone while its button was chosen.
+  const filters = useMemo(() => chatFilters(chats, userId ?? ""), [chats, userId]);
+  // The last of them can be gone while its button was chosen.
   const shownFilter = filters.includes(filter) ? filter : "all";
   const shownChats = useMemo(
-    () => listChats(chats, shownFilter, pinnedIds),
-    [chats, shownFilter, pinnedIds],
+    () => listChats(chats, shownFilter, userId ?? "", pinnedIds),
+    [chats, shownFilter, userId, pinnedIds],
   );
   const unreadChats = chats.filter((chat) => (chat.unread_count ?? 0) > 0).length;
   // Friends always have a main chat to tap, also before the first message.
   const friendsToShow =
-    shownFilter === "all" ? friends.filter((friend) => !mainChatWith(friend.user_id)) : [];
+    shownFilter === "all" || shownFilter === "main"
+      ? friends.filter((friend) => !mainChatWith(friend.user_id))
+      : [];
 
   const chatRow = (chat: (typeof chats)[number], pinned = false) => (
     <ChatRow
