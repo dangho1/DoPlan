@@ -32,7 +32,8 @@ import {
 } from "../../components/ui";
 import { supabase } from "../../lib/supabase";
 import { getAuthRedirectUrl } from "../../lib/authRedirect";
-import { PRIVACY_URL, SUPPORT_EMAIL, TERMS_URL } from "../../lib/appLinks";
+import { PRIVACY_URL, TERMS_URL } from "../../lib/appLinks";
+import { contactSupport } from "../../lib/support";
 import { useLanguage } from "../../lib/i18n";
 import { useSubscription } from "../../lib/subscription";
 import { BlockedUsersSheet } from "../../components/chat/BlockedUsersSheet";
@@ -393,7 +394,7 @@ export default function SettingsScreen() {
             <LegalRow
               label={t("settings.support")}
               icon="mail-outline"
-              onPress={() => Linking.openURL(`mailto:${SUPPORT_EMAIL}`)}
+              onPress={contactSupport}
             />
           </Card>
         </Section>

@@ -102,7 +102,10 @@ begin
            )
       into payload
       from public.push_tokens t
-     where t.user_id = any (target_user_ids);
+     where t.user_id = any (target_user_ids)
+       -- Switched off in the app, also if another phone still has its token.
+       and not exists (select 1 from public.notification_preferences np
+                        where np.user_id = t.user_id and np.push_enabled = false);
 
     if payload is null then
         return;

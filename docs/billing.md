@@ -107,7 +107,8 @@ the products are ready to submit. They can't be sold until the Paid Apps
 agreement, tax forms and bank account are active.
 
 Add a free trial (3–14 days) per product if desired; the paywall reads the
-localised trial from StoreKit, so no app change is needed. Add localisations
+trial from StoreKit, so no app change is needed. It is only shown to those who
+can still have it, and the paywall says what is paid today. Add localisations
 and the App Store review screenshot for each product.
 
 Play Console → Monetise → Products → Subscriptions: same ids, same base plans.

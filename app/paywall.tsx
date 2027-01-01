@@ -15,10 +15,11 @@ import { PRIVACY_URL, TERMS_URL } from "../lib/appLinks";
 import {
   billingMessageKeyForKind,
   planCadence,
-  trialLabel,
+  trialText,
   type BillingErrorKind,
   type PlanCadence,
 } from "../lib/billing";
+import { fetchTrialProductIds } from "../lib/purchases";
 import { getLocale, useLanguage } from "../lib/i18n";
 import { getCountry } from "../lib/country";
 import { usesSwish } from "../lib/paymentMethod";
@@ -102,16 +103,28 @@ export default function PaywallScreen() {
     [sortedPackages, selectedId],
   );
 
-  const selectedTrial = selected?.product.introPrice ?? null;
-  const selectedHasTrial = !!selectedTrial && selectedTrial.price === 0;
+  const [trialIds, setTrialIds] = useState<string[]>([]);
+  useEffect(() => {
+    if (sortedPackages.length === 0) return;
+    let isGone = false;
+    fetchTrialProductIds(sortedPackages.map((pkg) => pkg.product.identifier))
+      .then((ids) => {
+        if (!isGone) setTrialIds(ids);
+      })
+      // Not known: then nothing free is promised.
+      .catch(() => {});
+    return () => {
+      isGone = true;
+    };
+  }, [sortedPackages]);
 
-  const trialText = useMemo(() => {
-    if (!selectedHasTrial || !selectedTrial) return null;
-    if (selectedTrial.periodUnit?.toUpperCase() === "DAY") {
-      return t("paywall.trial", { count: String(selectedTrial.periodNumberOfUnits || 1) });
-    }
-    return trialLabel(selectedTrial);
-  }, [selectedHasTrial, selectedTrial, t]);
+  const trialOf = (pkg: PurchasesPackage) => {
+    const trial = trialIds.includes(pkg.product.identifier)
+      ? trialText(pkg.product.introPrice)
+      : null;
+    return trial && t(trial.key, { count: String(trial.count) });
+  };
+  const selectedTrial = selected && trialOf(selected);
 
   const close = () => {
     if (router.canGoBack()) {
@@ -170,7 +183,7 @@ export default function PaywallScreen() {
     Alert.alert(t("paywall.errorTitle"), errorMessageFor(result.error));
   };
 
-  const ctaLabel = selectedHasTrial ? t("paywall.ctaTrial") : t("paywall.ctaSubscribe");
+  const ctaLabel = selectedTrial ? t("paywall.ctaTrial") : t("paywall.ctaSubscribe");
   const unavailable = !canPurchase;
 
   return (
@@ -371,15 +384,9 @@ export default function PaywallScreen() {
                         </View>
 
                         <View style={{ alignItems: "flex-end", gap: 4 }}>
-                          {pkg.product.introPrice?.price === 0 ? (
+                          {trialOf(pkg) ? (
                             <AppText variant="caption" tone="primary">
-                              {pkg.product.introPrice.periodUnit?.toUpperCase() === "DAY"
-                                ? t("paywall.trial", {
-                                    count: String(
-                                      pkg.product.introPrice.periodNumberOfUnits || 1,
-                                    ),
-                                  })
-                                : trialLabel(pkg.product.introPrice)}
+                              {trialOf(pkg)}
                             </AppText>
                           ) : null}
                           <Ionicons
@@ -401,16 +408,17 @@ export default function PaywallScreen() {
                   onPress={handlePurchase}
                   style={{ marginTop: spacing.xl }}
                 />
-                {selectedHasTrial && trialText && selected ? (
+                {selected ? (
                   <AppText
-                    variant="caption"
-                    tone="muted"
+                    variant="footnote"
+                    tone="secondary"
                     align="center"
                     style={{ marginTop: spacing.sm }}
                   >
-                    {`${trialText} · ${selected.product.priceString} ${t(
-                      perLabel(cadenceOf(selected)),
-                    )}`}
+                    {t(selectedTrial ? "paywall.paysLater" : "paywall.paysNow", {
+                      trial: selectedTrial ?? "",
+                      price: `${selected.product.priceString} ${t(perLabel(cadenceOf(selected)))}`,
+                    })}
                   </AppText>
                 ) : null}
               </>

@@ -16,6 +16,8 @@ export default function Auth({
   const [currentView, setCurrentView] = useState<
     "welcome" | "login" | "signup" | "reset-password"
   >("welcome");
+  // Kept between the pages, so that it is only written once.
+  const [email, setEmail] = useState("");
 
   function handleEmailSignUp() {
     setCurrentView("signup");
@@ -58,12 +60,14 @@ export default function Auth({
   }
 
   if (currentView === "reset-password") {
-    return <ResetPassword onBack={handleBackToLogin} />;
+    return <ResetPassword email={email} onEmailChange={setEmail} onBack={handleBackToLogin} />;
   }
 
   return (
     <AuthForm
       initialTab={currentView === "login" ? "login" : "signup"}
+      email={email}
+      onEmailChange={setEmail}
       onBack={handleBack}
       onForgotPassword={handleForgotPassword}
     />
