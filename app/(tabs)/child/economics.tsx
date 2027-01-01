@@ -363,7 +363,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
                 icon="repeat"
                 label={t("expenses.recurring")}
                 onPress={() => {
-                  if (!ensurePro()) return;
+                  if (!ensurePro("recurring")) return;
                   setRecurringOpen(true);
                 }}
               />

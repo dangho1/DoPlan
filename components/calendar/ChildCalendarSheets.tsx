@@ -723,7 +723,6 @@ export function ChildCalendarSheets({
     initialChildIds: [...(initialChild ? [initialChild.id] : []), ...initialExtraChildIds],
     initialDate: initialRange?.from ?? formatLocalDateKey(initialDate),
     onClose: () => setCostVisible(false),
-    onLeave,
   });
 
   const toggleChosenChild = (option: ChildRef) => {

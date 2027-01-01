@@ -145,7 +145,7 @@ export default function FriendshipsScreen() {
     if (
       !isDirect &&
       moreGroupsNeedPro(conversations, userId) &&
-      !ensurePro({ title: "pro.groups", close: () => setNewChatOpen(false) })
+      !ensurePro("groups")
     ) {
       return;
     }

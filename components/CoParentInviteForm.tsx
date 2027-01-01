@@ -35,7 +35,6 @@ export function CoParentInviteForm({
   moreChildIds,
   onInvited,
   onCodeSent,
-  onLeave,
   simple = false,
 }: {
   userId: string | undefined;
@@ -44,8 +43,6 @@ export function CoParentInviteForm({
   moreChildIds?: string[];
   onInvited?: (displayName: string) => void;
   onCodeSent?: () => void;
-  /** Closes the sheet it is in before the paywall opens, or it would lie on top. */
-  onLeave?: () => void;
   /** Only for the other parent: those you know first, and a link that works without an account. */
   simple?: boolean;
 }) {
@@ -121,7 +118,7 @@ export function CoParentInviteForm({
       }
     } catch (failure) {
       const reason = fullReasonOf(failure);
-      if (reason) tellInviterFull(reason, () => openPaywall(onLeave));
+      if (reason) tellInviterFull(reason, () => openPaywall("adults"));
       else setError(t(isNotInstalled(failure) ? "changes.notReady" : "childSettings.inviteFailed"));
     } finally {
       setBusy(false);
@@ -263,7 +260,7 @@ export function CoParentInviteForm({
           </View>
         </View>
         {noRoom === "child_full" ? null : (
-          <Button label={t("invite.seePro")} size="sm" onPress={() => openPaywall(onLeave)} />
+          <Button label={t("invite.seePro")} size="sm" onPress={() => openPaywall("adults")} />
         )}
       </View>
     );

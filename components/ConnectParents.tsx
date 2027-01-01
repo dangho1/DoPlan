@@ -117,7 +117,6 @@ export function ConnectParents({
             childId={ids[0]}
             moreChildIds={ids.slice(1)}
             onInvited={setSentTo}
-            onLeave={closeInvite}
           />
         ) : null}
       </Sheet>

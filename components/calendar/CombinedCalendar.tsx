@@ -31,7 +31,6 @@ import {
 } from "@/lib/calendar/utils";
 import { useLanguage } from "@/lib/i18n";
 import { describePacking, itemsOn } from "@/lib/packing";
-import { useSubscription } from "@/lib/subscription";
 import type { Child } from "@/lib/types";
 import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect } from "@react-navigation/native";
@@ -78,7 +77,6 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
   const locale = language === "sv" ? "sv-SE" : "en-GB";
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { isPro } = useSubscription();
   const ensurePro = useEnsurePro();
   const { data: user } = useCurrentUser();
   const isKid = useIsKid(childId);
@@ -505,8 +503,7 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
                   icon="download-outline"
                   variant="secondary"
                   onPress={() => {
-                    if (isPro) selectAction("import");
-                    else closeSheetThen(() => void ensurePro());
+                    if (ensurePro("import")) selectAction("import");
                   }}
                 />
               </>

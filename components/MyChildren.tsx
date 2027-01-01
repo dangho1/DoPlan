@@ -536,7 +536,6 @@ export function MyChildren({
             userId={userId}
             childId={inviteChild.id}
             onInvited={setInviteSent}
-            onLeave={closeInvite}
           />
         ) : null}
       </Sheet>

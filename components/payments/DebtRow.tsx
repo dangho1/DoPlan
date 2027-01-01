@@ -310,7 +310,7 @@ export function DebtRow({
                 disabled={saving}
                 onPress={() => {
                   // Ticking it off by hand is free; paying from the app is Pro.
-                  if (!ensurePro()) return;
+                  if (!ensurePro("swish")) return;
                   if (savedNumber) openSwish(savedNumber);
                   else setAskNumber(true);
                 }}

@@ -22,14 +22,16 @@ paywall.
 Gating is deliberately soft: viewing never loses data, and only write actions
 open the paywall. Groups and adults that are there already stay. The code lives in:
 
-- `hooks/useEnsurePro.ts` — asks for Pro where something needs it.
+- `hooks/useEnsurePro.tsx` — asks for Pro where something needs it.
 - `lib/guardianLimit.ts` and `moreGroupsNeedPro` (`lib/chat/mainChat.ts`) — the
   limits of the plans (unit tested). `supabase/guardian_limit.sql` holds the first.
 - `lib/billing.ts` — pure entitlement / plan / error helpers (unit tested).
 - `lib/purchases.ts` — RevenueCat SDK wrapper, safe when no key is configured.
 - `lib/subscription.tsx` — `SubscriptionProvider` / `useSubscription()`; merges
   the RevenueCat entitlement with the family-wide Supabase status.
-- `app/paywall.tsx` — the paywall (packages, trial, restore, legal links).
+- `components/billing/Paywall.tsx` — the paywall (packages, trial, restore, legal
+  links). `lib/proReasons.ts` puts what somebody just tried to do first. From a
+  sheet it opens on top (`lib/overSheet.ts`), so what was filled in is kept.
 - `components/billing/ProUpsellCard.tsx` — the in-screen upsell.
 - `supabase/family_subscriptions.sql` — entitlement table + family resolution.
 - `supabase/functions/revenuecat-webhook/index.ts` — store lifecycle webhook.

@@ -44,8 +44,8 @@ export function ProUpsellCard({ compact = false }: { compact?: boolean }) {
 
       {compact ? null : (
         <AppText variant="footnote" tone="secondary" style={{ marginTop: spacing.sm }}>
-          {usesSwish(getCountry()) ? `${t("paywall.benefitSwish")}. ` : ""}
-          {t("paywall.benefitReceipts")}.
+          {usesSwish(getCountry()) ? `${t("pro.swish")}. ` : ""}
+          {t("pro.receipts")}. {t("pro.recurring")}.
         </AppText>
       )}
 

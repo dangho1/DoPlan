@@ -1177,7 +1177,7 @@ export default function ChatConversationScreen() {
       !isGroup &&
       participantCount + selectedFriendIds.length > 2 &&
       moreGroupsNeedPro(chats, currentUserId ?? "") &&
-      !ensurePro({ title: "pro.groups", close: () => setManageOpen(false) })
+      !ensurePro("groups")
     ) {
       return;
     }
