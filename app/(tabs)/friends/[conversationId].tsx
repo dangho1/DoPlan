@@ -132,6 +132,9 @@ import {
 const NO_MESSAGES: Message[] = [];
 const NO_DEPARTURES: Departure[] = [];
 
+/** How far above the newest message the button down to it shows up. */
+const FAR_UP = 300;
+
 export default function ChatConversationScreen() {
   const { colors, spacing, radius, isDark } = useTheme();
   const { language, t } = useLanguage();
@@ -413,6 +416,7 @@ export default function ChatConversationScreen() {
   // reading older messages back to the end (DOP-155).
   const stickToBottomRef = useRef(true);
   const draggedRef = useRef(false);
+  const [isFarUp, setIsFarUp] = useState(false);
   const composerRef = useRef<TextInput>(null);
   const selectionRef = useRef<TextSelection | null>(null);
   const listRef = useRef<FlatList<Message>>(null);
@@ -1279,6 +1283,14 @@ export default function ChatConversationScreen() {
     listRef.current?.scrollToEnd({ animated: false });
   };
 
+  const goToNewest = () => {
+    // The list follows the newest message again, and is not held by an earlier drag.
+    draggedRef.current = false;
+    jumpInProgressRef.current = false;
+    stickToBottomRef.current = true;
+    listRef.current?.scrollToEnd({ animated: true });
+  };
+
   const renderDepartures = (items: Departure[] | undefined) =>
     items?.map((item) => (
       <AppText
@@ -1753,80 +1765,112 @@ export default function ChatConversationScreen() {
             onUnpin={(message) => togglePinned(message, false)}
           />
         )}
-        <FlatList
-          ref={listRef}
-          data={messages}
-          renderItem={renderMessage}
-          keyExtractor={(item) => item.id}
-          contentContainerStyle={{
-            paddingHorizontal: spacing.page,
-            paddingTop: spacing.sm,
-            paddingBottom: spacing.md,
-            flexGrow: 1,
-            justifyContent: "flex-end",
-            maxWidth: 760,
-            width: "100%",
-            alignSelf: "center",
-          }}
-          keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="interactive"
-          showsVerticalScrollIndicator={false}
-          extraData={`${JSON.stringify(polls)}:${JSON.stringify(sharedLists)}:${careRequests.map(({ id, status, approval, declined_by }) => id + status + approval + declined_by.length).join()}:${myPayments.map(({ id, status }) => id + status).join()}:${highlightedId ?? ""}:${search}:${currentMatch?.id ?? ""}:${matches.length}:${olderQuoted.map(({ id }) => id).join()}:${currentUserId ?? ""}:${waitingMessages.map(({ item }) => `${item.sent}${item.failed}`).join()}`}
-          onScroll={({ nativeEvent }) => {
-            if (jumpInProgressRef.current) return;
-            const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
-            const atBottom =
-              contentSize.height - contentOffset.y - layoutMeasurement.height < 80;
-            // Rows filling in while a saved chat opens also end up here. Only
-            // the reader's own scrolling lets go of the newest message.
-            if (atBottom) stickToBottomRef.current = true;
-            else if (draggedRef.current) stickToBottomRef.current = false;
-          }}
-          onScrollBeginDrag={() => {
-            draggedRef.current = true;
-            setPanel(null);
-          }}
-          scrollEventThrottle={32}
-          onContentSizeChange={followNewest}
-          // A saved chat has its messages before the list knows its own height.
-          onLayout={() => requestAnimationFrame(followNewest)}
-          onScrollToIndexFailed={(info) => {
-            listRef.current?.scrollToOffset({
-              offset: info.averageItemLength * info.index,
-              animated: false,
-            });
-            setTimeout(() => {
-              listRef.current?.scrollToIndex({
-                index: info.index,
-                animated: true,
-                viewPosition: 0.4,
+        <View style={{ flex: 1 }}>
+          <FlatList
+            ref={listRef}
+            data={messages}
+            renderItem={renderMessage}
+            keyExtractor={(item) => item.id}
+            contentContainerStyle={{
+              paddingHorizontal: spacing.page,
+              paddingTop: spacing.sm,
+              paddingBottom: spacing.md,
+              flexGrow: 1,
+              justifyContent: "flex-end",
+              maxWidth: 760,
+              width: "100%",
+              alignSelf: "center",
+            }}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="interactive"
+            showsVerticalScrollIndicator={false}
+            extraData={`${JSON.stringify(polls)}:${JSON.stringify(sharedLists)}:${careRequests.map(({ id, status, approval, declined_by }) => id + status + approval + declined_by.length).join()}:${myPayments.map(({ id, status }) => id + status).join()}:${highlightedId ?? ""}:${search}:${currentMatch?.id ?? ""}:${matches.length}:${olderQuoted.map(({ id }) => id).join()}:${currentUserId ?? ""}:${waitingMessages.map(({ item }) => `${item.sent}${item.failed}`).join()}`}
+            onScroll={({ nativeEvent }) => {
+              const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
+              const below = contentSize.height - contentOffset.y - layoutMeasurement.height;
+              setIsFarUp(below > FAR_UP);
+              if (jumpInProgressRef.current) return;
+              const atBottom = below < 80;
+              // Rows filling in while a saved chat opens also end up here. Only
+              // the reader's own scrolling lets go of the newest message.
+              if (atBottom) stickToBottomRef.current = true;
+              else if (draggedRef.current) stickToBottomRef.current = false;
+            }}
+            onScrollBeginDrag={() => {
+              draggedRef.current = true;
+              setPanel(null);
+            }}
+            scrollEventThrottle={32}
+            onContentSizeChange={followNewest}
+            // A saved chat has its messages before the list knows its own height.
+            onLayout={() => requestAnimationFrame(followNewest)}
+            onScrollToIndexFailed={(info) => {
+              listRef.current?.scrollToOffset({
+                offset: info.averageItemLength * info.index,
+                animated: false,
               });
-            }, 120);
-          }}
-          ListHeaderComponent={
-            messages.length >= messageLimit && messageLimit < 400 ? (
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => setMessageLimit((limit) => limit + MESSAGE_PAGE_SIZE)}
-                style={{ alignSelf: "center", paddingVertical: spacing.md }}
-              >
-                <AppText variant="caption" tone="primary">
-                  {t("chat.loadEarlier")}
-                </AppText>
-              </Pressable>
-            ) : null
-          }
-          ListFooterComponent={<>{renderDepartures(placedDepartures.last)}</>}
-          ListEmptyComponent={
-            isLoading || departures.length > 0 ? null : (
-              <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
-                <AppText variant="callout" tone="secondary">
-                  {t("chat.sayHello")}
-                </AppText>
-              </View>
-            )
-          }
-        />
+              setTimeout(() => {
+                listRef.current?.scrollToIndex({
+                  index: info.index,
+                  animated: true,
+                  viewPosition: 0.4,
+                });
+              }, 120);
+            }}
+            ListHeaderComponent={
+              messages.length >= messageLimit && messageLimit < 400 ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => setMessageLimit((limit) => limit + MESSAGE_PAGE_SIZE)}
+                  style={{ alignSelf: "center", paddingVertical: spacing.md }}
+                >
+                  <AppText variant="caption" tone="primary">
+                    {t("chat.loadEarlier")}
+                  </AppText>
+                </Pressable>
+              ) : null
+            }
+            ListFooterComponent={<>{renderDepartures(placedDepartures.last)}</>}
+            ListEmptyComponent={
+              isLoading || departures.length > 0 ? null : (
+                <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
+                  <AppText variant="callout" tone="secondary">
+                    {t("chat.sayHello")}
+                  </AppText>
+                </View>
+              )
+            }
+          />
+          {isFarUp ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t("chat.toNewest")}
+              onPress={goToNewest}
+              hitSlop={8}
+              style={({ pressed }) => ({
+                position: "absolute",
+                right: spacing.page,
+                bottom: spacing.sm,
+                width: 44,
+                height: 44,
+                borderRadius: 22,
+                alignItems: "center",
+                justifyContent: "center",
+                backgroundColor: colors.surface,
+                borderWidth: 1,
+                borderColor: colors.line,
+                shadowColor: "#000",
+                shadowOpacity: 0.15,
+                shadowRadius: 8,
+                shadowOffset: { width: 0, height: 2 },
+                elevation: 4,
+                opacity: pressed ? 0.7 : 1,
+              })}
+            >
+              <Ionicons name="chevron-down" size={24} color={colors.primary} />
+            </Pressable>
+          ) : null}
+        </View>
 
         {/* It comes after the messages, and must not cover the newest. */}
         <View onLayout={() => setTimeout(followNewest, 100)}>
