@@ -1,7 +1,7 @@
+import { goBack } from "@/lib/goBack";
 import { alertFailed, alertNotSaved } from "@/lib/alertNotSaved";
 import { Ionicons } from "@expo/vector-icons";
 import * as Notifications from "expo-notifications";
-import { useRouter } from "expo-router";
 import React, { useCallback, useEffect, useState } from "react";
 import {
   Alert,
@@ -54,7 +54,6 @@ import {
  * settings when the OS has already denied permission.
  */
 export default function NotificationSettingsScreen() {
-  const router = useRouter();
   const { colors, spacing } = useTheme();
   const { t } = useLanguage();
   const insets = useSafeAreaInsets();
@@ -164,7 +163,7 @@ export default function NotificationSettingsScreen() {
         title={t("notifications.title")}
         subtitle={t("notifications.subtitle")}
         showBack
-        onBack={() => router.back()}
+        onBack={() => goBack("/(tabs)/settings")}
       />
 
       <ScrollView

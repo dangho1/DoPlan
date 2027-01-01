@@ -1,3 +1,4 @@
+import { goBack } from "@/lib/goBack";
 import { alertFailed, alertNotSaved } from "@/lib/alertNotSaved";
 import { PageTip } from "@/components/PageTip";
 import { WaitingRows } from "@/components/WaitingRows";
@@ -99,7 +100,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
   const resolvedChildName = sharedCurrency
     ? t("expenses.withoutChild")
     : (childName ?? (typeof params.childName === "string" ? params.childName : ""));
-  const handleBack = onBack ?? (() => router.back());
+  const handleBack = onBack ?? (() => goBack());
 
   const { data: currentUser } = useCurrentUser();
   const userId = currentUser?.id;

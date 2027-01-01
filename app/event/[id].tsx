@@ -1,3 +1,4 @@
+import { goBack } from "@/lib/goBack";
 import { Ionicons } from "@expo/vector-icons";
 import { getEventRange } from "@/lib/calendar/eventDays";
 import { getLocale, useLanguage } from "@/lib/i18n";
@@ -96,7 +97,7 @@ export default function SharedEventScreen() {
 
   return (
     <Screen>
-      <ScreenHeader title={t("event.shared")} showBack onBack={() => router.back()} />
+      <ScreenHeader title={t("event.shared")} showBack onBack={() => goBack()} />
 
       <ScrollView
         contentContainerStyle={{
