@@ -2,7 +2,6 @@ import { CustodyMonth } from "@/components/calendar/CustodyMonth";
 import { CustodyPlanEditor } from "@/components/calendar/CustodyPlanEditor";
 import { ScheduleComparison } from "@/components/calendar/ScheduleComparison";
 import { ScheduleInWords } from "@/components/calendar/ScheduleInWords";
-import { PARENT_COLOR_FALLBACKS } from "@/constants/ParentColors";
 import {
   useAnswerSchedule,
   type ScheduleAnswer,
@@ -52,10 +51,10 @@ export function ScheduleAnswerSheet({
   const today = formatLocalDateKey(new Date());
   const ids = [me.userId, other.userId];
   const people = withDistinctColors(
-    [me, other].map((person, index) => ({
+    [me, other].map((person) => ({
       id: person.userId,
       name: person.userId === userId ? t("custody.youLabel") : name,
-      color: person.color || PARENT_COLOR_FALLBACKS[index],
+      color: person.color,
     })),
     userId,
     colors.primary,

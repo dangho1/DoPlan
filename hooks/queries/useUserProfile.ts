@@ -40,6 +40,7 @@ export function useUpdateUserProfile(userId: string | undefined) {
       // The calendar draws this person's days in their own colour.
       if (updates.color !== undefined) {
         void queryClient.invalidateQueries({ queryKey: ['familyCalendar'] })
+        void queryClient.invalidateQueries({ queryKey: ['childGuardians'] })
       }
     },
   })

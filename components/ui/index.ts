@@ -20,4 +20,4 @@ export { Chip, Segmented } from "./Segmented";
 export { SHEET_DISMISS_MS, Sheet } from "./Sheet";
 export { Skeleton, SkeletonRow } from "./Skeleton";
 export { TimeField, formatTimeLabel, normalizeTime } from "./TimeField";
-export { showToast, ToastHost } from "./Toast";
+export { showHint, showToast, ToastHost } from "./Toast";

@@ -17,6 +17,7 @@ import {
   Segmented,
 } from "@/components/ui";
 import { CUSTODY_OVERRIDE_THIRD_PARTY_COLOR } from "@/constants/ParentColors";
+import { withDistinctColors } from "@/lib/calendar/guardianColors";
 import { useChildGuardians, useMyChildInvites } from "@/hooks/queries/useChildInvites";
 import { useAddChild, useChildren, useDeleteChild } from "@/hooks/queries/useChildren";
 import { useCodesReady } from "@/hooks/queries/useInviteCodes";
@@ -117,15 +118,15 @@ export function StartGuide({
 
   // The other parent has no account yet, but is in the schedule all the same.
   const people = useMemo(
-    () => [
-      { id: user?.id ?? "", name: "", color: profile?.color || colors.primary },
+    () => withDistinctColors([
+      { id: user?.id ?? "", name: "", color: profile?.color },
       {
         id: otherParentId(t("start.withOther")),
         name: t("start.withOther"),
         short: t("start.otherShort"),
         color: CUSTODY_OVERRIDE_THIRD_PARTY_COLOR,
       },
-    ],
+    ], user?.id, colors.primary),
     [colors.primary, profile?.color, t, user?.id],
   );
   const scheduleIn = (plan: Plan | undefined) =>

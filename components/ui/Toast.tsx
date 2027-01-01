@@ -11,7 +11,7 @@ const VISIBLE_MS = 2500;
 const WITH_ACTION_MS = 6000;
 
 type ToastAction = { label: string; onPress: () => void };
-type Toast = { id: number; message: string; action?: ToastAction };
+type Toast = { id: number; message: string; action?: ToastAction; isDone: boolean };
 
 let current: Toast | null = null;
 let nextId = 1;
@@ -31,9 +31,14 @@ const subscribe = (listener: () => void) => {
 };
 
 /** Short confirmation at the top of the screen that goes away by itself. */
-export function showToast(message: string, action?: ToastAction) {
+export const showToast = (message: string, action?: ToastAction) => show(message, true, action);
+
+/** The same, about something that was not done: without the tick. */
+export const showHint = (message: string) => show(message, false);
+
+function show(message: string, isDone: boolean, action?: ToastAction) {
   clearTimeout(hideTimer);
-  publish({ id: nextId++, message, action });
+  publish({ id: nextId++, message, action, isDone });
   AccessibilityInfo.announceForAccessibility(message);
   hideTimer = setTimeout(() => publish(null), action ? WITH_ACTION_MS : VISIBLE_MS);
 }
@@ -80,7 +85,11 @@ export function ToastHost() {
             elevation: 6,
           }}
         >
-          <Ionicons name="checkmark-circle" size={20} color={colors.success} />
+          <Ionicons
+            name={toast.isDone ? "checkmark-circle" : "information-circle-outline"}
+            size={20}
+            color={toast.isDone ? colors.success : colors.inkSecondary}
+          />
           <AppText variant="callout" weight="600" style={{ flexShrink: 1 }}>
             {toast.message}
           </AppText>

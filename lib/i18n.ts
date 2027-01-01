@@ -497,7 +497,9 @@ const en = {
   "profile.change": "Change",
   "profile.calendarColour": "Your calendar colour",
   "profile.calendarColourDescription":
-    "This marks the days you're responsible for on every calendar you share.",
+    "Your days in the custody schedule have this colour.",
+  "profile.colourCrossed": "Crossed-out colours are taken.",
+  "profile.colourTaken": "{name} has that colour, or one that looks the same.",
   "profile.loadError": "We couldn't load your profile. Pull down to try again.",
   "profile.changeUsername": "Change username",
   "profile.changeUsernameSubtitle":
@@ -2604,7 +2606,9 @@ const sv: Record<TranslationKey, string> = {
   "profile.change": "Ändra",
   "profile.calendarColour": "Din kalenderfärg",
   "profile.calendarColourDescription":
-    "Den markerar dagarna du ansvarar för i alla kalendrar du delar.",
+    "Dina dagar i vårdnadsschemat får den här färgen.",
+  "profile.colourCrossed": "Överkryssade färger är upptagna.",
+  "profile.colourTaken": "{name} har redan den färgen, eller en som ser likadan ut.",
   "profile.loadError": "Vi kunde inte hämta din profil. Dra ned för att försöka igen.",
   "profile.changeUsername": "Byt användarnamn",
   "profile.changeUsernameSubtitle":

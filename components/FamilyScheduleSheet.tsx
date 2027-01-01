@@ -1,6 +1,6 @@
 import { CustodyMonth } from "@/components/calendar/CustodyMonth";
 import { CustodyPlanEditor } from "@/components/calendar/CustodyPlanEditor";
-import { CUSTODY_OVERRIDE_THIRD_PARTY_COLOR, PARENT_COLOR_FALLBACKS } from "@/constants/ParentColors";
+import { CUSTODY_OVERRIDE_THIRD_PARTY_COLOR } from "@/constants/ParentColors";
 import { useSaveSchedule } from "@/hooks/useHousehold";
 import type { Household } from "@/lib/household";
 import { sameGuardians } from "@/lib/copyChild";
@@ -182,16 +182,16 @@ function ScheduleForm({
     !isEach && !plans[ALL] && !haveSameSchedule(common.map(opened), userId, standIn, today);
 
   const guardians = withDistinctColors(
-    ids.map((id, index) => {
+    ids.map((id) => {
       if (id === userId) {
-        return { id, name: t("custody.youLabel"), color: profile?.color || colors.primary };
+        return { id, name: t("custody.youLabel"), color: profile?.color };
       }
       const other = children.flatMap((child) => child.others).find((item) => item.userId === id);
       return other
         ? {
             id,
             name: other.name || t("child.guardian"),
-            color: other.color || PARENT_COLOR_FALLBACKS[index % PARENT_COLOR_FALLBACKS.length],
+            color: other.color,
           }
         : {
             id,

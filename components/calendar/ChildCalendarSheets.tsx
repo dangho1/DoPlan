@@ -64,7 +64,6 @@ import {
 import {
   CUSTODY_OVERRIDE_NO_ONE_COLOR,
   CUSTODY_OVERRIDE_THIRD_PARTY_COLOR,
-  PARENT_COLOR_FALLBACKS,
 } from "@/constants/ParentColors";
 import { shownNames } from "@/lib/names";
 import { rpcUntyped, supabase } from "@/lib/supabase";
@@ -432,7 +431,7 @@ export function ChildCalendarSheets({
   const custodyPeople = useMemo(() => {
     if (parents.length !== 1) return parents;
     const name = translate("start.withOther");
-    return [
+    return withDistinctColors([
       ...parents,
       {
         id:
@@ -442,8 +441,8 @@ export function ChildCalendarSheets({
         short: translate("start.otherShort"),
         color: CUSTODY_OVERRIDE_THIRD_PARTY_COLOR,
       },
-    ];
-  }, [parents, savedRolling]);
+    ], authUser?.id, colors.primary);
+  }, [authUser?.id, colors.primary, parents, savedRolling]);
   const [transitionDate, setTransitionDate] = useState<Date | null>(null);
   const [custodyDrafts, setCustodyDrafts] = useState<
     Record<string, CustodyDraft>
@@ -930,7 +929,7 @@ export function ChildCalendarSheets({
         return {
           id: guardian.userId,
           name: guardian.userId === userId ? translate("custody.nameYou", { name }) : name,
-          color: guardian.color || PARENT_COLOR_FALLBACKS[index % PARENT_COLOR_FALLBACKS.length],
+          color: guardian.color,
         };
       }),
       userId,
@@ -1029,8 +1028,6 @@ export function ChildCalendarSheets({
             name = translate("custody.nameYou", { name });
           }
 
-          // A guardian's own colour wins over the positional fallback palette,
-          // so two similar-looking parents can be told apart on the calendar.
           const personalColor =
             typeof profile.color === "string" && profile.color.trim()
               ? profile.color.trim()
@@ -1039,9 +1036,7 @@ export function ChildCalendarSheets({
           return {
             id: profile.user_id,
             name: name,
-            color:
-              personalColor ??
-              PARENT_COLOR_FALLBACKS[index % PARENT_COLOR_FALLBACKS.length],
+            color: personalColor,
           };
         },
       );
