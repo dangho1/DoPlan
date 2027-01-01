@@ -60,6 +60,9 @@ function openTarget(target: PushTarget) {
     case "todos":
       router.push("/todos");
       break;
+    case "pro":
+      router.push("/paywall");
+      break;
     case "top":
       void queryClient.invalidateQueries({ queryKey: ["handoverNotes"] });
       router.navigate("/(tabs)");

@@ -108,7 +108,8 @@ agreement, tax forms and bank account are active.
 
 Add a free trial (3–14 days) per product if desired; the paywall reads the
 trial from StoreKit, so no app change is needed. It is only shown to those who
-can still have it, and the paywall says what is paid today. Add localisations
+can still have it, and the paywall says what is paid today. The phone reminds
+three days before it ends (`lib/trialReminder.ts`). Add localisations
 and the App Store review screenshot for each product.
 
 Play Console → Monetise → Products → Subscriptions: same ids, same base plans.

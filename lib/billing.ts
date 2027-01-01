@@ -147,6 +147,14 @@ const TRIAL_TEXT = {
   month: ["paywall.freeMonth", "paywall.freeMonths"],
 } as const satisfies Record<string, readonly [TranslationKey, TranslationKey]>;
 
+export function perLabel(
+  cadence: PlanCadence,
+): "paywall.perYear" | "paywall.perMonth" | "paywall.perWeek" {
+  if (cadence === "yearly") return "paywall.perYear";
+  if (cadence === "weekly") return "paywall.perWeek";
+  return "paywall.perMonth";
+}
+
 /**
  * How long a free trial is, as a text to translate. `null` when the product has
  * none (a trial is an intro price of zero), so the paywall never promises one.

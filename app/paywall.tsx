@@ -15,11 +15,13 @@ import { PRIVACY_URL, TERMS_URL } from "../lib/appLinks";
 import {
   billingMessageKeyForKind,
   planCadence,
+  perLabel,
   trialText,
   type BillingErrorKind,
   type PlanCadence,
 } from "../lib/billing";
 import { fetchTrialProductIds } from "../lib/purchases";
+import { useTrialEnding } from "../hooks/useTrialEnding";
 import { getLocale, useLanguage } from "../lib/i18n";
 import { getCountry } from "../lib/country";
 import { usesSwish } from "../lib/paymentMethod";
@@ -47,12 +49,6 @@ function cadenceLabel(cadence: PlanCadence): "paywall.yearly" | "paywall.monthly
   return "paywall.monthly";
 }
 
-function perLabel(cadence: PlanCadence): "paywall.perYear" | "paywall.perMonth" | "paywall.perWeek" {
-  if (cadence === "yearly") return "paywall.perYear";
-  if (cadence === "weekly") return "paywall.perWeek";
-  return "paywall.perMonth";
-}
-
 export default function PaywallScreen() {
   const { colors, spacing, radius } = useTheme();
   const { t } = useLanguage();
@@ -72,6 +68,8 @@ export default function PaywallScreen() {
     manage,
     refresh,
   } = useSubscription();
+
+  const trialEnding = useTrialEnding();
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [buying, setBuying] = useState(false);
@@ -267,7 +265,9 @@ export default function PaywallScreen() {
                 ? t("paywall.sharedBody", { name: coveredBy })
                 : t("paywall.alreadyProBody")}
             </AppText>
-            {expiresAt ? (
+            {trialEnding ? (
+              <AppText variant="footnote">{trialEnding}</AppText>
+            ) : expiresAt ? (
               <AppText variant="caption" tone="muted">
                 {isOwnPro && proStatus.willRenew ? t("paywall.renews") : t("paywall.ends")}{" "}
                 {new Date(expiresAt).toLocaleDateString(getLocale(), {

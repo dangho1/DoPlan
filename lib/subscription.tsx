@@ -65,6 +65,8 @@ type SubscriptionContextValue = {
   /** Pro bought by this exact account (not inherited from a co-parent). */
   isOwnPro: boolean;
   proStatus: ProStatus;
+  /** Whether the store has answered. Before that, `proStatus` says nothing. */
+  isStatusKnown: boolean;
   /** Display name of the paying co-parent when Pro is shared with this user. */
   coveredBy: string | null;
   expiresAt: string | null;
@@ -344,6 +346,7 @@ export function SubscriptionProvider({
       isPro,
       isOwnPro,
       proStatus,
+      isStatusKnown: customerInfo !== null,
       coveredBy,
       expiresAt: proStatus.expiresAt ?? (family.active ? family.expires_at : null),
       offering,
@@ -360,6 +363,7 @@ export function SubscriptionProvider({
       isPro,
       isOwnPro,
       proStatus,
+      customerInfo,
       coveredBy,
       family,
       offering,
