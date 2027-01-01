@@ -4,6 +4,7 @@ import { newPhoneContacts } from '@/lib/contactImport'
 import type { Contact, ContactInsert } from '@/lib/types'
 import { newId } from '@/lib/outbox'
 import { saveOrQueue } from '@/lib/outboxStore'
+import { notRemoved } from '@/lib/removals'
 import {
   queryOptions,
   useMutation,
@@ -24,7 +25,7 @@ export const contactsQuery = (childId: string | undefined) =>
         .order('name', { ascending: true })
 
       if (error) throw error
-      return (data ?? []) as Contact[]
+      return notRemoved((data ?? []) as Contact[])
     },
     enabled: !!childId,
     staleTime: 2 * 60 * 1000,
@@ -67,6 +68,12 @@ export function useSaveContact() {
       childIds: string[]
     }) => {
       const { update, add, remove } = planContactSave(rows, childIds)
+      const added = add.map((childId) => ({
+        ...contact,
+        id: newId(),
+        child_id: childId,
+        created_by: userId,
+      }))
 
       if (update.length > 0) {
         const { error } = await supabase.from('contacts').update(contact).in('id', update)
@@ -77,12 +84,7 @@ export function useSaveContact() {
         await saveOrQueue(
           userId,
           'contacts',
-          add.map((childId) => ({
-            ...contact,
-            id: newId(),
-            child_id: childId,
-            created_by: userId,
-          })),
+          added,
           contact.name,
         )
       }
@@ -90,21 +92,10 @@ export function useSaveContact() {
         const { error } = await supabase.from('contacts').delete().in('id', remove)
         if (error) throw error
       }
+      return added.map(({ id }) => id)
     },
     // Also after a failure: some of the children may have been saved.
     onSettled: () => queryClient.invalidateQueries({ queryKey: ['contacts'] }),
-  })
-}
-
-export function useDeleteContacts() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: async (contactIds: string[]) => {
-      const { error } = await supabase.from('contacts').delete().in('id', contactIds)
-      if (error) throw error
-    },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['contacts'] }),
   })
 }
 

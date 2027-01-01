@@ -17,7 +17,7 @@ interface OverrideRequestCardProps {
   nameOf: (userId: string) => string | undefined;
   /**
    * `incoming`: the other guardian asked, I decide. `outgoing`: I asked.
-   * `lapsed`: whoever asked has deleted their account.
+   * `lapsed`: whoever asked has left the child or deleted their account.
    */
   mode: "incoming" | "outgoing" | "lapsed";
   busy?: boolean;

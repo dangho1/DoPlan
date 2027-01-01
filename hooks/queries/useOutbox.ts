@@ -9,6 +9,7 @@ import {
   sendOutbox,
   subscribeToOutbox,
 } from "@/lib/outboxStore";
+import { notRemoved } from "@/lib/removals";
 import { onlineManager, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { Alert, AppState } from "react-native";
@@ -63,7 +64,7 @@ export function useWaitingRows(table: OutboxTable): { row: OutboxRow; item: Outb
     () =>
       items
         .filter((item) => item.table === table)
-        .flatMap((item) => item.rows.map((row) => ({ row, item }))),
+        .flatMap((item) => notRemoved(item.rows).map((row) => ({ row, item }))),
     [items, table],
   );
 }

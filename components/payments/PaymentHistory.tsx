@@ -1,3 +1,4 @@
+import { alertFailed } from "@/lib/alertNotSaved";
 import { PaymentActions } from "@/components/payments/PaymentActions";
 import { paymentStatusLook } from "@/components/payments/PaymentCard";
 import { AppText, Card } from "@/components/ui";
@@ -57,7 +58,7 @@ export function PaymentHistory({
         style: "destructive",
         onPress: () =>
           deleteSettlement.mutate(id, {
-            onError: () => Alert.alert(t("common.deleteFailed"), t("common.tryAgain")),
+            onError: () => alertFailed(t("common.deleteFailed")),
           }),
       },
     ]);

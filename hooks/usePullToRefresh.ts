@@ -1,6 +1,6 @@
 import { isOffline } from "@/lib/network";
-import { usePathname } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { NavigationContext } from "@react-navigation/native";
+import { useContext, useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 
 /** Shorter than this and the spinner is taken away while it still comes in. */
@@ -22,7 +22,10 @@ export function usePullToRefresh(refetch: () => unknown) {
   /** Which pull it is, so an earlier one never ends a later one. */
   const pull = useRef(0);
 
-  const pathname = usePathname();
+  // Not by listening to the address: then every page that is open would be drawn
+  // again each time somebody goes to another one. The to-do list that is swiped
+  // in is no page, and has none.
+  const navigation = useContext(NavigationContext);
   useEffect(() => {
     const stop = () => {
       pull.current += 1;
@@ -31,11 +34,13 @@ export function usePullToRefresh(refetch: () => unknown) {
     const app = AppState.addEventListener("change", (state) => {
       if (state !== "active") stop();
     });
+    const left = navigation?.addListener("blur", stop);
     return () => {
+      left?.();
       app.remove();
       stop();
     };
-  }, [pathname]);
+  }, [navigation]);
 
   const onRefresh = async () => {
     const mine = ++pull.current;

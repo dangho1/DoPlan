@@ -1,3 +1,4 @@
+import { alertFailed, alertNotSaved } from "@/lib/alertNotSaved";
 import { WaitingRows } from "@/components/WaitingRows";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useIsKid } from "@/hooks/queries/useKids";
@@ -6,7 +7,6 @@ import { useChildGuardians } from "@/hooks/queries/useChildInvites";
 import { useChildren } from "@/hooks/queries/useChildren";
 import {
   useContactsOf,
-  useDeleteContacts,
   useImportContacts,
   useSaveContact,
 } from "@/hooks/queries/useContacts";
@@ -37,6 +37,7 @@ import {
   RowGroup,
   ScreenHeader,
   Sheet,
+  showToast,
 } from "./ui";
 import {
   changedNumbers,
@@ -45,6 +46,8 @@ import {
   type PhoneContact,
 } from "@/lib/contactImport";
 import { getLocale, useLanguage } from "@/lib/i18n";
+import { isOffline } from "@/lib/network";
+import { removeWithUndo, undoAdded } from "@/lib/undoable";
 
 const NO_CHILDREN: Child[] = [];
 
@@ -89,7 +92,6 @@ export function ContactBook({
     [childId, contactRows],
   );
   const saveContact = useSaveContact();
-  const deleteContacts = useDeleteContacts();
   const importContacts = useImportContacts();
 
   // Which children the form or the import is about.
@@ -190,9 +192,13 @@ export function ContactBook({
         childIds,
       },
       {
-        onSuccess: () => {
+        onSuccess: (ids) => {
           setOpen(false);
           resetForm();
+          showToast(
+            t(isOffline() ? "offline.saved" : "common.saved"),
+            editing ? undefined : undoAdded([{ table: "contacts", ids }]),
+          );
         },
         onError: () => setError(t("contacts.saveFailed")),
       },
@@ -301,7 +307,7 @@ export function ContactBook({
         rows: contact.rows,
         childIds: contact.rows.map((row) => row.child_id),
       },
-      { onError: () => Alert.alert(t("contacts.saveFailed")) },
+      { onError: () => alertNotSaved() },
     );
   };
 
@@ -362,18 +368,19 @@ export function ContactBook({
           setSyncOpen(false);
           if (imported === 0) Alert.alert(t("contacts.alreadySaved"));
         },
-        onError: () => Alert.alert(t("contacts.importFailed"), t("common.tryAgain")),
+        onError: () => alertFailed(t("contacts.importFailed")),
       },
     );
   };
 
   const confirmDelete = (contact: ContactGroup) => {
     const remove = (rows: ContactGroup["rows"]) => {
-      setOpen(false);
-      deleteContacts.mutate(
-        rows.map((row) => row.id),
-        { onError: () => Alert.alert(t("contacts.deleteFailed"), t("common.tryAgain")) },
-      );
+      try {
+        removeWithUndo("contacts", rows.map((row) => row.id));
+        setOpen(false);
+      } catch {
+        alertNotSaved();
+      }
     };
     const own = contact.rows.filter((row) => row.child_id === childId);
     const several = contact.rows.length > 1;
@@ -419,7 +426,7 @@ export function ContactBook({
       {allIds.length > 1 ? (
         <>
           <AppText variant="label" tone="secondary" style={{ marginBottom: spacing.sm }}>
-            {t("contacts.forWhom")}
+            {t("personal.who")}
           </AppText>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
             <Chip
@@ -471,7 +478,7 @@ export function ContactBook({
     <View style={{ flex: 1, backgroundColor: colors.canvas, paddingTop: insets.top }}>
       <ScreenHeader
         title={t("contacts.title")}
-        subtitle={childId ? childName || undefined : t("contacts.allChildren")}
+        subtitle={childId ? childName || undefined : t("expenses.family")}
         showBack
         backFallback="/(tabs)/profile"
         right={
@@ -555,20 +562,23 @@ export function ContactBook({
             table="contacts"
             childIds={childId ? [childId] : allIds}
             loaded={contactRows}
+            empty={
+              contacts.length === 0 ? (
+                <EmptyState
+                  icon="people-outline"
+                  title={t("contacts.emptyTitle")}
+                  message={
+                    childName
+                      ? t("contacts.emptyMessageNamed", { name: childName })
+                      : t("contacts.emptyMessage")
+                  }
+                  actionLabel={isKid ? undefined : t("contacts.emptyAction")}
+                  onAction={isKid ? undefined : openAdd}
+                />
+              ) : null
+            }
           />
-          {contacts.length === 0 ? (
-            <EmptyState
-              icon="people-outline"
-              title={t("contacts.emptyTitle")}
-              message={
-                childName
-                  ? t("contacts.emptyMessageNamed", { name: childName })
-                  : t("contacts.emptyMessage")
-              }
-              actionLabel={isKid ? undefined : t("contacts.emptyAction")}
-              onAction={isKid ? undefined : openAdd}
-            />
-          ) : visibleContacts.length === 0 ? (
+          {contacts.length === 0 ? null : visibleContacts.length === 0 ? (
             <EmptyState
               icon="search-outline"
               title={t("contacts.noMatches")}

@@ -1,12 +1,22 @@
+import { alertFailed } from "@/lib/alertNotSaved";
 import React, { useState } from "react";
 import { Alert, View } from "react-native";
 import { AppText, Button, Chip, Field, Segmented, Sheet, TimeField, showToast } from "@/components/ui";
 import type { ChildGuardian } from "@/hooks/queries/useChildInvites";
 import { shortDay } from "@/components/calendar/requestText";
+import {
+  getHandoverText,
+  HandoverEditor,
+  readRequestHandover,
+} from "@/components/calendar/HandoverEditor";
+import { useChildrenCustody } from "@/hooks/queries/useChildrenCustody";
 import { useOverrideRequestActions } from "@/hooks/queries/useCustodyOverrideRequests";
 import { useTheme } from "@/hooks/useTheme";
 import { AlreadyDecidedError } from "@/lib/calendar/custodyRequestsApi";
 import { splitOverDays, type OverrideRequestGroup } from "@/lib/calendar/custodyRequests";
+import { getCurrentHolders, getGivers, NO_ONE_ID, OTHER_PREFIX } from "@/lib/calendar/custodyDay";
+import { getRangeDates } from "@/lib/calendar/overrideRange";
+import { addHandoverToNote, DEFAULT_HANDOVER, sameHandover } from "@/lib/calendar/handover";
 import { useLanguage } from "@/lib/i18n";
 
 export type RequestReply = {
@@ -26,6 +36,9 @@ interface RequestReplySheetProps {
   childName: string;
   /** The day and what was asked, as the card shows it. */
   summary: string;
+  /** Who takes over in the request, as they are shown. */
+  assignee: string;
+  nameOf: (userId: string) => string;
   /** Adults who can be asked, for `person`. */
   people: ChildGuardian[];
   /** Everyone who can approve what is sent. */
@@ -40,11 +53,13 @@ export function RequestReplySheet({
   userId,
   childName,
   summary,
+  assignee,
+  nameOf,
   people,
   approvers,
 }: RequestReplySheetProps) {
   const { t } = useLanguage();
-  const { spacing } = useTheme();
+  const { colors, spacing } = useTheme();
   const { replace } = useOverrideRequestActions();
 
   const asked = request.requests[0];
@@ -52,11 +67,13 @@ export function RequestReplySheet({
   const askedStart = from.times?.start ?? null;
   const askedEnd = from.times?.end ?? null;
   const askedAllDay = !from.times;
-  // Another time than the whole day is part of it.
-  const [allDay, setAllDay] = useState(askedAllDay && mode === "person");
+  const [allDay, setAllDay] = useState(askedAllDay);
   const [start, setStart] = useState(askedStart ?? "08:00");
   const [end, setEnd] = useState(askedEnd ?? "17:00");
-  const [note, setNote] = useState(from.requests[0].note ?? "");
+  const askedNote = from.requests[0].note ?? "";
+  const [askedHandover] = useState(() => readRequestHandover(askedNote));
+  const [handover, setHandover] = useState(askedHandover?.rule ?? DEFAULT_HANDOVER);
+  const [note, setNote] = useState(askedHandover?.rest ?? askedNote);
   const [personId, setPersonId] = useState<string | null>(null);
   const [name, setName] = useState("");
 
@@ -67,7 +84,11 @@ export function RequestReplySheet({
     }
     if (
       mode === "time" &&
-      (allDay ? askedAllDay : !askedAllDay && start === askedStart && end === askedEnd)
+      (allDay ? askedAllDay : !askedAllDay && start === askedStart && end === askedEnd) &&
+      // With times of its own it hands over when it starts.
+      (allDay
+        ? sameHandover(handover, askedHandover?.rule ?? null)
+        : handover.kind === (askedHandover?.rule.kind ?? "none"))
     ) {
       Alert.alert(t("inbox.suggestTime"), t("inbox.sameTimeAsAsked"));
       return;
@@ -77,6 +98,11 @@ export function RequestReplySheet({
       return;
     }
 
+    const wholeNote = addHandoverToNote(
+      note,
+      t("custody.handoverInNote"),
+      handover.kind === "none" ? null : getHandoverText(handover, allDay, start),
+    );
     replace.mutate(
       {
         old: request.requests,
@@ -89,7 +115,7 @@ export function RequestReplySheet({
             assigned_user_id: mode === "time" ? asked.assigned_user_id : personId,
             assigned_label:
               mode === "time" ? asked.assigned_label : personId ? null : name.trim(),
-            note: note.trim() || null,
+            note: wholeNote || null,
           })),
         ),
       },
@@ -113,12 +139,34 @@ export function RequestReplySheet({
           } else if ((error as { code?: string }).code === "23505") {
             Alert.alert(t("custody.alreadyWaiting"), t("custody.alreadyWaitingBody"));
           } else {
-            Alert.alert(t("common.error"), t("custody.requestFailed"));
+            alertFailed(t("common.error"), t("custody.requestFailed"));
           }
         },
       },
     );
   };
+
+  const { data: custody } = useChildrenCustody(request.childIds, request.range, visible);
+  const givers = custody
+    ? getGivers(
+        request.childIds.map((id) =>
+          getCurrentHolders(id, getRangeDates(request.range), custody.schedules, custody.overrides),
+        ),
+        mode === "time" ? asked.assigned_user_id : personId,
+      )
+        .map((id) =>
+          id === NO_ONE_ID
+            ? t("custody.nobodyScheduled")
+            : id.startsWith(OTHER_PREFIX)
+              ? id.slice(OTHER_PREFIX.length)
+              : nameOf(id),
+        )
+        .join(", ")
+    : "–";
+  const takesOver =
+    mode === "time"
+      ? assignee
+      : (people.find((person) => person.userId === personId)?.name ?? name.trim());
 
   return (
     <Sheet
@@ -221,6 +269,23 @@ export function RequestReplySheet({
           />
         </View>
       )}
+
+      <View style={{ marginTop: spacing.lg, gap: spacing.sm }}>
+        <HandoverEditor
+          rule={allDay ? handover : { ...handover, time: start }}
+          timeGiven={!allDay}
+          // Keep the time chosen for whole days for when they come back.
+          onChange={(rule) => setHandover(allDay ? rule : { ...rule, time: handover.time })}
+          from={{ name: givers, color: colors.inkSecondary }}
+          to={{ name: takesOver || t("custody.takesOverUnset"), color: colors.primary }}
+          withNote={false}
+        />
+        {handover.kind !== "none" && allDay ? (
+          <AppText variant="footnote" tone="secondary">
+            {t("custody.handoverBack")}
+          </AppText>
+        ) : null}
+      </View>
 
       <View style={{ marginTop: spacing.lg }}>
         <Field

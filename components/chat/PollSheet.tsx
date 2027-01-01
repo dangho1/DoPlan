@@ -1,3 +1,4 @@
+import { alertFailed } from "@/lib/alertNotSaved";
 import { AppText, Button, Field, Segmented, Sheet, showToast } from "@/components/ui";
 import { isNotInstalled } from "@/hooks/queries/useExpenses";
 import { useCreatePoll } from "@/hooks/queries/usePolls";
@@ -47,7 +48,7 @@ export function PollSheet({
         onError: (cause) =>
           isNotInstalled(cause)
             ? Alert.alert(t("poll.notReady"), t("inbox.reminderUnavailableBody"))
-            : Alert.alert(t("poll.sendFailed"), t("common.tryAgain")),
+            : alertFailed(t("poll.sendFailed")),
       },
     );
   };

@@ -1,5 +1,8 @@
+import { alertFailed } from "@/lib/alertNotSaved";
 import { CodeSheet } from "@/components/CodeSheet";
 import { CoParentInviteForm } from "@/components/CoParentInviteForm";
+import { InviteAnswer } from "@/components/InviteAnswer";
+import { LogoHero } from "@/components/LogoHero";
 import { CustodyPlanEditor } from "@/components/calendar/CustodyPlanEditor";
 import { CustodyMonth } from "@/components/calendar/CustodyMonth";
 import {
@@ -8,12 +11,14 @@ import {
   Card,
   Chip,
   Field,
+  RowGroup,
   Screen,
   ScreenHeader,
   Segmented,
 } from "@/components/ui";
 import { CUSTODY_OVERRIDE_THIRD_PARTY_COLOR } from "@/constants/ParentColors";
-import { useAddChild, useChildren } from "@/hooks/queries/useChildren";
+import { useChildGuardians, useMyChildInvites } from "@/hooks/queries/useChildInvites";
+import { useAddChild, useChildren, useDeleteChild } from "@/hooks/queries/useChildren";
 import { useCodesReady } from "@/hooks/queries/useInviteCodes";
 import { useSaveMySchedule } from "@/hooks/queries/useStartGuide";
 import { useUserProfile } from "@/hooks/queries/useUserProfile";
@@ -21,17 +26,21 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useHousehold } from "@/hooks/useHousehold";
 import { useTheme } from "@/hooks/useTheme";
 import { draftRows } from "@/lib/calendar/custodyMonth";
+import { planToDrafts } from "@/lib/calendar/custodyPlan";
 import { DEFAULT_HANDOVER } from "@/lib/calendar/handover";
 import type { CustodyDraft } from "@/lib/calendar/types";
 import { formatLocalDateKey } from "@/lib/calendar/utils";
 import { useLanguage } from "@/lib/i18n";
+import { groupInvites } from "@/lib/inviteCode";
+import { setLinkedCode, useLinkedCode } from "@/lib/linkedCode";
 import { useIsOffline } from "@/lib/network";
 import { startSteps } from "@/lib/household";
+import { sameName } from "@/lib/names";
 import { addName, mySchedule, otherParentId, type ChosenSchedule } from "@/lib/startGuide";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { KeyboardAvoidingView, Platform, Pressable, View } from "react-native";
-import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
+import { Alert, KeyboardAvoidingView, Platform, Pressable, type TextInput, View } from "react-native";
+import { KeyboardAwareScrollView, useKeyboardState } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 type Plan = ChosenSchedule & {
@@ -41,6 +50,8 @@ type Plan = ChosenSchedule & {
   unseen?: boolean;
 };
 const NO_PLAN: Plan = { drafts: {}, rolling: null, handover: DEFAULT_HANDOVER };
+const noDays = (userId: string): CustodyDraft =>
+  planToDrafts({ kind: "weekdays", owners: Array.from({ length: 7 }, () => null) }, [userId])[userId];
 /** The key of the plan that goes for all the children. */
 const ALL = "";
 
@@ -51,10 +62,13 @@ const ALL = "";
 export function StartGuide({
   onDone,
   onBack,
+  opensLinks = false,
 }: {
   onDone: () => void;
   /** From the first step. */
   onBack: () => void;
+  /** It covers the app, so an invite link that was tapped is opened here. */
+  opensLinks?: boolean;
 }) {
   const { t } = useLanguage();
   const { colors, radius, spacing } = useTheme();
@@ -63,7 +77,9 @@ export function StartGuide({
   const { data: user } = useCurrentUser();
   const { data: profile } = useUserProfile(user?.id);
   const { data: children = [] } = useChildren(user?.id);
+  const { data: invites = [] } = useMyChildInvites();
   const addChild = useAddChild(user?.id);
+  const deleteChild = useDeleteChild(user?.id);
   const saveSchedule = useSaveMySchedule(user?.id);
 
   const { household } = useHousehold();
@@ -82,10 +98,20 @@ export function StartGuide({
   const [created, setCreated] = useState<Record<string, string>>({});
   const [invited, setInvited] = useState<string[]>([]);
   const [codeOpen, setCodeOpen] = useState(false);
-  const [usedCode, setUsedCode] = useState(false);
+  const tapped = useLinkedCode();
+  const linked = opensLinks ? tapped : null;
+  /** The answer that the other parent has not added the children. */
+  const [isFirst, setIsFirst] = useState(false);
+  /** An invite was accepted here, so children come from the other parent. */
+  const [cameFromOther, setCameFromOther] = useState(false);
+  /** After that, or when it is opened with children: asks whether there are more, or they are being added. */
+  const [more, setMore] = useState<"asks" | "adds" | null>(children.length > 0 ? "asks" : null);
   const [codeSent, setCodeSent] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [needsName, setNeedsName] = useState(false);
+  const nameField = useRef<TextInput>(null);
+  const isTyping = useKeyboardState((keyboard) => keyboard.isVisible);
 
   const codesReady = useCodesReady(user?.id);
 
@@ -152,12 +178,41 @@ export function StartGuide({
     }
   };
 
-  // The children came with the code, so there is nothing left to ask.
-  const cameWithCode = usedCode && !codeOpen && names.length === 0 && children.length > 0;
+  // Children came with the code. There may be others, with somebody else, so that
+  // is asked. Those that were written here as well are not added once more.
+  const hasCome = (name: string) =>
+    !created[name] && children.some((child) => sameName(name, child.name));
   useEffect(() => {
-    if (cameWithCode) onDone();
+    if (!cameFromOther || codeOpen || linked || saving || current !== "children" || !children.length) return;
+    const left = names.filter((name) => !hasCome(name));
+    if (more && left.length === names.length) return;
+    const leftTyped = hasCome(typed) ? "" : typed;
+    setNames(left);
+    setTyped(leftTyped);
+    setMore(left.length === 0 && !leftTyped.trim() ? "asks" : "adds");
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cameWithCode]);
+  }, [cameFromOther, codeOpen, linked, children]);
+  const asksMore = current === "children" && more === "asks";
+
+  // Before any names: two parents who both add the children get each of them twice.
+  const asksOther =
+    current === "children" &&
+    household !== "alone" &&
+    codesReady &&
+    !isFirst &&
+    !more &&
+    children.length === 0 &&
+    invites.length === 0;
+
+  const isLow = current !== "living";
+  // With the keyboard up, many names would push what is asked out of sight, so it
+  // is moved above them. Both heights shrink as much by that: it stays decided.
+  const [room, setRoom] = useState(0);
+  const [needed, setNeeded] = useState(0);
+  const isPinned = isLow && isTyping && needed > room + 1;
+  const keepLow = () => {
+    if (isLow && isTyping) scroller.current?.scrollToEnd({ animated: false });
+  };
 
   /** The names with what is in the field, or null when that can't be added. */
   const withTyped = () => {
@@ -218,7 +273,10 @@ export function StartGuide({
       names,
       groups.flatMap((of) => {
         const draft = scheduleIn(all[isEach ? of[0] : ALL]);
-        return draft ? [{ of, draft }] : [];
+        if (draft) return [{ of, draft }];
+        // Saved before, and taken away after going back.
+        const saved = of.filter((name) => created[name]);
+        return saved.length > 0 && user ? [{ of: saved, draft: noDays(user.id) }] : [];
       }),
     );
   };
@@ -243,18 +301,80 @@ export function StartGuide({
   const who = names.length === 1 ? names[0] : t("start.theChildren");
   const hasInvited = codeSent || invited.length > 0;
   const childIds = names.map((name) => created[name]).filter(Boolean);
+  const { data: guardians } = useChildGuardians(children.map(({ id }) => id));
+  /** Those who share the children that were here before, and not the ones added now. */
+  const others = [
+    ...new Set(
+      children
+        .filter(({ id }) => !childIds.includes(id))
+        .flatMap(({ id }) => guardians?.[id] ?? [])
+        .filter((person) => person.userId !== user?.id && !person.isKid && person.name)
+        .map((person) => person.name),
+    ),
+  ];
+  const list = (all: string[]) =>
+    all.length < 2
+      ? all.join("")
+      : t("custody.and", { first: all.slice(0, -1).join(", "), last: all[all.length - 1] });
+  // From then on the days are for two to agree on, and not changed in here.
+  const isShared = childIds.some((id) => (guardians?.[id]?.length ?? 0) > 1);
+
+  const drop = (name: string) => {
+    const left = names.filter((item) => item !== name);
+    setNames(left);
+    setCreated(({ [name]: _gone, ...rest }) => rest);
+    setCodeSent(false);
+    setInvited([]);
+    if (more && left.length === 0 && !typed.trim()) setMore("asks");
+  };
+
+  /** A child that is saved already is deleted, so that is asked about first. */
+  const remove = (name: string) => {
+    if (!created[name]) return drop(name);
+    Alert.alert(t("childSettings.deleteTitle", { name }), t("start.removeBody"), [
+      { text: t("common.cancel"), style: "cancel" },
+      {
+        text: t("childSettings.removeChild"),
+        style: "destructive",
+        onPress: () =>
+          deleteChild.mutate(
+            { childId: created[name], isShared: false },
+            {
+              onSuccess: () => drop(name),
+              onError: () => alertFailed(t("childSettings.deleteFailed")),
+            },
+          ),
+      },
+    ]);
+  };
 
   const { title, body } = {
     children: {
-      title: t("start.childrenTitle"),
-      body: t(household === "alone" || !codesReady ? "start.childrenBodyAlone" : "start.childrenBody"),
+      title: t(asksOther ? "start.otherTitle" : asksMore ? "start.moreTitle" : more ? "start.moreNames" : "start.childrenTitle"),
+      body:
+        !asksOther && !asksMore && more && others.length > 0
+          ? t("start.notShared", { name: list(others) })
+          : t(asksOther ? "start.otherBody" : asksMore ? "start.moreBody" : "start.childrenBodyAlone"),
     },
     living: {
-      title: t("start.livingTitle", { name: isEach ? planOf : who }),
+      // By name: some may have been here before, and this is not about them.
+      title: isEach
+        ? t("start.livingTitle", { name: planOf })
+        : t(names.length > 1 ? "start.livingTitleAll" : "start.livingTitle", { name: list(names) }),
       body: null,
     },
-    parent: { title: t("start.parentTitle"), body: null },
+    // With children from before, it has to say which of them this is about.
+    parent: {
+      title: more ? t("start.parentTitleFor", { children: list(names) }) : t("start.parentTitle"),
+      body: null,
+    },
   }[current];
+
+  const heading = (
+    <AppText variant="headline" accessibilityRole="header">
+      {title}
+    </AppText>
+  );
 
   const page = (
     <Screen>
@@ -265,12 +385,18 @@ export function StartGuide({
             : t("home.addChild")
         }
         hideBell
-        // What the steps before say is saved by the last one, so no way back.
-        showBack={current !== "parent"}
+        // A child that is saved is taken away on the first step, not by leaving it.
+        showBack={!asksMore && (step === 0 ? childIds.length === 0 : !isShared)}
         onBack={() => {
           setError(null);
-          if (step === 0) onBack();
-          else setStep(0);
+          if (step === 0 && more) {
+            setNames([]);
+            setTyped("");
+            setNeedsName(false);
+            setMore("asks");
+          } else if (step === 0 && isFirst) setIsFirst(false);
+          else if (step === 0) onBack();
+          else setStep(step - 1);
         }}
       />
       <View style={{ flexDirection: "row", gap: spacing.xs, paddingHorizontal: spacing.lg }}>
@@ -287,32 +413,98 @@ export function StartGuide({
         ))}
       </View>
 
+      {isPinned ? (
+        <View
+          style={{
+            paddingHorizontal: spacing.lg,
+            paddingTop: spacing.xl,
+            maxWidth: 640,
+            width: "100%",
+            alignSelf: "center",
+          }}
+        >
+          {heading}
+        </View>
+      ) : null}
       <KeyboardAwareScrollView
         ref={scroller}
         style={{ flex: 1 }}
         bottomOffset={24}
+        // Down by the buttons, what is typed in is above the keyboard already. The
+        // last of a long list is kept there too.
+        enabled={!isLow}
+        onLayout={({ nativeEvent }) => {
+          setRoom(nativeEvent.layout.height);
+          keepLow();
+        }}
+        onContentSizeChange={(_width, height) => {
+          setNeeded(height);
+          keepLow();
+        }}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{
           paddingHorizontal: spacing.lg,
-          paddingTop: spacing.xl,
+          paddingTop: isPinned ? 0 : spacing.xl,
           paddingBottom: spacing.xxl,
           maxWidth: 640,
           width: "100%",
           alignSelf: "center",
+          // Little on the page: it goes down to the buttons, near the thumb.
+          ...(isLow ? { flexGrow: 1, justifyContent: "flex-end", paddingBottom: 0 } : null),
         }}
       >
-        <AppText variant="headline" accessibilityRole="header">
-          {title}
-        </AppText>
+        {/* The keyboard needs the space. What is below stays where it is. */}
+        {isLow && !isTyping ? <LogoHero /> : null}
+        {isPinned ? null : heading}
         {body ? (
           <AppText variant="body" tone="secondary" style={{ marginTop: spacing.xs }}>
             {body}
           </AppText>
         ) : null}
-        <View style={{ height: body ? spacing.xl : spacing.md }} />
+        <View style={{ height: body && !isLow ? spacing.xl : spacing.md }} />
 
         {current === "children" ? (
+          <>
+            {/* Somebody has added the children already, so that is answered first. */}
+            {groupInvites(invites).map((group) => (
+              // One by one they are answered, and the card stays the same until all are.
+              <Card key={group[0].invited_by ?? group[0].inviter_name} style={{ marginBottom: spacing.xl }}>
+                <InviteAnswer
+                  invites={group}
+                  onDone={(accepted) => {
+                    if (accepted) setCameFromOther(true);
+                  }}
+                />
+              </Card>
+            ))}
+            {more ? (
+              <RowGroup style={{ marginBottom: spacing.md }}>
+                {children
+                  .filter((child) => !names.some((name) => created[name] === child.id))
+                  .map((child) => (
+                    <View
+                      key={child.id}
+                      style={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: spacing.md,
+                        minHeight: 52,
+                        paddingHorizontal: spacing.lg,
+                      }}
+                    >
+                      <Ionicons name="checkmark-circle" size={22} color={colors.primary} />
+                      <AppText variant="callout" weight="600" style={{ flex: 1 }}>
+                        {child.name}
+                      </AppText>
+                    </View>
+                  ))}
+              </RowGroup>
+            ) : null}
+          </>
+        ) : null}
+
+        {current === "children" && !asksMore && !asksOther ? (
           <>
             {names.map((name) => (
               <View
@@ -333,54 +525,46 @@ export function StartGuide({
                 <AppText variant="callout" weight="600" style={{ flex: 1 }}>
                   {name}
                 </AppText>
-                {created[name] ? null : (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={t("common.deleteItem", { name })}
-                    hitSlop={12}
-                    onPress={() => setNames(names.filter((item) => item !== name))}
-                  >
-                    <Ionicons name="close" size={20} color={colors.inkSecondary} />
-                  </Pressable>
-                )}
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={t("common.deleteItem", { name })}
+                  hitSlop={12}
+                  disabled={saving || deleteChild.isPending}
+                  onPress={() => remove(name)}
+                >
+                  <Ionicons name="close" size={20} color={colors.inkSecondary} />
+                </Pressable>
               </View>
             ))}
             <Field
+              ref={nameField}
               label={t("home.firstName")}
               value={typed}
+              error={needsName ? t("start.nameFirst") : null}
               onChangeText={(value) => {
                 setTyped(value);
+                setNeedsName(false);
                 setError(null);
               }}
               autoCapitalize="words"
               autoCorrect={false}
-              autoFocus
+              autoFocus={invites.length === 0 && childIds.length === 0}
               returnKeyType="done"
               // Stays in the field, ready for the next child.
               submitBehavior="submit"
               onSubmitEditing={addTyped}
               containerStyle={{ marginBottom: spacing.md, marginTop: names.length > 0 ? spacing.sm : 0 }}
             />
-            {/* One place for both: a code is instead of typing names. */}
-            {names.length === 0 && !typed.trim() && codesReady ? (
-              <Button
-                label={t("invite.haveCode")}
-                icon="ticket-outline"
-                variant="ghost"
-                onPress={() => {
-                  setCodeOpen(true);
-                  setUsedCode(true);
-                }}
-              />
-            ) : (
-              <Button
-                label={t("start.addName")}
-                icon="add"
-                variant="ghost"
-                disabled={!typed.trim()}
-                onPress={addTyped}
-              />
-            )}
+            <Button
+              label={t("start.addName")}
+              icon="add"
+              variant="secondary"
+              onPress={() => {
+                if (typed.trim()) addTyped();
+                else setNeedsName(true);
+                nameField.current?.focus();
+              }}
+            />
           </>
         ) : null}
 
@@ -468,56 +652,96 @@ export function StartGuide({
           paddingHorizontal: spacing.lg,
           paddingTop: spacing.md,
           paddingBottom: Math.max(insets.bottom, spacing.md),
-          borderTopWidth: 1,
+          borderTopWidth: isLow ? 0 : 1,
           borderTopColor: colors.line,
           maxWidth: 640,
           width: "100%",
           alignSelf: "center",
         }}
       >
-        {error || (offline && saves) ? (
-          <AppText variant="footnote" tone={error ? "danger" : "secondary"} style={{ marginBottom: spacing.sm }}>
-            {error ?? t("start.offline")}
-          </AppText>
-        ) : null}
-        <Button
-          label={t(
-            current !== "parent"
-              ? !saves || (current === "living" && nextWithout(plans))
-                ? "start.next"
-                : step + 1 < steps.length
-                  ? "start.save"
-                  : "common.save"
-              : hasInvited
-                  ? "common.done"
-                  : "start.skipInvite",
-          )}
-          variant={current === "parent" && !hasInvited ? "secondary" : "primary"}
-          size="lg"
-          loading={saving}
-          disabled={
-            (saves && offline) ||
-            (current === "children" && names.length === 0 && !typed.trim()) ||
-            (current === "living" && !isAnswered(plan))
-          }
-          onPress={next}
-        />
-        {/* Not everybody has agreed on one, and nobody should have to make one up. */}
-        {current === "living" && !mine ? (
-          <Button
-            label={t("start.noSchedule")}
-            variant="ghost"
-            disabled={saving || offline}
-            onPress={() => {
-              const all = { ...plans, [planOf]: { ...NO_PLAN, none: true } };
-              setPlans(all);
-              goOn(all);
-            }}
-            style={{ marginTop: spacing.sm }}
-          />
-        ) : null}
+        {asksOther ? (
+          <View style={{ gap: spacing.sm }}>
+            <Button
+              label={t("start.otherYes")}
+              icon="ticket-outline"
+              size="lg"
+              onPress={() => setCodeOpen(true)}
+            />
+            <Button
+              label={t("start.otherNo")}
+              icon="add"
+              variant="secondary"
+              size="lg"
+              onPress={() => setIsFirst(true)}
+            />
+          </View>
+        ) : asksMore ? (
+          <>
+            <Button label={t("start.moreNo")} size="lg" onPress={onDone} />
+            <Button
+              label={t("start.moreYes")}
+              icon="add"
+              variant="secondary"
+              size="lg"
+              onPress={() => setMore("adds")}
+              style={{ marginTop: spacing.sm }}
+            />
+          </>
+        ) : (
+          <>
+            {error || (offline && saves) ? (
+              <AppText variant="footnote" tone={error ? "danger" : "secondary"} style={{ marginBottom: spacing.sm }}>
+                {error ?? t("start.offline")}
+              </AppText>
+            ) : null}
+            <Button
+              label={t(
+                current !== "parent"
+                  ? !saves || (current === "living" && nextWithout(plans))
+                    ? "start.next"
+                    : step + 1 < steps.length
+                      ? "start.save"
+                      : "common.save"
+                  : hasInvited
+                      ? "common.done"
+                      : "start.skipInvite",
+              )}
+              variant={current === "parent" && !hasInvited ? "secondary" : "primary"}
+              size="lg"
+              loading={saving}
+              disabled={
+                (saves && offline) ||
+                (current === "children" && names.length === 0 && !typed.trim()) ||
+                (current === "living" && !isAnswered(plan))
+              }
+              onPress={next}
+            />
+            {/* Not everybody has agreed on one, and nobody should have to make one up. */}
+            {current === "living" && !mine ? (
+              <Button
+                label={t("start.noSchedule")}
+                variant="ghost"
+                disabled={saving || offline}
+                onPress={() => {
+                  const all = { ...plans, [planOf]: { ...NO_PLAN, none: true } };
+                  setPlans(all);
+                  goOn(all);
+                }}
+                style={{ marginTop: spacing.sm }}
+              />
+            ) : null}
+          </>
+        )}
       </View>
-      <CodeSheet visible={codeOpen} onClose={() => setCodeOpen(false)} />
+      <CodeSheet
+        visible={codeOpen || !!linked}
+        code={linked}
+        onClose={() => {
+          setCodeOpen(false);
+          if (linked) setLinkedCode(null);
+        }}
+        onAccepted={() => setCameFromOther(true)}
+      />
     </Screen>
   );
 

@@ -1,3 +1,4 @@
+import { alertFailed, alertNotSaved } from "@/lib/alertNotSaved";
 import { PageTip } from "@/components/PageTip";
 import { WaitingRows } from "@/components/WaitingRows";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
@@ -7,6 +8,7 @@ import {
   getNextDue,
 } from "@/lib/recurringExpenses";
 import { useTheme } from "@/hooks/useTheme";
+import { useWaitingRows } from "@/hooks/queries/useOutbox";
 import { useChild, useChildren } from "@/hooks/queries/useChildren";
 import {
   useExpenses,
@@ -24,6 +26,7 @@ import {
   type CurrencyCode,
 } from "@/lib/currency";
 import { useFormerPeople } from "@/hooks/queries/useFormerPeople";
+import { useSharedCosts } from "@/hooks/queries/useSharedCosts";
 import { useIsKid } from "@/hooks/queries/useKids";
 import { getCountry } from "@/lib/country";
 import { usesSwish } from "@/lib/paymentMethod";
@@ -39,6 +42,7 @@ import {
 } from "@/lib/settleUp";
 import { PeriodPicker, SPENT_KEYS } from "@/components/payments/PeriodPicker";
 import { getPeriodStart, getWaitingExpenses, type Period } from "@/lib/familyExpenses";
+import { sharedCostCurrency } from "@/lib/sharedCosts";
 import { useIntervalText } from "@/components/payments/RepeatField";
 import { CurrencySheet } from "@/components/payments/CurrencySheet";
 import { DebtRow } from "@/components/payments/DebtRow";
@@ -89,9 +93,12 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
     childName?: string;
     childId?: string;
   }>();
-  const resolvedChildName =
-    childName ?? (typeof params.childName === "string" ? params.childName : "");
   const resolvedChildId = childId ?? (typeof params.childId === "string" ? params.childId : "");
+  // Rent, food and the like, when it is not about a child.
+  const sharedCurrency = sharedCostCurrency(resolvedChildId);
+  const resolvedChildName = sharedCurrency
+    ? t("expenses.withoutChild")
+    : (childName ?? (typeof params.childName === "string" ? params.childName : ""));
   const handleBack = onBack ?? (() => router.back());
 
   const { data: currentUser } = useCurrentUser();
@@ -117,14 +124,16 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
   const waiting = useMemo(() => getWaitingExpenses(myPayments ?? []), [myPayments]);
   const memberIds = parents.map((parent) => parent.user_id);
   const defaultSharers = getDefaultSharers(parents, formatDateInput(new Date()));
-  const { data: child } = useChild(resolvedChildId);
+  const { data: child } = useChild(sharedCurrency ? undefined : resolvedChildId);
   const { data: recurringExpenses = [] } = useRecurringExpenses(resolvedChildId);
   const materialiseRecurring = useMaterialiseRecurringExpenses();
   const toggleExpensePaid = useToggleExpensePaid(resolvedChildId);
   const { data: allChildren = [] } = useChildren(userId);
   const updateChildCurrency = useUpdateCurrency();
 
-  const currency: CurrencyCode = isCurrencyCode(child?.currency) ? child.currency : DEFAULT_CURRENCY;
+  const costCurrency = sharedCurrency ?? child?.currency;
+  const currency: CurrencyCode = isCurrencyCode(costCurrency) ? costCurrency : DEFAULT_CURRENCY;
+  const { groups: sharedGroups } = useSharedCosts(userId);
 
   const [timeFilter, setTimeFilter] = useState<Period>("month");
   const [paidFilter, setPaidFilter] = useState<"all" | "unpaid" | "paid">("all");
@@ -156,6 +165,11 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
   /** Ticked off, or covered by what they have paid each other. */
   const isDone = (expense: Expense) =>
     isPaid(expense) ||
+    // Only mine: there is nobody to settle it with.
+    (!!sharedCurrency &&
+      !openExpenses.has(expense.id) &&
+      expense.shared_with?.length === 1 &&
+      expense.shared_with[0] === getPayerId(expense)) ||
     (!openExpenses.has(expense.id) &&
       !waiting.has(expense.id) &&
       (expense.outside_amount > 0 ||
@@ -167,6 +181,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
     return expenses.filter((expense) => expense.date >= start);
   }, [expenses, timeFilter]);
 
+  const isWaiting = useWaitingRows("expenses").some(({ row }) => row.child_id === resolvedChildId);
   const visibleExpenses = useMemo(() => {
     const list =
       paidFilter === "paid"
@@ -197,6 +212,8 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
 
   // Guardians add what things cost. A child asks for their money in the chat.
   const isKid = useIsKid(resolvedChildId);
+  /** A child's currency can be changed by the guardians. */
+  const fixedCurrency = isKid || !!sharedCurrency;
   const openSheet = (editing: Expense | null) =>
     setSheet(({ key }) => ({ key: key + 1, open: true, editing }));
   const openAdd = () => openSheet(null);
@@ -231,7 +248,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
     const save = () =>
       toggleExpensePaid.mutate(
         { expenseId: expense.id, paid: !paid, userId },
-        { onError: () => Alert.alert(t("common.saveFailed"), t("common.tryAgain")) },
+        { onError: () => alertNotSaved() },
       );
     // Someone outside the app paid: nobody owes anybody anything.
     if (getPayerId(expense) !== userId) return save();
@@ -327,7 +344,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
     if (code === currency) return;
     if (!resolvedChildId) return;
     updateChildCurrency.mutate({ childIds: [resolvedChildId], currency: code }, {
-      onError: () => Alert.alert(t("expenses.currencyFailed"), t("common.tryAgain")),
+      onError: () => alertFailed(t("expenses.currencyFailed")),
     });
   };
 
@@ -335,7 +352,8 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
     <View style={{ flex: 1, backgroundColor: colors.canvas, paddingTop: insets.top }}>
       <ScreenHeader
         title={t("expenses.title")}
-        subtitle={resolvedChildName || undefined}
+        // Whoever has no children knows that it is without them.
+        subtitle={(sharedCurrency && allChildren.length === 0 ? "" : resolvedChildName) || undefined}
         showBack
         onBack={handleBack}
         right={
@@ -385,7 +403,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
                 justifyContent: "space-between",
               }}
             >
-              <View>
+              <View style={{ flex: 1 }}>
                 <AppText variant="footnote" tone="secondary">
                   {t(SPENT_KEYS[timeFilter])}
                 </AppText>
@@ -401,7 +419,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={t("expenses.changeCurrency")}
-                disabled={isKid}
+                disabled={fixedCurrency}
                 onPress={() => setCurrencyOpen(true)}
                 style={{
                   flexDirection: "row",
@@ -414,7 +432,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
                 }}
               >
                 <AppText variant="caption">{currency}</AppText>
-                {isKid ? null : (
+                {fixedCurrency ? null : (
                   <Ionicons name="chevron-down" size={14} color={colors.inkSecondary} />
                 )}
               </Pressable>
@@ -423,7 +441,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
             <View style={{ marginTop: spacing.lg }}>
               <PeriodPicker value={timeFilter} onChange={setTimeFilter} />
             </View>
-            {allChildren.length > 1 ? (
+            {allChildren.length + Math.max(sharedGroups.length, sharedCurrency ? 1 : 0) > 1 ? (
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={`${t("expenses.title")}. ${t("expenses.family")}`}
@@ -450,7 +468,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
             <AppText variant="subhead">{t("expenses.balance")}</AppText>
             {parents.length < 2 ? (
               <AppText variant="footnote" tone="secondary" style={{ marginTop: 4 }}>
-                {t("expenses.needParent")}
+                {t(sharedCurrency ? "expenses.sharedNobody" : "expenses.needParent")}
               </AppText>
             ) : expenses.length === 0 ? (
               <AppText variant="footnote" tone="secondary" style={{ marginTop: 4 }}>
@@ -502,7 +520,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
                       />
                     );
                   })}
-                  {swish && currency !== "SEK" && debts.length > 0 ? (
+                  {swish && !sharedCurrency && currency !== "SEK" && debts.length > 0 ? (
                     <AppText
                       variant="caption"
                       tone="primary"
@@ -528,9 +546,9 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
           <View style={{ marginBottom: spacing.md }}>
             <Segmented
               options={[
+                { value: "unpaid", label: t("expenses.isUnpaid") },
+                { value: "paid", label: t("expenses.isPaid") },
                 { value: "all", label: t("expenses.all") },
-                { value: "unpaid", label: t("expenses.unpaid") },
-                { value: "paid", label: t("expenses.paid") },
               ]}
               value={paidFilter}
               onChange={setPaidFilter}
@@ -543,7 +561,7 @@ export default function Economics({ childName, childId, onBack }: EconomicsProps
               title={t("expenses.loadFailed")}
               onRetry={() => refetchExpenses()}
             />
-          ) : visibleExpenses.length === 0 ? (
+          ) : expenses.length === 0 && isWaiting ? null : visibleExpenses.length === 0 ? (
             <EmptyState
               icon="wallet-outline"
               title={expenses.length === 0 ? t("expenses.emptyTitle") : t("expenses.emptyFiltered")}

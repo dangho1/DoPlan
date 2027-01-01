@@ -11,6 +11,13 @@ export const showCode = (code: string): string => {
   return clean.length > 3 ? `${clean.slice(0, 3)} ${clean.slice(3)}` : clean;
 };
 
+/**
+ * The code in an invite link, ".../invite/K7M4PX". Null for any other link, also
+ * for one to an invite that was sent to an account, which has a longer id.
+ */
+export const codeFromLink = (url: string): string | null =>
+  url.match(/(?:^|\/)invite\/([a-z0-9]{6})\/?(?:[?#]|$)/i)?.[1].toUpperCase() ?? null;
+
 type OpenCode = { child_ids: readonly string[]; role: string };
 
 /** The code that is already out for exactly these children, if there is one. */
@@ -37,44 +44,3 @@ export function groupInvites<T extends { invited_by?: string; inviter_name: stri
   }
   return [...groups.values()];
 }
-
-/**
- * Your own children with the same name as one you have just been let in to: two
- * parents who started on their own have often added the same child. Only those
- * that nobody else shares.
- */
-export const findDoubles = <T extends { id: string; name: string }>(
-  mine: readonly T[],
-  invitedNames: readonly string[],
-  guardians: Readonly<Record<string, readonly unknown[]>>,
-): T[] => {
-  const plain = (name: string) => name.trim().toLowerCase();
-  const names = invitedNames.map(plain);
-  return mine.filter(({ id, name }) => names.includes(plain(name)) && guardians[id]?.length === 1);
-};
-
-/** Sharing a child with one other adult is free; each one after that is part of Pro. */
-export const FREE_OTHER_ADULTS = 1;
-
-/**
- * Whether inviting one more adult to any of these children goes past the free
- * plan. Invitations not answered yet count too, or several could be sent at
- * once; children with an account of their own never do.
- */
-export const moreAdultsNeedPro = (
-  childIds: readonly string[],
-  me: string | undefined,
-  guardians: Readonly<Record<string, readonly { userId: string; isKid?: boolean }[] | undefined>>,
-  pending: readonly { child_id: string; invited_user_id: string; role?: string | null }[],
-): boolean =>
-  childIds.some((childId) => {
-    const adults = new Set(
-      (guardians[childId] ?? [])
-        .filter(({ userId, isKid }) => !isKid && userId !== me)
-        .map(({ userId }) => userId),
-    );
-    for (const invite of pending) {
-      if (invite.child_id === childId && invite.role !== "child") adults.add(invite.invited_user_id);
-    }
-    return adults.size >= FREE_OTHER_ADULTS;
-  });

@@ -206,6 +206,17 @@ export type Database = {
         }
         Relationships: []
       }
+      calm_pushes: {
+        Row: {
+          id: string
+          user_id: string
+          created_at: string
+        }
+        ComputedFields: never
+        Insert: never
+        Update: never
+        Relationships: []
+      }
       care_requests: {
         Row: {
           accepted_by: string | null
@@ -918,7 +929,11 @@ export type Database = {
         Row: {
           amount: number
           category: string
-          child_id: string
+          child_id: string | null
+          /** Only when it is not about a child. */
+          currency: string | null
+          /** Filled in by the database, from shared_costs.sql. */
+          own_user_id: string | null
           created_at: string | null
           date: string
           description: string
@@ -940,7 +955,8 @@ export type Database = {
         Insert: {
           amount: number
           category?: string
-          child_id: string
+          child_id?: string | null
+          currency?: string | null
           created_at?: string | null
           date: string
           description: string
@@ -961,7 +977,8 @@ export type Database = {
         Update: {
           amount?: number
           category?: string
-          child_id?: string
+          child_id?: string | null
+          currency?: string | null
           created_at?: string | null
           date?: string
           description?: string
@@ -1101,6 +1118,54 @@ export type Database = {
           },
         ]
       }
+      handover_notes: {
+        Row: {
+          child_id: string
+          day: string
+          from_user: string
+          id: string
+          items: string[]
+          note: string | null
+          seen_at: string | null
+          seen_by: string | null
+          sent_at: string
+          to_users: string[]
+        }
+        ComputedFields: never
+        Insert: {
+          child_id: string
+          day: string
+          from_user: string
+          id?: string
+          items?: string[]
+          note?: string | null
+          seen_at?: string | null
+          seen_by?: string | null
+          sent_at?: string
+          to_users: string[]
+        }
+        Update: {
+          child_id?: string
+          day?: string
+          from_user?: string
+          id?: string
+          items?: string[]
+          note?: string | null
+          seen_at?: string | null
+          seen_by?: string | null
+          sent_at?: string
+          to_users?: string[]
+        }
+        Relationships: [
+          {
+            foreignKeyName: "handover_notes_child_id_fkey"
+            columns: ["child_id"]
+            isOneToOne: false
+            referencedRelation: "children"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       messages: {
         Row: {
           attachment_name: string | null
@@ -1198,6 +1263,8 @@ export type Database = {
           custody_days_require_approval: boolean
           custody_schedules_require_approval: boolean
           muted: string[]
+          calm_at: string | null
+          calm_timezone: string | null
           activities_require_approval: boolean
           event_alerts_enabled: boolean
           push_enabled: boolean
@@ -1209,6 +1276,8 @@ export type Database = {
           custody_days_require_approval?: boolean
           custody_schedules_require_approval?: boolean
           muted?: string[]
+          calm_at?: string | null
+          calm_timezone?: string | null
           activities_require_approval?: boolean
           event_alerts_enabled?: boolean
           push_enabled?: boolean
@@ -1219,6 +1288,8 @@ export type Database = {
           custody_days_require_approval?: boolean
           custody_schedules_require_approval?: boolean
           muted?: string[]
+          calm_at?: string | null
+          calm_timezone?: string | null
           activities_require_approval?: boolean
           event_alerts_enabled?: boolean
           push_enabled?: boolean
@@ -1315,7 +1386,7 @@ export type Database = {
           activity_name: string
           activity_type: string | null
           approval_status: string
-          child_id: string
+          child_id: string | null
           color: string | null
           created_at: string | null
           days_of_week: number[]
@@ -1326,6 +1397,8 @@ export type Database = {
           is_active: boolean | null
           location: string | null
           notes: string | null
+          /** Set by the database, on what is for no child. */
+          own_user_id: string | null
           recurrence: string
           recurrence_start: string | null
           start_time: string
@@ -1337,7 +1410,7 @@ export type Database = {
           activity_name: string
           activity_type?: string | null
           approval_status?: string
-          child_id: string
+          child_id?: string | null
           color?: string | null
           created_at?: string | null
           days_of_week: number[]
@@ -1358,7 +1431,7 @@ export type Database = {
           activity_name?: string
           activity_type?: string | null
           approval_status?: string
-          child_id?: string
+          child_id?: string | null
           color?: string | null
           created_at?: string | null
           days_of_week?: number[]
@@ -1464,7 +1537,11 @@ export type Database = {
           interval_unit: string
           amount: number
           category: string
-          child_id: string
+          child_id: string | null
+          /** Only when it is not about a child. */
+          currency: string | null
+          /** Filled in by the database, from shared_costs.sql. */
+          own_user_id: string | null
           created_at: string
           day_of_month: number
           description: string
@@ -1484,7 +1561,8 @@ export type Database = {
           interval_unit?: string
           amount: number
           category?: string
-          child_id: string
+          child_id?: string | null
+          currency?: string | null
           created_at?: string
           day_of_month?: number
           description: string
@@ -1503,7 +1581,8 @@ export type Database = {
           interval_unit?: string
           amount?: number
           category?: string
-          child_id?: string
+          child_id?: string | null
+          currency?: string | null
           created_at?: string
           day_of_month?: number
           description?: string
@@ -1721,6 +1800,7 @@ export type Database = {
           id: string
           role: string
           user_id: string
+          without_schedule: boolean
         }
         ComputedFields: never
         Insert: {
@@ -1729,6 +1809,7 @@ export type Database = {
           id?: string
           role?: string
           user_id: string
+          without_schedule?: boolean
         }
         Update: {
           child_id?: string
@@ -1736,6 +1817,7 @@ export type Database = {
           id?: string
           role?: string
           user_id?: string
+          without_schedule?: boolean
         }
         Relationships: [
           {
@@ -1978,6 +2060,11 @@ export type Database = {
       }
     }
     Functions: {
+      add_due_shared_costs: { Args: { p_today: string }; Returns: number }
+      shared_cost_people: {
+        Args: Record<PropertyKey, never>
+        Returns: { user_id: string; name: string | null }[]
+      }
       add_due_recurring_expenses: {
         Args: { p_child: string; p_today: string }
         Returns: number
@@ -2007,6 +2094,7 @@ export type Database = {
         Returns: Json
       }
       block_user: { Args: { p_user_id: string }; Returns: undefined }
+      can_start_chat_with: { Args: { p_user_id: string }; Returns: boolean }
       can_view_profile: { Args: { target_user: string }; Returns: boolean }
       change_username: { Args: { p_username: string }; Returns: Json }
       answer_payment: {
@@ -2162,6 +2250,11 @@ export type Database = {
         Returns: undefined
       }
       use_invite_code: { Args: { p_code: string }; Returns: Json }
+      invite_stopped_by: { Args: { p_code?: string; p_invite?: string }; Returns: string | null }
+      guardian_places: {
+        Args: { p_children: string[] }
+        Returns: { child_id: string; places: number }[]
+      }
       invite_child_guardian_by_user: {
         Args: { p_child: string; p_user: string }
         Returns: Json
@@ -2285,6 +2378,11 @@ export type Database = {
         Returns: Json
       }
       send_friend_request: { Args: { friend_email: string }; Returns: Json }
+      see_handover: { Args: { p_ids: string[] }; Returns: undefined }
+      send_handover: {
+        Args: { p_day: string; p_notes: Json; p_to: string[] }
+        Returns: undefined
+      }
       send_translated_push: {
         Args: {
           body_en: string
@@ -2306,6 +2404,10 @@ export type Database = {
       }
       set_message_pinned: {
         Args: { p_message_id: string; p_pinned: boolean }
+        Returns: undefined
+      }
+      set_without_schedule: {
+        Args: { p_children: string[]; p_without: boolean }
         Returns: undefined
       }
       set_message_reaction: {

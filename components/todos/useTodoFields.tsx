@@ -1,16 +1,21 @@
-import { AppText, DateField, Field } from "@/components/ui";
+import { ReadAs } from "@/components/ReadAs";
+import { AppText, DateField, Field, Segmented } from "@/components/ui";
+import { useReadText } from "@/hooks/useReadText";
 import { useTheme } from "@/hooks/useTheme";
 import { formatLocalDateKey, parseLocalDateInput } from "@/lib/calendar/utils";
 import { getLocale, useLanguage } from "@/lib/i18n";
 import {
   addDays,
   daysBetween,
+  hasDueDate,
+  NO_DUE_DATE,
   planTodoReminders,
   REMINDER_HOUR,
   suggestStart,
   type TodoStatus,
 } from "@/lib/todos";
 import React, { useState } from "react";
+import { View } from "react-native";
 
 const DEFAULT_DAYS_AHEAD = 7;
 
@@ -37,17 +42,39 @@ export function useTodoFields({
   const [title, setTitle] = useState(initial?.title ?? "");
   const [notes, setNotes] = useState(initial?.notes ?? "");
   const usesPickedDays = !!initialStart && !!initialDue && initialDue >= today;
+  const initialDays = initial && hasDueDate(initial) ? initial : undefined;
+  // Only what has a day already starts with one: picked in the calendar, or saved.
+  const [isDated, setIsDated] = useState(
+    initial ? !!initialDays : usesPickedDays || (!!initialDue && initialDue > today),
+  );
   const [due, setDue] = useState(
-    initial?.due_date ??
+    initialDays?.due_date ??
       (initialDue && (usesPickedDays || initialDue > today)
         ? initialDue
         : addDays(today, DEFAULT_DAYS_AHEAD)),
   );
   // Until a start day is picked by hand it follows the due day.
   const [ownStart, setOwnStart] = useState(
-    initial?.start_date ??
+    initialDays?.start_date ??
       (usesPickedDays ? (initialStart < today ? today : initialStart) : undefined),
   );
+  const reading = useReadText({
+    values: { isDated, due, ownStart },
+    apply: (read, before) => {
+      setIsDated(!!read?.days || before.isDated);
+      setDue(read?.days?.to ?? before.due);
+      // Several days begin on the first of them.
+      setOwnStart(
+        !read?.days
+          ? before.ownStart
+          : read.days.from === read.days.to
+            ? undefined
+            : read.days.from,
+      );
+    },
+    times: false,
+    repeats: false,
+  });
   const planned = ownStart ?? suggestStart(due, today);
   const start = planned > due ? due : planned;
   // A start after the due day takes the due day along, just as far ahead.
@@ -71,39 +98,61 @@ export function useTodoFields({
 
   return {
     values: {
-      title: title.trim(),
+      title: reading.read?.name ?? title.trim(),
       notes: notes.trim() || null,
-      start_date: start,
-      due_date: due,
+      start_date: isDated ? start : initial && !initialDays ? initial.start_date : today,
+      due_date: isDated ? due : NO_DUE_DATE,
     },
-    /** `whoIsReminded` is a line about who the reminders go to. */
+    /** `whoIsReminded` is a line about who the reminders go to. A list has a name instead. */
     renderFields: ({
       whoIsReminded,
       afterTitle,
-    }: { whoIsReminded?: string; afterTitle?: React.ReactNode } = {}) => (
+      isList = false,
+    }: { whoIsReminded?: string; afterTitle?: React.ReactNode; isList?: boolean } = {}) => (
       <>
         <Field
-          label={t("todo.what")}
+          label={t(isList ? "list.name" : "todo.what")}
           value={title}
-          onChangeText={setTitle}
-          placeholder={t("todo.whatPlaceholder")}
+          onChangeText={(text) => {
+            setTitle(text);
+            if (!initial) reading.onChangeText(text);
+          }}
+          placeholder={t(isList ? "list.namePlaceholder" : "todo.whatPlaceholder")}
           autoCapitalize="sentences"
           maxLength={120}
+          containerStyle={reading.read ? { marginBottom: 0 } : undefined}
         />
+        <ReadAs read={reading.read} onDismiss={reading.dismiss} />
         {afterTitle}
-        <DateField label={t("todo.start")} value={start} onChange={pickStart} />
-        <DateField
-          label={t("todo.due")}
-          value={due}
-          onChange={setDue}
-          minimumDate={initial ? undefined : new Date()}
-        />
+        <View style={{ marginBottom: spacing.sm }}>
+          <Segmented
+            options={[
+              { value: "undated", label: t("todo.undated") },
+              { value: "dated", label: t("todo.dated") },
+            ]}
+            value={isDated ? "dated" : "undated"}
+            onChange={(value) => setIsDated(value === "dated")}
+          />
+        </View>
+        {isDated ? (
+          <>
+            <DateField label={t("todo.start")} value={start} onChange={pickStart} />
+            <DateField
+              label={t("todo.due")}
+              value={due}
+              onChange={setDue}
+              minimumDate={initial ? undefined : new Date()}
+            />
+          </>
+        ) : null}
         <AppText variant="footnote" tone="secondary" style={{ marginBottom: spacing.sm }}>
-          {reminderDays.length > 0
-            ? [t("todo.reminders", { days: reminderDays.join(" · ") }), whoIsReminded]
-                .filter(Boolean)
-                .join("\n")
-            : t("todo.noReminders")}
+          {!isDated
+            ? t("todo.undatedHint")
+            : reminderDays.length > 0
+              ? [t("todo.reminders", { days: reminderDays.join(" · ") }), whoIsReminded]
+                  .filter(Boolean)
+                  .join("\n")
+              : t("todo.noReminders")}
         </AppText>
         <Field
           label={t("todo.notes")}

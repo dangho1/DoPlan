@@ -53,8 +53,8 @@ const { Provider: OwnScroll } = (
   ScrollView as unknown as { Context: React.Context<unknown> }
 ).Context;
 
-/** The first moment of the month in the title. */
-const BrightMonth = createContext(0);
+/** The month in the title, and the last one that stands out like it. */
+const BrightMonths = createContext({ from: 0, to: 0 });
 
 const monthOf = (day: Date) => new Date(day.getFullYear(), day.getMonth(), 1);
 /** The month most of what is seen belongs to. */
@@ -105,7 +105,10 @@ interface MonthStripProps {
   daysFromLeft: number;
 }
 
-/** All months in one list of weeks that rolls up and down without stops. */
+/**
+ * All months in one list of weeks that rolls up and down without stops. It
+ * opens at the week of the day, so that what is ahead is seen and not what was.
+ */
 export function MonthStrip({
   ref,
   userId,
@@ -123,12 +126,15 @@ export function MonthStrip({
   daysFromLeft,
 }: MonthStripProps) {
   const list = useRef<FlatList<number>>(null);
-  const [firstWeek] = useState(() => weekOf(monthOf(selectedDate)));
+  const [firstWeek] = useState(() => weekOf(selectedDate));
   const offset = useRef(firstWeek * ROW_HEIGHT);
-  const shown = useRef(monthAt(offset.current).getTime());
+  const shown = useRef(monthOf(selectedDate).getTime());
   const [settled, setSettled] = useState(shown.current);
   /** The same month as in the title. */
-  const [bright, setBright] = useState(shown.current);
+  const [bright, setBright] = useState(() => ({
+    from: shown.current,
+    to: Math.max(shown.current, monthAt(offset.current).getTime()),
+  }));
   const settling = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => {
     if (settling.current) clearTimeout(settling.current);
@@ -150,26 +156,37 @@ export function MonthStrip({
   });
 
   const show = (month: Date) => {
-    if (month.getTime() === shown.current) return;
-    shown.current = month.getTime();
-    setBright(shown.current);
+    // Late in a month most of what is seen is the next one, which is no less near.
+    const from = month.getTime();
+    const to = Math.max(from, monthAt(offset.current).getTime());
+    setBright((now) => (now.from === from && now.to === to ? now : { from, to }));
+    if (from === shown.current) return;
+    shown.current = from;
     onShowMonth(month);
     if (settling.current) clearTimeout(settling.current);
     settling.current = setTimeout(() => setSettled(shown.current), SETTLE_MS);
   };
-  /** Where the list was when a day named the month; it stands until one rolls on. */
-  const namedAt = useRef<number | null>(null);
+  /**
+   * A day that names the month, and where the list is then. It stands from when
+   * the list is there until one rolls on.
+   */
+  const named = useRef<{ at: number; month: Date; isThere: boolean } | null>({
+    at: offset.current,
+    month: monthOf(selectedDate),
+    isThere: true,
+  });
 
   useImperativeHandle(ref, () => ({
     name: (day) => {
-      namedAt.current = offset.current;
+      named.current = { at: offset.current, month: monthOf(day), isThere: true };
       show(monthOf(day));
     },
     goTo: (day) => {
-      const to = weekOf(monthOf(day)) * ROW_HEIGHT;
-      namedAt.current = null;
+      const to = weekOf(day) * ROW_HEIGHT;
       // Already there, so nothing will roll and tell which month it is.
-      if (Math.abs(to - offset.current) < 1) show(monthOf(day));
+      const isThere = Math.abs(to - offset.current) < 1;
+      named.current = { at: to, month: monthOf(day), isThere };
+      if (isThere) show(monthOf(day));
       list.current?.scrollToOffset({
         offset: to,
         animated: Math.abs(to - offset.current) <= ROLL_WEEKS * ROW_HEIGHT,
@@ -179,8 +196,13 @@ export function MonthStrip({
 
   const onScroll = ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
     offset.current = nativeEvent.contentOffset.y;
-    if (namedAt.current !== null && Math.abs(offset.current - namedAt.current) < ROW_HEIGHT) return;
-    namedAt.current = null;
+    const day = named.current;
+    if (day && Math.abs(offset.current - day.at) < ROW_HEIGHT) {
+      day.isThere = true;
+      show(day.month);
+      return;
+    }
+    if (day?.isThere) named.current = null;
     show(monthAt(offset.current));
   };
 
@@ -236,7 +258,7 @@ export function MonthStrip({
       style={{ height: rows * ROW_HEIGHT, overflow: "hidden" }}
       {...dayDrag.panHandlers}
     >
-      <BrightMonth value={bright}>
+      <BrightMonths value={bright}>
         <OwnScroll value={null}>
           <FlatList
             ref={list}
@@ -254,6 +276,10 @@ export function MonthStrip({
             nestedScrollEnabled
             // Rolls out as usual, but never stops in the middle of a week.
             snapToInterval={ROW_HEIGHT}
+            // Taken over by a finger on the way there.
+            onScrollBeginDrag={() => {
+              if (named.current && !named.current.isThere) named.current = null;
+            }}
             onScroll={onScroll}
             scrollEventThrottle={16}
             showsVerticalScrollIndicator={false}
@@ -261,7 +287,7 @@ export function MonthStrip({
             scrollsToTop={false}
           />
         </OwnScroll>
-      </BrightMonth>
+      </BrightMonths>
     </View>
   );
 }
@@ -279,10 +305,11 @@ function DayBox({
   marked: boolean;
   children: React.ReactNode;
 }) {
-  const bright = useContext(BrightMonth);
+  const { from, to } = useContext(BrightMonths);
+  const isBright = marked || (month >= from && month <= to);
   return (
     <View
-      style={{ flex: 1, height: ROW_HEIGHT, padding: 2, opacity: month === bright || marked ? 1 : 0.3 }}
+      style={{ flex: 1, height: ROW_HEIGHT, padding: 2, opacity: isBright ? 1 : 0.3 }}
     >
       {children}
     </View>
@@ -414,7 +441,7 @@ const Week = memo(function Week({
               pointerEvents="none"
               style={{ position: "absolute", top: 11, left: 2 }}
             >
-              <AppText style={{ fontSize: 9, lineHeight: 11 }}>🎂</AppText>
+              <AppText maxFontSizeMultiplier={1} style={{ fontSize: 9, lineHeight: 11 }}>🎂</AppText>
             </View>
           ) : null}
 
@@ -445,6 +472,8 @@ const Week = memo(function Week({
           <AppText
             variant="caption"
             numberOfLines={1}
+            // The days are as wide as the screen lets them be.
+            maxFontSizeMultiplier={isFirst ? 1.15 : 1.4}
             weight={isSelected || isToday || isFirst ? "700" : "500"}
             style={{
               color: isSelected
@@ -482,7 +511,7 @@ const Week = memo(function Week({
   return (
     <View style={{ flexDirection: "row", height: ROW_HEIGHT }}>
       <View style={{ width: WEEK_NUMBER_WIDTH, alignItems: "center", justifyContent: "center" }}>
-        <AppText variant="caption" tone="muted">{getIsoWeekNumber(dayInWeek(week, 0))}</AppText>
+        <AppText variant="caption" tone="muted" maxFontSizeMultiplier={1.15}>{getIsoWeekNumber(dayInWeek(week, 0))}</AppText>
       </View>
       {[0, 1, 2, 3, 4, 5, 6].map(renderDay)}
     </View>

@@ -1,3 +1,4 @@
+import { alertFailed, alertNotSaved } from "@/lib/alertNotSaved";
 import { AppText, Button, Chip, DateField, Field, Segmented, showToast } from "@/components/ui";
 import { useChildGuardians } from "@/hooks/queries/useChildInvites";
 import { useChildren } from "@/hooks/queries/useChildren";
@@ -5,15 +6,16 @@ import {
   childParentsQuery,
   isNotInstalled,
   useCanAskOutside,
-  useDeleteExpense,
-  useDeleteRecurringExpense,
+  useExpenses,
   useSaveExpense,
   useSaveRecurringExpense,
   type RecurringExpense,
 } from "@/hooks/queries/useExpenses";
 import { useKidChildIds } from "@/hooks/queries/useKids";
+import { useSharedCosts } from "@/hooks/queries/useSharedCosts";
 import { useUserProfile } from "@/hooks/queries/useUserProfile";
 import { findPayerId, getParentName, getReasons, useChildBalances } from "@/hooks/useChildBalances";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useEnsurePro } from "@/hooks/useEnsurePro";
 import { useSendRequest } from "@/hooks/useSendRequest";
 import { useTheme } from "@/hooks/useTheme";
@@ -22,6 +24,9 @@ import { getCountry } from "@/lib/country";
 import { commonCurrency, currencyForRegion, formatMoney } from "@/lib/currency";
 import { describeReasons } from "@/lib/familyExpenses";
 import { getLocale, useLanguage } from "@/lib/i18n";
+import { readHousehold } from "@/lib/household";
+import { isOffline } from "@/lib/network";
+import { isConnectionError } from "@/lib/outbox";
 import { usesSwish } from "@/lib/paymentMethod";
 import { uploadReceipt } from "@/lib/receipts";
 import { getInterval, type Interval } from "@/lib/recurringExpenses";
@@ -40,7 +45,9 @@ import {
   withSharers,
   type SplitChoice,
 } from "@/lib/settleUp";
+import { getFirstSharers, isSharedCosts, sharedCostCurrency } from "@/lib/sharedCosts";
 import type { Expense } from "@/lib/types";
+import { beforeChange, removeWithUndo, undoAdded } from "@/lib/undoable";
 import { useQueries } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import React, { useState } from "react";
@@ -107,6 +114,9 @@ export function useExpenseForm({
   // A child's own account does not add costs, but can ask for money in a chat.
   const children = allChildren.filter((child) => chat || !kidOf.includes(child.id));
   const saved = editing ?? editingRecurring;
+  // Rent, food and the like. In a chat it is only a request when no child is chosen.
+  const { canShareCosts, newGroup } = useSharedCosts(userId);
+  const offersShared = !chat && !saved && canShareCosts && kidOf.length === 0;
 
   const firstDate = () => {
     const now = formatLocalDateKey(new Date());
@@ -139,32 +149,42 @@ export function useExpenseForm({
   const [error, setError] = useState<string | null>(null);
 
   const saveExpense = useSaveExpense();
-  const deleteExpense = useDeleteExpense(saved?.child_id);
   const saveRecurring = useSaveRecurringExpense();
-  const deleteRecurring = useDeleteRecurringExpense(saved?.child_id);
   const { send, sending } = useSendRequest(userId);
 
   const { data: guardians = {} } = useChildGuardians(children.map((child) => child.id));
   const isMemberOf = (childId: string, id: string) =>
     id === userId || !!guardians[childId]?.some((guardian) => guardian.userId === id);
 
-  // Most of what is paid is about a child, so one is chosen from the start: in a
-  // chat the first one that everyone there shares.
+  // Most of what is paid in a chat is about a child, so the first one that everyone
+  // there shares is chosen. Otherwise only an only child is: one of several is easily missed.
   const firstChild = chat
     ? children.find(({ id }) => chat.people.every((person) => isMemberOf(id, person.userId)))
-    : children[0];
+    : children.length === 1
+      ? children[0]
+      : children.length === 0 && offersShared
+        ? newGroup
+        : undefined;
   const childIds = saved
     ? [saved.child_id]
     : (chosen ?? (initialChildIds.length > 0 ? initialChildIds : firstChild ? [firstChild.id] : []));
-  const about = allChildren.filter((child) => childIds.includes(child.id));
+  const sharedId = childIds.find(isSharedCosts);
+  const isShared = !!sharedId;
+  const about = isShared
+    ? [{ ...newGroup, id: sharedId, currency: sharedCostCurrency(sharedId) }]
+    : allChildren.filter((child) => childIds.includes(child.id));
   const childNames = about.map((child) => child.name.trim()).join(", ");
   const common = commonCurrency(about.length > 0 ? about : children);
   const currency = common ?? currencyForRegion(getCountry());
   const differ = about.length > 0 && !common;
   const money = (value: number) => formatMoney(value, currency, getLocale());
 
+  // Before a child is chosen: those who share them all, so that who paid is there
+  // from the start and the form does not jump.
   const parentsOf = useQueries({
-    queries: childIds.map((id) => childParentsQuery(id)),
+    queries: (childIds.length > 0 || chat ? childIds : children.map(({ id }) => id)).map((id) =>
+      childParentsQuery(id),
+    ),
   });
   const loading = parentsOf.some((query) => query.isLoading);
   // Only those who share all of the children can pay for, or share, the same cost.
@@ -174,20 +194,23 @@ export function useExpenseForm({
   const memberIds = parents.map((parent) => parent.user_id);
   const today = formatLocalDateKey(new Date());
   const me = parents.find((parent) => parent.user_id === userId);
+  // Whoever is no longer a friend stays in what they are in already.
+  const isInSaved = (id: string) =>
+    !!saved && (saved.payer_user_id === id || !!saved.shared_with?.includes(id));
   const people: Person[] = chat
     ? [
         { id: userId, name: me ? getParentName(me) : (profile?.display_name ?? "") },
         ...chat.people.map((person) => ({ id: person.userId, name: person.name })),
       ]
     : parents
-        .filter((parent) => canPay(parent, today))
+        .filter((parent) => canPay(parent, today) && (!parent.isFormer || isInSaved(parent.user_id)))
         .map((parent) => ({ id: parent.user_id, name: getParentName(parent) }));
   const isPerson = (id: string | null) => people.some((person) => person.id === id);
   const nameOf = (id: string) => people.find((person) => person.id === id)?.name ?? "";
 
   // One cost for several children is not what one of them has paid.
   const childPayer =
-    !chat && about.length === 1 && !loading ? getChildPayer(about[0], parents, today) : null;
+    !chat && !isShared && about.length === 1 && !loading ? getChildPayer(about[0], parents, today) : null;
   const payers = childPayer ? [...people, childPayer] : people;
   const isPayer = (id: string | null) => payers.some((person) => person.id === id);
 
@@ -205,12 +228,26 @@ export function useExpenseForm({
         : (people[0]?.id ?? null);
   const payer = payers.find((person) => person.id === payerId)?.name ?? typedPayer;
 
+  // The same as last time: it is most often shared with the same people.
+  const { data: sharedCosts } = useExpenses(isShared && !saved ? sharedId : undefined);
+  const { data: account } = useCurrentUser();
+  const firstSharers = isShared
+    ? getFirstSharers(
+        userId,
+        sharedCosts ?? [],
+        people.map(({ id }) => id),
+        readHousehold(account?.user_metadata?.household) === "together"
+          ? parents.filter((parent) => parent.isFamily && !parent.isKid).map(({ user_id }) => user_id)
+          : [],
+      )
+    : getDefaultSharers(parents, today);
+
   const split: SplitChoice = chosenSplit?.sharers.every(isPerson)
     ? chosenSplit
     : saved
       ? getSplitChoice(withSharers({ ...saved, date: editing?.date ?? today }, parents), memberIds)
       : {
-          sharers: chat ? people.map(({ id }) => id) : getDefaultSharers(parents, today),
+          sharers: chat ? people.map(({ id }) => id) : firstSharers,
           parts: null,
         };
 
@@ -271,7 +308,7 @@ export function useExpenseForm({
       .map((guardian) => [guardian.userId, guardian.name]),
   );
   const notLinked =
-    chat || saved || loading || people.length === 0
+    chat || saved || isShared || loading || childIds.length === 0 || people.length === 0
       ? []
       : [...others].map(([id, name]) =>
           t("expenses.notLinked", {
@@ -290,15 +327,34 @@ export function useExpenseForm({
 
   const photo = receipt && "uri" in receipt ? receipt.uri : null;
   /** One for each child, as they need not be shared with the same people. Null when it failed. */
-  const uploadReceipts = async (): Promise<(string | null)[] | null> => {
+  /**
+   * Null when nothing should be saved. A photo can't wait for internet but a
+   * cost can, so with `mayWait` it may be saved without the photo.
+   */
+  const uploadReceipts = async (mayWait = false): Promise<(string | null)[] | null> => {
     const path = receipt && "path" in receipt ? receipt.path : null;
     if (!photo) return childIds.map(() => path);
     try {
       setUploading(true);
       return await Promise.all(childIds.map((id) => uploadReceipt(id, photo)));
-    } catch {
-      Alert.alert(t("expenses.receiptFailed"), t("common.tryAgain"));
-      return null;
+    } catch (cause) {
+      if (!isOffline() && !isConnectionError(cause)) {
+        alertFailed(t("expenses.receiptFailed"));
+        return null;
+      }
+      if (!mayWait) {
+        Alert.alert(t("expenses.photoNeedsInternet"), t("care.needsInternet"));
+        return null;
+      }
+      return await new Promise((resolve) =>
+        Alert.alert(t("expenses.photoNeedsInternet"), t("expenses.photoLater"), [
+          { text: t("common.cancel"), style: "cancel", onPress: () => resolve(null) },
+          {
+            text: t("expenses.saveWithoutPhoto"),
+            onPress: () => resolve(childIds.map(() => null)),
+          },
+        ]),
+      );
     } finally {
       setUploading(false);
     }
@@ -381,7 +437,8 @@ export function useExpenseForm({
         split,
         total,
         userId,
-        getDefaultSharers(parentsOf[index].data ?? [], isRepeating ? today : date),
+        // Without a child there is nobody it is shared with unless they are chosen.
+        isShared ? [] : getDefaultSharers(parentsOf[index].data ?? [], isRepeating ? today : date),
         saved,
       );
       if (!shares) return setError(t("expenses.needShares"));
@@ -429,8 +486,14 @@ export function useExpenseForm({
       return;
     }
 
-    const receipts = await uploadReceipts();
+    const receipts = await uploadReceipts(!editing);
     if (!receipts) return;
+    // Only whoever paid can take it away again.
+    const mine = rows.every(({ payer_user_id: by }) => !by || by === userId);
+    const undoChange =
+      editing &&
+      (await beforeChange("expenses", [editing.id], Object.keys({ ...rows[0], date, receipt_url: null })
+        .filter((column) => column !== "child_id")));
     saveExpense.mutate(
       {
         expenses: rows.map((row, index) => ({ ...row, date, receipt_url: receipts[index] })),
@@ -438,15 +501,31 @@ export function useExpenseForm({
         userId,
         editingId: editing?.id,
       },
-      whenSaved,
+      {
+        ...whenSaved,
+        onSuccess: (ids) => {
+          if (editing) showToast(t("common.saved"), undoChange ?? undefined);
+          else {
+            showToast(
+              t(isOffline() ? "offline.saved" : "expenses.added"),
+              mine ? undoAdded([{ table: "expenses", ids }]) : undefined,
+            );
+          }
+          onClose();
+        },
+      },
     );
   };
 
   const confirmDelete = () => {
     if (!saved) return;
-    const done = {
-      onSuccess: onClose,
-      onError: () => Alert.alert(t("common.deleteFailed"), t("common.tryAgain")),
+    const remove = () => {
+      try {
+        removeWithUndo(editing ? "expenses" : "recurring_expenses", [saved.id]);
+        onClose();
+      } catch {
+        alertNotSaved();
+      }
     };
     Alert.alert(
       t(editing ? "expenses.deleteTitle" : "expenses.recurringDeleteTitle"),
@@ -456,13 +535,15 @@ export function useExpenseForm({
         {
           text: t("common.delete"),
           style: "destructive",
-          onPress: () =>
-            editing ? deleteExpense.mutate(saved.id, done) : deleteRecurring.mutate(saved.id, done),
+          onPress: remove,
         },
       ],
     );
   };
 
+  const showsChoice =
+    !saved &&
+    (children.length > 1 || ((!!chat || offersShared || isShared) && children.length > 0));
   const saving = uploading || sending || saveExpense.isPending || saveRecurring.isPending;
 
   /** Empty again, for a new cost in a sheet that stays. */
@@ -500,6 +581,9 @@ export function useExpenseForm({
 
   return {
     reset,
+    /** What has been chosen, or null when nobody has touched it. */
+    chosenChildIds: chosen,
+    setChosenChildIds: setChosen,
     title: chat
       ? t("payments.request")
       : t(
@@ -510,7 +594,7 @@ export function useExpenseForm({
               : "expenses.newTitle",
         ),
     subtitle:
-      saved || (!chat && children.length === 1) ? about.map(({ name }) => name.trim())[0] : undefined,
+      saved || (!chat && !showsChoice && children.length === 1) ? about.map(({ name }) => name.trim())[0] : undefined,
     footer: saved ? (
       <View style={{ flexDirection: "row", gap: spacing.md }}>
         <Button
@@ -547,9 +631,9 @@ export function useExpenseForm({
     ),
     body: (
       <>
-        {!saved && (children.length > 1 || (chat && children.length > 0)) ? (
+        {showsChoice ? (
           <View style={{ marginBottom: spacing.sm }}>
-            {label(t("payments.child"))}
+            {label(t("personal.who"))}
             <View style={chips}>
               {children.length > 1 ? (
                 <Chip
@@ -573,11 +657,18 @@ export function useExpenseForm({
                     choose(
                       childIds.includes(id)
                         ? childIds.filter((other) => other !== id)
-                        : [...childIds, id],
+                        : [...childIds.filter((other) => !isSharedCosts(other)), id],
                     )
                   }
                 />
               ))}
+              {offersShared || isShared ? (
+                <Chip
+                  label={t("expenses.withoutChild")}
+                  selected={isShared}
+                  onPress={() => choose([sharedId ?? newGroup.id])}
+                />
+              ) : null}
             </View>
             {childIds.length > 1
               ? caption(t(common ? "expenses.splitByChild" : "payments.currenciesDiffer"))
@@ -611,7 +702,7 @@ export function useExpenseForm({
               setDescription(value);
               setError(null);
             }}
-            placeholder={t("payments.whatPlaceholder")}
+            placeholder={t(isShared ? "expenses.sharedPlaceholder" : "payments.whatPlaceholder")}
             autoCapitalize="sentences"
             maxLength={saved ? undefined : 50}
             autoFocus={autoFocus && !saved && childIds.length > 0}
@@ -674,6 +765,17 @@ export function useExpenseForm({
           />
         ) : null}
 
+        {isShared && !loading
+          ? caption(
+              t(
+                people.length === 1
+                  ? "expenses.sharedNobody"
+                  : involved.every((id) => id === userId)
+                    ? "personal.hint"
+                    : "expenses.sharedSeenBy",
+              ),
+            )
+          : null}
         {notLinked.length > 0 ? caption(notLinked.join("\n")) : null}
 
         {kind === "debt" || editing ? null : (

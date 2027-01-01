@@ -1,3 +1,4 @@
+import { alertFailed, alertNotSaved } from "@/lib/alertNotSaved";
 import { AppText, Avatar, Button, EmptyState, Field, RowGroup, ScreenHeader } from "@/components/ui";
 import {
   FriendshipExistsError,
@@ -14,6 +15,7 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useOpenChat } from "@/hooks/useOpenChat";
 import { useTheme } from "@/hooks/useTheme";
 import { matchesSearch } from "@/lib/chat/chatSearch";
+import { APP_STORE_URL } from "@/lib/appLinks";
 import { useLanguage } from "@/lib/i18n";
 import { findPerson } from "@/lib/profileSearch";
 import type { FriendWithMessages, UserSearchResult } from "@/lib/types";
@@ -21,7 +23,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
 import { useLocalSearchParams } from "expo-router";
 import React, { useEffect, useRef, useState } from "react";
-import { Alert, Pressable, ScrollView, View } from "react-native";
+import { Alert, Pressable, ScrollView, Share, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 /** Everyone you can write to: who asks to be added, who already is, and finding someone new. */
@@ -101,7 +103,9 @@ export default function PeopleScreen() {
       {
         text: t("messages.remove"),
         style: "destructive",
-        onPress: () => removeFriend.mutate(friend.friendship_id),
+        onPress: () =>
+          friend.friendship_id &&
+          removeFriend.mutate(friend.friendship_id, { onError: alertNotSaved }),
       },
     ]);
   };
@@ -135,6 +139,12 @@ export default function PeopleScreen() {
           autoCorrect={false}
           returnKeyType="search"
           onSubmitEditing={searchUsers}
+          // Nobody has to add those they share a child with.
+          hint={
+            query || searchError
+              ? undefined
+              : t(friends.some((friend) => friend.is_family) ? "messages.addOthers" : "messages.addHow")
+          }
           containerStyle={{ marginBottom: spacing.md }}
         />
         {query && !searchResults ? (
@@ -153,6 +163,16 @@ export default function PeopleScreen() {
               <AppText variant="footnote" tone="secondary" style={{ padding: spacing.sm }}>
                 {t("messages.noNewPeople", { query })}
               </AppText>
+            ) : null}
+            {searchResults?.length === 0 ? (
+              <Button
+                label={t("invite.tellAboutApp")}
+                icon="share-outline"
+                variant="secondary"
+                onPress={() =>
+                  void Share.share({ message: t("messages.tellMessage", { link: APP_STORE_URL }) }).catch(() => {})
+                }
+              />
             ) : null}
             <RowGroup>
               {newPeople.map((result) => (
@@ -215,7 +235,7 @@ export default function PeopleScreen() {
                       size="sm"
                       onPress={() =>
                         acceptRequest.mutate(request.friendship_id, {
-                          onError: () => Alert.alert(t("messages.acceptFailed"), t("common.tryAgain")),
+                          onError: () => alertFailed(t("messages.acceptFailed")),
                         })
                       }
                       style={{ flex: 1 }}
@@ -224,7 +244,9 @@ export default function PeopleScreen() {
                       label={t("messages.decline")}
                       size="sm"
                       variant="ghost"
-                      onPress={() => denyRequest.mutate(request.friendship_id)}
+                      onPress={() =>
+                        denyRequest.mutate(request.friendship_id, { onError: alertNotSaved })
+                      }
                       style={{ flex: 1 }}
                     />
                   </View>
@@ -246,7 +268,8 @@ export default function PeopleScreen() {
               accessibilityRole="button"
               disabled={isOpening}
               onPress={() => openMain(friend)}
-              onLongPress={() => confirmRemoveFriend(friend)}
+              // Whoever shares a child is there for as long as they do.
+              onLongPress={friend.is_family ? undefined : () => confirmRemoveFriend(friend)}
               delayLongPress={500}
               style={({ pressed }) => ({
                 flexDirection: "row",
@@ -305,7 +328,9 @@ export default function PeopleScreen() {
                     label={t("common.cancel")}
                     size="sm"
                     variant="ghost"
-                    onPress={() => cancelRequest.mutate(request.friendship_id)}
+                    onPress={() =>
+                      cancelRequest.mutate(request.friendship_id, { onError: alertNotSaved })
+                    }
                   />
                 </View>
               ))}

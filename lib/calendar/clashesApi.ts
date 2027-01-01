@@ -1,5 +1,6 @@
 import { Alert } from "react-native";
 import { getLocale, translate } from "@/lib/i18n";
+import { notRemoved } from "@/lib/removals";
 import { supabase } from "@/lib/supabase";
 import { NOT_CANCELLED } from "./cancelled";
 import { clashWindow, findClashes, type Clash, type ClashCandidate } from "./clashes";
@@ -39,16 +40,17 @@ export async function fetchClashes(
 
     const [events, series] = await Promise.all([eventsQuery, seriesQuery]);
     if (events.error || series.error) return [];
+    const [eventRows, seriesRows] = [notRemoved(events.data), notRemoved(series.data)];
 
     const exceptions = await fetchOccurrenceExceptions(
-      (series.data ?? []).map(({ id }) => ({ id, child_id: childId })),
+      seriesRows.map(({ id }) => ({ id, child_id: childId })),
       formatLocalDateKey(from),
       formatLocalDateKey(to),
     );
 
     return findClashes(candidate, {
-      events: events.data ?? [],
-      series: series.data ?? [],
+      events: eventRows,
+      series: seriesRows,
       exceptions,
     });
   } catch {

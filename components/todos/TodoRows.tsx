@@ -1,3 +1,4 @@
+import { alertFailed } from "@/lib/alertNotSaved";
 import { AppText, Button, RowGroup, showToast } from "@/components/ui";
 import { getChildCalendarColor } from "@/constants/ChildColors";
 import { useChildGuardians } from "@/hooks/queries/useChildInvites";
@@ -9,10 +10,10 @@ import { useKidChildIds } from "@/hooks/queries/useKids";
 import { useTheme } from "@/hooks/useTheme";
 import { formatLocalDateKey } from "@/lib/calendar/utils";
 import { useLanguage } from "@/lib/i18n";
-import { daysBetween, todosTogether, type Todo, type TodoStatus } from "@/lib/todos";
+import { daysBetween, hasDueDate, todosTogether, type Todo, type TodoStatus } from "@/lib/todos";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useState } from "react";
-import { Alert, Pressable, View } from "react-native";
+import { Pressable, View } from "react-native";
 import { TodoSheet } from "./TodoSheet";
 import { useWhenText } from "./useWhenText";
 
@@ -76,7 +77,7 @@ export function TodoRows({
   const setStatus = (together: Todo[], status: TodoStatus) =>
     change.mutate(
       together.map(({ id }) => ({ id, patch: { status } })),
-      { onError: () => Alert.alert(t("common.error"), t("common.tryAgain")) },
+      { onError: () => alertFailed(t("common.error")) },
     );
 
   const rows = todosTogether(todos).map((together) => {
@@ -89,6 +90,8 @@ export function TodoRows({
       rows.find(({ child_id }) => child_id !== null) ??
       rows[0];
     const days = daysBetween(today, todo.due_date);
+    // Under its own day, or without one, there is nothing to say about when.
+    const hidesWhen = todo.due_date === underDay || (!done && !hasDueDate(todo));
     return (
       <View
         key={todo.id}
@@ -169,8 +172,8 @@ export function TodoRows({
               );
             })}
             <AppText variant="caption" tone="secondary" numberOfLines={2} style={{ flexShrink: 1 }}>
-              {todo.due_date === underDay ? "" : "· "}
-              {todo.due_date === underDay ? null : done ? (
+              {hidesWhen ? "" : "· "}
+              {hidesWhen ? null : done ? (
                 todo.child_id === null ? t("todo.done") : t("todo.doneBy", { name: byName(todo) })
               ) : (
                 <AppText
@@ -184,7 +187,7 @@ export function TodoRows({
               {todo.status === "started" &&
               todo.child_id !== null &&
               !(underDay && todo.status_by === user?.id)
-                ? `${todo.due_date === underDay ? "" : " "}· ${t("todo.startedBy", { name: byName(todo) })}`
+                ? `${hidesWhen ? "" : " "}· ${t("todo.startedBy", { name: byName(todo) })}`
                 : ""}
               {seenBy(together)}
               {todo.waiting ? ` · ${t("offline.waiting")}` : ""}

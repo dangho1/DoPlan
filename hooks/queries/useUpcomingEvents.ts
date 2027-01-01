@@ -1,3 +1,4 @@
+import { notRemoved } from '@/lib/removals'
 import { supabase } from '@/lib/supabase'
 import {
   indexOccurrenceExceptions,
@@ -159,7 +160,7 @@ export const upcomingEventsQuery = (childId: string | undefined) =>
       if (recurringResult.error) throw recurringResult.error
 
       const dedicatedEvents: UpcomingEventItem[] = (
-        (eventsResult.data ?? []) as RawCalendarEvent[]
+        notRemoved(eventsResult.data ?? []) as RawCalendarEvent[]
       ).filter((event) => !isCancelled(event)).map((event) => ({
         id: event.id,
         activityName: event.activity_name || translate("event.untitled"),
@@ -171,7 +172,7 @@ export const upcomingEventsQuery = (childId: string | undefined) =>
         color: null,
       }))
 
-      const recurringActivities = (recurringResult.data ?? []) as RawRecurringActivity[]
+      const recurringActivities = notRemoved(recurringResult.data ?? []) as RawRecurringActivity[]
       const exceptions = indexOccurrenceExceptions(
         await fetchOccurrenceExceptions(
           recurringActivities,

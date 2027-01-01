@@ -1,3 +1,4 @@
+import { alertFailed } from "@/lib/alertNotSaved";
 import { DateRangeField } from "@/components/calendar/DateRangeField";
 import { describeRequestDays } from "@/components/calendar/requestText";
 import {
@@ -107,7 +108,7 @@ export function CareRequestSheet({
         onError: (cause) =>
           isNotInstalled(cause)
             ? Alert.alert(t("care.notReady"), t("inbox.reminderUnavailableBody"))
-            : Alert.alert(t("care.sendFailed"), t("common.tryAgain")),
+            : alertFailed(t("care.sendFailed")),
       },
     );
   };
@@ -130,7 +131,7 @@ export function CareRequestSheet({
       {childList.length > 1 ? (
         <View style={{ marginBottom: spacing.sm }}>
           <AppText variant="label" tone="secondary" style={{ marginBottom: 4 }}>
-            {t("payments.child")}
+            {t("personal.who")}
           </AppText>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
             <Chip

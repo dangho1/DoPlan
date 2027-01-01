@@ -1,3 +1,4 @@
+import { alertFailed } from "@/lib/alertNotSaved";
 import { AppText, Button, Chip, Field, Sheet, showToast } from "@/components/ui";
 import { useTodoFields } from "@/components/todos/useTodoFields";
 import { useChildGuardians } from "@/hooks/queries/useChildInvites";
@@ -76,12 +77,11 @@ export function SharedListForm({
   const failed = (cause: unknown) =>
     isNotInstalled(cause)
       ? Alert.alert(t("list.notReady"), t("inbox.reminderUnavailableBody"))
-      : Alert.alert(t("list.notSaved"), t("common.tryAgain"));
+      : alertFailed(t("list.notSaved"));
 
   const save = async () => {
     const name = existing?.title ?? values.title;
     if (!name) return Alert.alert(t("todo.titleMissing"));
-    if (!conversationId && picked.length === 0 && !list) return Alert.alert(t("list.peopleMissing"));
     if (isOffline()) {
       Alert.alert(t("offline.needsInternet"), t("care.needsInternet"));
       return;
@@ -188,11 +188,12 @@ export function SharedListForm({
                 />
               ))}
             </View>
-          ) : (
-            <AppText variant="footnote" tone="secondary">
-              {t("list.nobody")}
+          ) : null}
+          {picked.length === 0 ? (
+            <AppText variant="footnote" tone="secondary" style={{ marginTop: people.length > 0 ? spacing.sm : 0 }}>
+              {t(people.length > 0 ? "list.onlyYou" : "list.nobody")}
             </AppText>
-          )}
+          ) : null}
         </View>
       )}
       {existing ? (
@@ -201,6 +202,7 @@ export function SharedListForm({
         </AppText>
       ) : (
         renderFields({
+          isList: true,
           afterTitle: list ? null : (
             <Field
               label={t("list.items")}

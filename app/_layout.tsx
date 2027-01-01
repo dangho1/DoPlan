@@ -1,11 +1,10 @@
-import { isAuthRetryableFetchError, Session } from "@supabase/supabase-js";
-import { QueryClient } from "@tanstack/react-query";
+import { isAuthRetryableFetchError, Session, type User } from "@supabase/supabase-js";
 import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
 import { createAsyncStoragePersister } from "@tanstack/query-async-storage-persister";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Linking from "expo-linking";
 import { Stack, usePathname } from "expo-router";
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import { Alert, Platform, StyleSheet, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
@@ -23,6 +22,9 @@ import { isRecoveryType, parseAuthLink } from "../lib/authLinking";
 import { initCrashReporting, setCrashReportingUser } from "../lib/crashReporting";
 import { hydrateLanguage, translate } from "../lib/i18n";
 import { trackScreen } from "../lib/analytics";
+import { CACHE_MAX_AGE, queryClient } from "../lib/queryClient";
+import { codeFromLink } from "../lib/inviteCode";
+import { setLinkedCode } from "../lib/linkedCode";
 import { supabase } from "../lib/supabase";
 import { syncBillingUser } from "../lib/purchases";
 import { SubscriptionProvider } from "../lib/subscription";
@@ -33,27 +35,6 @@ export { ErrorBoundary } from "../components/ErrorBoundary";
 // Start crash reporting before anything else runs so early crashes are caught.
 initCrashReporting();
 hydrateLanguage();
-
-const CACHE_MAX_AGE = 7 * 24 * 60 * 60 * 1000;
-
-// Retry transient failures a couple of times, then show an explicit error
-// state. Queries are kept for a week so a cold start can paint cached data
-// before the network answers (DOP-113).
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      retry: 2,
-      retryDelay: (attempt) => Math.min(1000 * 2 ** attempt, 8000),
-      staleTime: 30 * 1000,
-      // As long as the copy on disk, or it would be thrown away first.
-      gcTime: CACHE_MAX_AGE,
-    },
-    mutations: {
-      // Without internet, say so at once. What can wait goes in the outbox.
-      networkMode: "always",
-    },
-  },
-});
 
 const queryPersister = createAsyncStoragePersister({
   storage: AsyncStorage,
@@ -111,14 +92,20 @@ export default function RootLayout() {
     // Strip record ids so analytics never stores child/conversation identifiers.
     const coarse = pathname
       .replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, ":id")
-      .replace(/recurring-[^/]+/g, ":id");
+      .replace(/recurring-[^/]+/g, ":id")
+      // The code in an invite link lets somebody in.
+      .replace(/^\/invite\/[^/]+/, "/invite/:id");
     trackScreen(coarse);
   }, [pathname]);
 
   useEffect(() => {
     let cancelled = false;
     let lastAuthUrl: string | null = null;
+    /** Whose data is in the cache. */
+    let cachedUserId: string | undefined;
     const handleAuthDeepLink = async (url: string) => {
+      const inviteCode = codeFromLink(url);
+      if (inviteCode) return setLinkedCode(inviteCode);
       const { accessToken, refreshToken, code, tokenHash, type } = parseAuthLink(url);
       const hasCredentials = !!(code || tokenHash || (accessToken && refreshToken));
       const isCallback = /(?:^|\/)auth\/callback\/?(?:[?#]|$)/i.test(url);
@@ -224,12 +211,12 @@ export default function RootLayout() {
             setIsPasswordRecovery(true);
             void clearPersistedQueryCache();
           } else if (event === "SIGNED_IN") {
-            // Explicit sign-in (supabase-js fires INITIAL_SESSION, not
-            // SIGNED_IN, on cold start, so this does not discard the offline
-            // cache on a normal launch). Wipe anything cached for a prior
-            // account before the new user's data starts loading.
-            void clearPersistedQueryCache();
+            // Wipe anything cached for a prior account before the new user's
+            // data starts loading. Not for the same account again: the pages
+            // that are open would go on showing what was thrown away.
+            if (session?.user.id !== cachedUserId) void clearPersistedQueryCache();
           }
+          cachedUserId = session?.user.id;
 
           setSession(session);
         },
@@ -301,14 +288,19 @@ export default function RootLayout() {
     );
   }
 
+  return <SignedIn user={session.user} />;
+}
+
+/** By itself, so that it is not all drawn again each time somebody goes to another page. */
+const SignedIn = memo(function SignedIn({ user }: { user: User }) {
   return (
     <KeyboardProvider>
       <PersistQueryClientProvider client={queryClient} persistOptions={persistOptions}>
         <GestureHandlerRootView style={styles.gestureRoot}>
           <SafeAreaProvider>
             <View style={styles.keyboardContainer}>
-              <CountryGate user={session.user}>
-                <SubscriptionProvider userId={session.user.id}>
+              <CountryGate user={user}>
+                <SubscriptionProvider userId={user.id}>
                   <TodoSwipe>
                     <Stack
                       screenOptions={{
@@ -339,7 +331,7 @@ export default function RootLayout() {
                       />
                     </Stack>
                   </TodoSwipe>
-                  <FirstTimeGuide user={session.user} />
+                  <FirstTimeGuide user={user} />
                 </SubscriptionProvider>
               </CountryGate>
               <ToastHost />
@@ -349,7 +341,7 @@ export default function RootLayout() {
       </PersistQueryClientProvider>
     </KeyboardProvider>
   );
-}
+});
 
 const styles = StyleSheet.create({
   gestureRoot: {

@@ -11,6 +11,7 @@ import {
   getPersistedReminders,
   scheduleActivityAlert,
 } from "@/lib/eventNotifications";
+import { translate } from "@/lib/i18n";
 import { isOffline } from "@/lib/network";
 import { supabase } from "@/lib/supabase";
 import { useEffect, useRef } from "react";
@@ -21,7 +22,7 @@ const DAYS_AHEAD = 366;
 
 /**
  * Points this phone's reminders of repeating activities at the next time each
- * takes place, for all children: not one that was cancelled, or is in a break.
+ * takes place, for all children and yourself: not one that was cancelled, or is in a break.
  */
 export function useActivityReminders(userId: string | undefined) {
   const { data: children } = useChildren(userId);
@@ -30,7 +31,7 @@ export function useActivityReminders(userId: string | undefined) {
   const planned = useRef(new Map<string, string>());
 
   useEffect(() => {
-    if (!userId || !children?.length) return;
+    if (!userId || !children) return;
     let stopped = false;
 
     const plan = async () => {
@@ -52,7 +53,14 @@ export function useActivityReminders(userId: string | undefined) {
         .from("recurring_activities")
         .select("*")
         .in("id", ids)
-        .in("child_id", children.map((child) => child.id))
+        .or(
+          [
+            ...(children.length > 0
+              ? [`child_id.in.(${children.map((child) => child.id).join(",")})`]
+              : []),
+            `and(child_id.is.null,user_id.eq.${userId})`,
+          ].join(","),
+        )
         .eq("is_active", true);
       if (error) throw error;
 
@@ -93,8 +101,11 @@ export function useActivityReminders(userId: string | undefined) {
             activityId: activity.id,
             title,
             startTimeISO: next.toISOString(),
-            childName: children.find((child) => child.id === activity.child_id)?.name.trim() ?? "",
+            childName: activity.child_id
+              ? (children.find((child) => child.id === activity.child_id)?.name.trim() ?? "")
+              : translate("custody.you"),
             minutesBefore,
+            isSaved: true,
           });
       }
     };

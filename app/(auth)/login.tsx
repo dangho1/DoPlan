@@ -1,3 +1,4 @@
+import { alertFailed } from "@/lib/alertNotSaved";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useEffect, useState } from "react";
 import { Alert, Pressable, View } from "react-native";
@@ -5,6 +6,7 @@ import { KeyboardAwareScrollView, KeyboardToolbar } from "react-native-keyboard-
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText, Button, DateField, Field, LogoMark } from "../../components/ui";
 import { CountryField } from "../../components/CountryField";
+import { SocialSignIn, TermsNote } from "../../components/SocialSignIn";
 import { useTheme } from "../../hooks/useTheme";
 import { authErrorKey } from "../../lib/authErrors";
 import { readCountry } from "../../lib/country";
@@ -92,14 +94,6 @@ export default function AuthForm({
 
   const clearError = (key: keyof Errors) =>
     setErrors((current) => (current[key] ? { ...current, [key]: undefined } : current));
-
-  const formatPhoneNumber = (text: string) => {
-    const numbers = text.replace(/\D/g, "").slice(0, 10);
-    if (numbers.length <= 3) setPhoneNumber(numbers);
-    else if (numbers.length <= 6) setPhoneNumber(`(${numbers.slice(0, 3)}) ${numbers.slice(3)}`);
-    else
-      setPhoneNumber(`(${numbers.slice(0, 3)}) ${numbers.slice(3, 6)}-${numbers.slice(6)}`);
-  };
 
   const validate = () => {
     const next: Errors = {};
@@ -196,7 +190,7 @@ export default function AuthForm({
     }
 
     if (!session?.user && !user) {
-      Alert.alert(t("auth.createFailed"), t("common.tryAgain"));
+      alertFailed(t("auth.createFailed"));
       return;
     }
 
@@ -414,7 +408,9 @@ export default function AuthForm({
               <Field
                 label={t("auth.phoneOptional")}
                 value={phoneNumber}
-                onChangeText={formatPhoneNumber}
+                // As it is written: a number looks different in each country.
+                onChangeText={setPhoneNumber}
+                maxLength={25}
                 keyboardType="phone-pad"
                 textContentType="telephoneNumber"
                 placeholder={t("auth.phonePlaceholder")}
@@ -495,6 +491,13 @@ export default function AuthForm({
             </Pressable>
           ) : null}
 
+          {/* Whoever began with Apple or Google has no password to write. */}
+          {!isSignup ? (
+            <View style={{ gap: 10, marginBottom: spacing.md }}>
+              <SocialSignIn />
+            </View>
+          ) : null}
+
           <View
             style={{
               flexDirection: "row",
@@ -513,6 +516,8 @@ export default function AuthForm({
               </AppText>
             </Pressable>
           </View>
+
+          {!isSignup ? <TermsNote /> : null}
         </View>
       </KeyboardAwareScrollView>
 

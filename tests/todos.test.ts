@@ -5,6 +5,8 @@ import {
   canSee,
   daysBetween,
   groupTodos,
+  hasDueDate,
+  NO_DUE_DATE,
   planTodoMove,
   planTodoReminders,
   suggestStart,
@@ -81,6 +83,23 @@ describe("the list", () => {
     assert.deepEqual(on("2026-12-23"), ["late", "today"]);
     assert.deepEqual(on("2026-12-24"), ["tomorrow"]);
     assert.deepEqual(on("2026-12-25"), ["ticked"]);
+  });
+});
+
+describe("without a due date", () => {
+  const undated = todo({ id: "milk", start_date: "2026-12-23", due_date: NO_DUE_DATE });
+
+  test("is something to do now, after what has a date, and never late", () => {
+    const groups = groupTodos([undated, todo({ start_date: "2026-12-23" })], "2026-12-23");
+    assert.deepEqual(groups.now.map(({ id }) => id), ["t1", "milk"]);
+    assert.deepEqual(todosForDay([undated], "2026-12-23", "2026-12-23"), []);
+    assert.equal(hasDueDate(undated), false);
+    assert.equal(hasDueDate(todo()), true);
+  });
+
+  test("gives no reminders, also when the child changes home", () => {
+    assert.deepEqual(plan(undated), []);
+    assert.deepEqual(plan(undated, (day) => (day < "2026-12-26" ? "theirs" : "mine")), []);
   });
 });
 

@@ -4,8 +4,10 @@ import { useChildGuardians } from "@/hooks/queries/useChildInvites";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useTheme } from "@/hooks/useTheme";
 import { PERSONAL_ID } from "@/lib/calendar/personal";
+import { alertNotSaved } from "@/lib/alertNotSaved";
 import { useLanguage } from "@/lib/i18n";
 import { newId } from "@/lib/outbox";
+import { beforeChange, removeWithUndo, undoAdded } from "@/lib/undoable";
 import { planTodoMove, visibleToOf, type Todo } from "@/lib/todos";
 import React, { useRef, useState } from "react";
 import { Alert, View } from "react-native";
@@ -36,12 +38,18 @@ export function useTodoForm({
   /** Whether it can be for yourself. */
   offerPersonal?: boolean;
   onDone: () => void;
-}): { body: React.ReactNode; footer: React.ReactNode } {
+}): {
+  body: React.ReactNode;
+  footer: React.ReactNode;
+  /** Who it is for, yourself as `PERSONAL_ID`. */
+  childIds: string[];
+  setChildIds: (ids: string[]) => void;
+} {
   const { t } = useLanguage();
   const { spacing } = useTheme();
   const { data: user } = useCurrentUser();
   const { unavailable } = useTodos(user?.id);
-  const { add, change, move, remove } = useTodoActions(user?.id);
+  const { add, change, move } = useTodoActions(user?.id);
 
   const { values, renderFields } = useTodoFields({
     initial: todo,
@@ -93,12 +101,12 @@ export function useTodoForm({
     user && guardians?.[childId]
       ? visibleToOf(guardians[childId].map(({ userId }) => userId), hidden, user.id)
       : null;
-  const busy = add.isPending || change.isPending || move.isPending || remove.isPending;
+  const busy = add.isPending || change.isPending || move.isPending;
 
   const failed = (error: unknown) =>
     isTodosMissing(error)
       ? Alert.alert(t("todo.unavailable"), t("todo.unavailableBody"))
-      : Alert.alert(t("common.error"), t("common.tryAgain"));
+      : alertNotSaved(error);
 
   const save = () => {
     if (!values.title) {
@@ -141,7 +149,25 @@ export function useTodoForm({
         );
         return;
       }
-      change.mutate(kept, { onSuccess: onDone, onError: failed });
+      void beforeChange(
+        "todos",
+        kept.map(({ id }) => id),
+        [
+          "title",
+          "notes",
+          "start_date",
+          "due_date",
+          ...(kept.some(({ patch }) => "visible_to" in patch) ? ["visible_to"] : []),
+        ],
+      ).then((undo) =>
+        change.mutate(kept, {
+          onSuccess: () => {
+            onDone();
+            showToast(t("common.saved"), undo);
+          },
+          onError: failed,
+        }),
+      );
       return;
     }
     add.mutate(
@@ -151,9 +177,12 @@ export function useTodoForm({
         visibleTo: Object.fromEntries(childIds.map((id) => [id, visibleToFor(id)])),
       },
       {
-        onSuccess: (result) => {
+        onSuccess: ({ result, ids }) => {
           onDone();
-          showToast(t(result === "queued" ? "offline.waiting" : "todo.saved"));
+          showToast(
+            t(result === "queued" ? "offline.saved" : "todo.saved"),
+            undoAdded([{ table: "todos", ids }]),
+          );
         },
         onError: failed,
       },
@@ -166,18 +195,27 @@ export function useTodoForm({
       {
         text: t("common.delete"),
         style: "destructive",
-        onPress: () => remove.mutate(together.map(({ id }) => id), { onSuccess: onDone, onError: failed }),
+        onPress: () => {
+          try {
+            removeWithUndo("todos", together.map(({ id }) => id));
+            onDone();
+          } catch (error) {
+            failed(error);
+          }
+        },
       },
     ]);
 
   return {
+    childIds,
+    setChildIds: setPickedIds,
     footer: <Button label={t(todo ? "common.save" : "todo.add")} loading={busy} onPress={save} />,
     body: (
       <View>
         {options.length > 1 ? (
           <View style={{ marginBottom: spacing.sm }}>
             <AppText variant="label" tone="secondary" style={{ marginBottom: 4 }}>
-              {t("todo.forWhom")}
+              {t("personal.who")}
             </AppText>
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
               <Chip

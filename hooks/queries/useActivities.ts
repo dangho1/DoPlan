@@ -2,6 +2,7 @@ import { supabase } from '@/lib/supabase'
 import type { RecurringActivity, RecurringActivityInsert, RecurringActivityUpdate } from '@/lib/types'
 import { newId } from '@/lib/outbox'
 import { saveOrQueue } from '@/lib/outboxStore'
+import { notRemoved } from '@/lib/removals'
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 export const activitiesQuery = (childId: string | undefined) =>
@@ -15,7 +16,7 @@ export const activitiesQuery = (childId: string | undefined) =>
         .order('activity_name')
 
       if (error) throw error
-      return (data ?? []) as RecurringActivity[]
+      return notRemoved((data ?? []) as RecurringActivity[])
     },
     enabled: !!childId,
     staleTime: 2 * 60 * 1000,
@@ -54,25 +55,6 @@ export function useSaveActivity(childId: string | undefined) {
         await saveOrQueue(userId, 'recurring_activities', [row], activity.activity_name)
         return [row.id]
       }
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['activities'] })
-      queryClient.invalidateQueries({ queryKey: ['familyCalendar'] })
-    },
-  })
-}
-
-export function useDeleteActivity() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: async (activityIds: string[]) => {
-      const { error } = await supabase
-        .from('recurring_activities')
-        .delete()
-        .in('id', activityIds)
-
-      if (error) throw error
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['activities'] })

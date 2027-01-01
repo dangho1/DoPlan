@@ -1,3 +1,4 @@
+import { alertFailed } from "@/lib/alertNotSaved";
 import { CHILD_COLOR_SWATCHES } from "@/constants/ChildColors";
 import { ageLabel, formatBirthDate, isValidBirthDate } from "@/lib/dateUtils";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
@@ -8,6 +9,7 @@ import {
   useRevokeChildInvite,
 } from "@/hooks/queries/useChildInvites";
 import type { Child } from "@/lib/types";
+import { StopSharing } from "@/components/StopSharing";
 import { LeaveChildSheet } from "@/components/LeaveChildSheet";
 import { CoParentInviteForm } from "@/components/CoParentInviteForm";
 import { useQueryClient } from "@tanstack/react-query";
@@ -168,7 +170,7 @@ export default function ChildSettings({
     setSavingColor(false);
 
     if (error) {
-      Alert.alert(t("childSettings.colourError"), t("common.tryAgain"));
+      alertFailed(t("childSettings.colourError"));
       return;
     }
 
@@ -248,7 +250,7 @@ export default function ChildSettings({
     setSavingChild(false);
 
     if (error) {
-      Alert.alert(t("childSettings.saveError"), t("common.tryAgain"));
+      alertFailed(t("childSettings.saveError"));
       return;
     }
 
@@ -294,7 +296,7 @@ export default function ChildSettings({
               .eq("user_id", parent.user_id)
               .eq("child_id", resolvedChildId);
             if (error) {
-              Alert.alert(t("childSettings.removeFailed"), t("common.tryAgain"));
+              alertFailed(t("childSettings.removeFailed"));
               return;
             }
             fetchParents();
@@ -420,6 +422,121 @@ export default function ChildSettings({
         </Section>
 
         <Section
+          title={t("childSettings.parents")}
+          description={t("childSettings.parentsDescription")}
+        >
+          <Card padded={false}>
+            {loading ? (
+              <View style={{ padding: spacing.xl, alignItems: "center" }}>
+                <ActivityIndicator color={colors.primary} />
+              </View>
+            ) : (
+              parents.map((parent, index) => (
+                <View
+                  key={parent.user_id}
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: spacing.md,
+                    padding: spacing.lg,
+                    borderBottomWidth: index === parents.length - 1 ? 0 : 1,
+                    borderBottomColor: colors.line,
+                  }}
+                >
+                  <Avatar
+                    name={shownName(parent)}
+                    size={40}
+                  />
+                  <View style={{ flex: 1 }}>
+                    <AppText variant="callout">
+                      {shownName(parent)}
+                      {parent.user_id === currentUser?.id ? t("childSettings.you") : ""}
+                    </AppText>
+                    {parent.isKid || parent.user_id === currentUser?.id ? (
+                      <AppText variant="caption" tone="secondary" numberOfLines={1}>
+                        {parent.isKid ? t("invite.asChild") : parent.email}
+                      </AppText>
+                    ) : null}
+                  </View>
+                  {canRemove(parent) ? (
+                    <IconButtonTrash
+                      label={t("childSettings.removeAccess")}
+                      onPress={() => handleRemoveParent(parent)}
+                    />
+                  ) : null}
+                </View>
+              ))
+            )}
+
+            <View
+              style={{
+                padding: spacing.lg,
+                borderTopWidth: parents.length ? 1 : 0,
+                borderTopColor: colors.line,
+                gap: spacing.sm,
+              }}
+            >
+              {pendingInvites.map((invite) => (
+                <View
+                  key={invite.id}
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: spacing.md,
+                  }}
+                >
+                  <Avatar name={invite.email} size={40} />
+                  <View style={{ flex: 1 }}>
+                    <AppText variant="callout" numberOfLines={1}>
+                      {invite.email}
+                    </AppText>
+                    <AppText variant="caption" tone="secondary">
+                      {t("childSettings.invitePending")}
+                    </AppText>
+                  </View>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={t("childSettings.shareInvite")}
+                    hitSlop={8}
+                    onPress={() =>
+                      Share.share({
+                        message: t("childSettings.inviteShareMessage", { name: currentChildName, link: inviteLink(invite.id) }),
+                      })
+                    }
+                    style={{
+                      width: 36,
+                      height: 36,
+                      alignItems: "center",
+                      justifyContent: "center",
+                    }}
+                  >
+                    <Ionicons
+                      name="share-outline"
+                      size={18}
+                      color={colors.primary}
+                    />
+                  </Pressable>
+                  <IconButtonTrash
+                    label={t("childSettings.cancelInvite")}
+                    onPress={() =>
+                      revokeInvite.mutate(invite.id, {
+                        onError: () =>
+                          alertFailed(t("childSettings.cancelFailed")),
+                      })
+                    }
+                  />
+                </View>
+              ))}
+
+              <CoParentInviteForm
+                userId={currentUser?.id}
+                childId={resolvedChildId}
+              />
+            </View>
+          </Card>
+        </Section>
+
+        <Section
           title={t("childSettings.calendarColour")}
           description={t("childSettings.colourDescription", { name: currentChildName })}
         >
@@ -472,128 +589,17 @@ export default function ChildSettings({
           </View>
         </Section>
 
-        <Section
-          title={t("childSettings.parents")}
-          description={t("childSettings.parentsDescription")}
-        >
-          <Card padded={false}>
-            {loading ? (
-              <View style={{ padding: spacing.xl, alignItems: "center" }}>
-                <ActivityIndicator color={colors.primary} />
-              </View>
-            ) : (
-              parents.map((parent, index) => (
-                <View
-                  key={parent.user_id}
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: spacing.md,
-                    padding: spacing.lg,
-                    borderBottomWidth: index === parents.length - 1 ? 0 : 1,
-                    borderBottomColor: colors.line,
-                  }}
-                >
-                  <Avatar
-                    name={shownName(parent)}
-                    size={40}
-                    color={colors.primarySoft}
-                  />
-                  <View style={{ flex: 1 }}>
-                    <AppText variant="callout">
-                      {shownName(parent)}
-                      {parent.user_id === currentUser?.id ? t("childSettings.you") : ""}
-                    </AppText>
-                    {parent.isKid || parent.user_id === currentUser?.id ? (
-                      <AppText variant="caption" tone="secondary" numberOfLines={1}>
-                        {parent.isKid ? t("invite.asChild") : parent.email}
-                      </AppText>
-                    ) : null}
-                  </View>
-                  {canRemove(parent) ? (
-                    <IconButtonTrash
-                      label={t("childSettings.removeAccess")}
-                      onPress={() => handleRemoveParent(parent)}
-                    />
-                  ) : null}
-                </View>
-              ))
-            )}
-
-            <View
-              style={{
-                padding: spacing.lg,
-                borderTopWidth: parents.length ? 1 : 0,
-                borderTopColor: colors.line,
-                gap: spacing.sm,
-              }}
-            >
-              {pendingInvites.map((invite) => (
-                <View
-                  key={invite.id}
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: spacing.md,
-                  }}
-                >
-                  <Avatar name={invite.email} size={40} color={colors.primarySoft} />
-                  <View style={{ flex: 1 }}>
-                    <AppText variant="callout" numberOfLines={1}>
-                      {invite.email}
-                    </AppText>
-                    <AppText variant="caption" tone="secondary">
-                      {t("childSettings.invitePending")}
-                    </AppText>
-                  </View>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={t("childSettings.shareInvite")}
-                    hitSlop={8}
-                    onPress={() =>
-                      Share.share({
-                        message: t("childSettings.inviteShareMessage", { name: currentChildName, link: inviteLink(invite.id) }),
-                      })
-                    }
-                    style={{
-                      width: 36,
-                      height: 36,
-                      alignItems: "center",
-                      justifyContent: "center",
-                    }}
-                  >
-                    <Ionicons
-                      name="share-outline"
-                      size={18}
-                      color={colors.primary}
-                    />
-                  </Pressable>
-                  <IconButtonTrash
-                    label={t("childSettings.cancelInvite")}
-                    onPress={() =>
-                      revokeInvite.mutate(invite.id, {
-                        onError: () =>
-                          Alert.alert(t("childSettings.cancelFailed"), t("common.tryAgain")),
-                      })
-                    }
-                  />
-                </View>
-              ))}
-
-              <CoParentInviteForm
-                userId={currentUser?.id}
-                childId={resolvedChildId}
-              />
-            </View>
-          </Card>
-        </Section>
-
         {loading || amKid ? null : (
           <Section
             title={t(
               otherGuardians.length > 0 ? "childSettings.leaveSection" : "childSettings.removeChild",
             )}
           >
+            {currentUser ? (
+              <View style={{ marginBottom: spacing.sm }}>
+                <StopSharing userId={currentUser.id} childId={resolvedChildId} />
+              </View>
+            ) : null}
             <Button
               label={t(
                 otherGuardians.length > 0 ? "childSettings.leaveChild" : "common.deleteItem",

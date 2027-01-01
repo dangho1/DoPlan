@@ -1,7 +1,7 @@
+import { alertNotSaved } from "@/lib/alertNotSaved";
 import { fetchPendingTogether, useApproveActivity } from "@/hooks/queries/useActivities";
 import { confirmClashes, fetchClashesForActivities } from "@/lib/calendar/clashesApi";
 import { useLanguage } from "@/lib/i18n";
-import { Alert } from "react-native";
 
 /** Approve or decline an activity, warning first when it double-books (DOP-194). */
 export function useAnswerActivity() {
@@ -22,7 +22,7 @@ export function useAnswerActivity() {
     }
     approve.mutate(
       { id, table, decision },
-      { onError: () => Alert.alert(t("activities.saveFailed")) },
+      { onError: () => alertNotSaved() },
     );
   };
 

@@ -15,18 +15,20 @@ type Row = {
   text: TranslationKey;
   /** Not for a child's own account, which can't do it. */
   adult?: boolean;
-  /** Only means something to whoever shares the children with somebody who lives apart. */
+  /** Only for whoever shares the children with somebody who lives apart, or with false only for the others. */
   custody?: boolean;
 } & ({ icon: keyof typeof Ionicons.glyphMap } | { sign: CalendarSignKind });
 
 /** The same icons as on the page, so that they are easy to find there. */
-const PAGES: Record<Exclude<Tip, "guide" | "connect">, { title: TranslationKey; rows: Row[] }> = {
+export type PageWithTip = Exclude<Tip, "guide" | "connect" | "first">;
+
+const PAGES: Record<PageWithTip, { title: TranslationKey; rows: Row[] }> = {
   home: {
     title: "tip.homeTitle",
     rows: [
-      { icon: "add-circle-outline", text: "tip.homeAdd" },
+      { icon: "calendar-outline", text: "tip.homeAdd" },
+      { icon: "home-outline", text: "tip.homeWith", custody: true },
       { icon: "create-outline", text: "tip.homeChange" },
-      { icon: "hand-left-outline", text: "tip.homeHold", adult: true },
     ],
   },
   calendar: {
@@ -49,7 +51,8 @@ const PAGES: Record<Exclude<Tip, "guide" | "connect">, { title: TranslationKey; 
   chat: {
     title: "tip.chatTitle",
     rows: [
-      { icon: "add-circle", text: "tip.chatMore" },
+      { icon: "add-circle", text: "tip.chatMore", custody: true },
+      { icon: "add-circle", text: "tip.chatMorePlain", custody: false },
       { icon: "hand-left-outline", text: "tip.chatHold" },
     ],
   },
@@ -102,55 +105,88 @@ const PAGES: Record<Exclude<Tip, "guide" | "connect">, { title: TranslationKey; 
       { icon: "people-outline", text: "tip.custodyApprove" },
     ],
   },
+  handover: {
+    title: "handover.title",
+    rows: [
+      { icon: "swap-horizontal", text: "handover.guideDay", custody: true },
+      { icon: "checkmark-circle-outline", text: "handover.guideTick", custody: true },
+      { icon: "eye-outline", text: "handover.guideSeen", custody: true },
+      { icon: "calendar-outline", text: "handover.guideBack", custody: true },
+    ],
+  },
+  calm: {
+    title: "calm.title",
+    rows: [
+      { icon: "moon-outline", text: "calm.gathered" },
+      { icon: "chatbubble-outline", text: "calm.chat" },
+      { icon: "flash-outline", text: "calm.soon" },
+      { icon: "phone-portrait-outline", text: "calm.inApp" },
+      { icon: "lock-closed-outline", text: "calm.private" },
+    ],
+  },
 };
 
-/** What a page is for, shown on it until it is put away once. */
-export function PageTip({
-  tip,
-  color,
-  style,
-}: {
-  tip: keyof typeof PAGES;
-  /** Of the marks in the calendar. */
-  color?: string;
-  style?: StyleProp<ViewStyle>;
-}) {
+/** What a page is for: only what goes for this family. */
+export function TipRows({ tip, color }: { tip: PageWithTip; color?: string }) {
   const { t } = useLanguage();
   const { colors, spacing } = useTheme();
   const { data: user } = useCurrentUser();
   const isKid = useIsKid();
   const { hasCustody } = useHousehold();
   const { data: children } = useChildren(user?.id);
+
+  // Without children there is only one colour. With a line, it says what they are.
+  const dot: { sign: CalendarSignKind; text: TranslationKey } =
+    children?.length === 0
+      ? { sign: "dot", text: "guide.dot" }
+      : { sign: "dots", text: isKid || !hasCustody ? "guide.dotColour" : "guide.dotSame" };
+
+  const usesCustody = hasCustody && children?.length !== 0;
+  return PAGES[tip].rows
+    .filter(({ adult, custody }) => (!adult || !isKid) && (custody ?? usesCustody) === usesCustody)
+    .map((row) => ("sign" in row && row.sign === "dot" ? { ...row, ...dot } : row))
+    .map((row) => (
+      <View key={row.text} style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
+        <View style={{ width: 28, alignItems: "center" }}>
+          {"sign" in row ? (
+            <CalendarSign kind={row.sign} color={color} />
+          ) : (
+            <Ionicons name={row.icon} size={20} color={colors.primary} />
+          )}
+        </View>
+        <AppText variant="footnote" style={{ flex: 1 }}>
+          {t(row.text)}
+        </AppText>
+      </View>
+    ));
+}
+
+/** What a page is for, shown on it until it is put away once. All of them are in `app/guides.tsx`. */
+export function PageTip({
+  tip,
+  color,
+  style,
+}: {
+  tip: PageWithTip;
+  /** Of the marks in the calendar. */
+  color?: string;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const { t } = useLanguage();
+  const { spacing } = useTheme();
+  const { data: user } = useCurrentUser();
+  const { data: children } = useChildren(user?.id);
   const { data: seen } = useSeenTip(tip, user?.id);
   const markSeen = useMarkTipSeen(tip, user?.id);
   // Profile's is all about the children.
   if (seen !== false || (tip === "profile" && !children?.length)) return null;
 
-  const { title, rows } = PAGES[tip];
   return (
     <Card style={[{ gap: spacing.sm }, style]}>
       <AppText variant="callout" weight="600" accessibilityRole="header">
-        {t(title)}
+        {t(PAGES[tip].title)}
       </AppText>
-      {rows
-        .filter(({ adult, custody }) => (!adult || !isKid) && (!custody || (hasCustody && children?.length !== 0)))
-        .map((row) => (
-          <View
-            key={row.text}
-            style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}
-          >
-            <View style={{ width: 28, alignItems: "center" }}>
-              {"sign" in row ? (
-                <CalendarSign kind={row.sign} color={color} />
-              ) : (
-                <Ionicons name={row.icon} size={20} color={colors.primary} />
-              )}
-            </View>
-            <AppText variant="footnote" style={{ flex: 1 }}>
-              {t(row.text)}
-            </AppText>
-          </View>
-        ))}
+      <TipRows tip={tip} color={color} />
       <Button
         label={t("tip.done")}
         size="sm"

@@ -2,9 +2,10 @@ import { supabase } from "@/lib/supabase";
 import { indexOccurrenceExceptions } from "@/lib/calendar/exceptions";
 import { fetchOccurrenceExceptions } from "@/lib/calendar/exceptionsApi";
 import { groupSentTogether } from "@/lib/sentTogether";
+import { PERSONAL_ID } from "@/lib/calendar/personal";
 import { nextSearchHit } from "@/lib/calendar/eventSearch";
 import { useEffect, useState } from "react";
-import type { TranslationKey } from "@/lib/i18n";
+import { translate, type TranslationKey } from "@/lib/i18n";
 import { useQuery } from "@tanstack/react-query";
 
 type ChildRef = { id: string; name: string; color: string | null };
@@ -20,8 +21,16 @@ export type FamilySearchResults = {
   contacts: { id: string; name: string; role: string | null; childId: string; childName: string }[];
 };
 
-/** Global search over the signed-in family (children, events, contacts). */
-export function useFamilySearch(children: ChildRef[], term: string, includeChildren = true) {
+/**
+ * Global search over the signed-in family (children, events, contacts), and
+ * your own events, which have `PERSONAL_ID` for a child.
+ */
+export function useFamilySearch(
+  userId: string | undefined,
+  children: ChildRef[],
+  term: string,
+  includeChildren = true,
+) {
   const childIds = children.map((child) => child.id);
   const input = term.trim();
   const [query, setQuery] = useState("");
@@ -31,15 +40,19 @@ export function useFamilySearch(children: ChildRef[], term: string, includeChild
   }, [input]);
 
   const result = useQuery({
-    queryKey: ["familySearch", children, query, includeChildren],
+    queryKey: ["familySearch", userId, children, query, includeChildren],
     queryFn: async (): Promise<FamilySearchResults> => {
       const now = new Date();
       const pattern = `%${query.replace(/[\\%_]/g, "\\$&")}%`;
+      const mine = [
+        `and(child_id.is.null,user_id.eq.${userId!})`,
+        ...(childIds.length > 0 ? [`child_id.in.(${childIds.join(",")})`] : []),
+      ].join(",");
       const events = () =>
         supabase
           .from("calendar_events")
           .select("id, activity_name, child_id, start_time, created_at")
-          .in("child_id", childIds)
+          .or(mine)
           .ilike("activity_name", pattern);
       const [upcoming, past, series, contactsResult] = await Promise.all([
         events().gte("start_time", now.toISOString()).order("start_time").limit(8),
@@ -47,7 +60,7 @@ export function useFamilySearch(children: ChildRef[], term: string, includeChild
         supabase
           .from("recurring_activities")
           .select("*")
-          .in("child_id", childIds)
+          .or(mine)
           .eq("is_active", true),
         supabase
           .from("contacts")
@@ -63,13 +76,19 @@ export function useFamilySearch(children: ChildRef[], term: string, includeChild
 
       const end = new Date(now);
       end.setDate(end.getDate() + 366);
+      const repeating = series.data.map((row) => ({
+        ...row,
+        child_id: row.child_id ?? PERSONAL_ID,
+      }));
       const exceptions = indexOccurrenceExceptions(await fetchOccurrenceExceptions(
-        series.data, dayKey(now), dayKey(end),
+        repeating, dayKey(now), dayKey(end),
       ));
 
       const nameFor = (childId: string | null) =>
-        children.find((child) => child.id === childId)?.name ?? "";
-      const recurring = series.data.flatMap((activity) => {
+        childId === null || childId === PERSONAL_ID
+          ? translate("personal.me")
+          : (children.find((child) => child.id === childId)?.name ?? "");
+      const recurring = repeating.flatMap((activity) => {
         const hit = nextSearchHit(activity, query, exceptions, now);
         return hit
           ? [{ ...hit, childName: nameFor(hit.childId), sentAt: activity.created_at }]
@@ -78,7 +97,7 @@ export function useFamilySearch(children: ChildRef[], term: string, includeChild
       const oneOff = (event: typeof upcoming.data[number]) => ({
         id: event.id,
         name: event.activity_name ?? "",
-        childId: event.child_id ?? "",
+        childId: event.child_id ?? PERSONAL_ID,
         childName: nameFor(event.child_id),
         startTime: event.start_time,
         recurring: false,
@@ -113,7 +132,7 @@ export function useFamilySearch(children: ChildRef[], term: string, includeChild
         })),
       };
     },
-    enabled: input === query && query.length >= 2 && childIds.length > 0,
+    enabled: input === query && query.length >= 2 && !!userId,
     staleTime: 0,
     retry: 1,
   });

@@ -9,6 +9,7 @@ import {
 import { sameDrafts } from "./copyChild";
 import { DEFAULT_HANDOVER } from "./calendar/handover";
 import { plainRolling } from "./calendar/rollingPlan";
+import { readHouseholdProposal } from "./householdProposal";
 import { withTheRest, type ChosenSchedule } from "./startGuide";
 
 /**
@@ -82,7 +83,12 @@ export function scheduleGroup(
   isFirst: boolean,
   sent: boolean,
 ) {
-  const isAgreed = sent && first?.by === userId && sameDrafts(first.drafts, proposal);
+  // Leaving a child is never answered on its own.
+  const isAgreed =
+    sent &&
+    first?.by === userId &&
+    readHouseholdProposal(proposal, otherId) !== "leave" &&
+    sameDrafts(first.drafts, proposal);
   const key = proposalKey({ requested_by: otherId, proposed_schedules: proposal });
   return { isAgreed, key: `${isFirst} ${sent} ${isAgreed} ${key}` };
 }

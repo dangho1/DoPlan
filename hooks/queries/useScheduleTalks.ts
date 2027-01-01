@@ -2,8 +2,11 @@ import { useChildGuardians, type ChildGuardian } from "@/hooks/queries/useChildI
 import { useChildren } from "@/hooks/queries/useChildren";
 import { proposeSchedule, useCustodySchedules } from "@/hooks/queries/useCopyToChild";
 import { useCustodyScheduleProposals } from "@/hooks/queries/useCustodyScheduleProposals";
+import { followSchedule } from "@/hooks/useHousehold";
+import { allOf } from "@/lib/allOf";
 import type { CustodyDrafts } from "@/lib/calendar/custodyPlan";
 import { scheduleDrafts } from "@/lib/copyChild";
+import { readHouseholdProposal } from "@/lib/householdProposal";
 import { checkScheduleRequest, firstSchedule, isFirstSchedule, scheduleGroup, ScheduleChanged } from "@/lib/scheduleTalk";
 import { supabase } from "@/lib/supabase";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -116,12 +119,31 @@ export type ScheduleAnswer =
   /** For each child, since what applied before may differ. */
   | { answer: "other"; proposalFor: (childId: string) => CustodyDrafts };
 
+/** The other parent keeps the child, and everything about it. */
+const leave = async (childId: string, userId: string) => {
+  const { data, error } = await supabase
+    .from("user_children")
+    .delete()
+    .eq("child_id", childId)
+    .eq("user_id", userId)
+    .select("child_id");
+  if (error || data.length === 0) throw new Error("not-left");
+};
+
 /** Answers for all the children in it. Tells whether the schedule applies now. */
 export function useAnswerSchedule(userId: string | undefined) {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async ({ talk, ...answer }: { talk: ScheduleTalk } & ScheduleAnswer) => {
+    mutationFn: async ({
+      talk,
+      alsoAbout = [],
+      ...answer
+    }: {
+      talk: ScheduleTalk;
+      /** Children I was let in to with the same answer. */
+      alsoAbout?: readonly string[];
+    } & ScheduleAnswer) => {
       // Check the whole group before changing any child. Every write below
       // targets the request shown in the sheet, even if a replacement arrives.
       await Promise.all(
@@ -131,7 +153,7 @@ export function useAnswerSchedule(userId: string | undefined) {
         }),
       );
       let isSent = answer.answer === "other";
-      for (const { id, requestId } of talk.children) {
+      await allOf(talk.children.map(async ({ id, requestId }) => {
         if (answer.answer === "other") {
           await proposeSchedule(id, userId!, answer.proposalFor(id));
         }
@@ -144,6 +166,18 @@ export function useAnswerSchedule(userId: string | undefined) {
           await proposeSchedule(id, userId!, talk.proposal);
           isSent = true;
         }
+      }));
+      if (
+        answer.answer === "yes" &&
+        readHouseholdProposal(talk.proposal, talk.other.userId) === "leave"
+      ) {
+        await allOf(talk.children.map(({ id }) => leave(id, userId!)));
+      } else if (answer.answer === "yes") {
+        await followSchedule(
+          queryClient,
+          { drafts: talk.proposal, requestedBy: talk.other.userId },
+          [...talk.children.map(({ id }) => id), ...alsoAbout],
+        );
       }
       return isSent ? ("sent" as const) : ("done" as const);
     },
@@ -153,6 +187,9 @@ export function useAnswerSchedule(userId: string | undefined) {
         "familyCalendar",
         "answeredRequests",
         "changes",
+        "children",
+        "childGuardians",
+        "myRoles",
       ]) {
         void queryClient.invalidateQueries({ queryKey: [key] });
       }

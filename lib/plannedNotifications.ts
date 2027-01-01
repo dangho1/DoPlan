@@ -6,6 +6,7 @@ import { Platform } from "react-native";
 const KINDS = {
   todo: { prefix: "todo:", max: 30 },
   packing: { prefix: "packing:", max: 8 },
+  week: { prefix: "week:", max: 2 },
 } as const;
 
 type Kind = keyof typeof KINDS;
@@ -17,6 +18,8 @@ export type PlannedNotification = {
   body: string;
   /** Where a tap on it leads. */
   data: Record<string, unknown>;
+  /** Which buttons it has when it is held down. */
+  category?: string;
 };
 
 let running: Promise<void> = Promise.resolve();
@@ -44,10 +47,10 @@ async function replaceAll(kind: Kind, planned: readonly PlannedNotification[]) {
   if (!(await eventAlertsEnabled()) || !(await ensureNotificationPermission(false))) return;
 
   const next = [...planned].sort((a, b) => a.at.getTime() - b.at.getTime()).slice(0, max);
-  for (const { id, at, title, body, data } of next) {
+  for (const { id, at, title, body, data, category } of next) {
     await Notifications.scheduleNotificationAsync({
       identifier: `${prefix}${id}`,
-      content: { title, body, sound: true, data },
+      content: { title, body, sound: true, data, ...(category ? { categoryIdentifier: category } : {}) },
       trigger: {
         ...(Platform.OS === "android" ? { channelId: "event-alerts" } : {}),
         type: Notifications.SchedulableTriggerInputTypes.DATE,

@@ -1,6 +1,13 @@
 import { calculateAge } from "@/lib/dateUtils";
-import { shownNames } from "@/lib/names";
+import {
+  FREE_GUARDIANS,
+  fullReasonOf,
+  PRO_GUARDIANS,
+  type FullReason,
+} from "@/lib/guardianLimit";
+import { shownName, shownNames } from "@/lib/names";
 import { rpcUntyped, supabase } from "@/lib/supabase";
+import { useSubscription } from "@/lib/subscription";
 import { track } from "@/lib/analytics";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -40,28 +47,42 @@ const statusOf = (result: unknown): InviteStatus => {
   return (status ?? "error") as InviteStatus;
 };
 
+export const MY_INVITES_KEY = ["childInvites", "mine"];
+
+export async function fetchMyChildInvites(): Promise<CoParentInvite[]> {
+  const { data, error } = await supabase.rpc("list_my_child_invites");
+  if (error) throw error;
+  const invites = (data ?? []) as CoParentInvite[];
+  if (invites.length === 0) return invites;
+  // Every column, as `role` is not there until child_accounts.sql has been run.
+  const { data: rows, error: rowsError } = await supabase
+    .from("child_guardian_invites")
+    .select("*")
+    .in("id", invites.map((invite) => invite.invite_id));
+  if (rowsError) throw rowsError;
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  // The same name as everywhere else, for somebody I know already.
+  const { data: profiles } = await supabase
+    .from("user_profiles")
+    .select("user_id, first_name, last_name, display_name, email")
+    .in("user_id", [...new Set(rows.map((row) => row.invited_by))]);
+  const names = new Map((profiles ?? []).map((person) => [person.user_id, shownName(person)]));
+  return invites.map((invite) => {
+    const row = byId.get(invite.invite_id);
+    return {
+      ...invite,
+      inviter_name: names.get(row?.invited_by ?? "") || invite.inviter_name,
+      invited_by: row?.invited_by,
+      asKid: row?.role === "child",
+    };
+  });
+}
+
 /** Invites addressed to the signed-in user, shown on Home. */
 export function useMyChildInvites() {
   return useQuery({
-    queryKey: ["childInvites", "mine"],
-    queryFn: async () => {
-      const { data, error } = await supabase.rpc("list_my_child_invites");
-      if (error) throw error;
-      const invites = (data ?? []) as CoParentInvite[];
-      if (invites.length === 0) return invites;
-      // Every column, as `role` is not there until child_accounts.sql has been run.
-      const { data: rows, error: rowsError } = await supabase
-        .from("child_guardian_invites")
-        .select("*")
-        .in("id", invites.map((invite) => invite.invite_id));
-      if (rowsError) throw rowsError;
-      const byId = new Map(rows.map((row) => [row.id, row]));
-      return invites.map((invite) => ({
-        ...invite,
-        invited_by: byId.get(invite.invite_id)?.invited_by,
-        asKid: byId.get(invite.invite_id)?.role === "child",
-      }));
-    },
+    queryKey: MY_INVITES_KEY,
+    queryFn: fetchMyChildInvites,
     staleTime: 30 * 1000,
   });
 }
@@ -240,8 +261,12 @@ export function useCoParentSuggestions(userId: string | undefined) {
         .select("user_id, display_name, username, avatar_url")
         .in("user_id", [...candidateIds.keys()]);
 
+      const rank = (id: string | null) =>
+        candidateIds.get(id ?? "") === "home.coParent" ? 0 : 1;
       return (profiles ?? [])
         .filter((profile) => !!profile.user_id)
+        // Whoever shares a child already is the most likely one.
+        .sort((a, b) => rank(a.user_id) - rank(b.user_id))
         .slice(0, 8)
         .map((profile) => ({
           user_id: profile.user_id as string,
@@ -253,6 +278,47 @@ export function useCoParentSuggestions(userId: string | undefined) {
     },
     enabled: !!userId,
     staleTime: 60 * 1000,
+  });
+}
+
+/**
+ * Whether a code or an invite was stopped because the child has all the parents it
+ * can have. Only for saying why, so it is null when that can't be found out.
+ */
+export async function whyInviteStopped(asked: {
+  p_code?: string;
+  p_invite?: string;
+}): Promise<FullReason | null> {
+  const { data } = await supabase.rpc("invite_stopped_by", asked);
+  return fullReasonOf({ message: data ?? undefined });
+}
+
+/** How many parents a child can have: more when any of them has Pro. */
+export function useGuardianPlaces(childIds: string[]) {
+  const { isPro } = useSubscription();
+  const ids = [...childIds].sort();
+  const { data } = useQuery({
+    queryKey: ["guardianPlaces", ids],
+    queryFn: async () => {
+      const { data: rows, error } = await supabase.rpc("guardian_places", { p_children: ids });
+      // guardian_limit.sql has not been run yet.
+      if (error && ["42883", "PGRST202"].includes(error.code)) return {};
+      if (error) throw error;
+      return Object.fromEntries(rows.map((row) => [row.child_id, row.places]));
+    },
+    enabled: ids.length > 0 && !isPro,
+    staleTime: 60 * 1000,
+  });
+  return (childId: string): number =>
+    isPro ? PRO_GUARDIANS : (data?.[childId] ?? FREE_GUARDIANS);
+}
+
+/** The same for an invite that was opened from a link and is not there any more. */
+export function useWhyInviteStopped(inviteId: string | undefined, isGone: boolean) {
+  return useQuery({
+    queryKey: ["childInvites", "stopped", inviteId],
+    queryFn: () => whyInviteStopped({ p_invite: inviteId }),
+    enabled: isGone && !!inviteId,
   });
 }
 
@@ -273,14 +339,22 @@ export function useRespondChildInvite() {
       );
       if (error) throw error;
       const status = statusOf(data);
-      if (status !== (accept ? "accepted" : "declined")) throw new Error(status);
+      if (status !== (accept ? "accepted" : "declined")) {
+        const reason = accept ? await whyInviteStopped({ p_invite: inviteId }) : null;
+        throw new Error(reason ?? status);
+      }
       track("co_parent_invite_answered", { accepted: status === "accepted" });
       return status;
+    },
+    onError: (error) => {
+      // It is no use trying again, so it goes away.
+      if (fullReasonOf(error)) void queryClient.invalidateQueries({ queryKey: ["childInvites"] });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["childInvites"] });
       queryClient.invalidateQueries({ queryKey: ["children"] });
       queryClient.invalidateQueries({ queryKey: ["myRoles"] });
+      queryClient.invalidateQueries({ queryKey: ["friends"] });
       queryClient.invalidateQueries({ queryKey: ["familyCalendar"] });
       queryClient.invalidateQueries({ queryKey: ["childGuardians"] });
     },
@@ -314,6 +388,10 @@ export type ChildGuardian = {
   age: number | null;
   /** A child with an account of their own. */
   isKid?: boolean;
+  /** Has said no to seeing the custody schedule. */
+  withoutSchedule: boolean;
+  /** When they got the child in the app. */
+  since: string | null;
 };
 
 /** Everyone who shares each child, the signed-in user included. */
@@ -338,7 +416,7 @@ export function useChildGuardians(childIds: string[]) {
       const byId = new Map((profiles ?? []).map((profile) => [profile.user_id, profile]));
       const names = shownNames(profiles ?? []);
       const guardians: Record<string, ChildGuardian[]> = {};
-      for (const { child_id, user_id, role } of links ?? []) {
+      for (const { child_id, user_id, role, without_schedule, created_at } of links ?? []) {
         const profile = byId.get(user_id);
         (guardians[child_id] ??= []).push({
           userId: user_id,
@@ -347,6 +425,9 @@ export function useChildGuardians(childIds: string[]) {
           color: profile?.color ?? null,
           age: calculateAge(profile?.birth_date),
           isKid: role === "child",
+          // Missing until without_schedule.sql has been run.
+          withoutSchedule: without_schedule === true,
+          since: created_at,
         });
       }
       return guardians;

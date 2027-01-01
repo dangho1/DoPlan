@@ -1,4 +1,4 @@
-import type { ChangeKind } from "@/lib/changeLevels";
+import { getLevel, type ChangeKind, type ChangePreferences } from "@/lib/changeLevels";
 import { formatLocalDateKey } from "@/lib/calendar/utils";
 import { groupSentTogether } from "@/lib/sentTogether";
 
@@ -67,6 +67,18 @@ export function getChanges(rows: readonly ChangeRow[], userId: string | undefine
       };
     })
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+}
+
+/** What to be told about, and what was chosen to be in the list only. */
+export function splitByNotice(
+  changes: readonly Change[],
+  preferences: ChangePreferences | undefined,
+): { told: Change[]; quiet: Change[] } {
+  const isQuiet = ({ kind }: Change) => getLevel(preferences, kind) === "list";
+  return {
+    told: changes.filter((change) => !isQuiet(change)),
+    quiet: changes.filter(isQuiet),
+  };
 }
 
 /** Newest day first, as the list shows them. */

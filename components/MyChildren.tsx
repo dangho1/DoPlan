@@ -1,9 +1,11 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { ConnectParents } from "@/components/ConnectParents";
 import { useCodesReady } from "@/hooks/queries/useInviteCodes";
 import { ChildActions } from "@/components/ChildActions";
 import { CodeSheet } from "@/components/CodeSheet";
 import { CoParentInviteForm } from "@/components/CoParentInviteForm";
 import { CopyFromChildSheet } from "@/components/CopyFromChildSheet";
+import { FamilySchedule } from "@/components/FamilySchedule";
 import { getChildCalendarColor } from "@/constants/ChildColors";
 import {
   useChildGuardians,
@@ -13,15 +15,16 @@ import {
 import { useAddChild, useChildren } from "@/hooks/queries/useChildren";
 import { useUpcomingEvents } from "@/hooks/queries/useUpcomingEvents";
 import { useIsKid } from "@/hooks/queries/useKids";
+import { useSharedCosts } from "@/hooks/queries/useSharedCosts";
 import { useHousehold } from "@/hooks/useHousehold";
 import { useTheme } from "@/hooks/useTheme";
-import { ageLabel, isValidBirthDate, toDate } from "@/lib/dateUtils";
-import { getLocale, useLanguage } from "@/lib/i18n";
+import { ageLabel, isValidBirthDate, shortWhen, toDate } from "@/lib/dateUtils";
+import { useLanguage } from "@/lib/i18n";
 import { useIsOffline } from "@/lib/network";
 import type { Child } from "@/lib/types";
 import { Ionicons } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
-import React, { useEffect, useState } from "react";
+import { useFocusEffect, useRouter } from "expo-router";
+import React, { useCallback, useEffect, useState } from "react";
 import { LayoutAnimation, Pressable, View } from "react-native";
 import {
   AppText,
@@ -59,14 +62,7 @@ function ChildCard({ child, coParents, open, onPress, children }: ChildCardProps
     .join(", ");
 
   const nextStart = toDate(next?.startTime);
-  const nextLabel = nextStart
-    ? `${nextStart.toLocaleDateString(getLocale(), {
-        weekday: "short",
-      })} · ${nextStart.toLocaleTimeString(getLocale(), {
-        hour: "numeric",
-        minute: "2-digit",
-      })}`
-    : null;
+  const nextLabel = nextStart ? shortWhen(nextStart) : null;
 
   return (
     <View style={{ flexDirection: "row" }}>
@@ -168,10 +164,13 @@ function ChildCard({ child, coParents, open, onPress, children }: ChildCardProps
 function FamilyTile({
   icon,
   title,
+  hint,
   onPress,
 }: {
   icon: React.ComponentProps<typeof Ionicons>["name"];
   title: string;
+  /** For the whole family when nothing else is said. */
+  hint?: string;
   onPress: () => void;
 }) {
   const { colors, radius, spacing } = useTheme();
@@ -179,7 +178,7 @@ function FamilyTile({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${title}. ${t("expenses.family")}`}
+      accessibilityLabel={`${title}. ${hint ?? t("expenses.family")}`}
       onPress={onPress}
       style={({ pressed }) => ({
         flex: 1,
@@ -196,11 +195,25 @@ function FamilyTile({
     >
       <Ionicons name={icon} size={24} color={colors.primary} />
       <View style={{ flex: 1 }}>
-        <AppText variant="callout" weight="600" numberOfLines={1}>
+        <AppText
+          variant="callout"
+          weight="600"
+          numberOfLines={1}
+          maxFontSizeMultiplier={1.4}
+          adjustsFontSizeToFit
+          minimumFontScale={0.7}
+        >
           {title}
         </AppText>
-        <AppText variant="caption" tone="secondary" numberOfLines={1}>
-          {t("expenses.family")}
+        <AppText
+          variant="caption"
+          tone="secondary"
+          numberOfLines={1}
+          maxFontSizeMultiplier={1.4}
+          adjustsFontSizeToFit
+          minimumFontScale={0.7}
+        >
+          {hint ?? t("expenses.family")}
         </AppText>
       </View>
     </Pressable>
@@ -224,6 +237,7 @@ export function MyChildren({
   const { t } = useLanguage();
   const offline = useIsOffline();
   const isKid = useIsKid();
+  const { canShareCosts, newGroup } = useSharedCosts(userId);
   const {
     data: children = [],
     isPending,
@@ -233,6 +247,13 @@ export function MyChildren({
   const addChild = useAddChild(userId);
   const { data: invitesToMe = [] } = useMyChildInvites();
   const { data: guardians = {} } = useChildGuardians(children.map((child) => child.id));
+  // Somebody may have said yes to a child since the last time.
+  const queryClient = useQueryClient();
+  useFocusEffect(
+    useCallback(() => {
+      void queryClient.invalidateQueries({ queryKey: ["childGuardians"] }, { cancelRefetch: false });
+    }, [queryClient]),
+  );
 
   const [openId, setOpenId] = useState<string | null>(null);
   useEffect(() => {
@@ -259,7 +280,7 @@ export function MyChildren({
   const [newChild, setNewChild] = useState<Child | null>(null);
   const [copying, setCopying] = useState(false);
 
-  const { household } = useHousehold();
+  const { household, hasCustody } = useHousehold();
   // Whoever has the children alone is not asked for another parent. The way to
   // share a child is still in the child's settings.
   const invites = household !== "alone";
@@ -370,6 +391,8 @@ export function MyChildren({
               {isKid ? t("kid.family") : children.length === 1 ? t("home.child") : t("home.children")}
             </AppText>
 
+            {hasCustody && !isKid ? <FamilySchedule userId={userId} /> : null}
+
             <RowGroup style={{ marginBottom: spacing.md }}>
               {children.map((child) => (
                 <ChildCard
@@ -387,7 +410,7 @@ export function MyChildren({
             </RowGroup>
 
             <View style={{ flexDirection: "row", gap: spacing.md, marginBottom: spacing.md }}>
-              {children.length > 1 ? (
+              {children.length > 1 || (canShareCosts && !isKid) ? (
                 <FamilyTile
                   icon="wallet-outline"
                   title={t("expenses.title")}
@@ -413,6 +436,19 @@ export function MyChildren({
           </>
         )}
 
+        {/* Costs need no child, only somebody to share them with. */}
+        {!isPending && children.length === 0 && canShareCosts && !onlyWhenEmpty ? (
+          <View style={{ flexDirection: "row", marginTop: spacing.md }}>
+            <FamilyTile
+              icon="wallet-outline"
+              title={t("expenses.title")}
+              hint={t("expenses.shareHint")}
+              onPress={() =>
+                router.push({ pathname: "/child/economics", params: { childId: newGroup.id } })
+              }
+            />
+          </View>
+        ) : null}
         {isPending || onlyWhenEmpty ? null : (
           <ConnectParents userId={userId} style={{ marginTop: spacing.md }} />
         )}

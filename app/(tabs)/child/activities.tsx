@@ -1,3 +1,4 @@
+import { alertFailed, alertNotSaved } from "@/lib/alertNotSaved";
 import { WaitingRows } from "@/components/WaitingRows";
 import { ActivityDecision } from "@/components/calendar/ActivityDecision";
 import { WhoToChange } from "@/components/calendar/EventPeople";
@@ -10,13 +11,14 @@ import {
   useActivities,
   useActivityExceptions,
   useClearActivityExceptions,
-  useDeleteActivity,
   useSaveActivity,
   useToggleActivity,
 } from "@/hooks/queries/useActivities";
 import type { RecurringActivity } from "@/lib/types";
+import { isOffline } from "@/lib/network";
 import { supabase } from "@/lib/supabase";
 import { useLanguage } from "@/lib/i18n";
+import { removeWithUndo, undoAdded } from "@/lib/undoable";
 import {
   EVENT_ALERT_OPTIONS,
   formatAlertLabel,
@@ -42,8 +44,10 @@ import {
   IconButton, Chip, DateField,
   ScreenHeader,
   Sheet,
+  SHEET_DISMISS_MS,
   TimeField,
   formatTimeLabel,
+  showToast,
 } from "../../../components/ui";
 
 interface ActivitiesProps {
@@ -103,7 +107,6 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
     refetch: refetchActivities,
   } = useActivities(resolvedChildId);
   const saveActivity = useSaveActivity(resolvedChildId);
-  const deleteActivity = useDeleteActivity();
   const toggleActivity = useToggleActivity();
 
   // The same activity for other children, when it was added for several.
@@ -268,6 +271,10 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
 
           setOpen(false);
           resetForm();
+          showToast(
+            t(isOffline() ? "offline.saved" : "common.saved"),
+            editing ? undefined : undoAdded([{ table: "recurring_activities", ids: savedIds }]),
+          );
 
           // Make the reminder choice stick after creation, and re-arm the
           // local notification for the next occurrence (DOP-163). Reminders
@@ -342,8 +349,12 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
   const confirmDelete = (activity: RecurringActivity) => {
     const people = getPeople(activity);
     const remove = (rowIds: string[]) => {
-      setOpen(false);
-      deleteActivity.mutate(rowIds);
+      try {
+        removeWithUndo("recurring_activities", rowIds);
+        setOpen(false);
+      } catch {
+        alertNotSaved();
+      }
     };
     Alert.alert(t("activities.deleteTitle"), t("activities.deleteBody", { name: activity.activity_name }), [
       { text: t("common.cancel"), style: "cancel" },
@@ -435,16 +446,23 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
             />
           ) : null}
 
-          <WaitingRows table="recurring_activities" childId={resolvedChildId} loaded={activities} />
-          {activities.length === 0 ? (
-            <EmptyState
-              icon="repeat-outline"
-              title={t("activities.emptyTitle")}
-              message={t("activities.emptyMessage")}
-              actionLabel={isKid ? undefined : t("activities.emptyAction")}
-              onAction={isKid ? undefined : openAdd}
-            />
-          ) : visibleActivities.length === 0 ? (
+          <WaitingRows
+            table="recurring_activities"
+            childId={resolvedChildId}
+            loaded={activities}
+            empty={
+              activities.length === 0 ? (
+                <EmptyState
+                  icon="repeat-outline"
+                  title={t("activities.emptyTitle")}
+                  message={t("activities.emptyMessage")}
+                  actionLabel={isKid ? undefined : t("activities.emptyAction")}
+                  onAction={isKid ? undefined : openAdd}
+                />
+              ) : null
+            }
+          />
+          {activities.length === 0 ? null : visibleActivities.length === 0 ? (
             <EmptyState
               icon="search-outline"
               title={t("activities.noMatches")}
@@ -567,7 +585,7 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
               onPress={() =>
                 clearExceptions.mutate(chosen.map(({ rowId }) => rowId!), {
                   onError: () =>
-                    Alert.alert(t("activities.resetFailed"), t("common.tryAgain")),
+                    alertFailed(t("activities.resetFailed")),
                 })
               }
             />
@@ -783,11 +801,13 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
               icon={editing.is_active ? "pause-circle-outline" : "play-circle-outline"}
               variant="secondary"
               onPress={() => {
+                if (isOffline()) return alertNotSaved();
                 setOpen(false);
-                toggleActivity.mutate({
-                  activityId: editing.id,
-                  isActive: editing.is_active ?? true,
-                });
+                toggleActivity.mutate(
+                  { activityId: editing.id, isActive: editing.is_active ?? true },
+                  // Not while the sheet is closing: it would be lost.
+                  { onError: (error) => setTimeout(() => alertNotSaved(error), SHEET_DISMISS_MS) },
+                );
               }}
             />
             <Button

@@ -1,4 +1,5 @@
 import type { FamilyCalendarData } from '@/hooks/queries/useFamilyCalendar'
+import { withJoinedParents } from '@/lib/calendar/joinedParents'
 import { getRangeDates, type OverrideRange } from '@/lib/calendar/overrideRange'
 import type { CustodyOverride, WeekPattern } from '@/lib/calendar/types'
 import { parseDayTimeRanges } from '@/lib/calendar/utils'
@@ -45,7 +46,7 @@ export function useChildrenCustody(childIds: string[], range: OverrideRange, ena
     placeholderData: fromCalendar,
     staleTime: 60 * 1000,
     queryFn: async () => {
-      const [schedules, overrides] = await Promise.all([
+      const [schedules, overrides, links] = await Promise.all([
         supabase.from('custody_schedules').select('*').in('child_id', ids),
         supabase
           .from('custody_overrides')
@@ -53,18 +54,20 @@ export function useChildrenCustody(childIds: string[], range: OverrideRange, ena
           .in('child_id', ids)
           .gte('date', range.from)
           .lte('date', range.to),
+        supabase.from('user_children').select('*').in('child_id', ids),
       ])
       if (schedules.error) throw schedules.error
       if (overrides.error) throw overrides.error
+      if (links.error) throw links.error
 
       return {
-        schedules: (schedules.data ?? []).map((schedule) => ({
+        schedules: withJoinedParents((schedules.data ?? []).map((schedule) => ({
           child_id: schedule.child_id,
           user_id: schedule.user_id,
           days_of_week: schedule.days_of_week,
           day_time_ranges: parseDayTimeRanges(schedule.day_time_ranges),
           week_pattern: (schedule.week_pattern ?? 'all') as WeekPattern,
-        })),
+        })), links.data ?? []),
         overrides: (overrides.data ?? []) as CustodyOverride[],
       }
     },

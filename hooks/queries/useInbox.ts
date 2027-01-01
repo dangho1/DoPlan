@@ -1,4 +1,5 @@
-import { useChildGuardians, useMyChildInvites } from "@/hooks/queries/useChildInvites";
+import { useChildGuardians } from "@/hooks/queries/useChildInvites";
+import { useJoinedInvites } from "@/hooks/queries/useJoinedInvites";
 import { useCalendarInbox } from "@/hooks/queries/useCalendarInbox";
 import { useAnsweredOverrideRequests } from "@/hooks/queries/useCustodyOverrideRequests";
 import { useChildren } from "@/hooks/queries/useChildren";
@@ -19,8 +20,10 @@ import {
   isPaid,
   isPaymentToAnswer,
 } from "@/lib/settleUp";
-import { activityKey, groupSentTogether, isNewAnswer } from "@/lib/sentTogether";
-import { getChanges, type Change, type ChangeRow } from "@/lib/changes";
+import { activityKey, groupSentTogether, isNewAnswer, groupAnsweredSchedules } from "@/lib/sentTogether";
+import type { CustodyDrafts } from "@/lib/calendar/custodyPlan";
+import { getChanges, splitByNotice, type Change, type ChangeRow } from "@/lib/changes";
+import { useNotificationPreferences } from "@/hooks/queries/useNotificationPreferences";
 import { supabase } from "@/lib/supabase";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -32,11 +35,15 @@ const ANSWERED_DAYS = 14;
 /** A payment is not something to be reminded about. */
 export type InboxKind = ReminderKind | "payment";
 
-/** What the bell counts: what only this user can answer, and answers not seen yet. */
+/**
+ * What the bell counts: what only this user can answer, answers not seen yet and
+ * what others have added or changed. What is "only in the list" is `quietChanges`.
+ */
 export function useInboxCount(): {
   toAnswer: number;
   newAnswers: number;
   newChanges: number;
+  quietChanges: number;
 } {
   const { data: user } = useCurrentUser();
   const { data: children = [] } = useChildren(user?.id);
@@ -46,7 +53,9 @@ export function useInboxCount(): {
   const { data: seenAt } = useSeenAt("answers", user?.id);
   const changes = useChanges(user?.id);
   const { data: changesSeenAt } = useSeenAt("changes", user?.id);
-  const { data: invites = [] } = useMyChildInvites();
+  const { data: preferences } = useNotificationPreferences(user?.id);
+  const { told, quiet } = splitByNotice(changes, preferences);
+  const { alone: invites } = useJoinedInvites(user?.id);
   const { data: friends = [] } = useFriendRequests(user?.id);
   return {
     toAnswer:
@@ -55,7 +64,8 @@ export function useInboxCount(): {
       friends.length +
       payments.filter((payment) => isPaymentToAnswer(payment, user?.id)).length,
     newAnswers: countNewAnswers(answered, seenAt),
-    newChanges: countNewChanges(changes, changesSeenAt),
+    newChanges: countNewChanges(told, changesSeenAt),
+    quietChanges: countNewChanges(quiet, changesSeenAt),
   };
 }
 
@@ -174,7 +184,7 @@ export function useInbox() {
   const calendar = useCalendarInbox(childIds, user?.id);
   const answers = useAnswers(user?.id, childIds, calendar);
   const { data: guardians = {} } = useChildGuardians(childIds);
-  const { data: invites = [] } = useMyChildInvites();
+  const { alone: invites } = useJoinedInvites(user?.id);
   const { data: friendRequests = [] } = useFriendRequests(user?.id);
   const { data: sentFriendRequests = [] } = useSentRequests(user?.id);
   const { data: sentInvites = [] } = useSentChildInvites(user?.id);
@@ -223,6 +233,8 @@ export type AnsweredRequest = {
   /** The activity's name, the day (YYYY-MM-DD) or the invited address. */
   subject: string;
   payment?: ExpenseSettlement;
+  /** What was proposed, for a custody schedule. */
+  schedule?: CustodyDrafts;
   approved: boolean;
   answeredBy: string | null;
   answeredAt: string;
@@ -254,7 +266,7 @@ function useAnsweredRequests(userId: string | undefined) {
           .gte("reviewed_at", from),
         supabase
           .from("custody_schedule_change_requests")
-          .select("id, child_id, status, created_at, reviewed_at")
+          .select("id, child_id, status, created_at, reviewed_at, proposed_schedules")
           .eq("requested_by", userId!)
           .neq("status", "pending")
           .gte("reviewed_at", from),
@@ -314,19 +326,23 @@ function useAnsweredRequests(userId: string | undefined) {
             answeredAt: row.reviewed_at ?? "",
           }),
         ),
-        ...(schedules.data ?? [])
-          .filter((row) => row.reviewed_at !== row.created_at)
-          // The same moment: it applied at once, nobody was asked.
-          .map(
-            (row): AnsweredRequest => ({
+        // The same moment: it applied at once, nobody was asked.
+        ...groupAnsweredSchedules(
+          (schedules.data ?? []).filter((row) => row.reviewed_at !== row.created_at),
+        ).map(
+            (rows): AnsweredRequest => {
+              const [row] = rows;
+              return {
               kind: "custody_schedule",
               id: row.id,
-              childIds: row.child_id ? [row.child_id] : [],
+              childIds: rows.map(({ child_id }) => child_id),
               subject: "",
+              schedule: (row.proposed_schedules ?? {}) as unknown as CustodyDrafts,
               approved: row.status === "approved",
               answeredBy: null,
               answeredAt: row.reviewed_at ?? "",
-            }),
+            };
+            },
           ),
         ...together(events.data ?? []).map(activity("event")),
         ...together(series.data ?? []).map(activity("activity")),
@@ -372,6 +388,8 @@ export function useChanges(userId: string | undefined): Change[] {
     },
     enabled: !!userId,
     staleTime: 30 * 1000,
+    // Not everything that changes is heard of at once, costs for example.
+    refetchInterval: 60 * 1000,
   });
   return useMemo(() => getChanges(data, userId), [data, userId]);
 }

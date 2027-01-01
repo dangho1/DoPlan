@@ -28,14 +28,16 @@ type LooseRpc = (
 ) => Promise<{ data: unknown; error: { message: string } | null }>
 const rpc = supabase.rpc.bind(supabase) as unknown as LooseRpc
 
+export async function fetchBlockedUsers() {
+  const { data, error } = await rpc('list_blocked_users')
+  if (error) throw error
+  return (data ?? []) as BlockedUser[]
+}
+
 export function useBlockedUsers(userId: string | undefined) {
   return useQuery({
     queryKey: ['blockedUsers', userId],
-    queryFn: async () => {
-      const { data, error } = await rpc('list_blocked_users')
-      if (error) throw error
-      return (data ?? []) as BlockedUser[]
-    },
+    queryFn: fetchBlockedUsers,
     enabled: !!userId,
     staleTime: 30 * 1000,
   })
@@ -76,6 +78,7 @@ export function useUnblockUser(userId: string | undefined) {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['blockedUsers', userId] })
+      queryClient.invalidateQueries({ queryKey: ['friends', userId] })
       // Their old group messages become visible again.
       queryClient.invalidateQueries({ queryKey: ['messages'] })
       queryClient.invalidateQueries({ queryKey: ['conversations', userId] })

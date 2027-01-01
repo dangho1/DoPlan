@@ -1,7 +1,8 @@
+import { alertNotSaved } from "@/lib/alertNotSaved";
 import { useDeletedAccounts, useFormerPeople } from "@/hooks/queries/useFormerPeople";
 import { Ionicons } from "@expo/vector-icons";
 import React from "react";
-import { Alert, View } from "react-native";
+import { View } from "react-native";
 import { AppText, Button } from "@/components/ui";
 import { fetchPendingTogether, useApproveActivity } from "@/hooks/queries/useActivities";
 import { useTheme } from "@/hooks/useTheme";
@@ -114,7 +115,7 @@ export function ActivityDecision({
       { id, table, decision },
       {
         onSuccess: () => onDecided?.(decision),
-        onError: () => Alert.alert(t("activities.saveFailed")),
+        onError: () => alertNotSaved(),
       },
     );
   };

@@ -1,3 +1,4 @@
+import { alertFailed } from "@/lib/alertNotSaved";
 import { PageTip } from "@/components/PageTip";
 import { ChatRow } from "@/components/chat/ChatRow";
 import { useEnsurePro } from "@/hooks/useEnsurePro";
@@ -14,10 +15,10 @@ import { moreGroupsNeedPro, splitChats } from "@/lib/chat/mainChat";
 import { supabase } from "@/lib/supabase";
 import { Ionicons } from "@expo/vector-icons";
 import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import { useQueryClient } from "@tanstack/react-query";
-import React, { useEffect, useMemo, useState } from "react";
-import { Alert, Pressable, RefreshControl, ScrollView, View } from "react-native";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { Pressable, RefreshControl, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   AppText,
@@ -61,8 +62,9 @@ export default function FriendshipsScreen() {
   const { data: requests = [], refetch: refetchRequests } = useFriendRequests(userId);
 
   const createConversation = useCreateConversation(userId);
+  const { chats, mainChatWith, go, openConversation, openMain, explainFailure, isOpening } =
+    useOpenChat(userId);
   const ensurePro = useEnsurePro();
-  const { chats, mainChatWith, go, openConversation, openMain, isOpening } = useOpenChat(userId);
   const markAllRead = useMarkAllMessagesRead(userId);
   const hasUnread = conversations.some(
     (conversation) => (conversation.unread_count ?? 0) > 0,
@@ -99,6 +101,13 @@ export default function FriendshipsScreen() {
       supabase.removeChannel(channel);
     };
   }, [queryClient, userId]);
+
+  // Whoever has come to share a child since last time is there at once.
+  useFocusEffect(
+    useCallback(() => {
+      void queryClient.refetchQueries({ queryKey: ["friends", userId], type: "active", stale: true });
+    }, [queryClient, userId]),
+  );
 
   const pull = usePullToRefresh(() =>
     Promise.all([refetchConversations(), refetchFriends(), refetchRequests()]),
@@ -152,7 +161,11 @@ export default function FriendshipsScreen() {
             title: chatTitle.trim() || undefined,
           });
         },
-        onError: () => Alert.alert(t("messages.startFailed"), t("common.tryAgain")),
+        onError: (error) =>
+          explainFailure(
+            error,
+            friends.filter(({ user_id }) => selectedFriendIds.includes(user_id)),
+          ),
       },
     );
   };
@@ -186,7 +199,7 @@ export default function FriendshipsScreen() {
           { conversationId: chat.id, pinned: !pinned },
           {
             onSuccess: () => showToast(t(pinned ? "messages.chatUnpinned" : "messages.chatPinned")),
-            onError: () => Alert.alert(t("chat.pinFailed"), t("common.tryAgain")),
+            onError: () => alertFailed(t("chat.pinFailed")),
           },
         )
       }
@@ -362,6 +375,17 @@ export default function FriendshipsScreen() {
           {t("messages.with")}
         </AppText>
         <View style={{ gap: spacing.sm }}>
+          {friends.length === 0 ? (
+            <Button
+              label={t("messages.findSomeone")}
+              icon="person-add-outline"
+              variant="secondary"
+              onPress={() => {
+                setNewChatOpen(false);
+                openPeople();
+              }}
+            />
+          ) : null}
           {friends.map((friend) => {
             const selected = selectedFriendIds.includes(friend.user_id);
             return (

@@ -7,7 +7,8 @@ import {
   type FamilyCalendarData,
 } from "@/hooks/queries/useFamilyCalendar";
 import { useKidChildIds } from "@/hooks/queries/useKids";
-import { ownerName, PACKING_DAYS_AHEAD } from "@/hooks/useUpcomingHandovers";
+import { useHousehold } from "@/hooks/useHousehold";
+import { ownerName, PACKING_DAYS_AHEAD, shownCustody } from "@/hooks/useUpcomingHandovers";
 import { formatMinutes, lowerFirst } from "@/lib/calendar/utils";
 import { useLanguage } from "@/lib/i18n";
 import { isOffline } from "@/lib/network";
@@ -25,6 +26,7 @@ export function usePackingReminders(userId: string | undefined) {
   const queryClient = useQueryClient();
   const { data: children } = useChildren(userId);
   const kidOf = useKidChildIds();
+  const { hasCustody, mayHaveCustody } = useHousehold();
   const { dataUpdatedAt: custodyChangedAt } = useFamilyCalendar(userId, undefined, new Date());
 
   useEffect(() => {
@@ -70,10 +72,8 @@ export function usePackingReminders(userId: string | undefined) {
         userId,
         now,
         daysAhead: PACKING_DAYS_AHEAD,
-        custodyOn: (day) => {
-          const data = months.get(day.getMonth());
-          return data ? { schedules: data.custodySchedules, overrides: data.overrides } : null;
-        },
+        custodyOn: (day) =>
+          shownCustody(months.get(day.getMonth()), { hasCustody, mayHaveCustody }),
       }).map(({ day, at, minute, rule, owners, childIds }): PlannedNotification => {
         const going = packing.filter(({ id }) => childIds.includes(id));
         const when =
@@ -105,7 +105,7 @@ export function usePackingReminders(userId: string | undefined) {
       stopped = true;
       clearTimeout(timer);
     };
-  }, [children, custodyChangedAt, kidOf, language, queryClient, t, userId]);
+  }, [children, custodyChangedAt, hasCustody, kidOf, language, mayHaveCustody, queryClient, t, userId]);
 
   // The tabs go away when you sign out, and so does what was yours.
   useEffect(() => {

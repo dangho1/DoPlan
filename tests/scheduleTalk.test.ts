@@ -1,3 +1,4 @@
+import { leaveDrafts } from "../lib/householdProposal";
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { getCustodySlots } from "../lib/calendar/custodyDay";
@@ -140,6 +141,12 @@ describe("answering the schedule that was shown", () => {
     assert.notEqual(matching.key, different.key);
     assert.equal(group(null).key, different.key);
     assert.equal(group(first).key, matching.key);
+  });
+
+  test("leaving a child is never answered on its own", () => {
+    const drafts = leaveDrafts("andy", ["thai", "andy"]);
+    const filled = { by: "thai", drafts };
+    assert.equal(scheduleGroup(filled, "thai", "andy", drafts, true, true).isAgreed, false);
   });
 
   test("a replacement, withdrawal or overlapping proposal requires another look", () => {

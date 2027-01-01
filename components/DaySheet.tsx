@@ -44,8 +44,8 @@ export function DaySheet({
     useFamilyDays(userId, date);
   const { todos } = useTodos(userId);
   const kidOf = useKidChildIds();
-  const { hasCustody } = useHousehold();
-  const childrenWithDays = hasCustody ? children : [];
+  const { hasCustody, custodyOf } = useHousehold();
+  const childrenWithDays = hasCustody ? children.filter((child) => custodyOf(child.id)) : [];
   const holdToCancel = useHoldToCancel();
   const dateKey = formatLocalDateKey(date);
   const dueTodos = todos.filter((todo) => todo.due_date === dateKey);

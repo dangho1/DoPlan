@@ -119,9 +119,9 @@ export function ScreenHeader({
             <AppText
               variant={large ? "title" : "headline"}
               numberOfLines={1}
-              // "September 2027" next to the buttons on a small phone.
-              adjustsFontSizeToFit={!!onTitlePress}
-              minimumFontScale={0.8}
+              // "September 2027" next to the buttons on a small phone, or with large text.
+              adjustsFontSizeToFit
+              minimumFontScale={0.7}
               style={{ flexShrink: 1 }}
             >
               {title}
@@ -131,7 +131,7 @@ export function ScreenHeader({
             ) : null}
           </View>
           {subtitle ? (
-            <AppText variant="footnote" tone="secondary" numberOfLines={1} style={{ marginTop: 2 }}>
+            <AppText variant="footnote" tone="secondary" maxFontSizeMultiplier={1.5} numberOfLines={2} style={{ marginTop: 2 }}>
               {subtitle}
             </AppText>
           ) : null}

@@ -1,24 +1,12 @@
-import { Ionicons } from "@expo/vector-icons";
-import * as AppleAuthentication from "expo-apple-authentication";
-import { PRIVACY_URL, TERMS_URL } from "@/lib/appLinks";
 import { useLanguage } from "@/lib/i18n";
-import React, { useState } from "react";
-import {
-  Alert,
-  Linking,
-  Platform,
-  Pressable,
-  StyleSheet,
-  View,
-} from "react-native";
+import { useLinkedCode } from "@/lib/linkedCode";
+import React from "react";
+import { Platform, Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { GoogleButton } from "../../components/GoogleButton";
+import { PasteInvite } from "../../components/PasteInvite";
+import { SocialSignIn, TermsNote } from "../../components/SocialSignIn";
 import { AppText, Button, LogoMark } from "../../components/ui";
 import { useTheme } from "../../hooks/useTheme";
-import { authErrorKey } from "../../lib/authErrors";
-import { env } from "../../lib/env";
-import { signInWithGoogle } from "../../lib/googleSignIn";
-import { supabase } from "../../lib/supabase";
 
 interface WelcomeScreenProps {
   onEmailSignUp: () => void;
@@ -26,88 +14,10 @@ interface WelcomeScreenProps {
 }
 
 export default function WelcomeScreen({ onEmailSignUp, onLogin }: WelcomeScreenProps) {
-  const { colors, spacing, isDark } = useTheme();
+  const { colors, spacing } = useTheme();
   const insets = useSafeAreaInsets();
-  const [appleLoading, setAppleLoading] = useState(false);
-  const [googleLoading, setGoogleLoading] = useState(false);
   const { t } = useLanguage();
-
-  async function continueWithGoogle() {
-    if (googleLoading) return;
-    setGoogleLoading(true);
-    try {
-      await signInWithGoogle();
-    } catch (error) {
-      Alert.alert(
-        t("auth.googleFailed"),
-        t(authErrorKey(error instanceof Error ? error.message : "")),
-      );
-    } finally {
-      setGoogleLoading(false);
-    }
-  }
-
-  async function signInWithApple() {
-    if (appleLoading) return;
-    setAppleLoading(true);
-
-    try {
-      const isAvailable = await AppleAuthentication.isAvailableAsync();
-      if (!isAvailable) {
-        Alert.alert(
-          t("auth.appleUnavailable"),
-          t("auth.appleUnavailableBody"),
-        );
-        return;
-      }
-
-      const credential = await AppleAuthentication.signInAsync({
-        requestedScopes: [
-          AppleAuthentication.AppleAuthenticationScope.FULL_NAME,
-          AppleAuthentication.AppleAuthenticationScope.EMAIL,
-        ],
-      });
-
-      if (!credential.identityToken) {
-        Alert.alert(t("auth.appleFailed"), t("auth.appleNoToken"));
-        return;
-      }
-
-      const { error } = await supabase.auth.signInWithIdToken({
-        provider: "apple",
-        token: credential.identityToken,
-      });
-
-      if (error) {
-        Alert.alert(t("auth.appleFailed"), t(authErrorKey(error.message)));
-        return;
-      }
-
-      const givenName = credential.fullName?.givenName ?? undefined;
-      const familyName = credential.fullName?.familyName ?? undefined;
-      const fullName = [givenName, familyName].filter(Boolean).join(" ");
-
-      if (fullName || givenName || familyName) {
-        await supabase.auth.updateUser({
-          data: {
-            full_name: fullName || undefined,
-            given_name: givenName,
-            family_name: familyName,
-          },
-        });
-      }
-    } catch (error) {
-      const code = error instanceof Error ? (error as Error & { code?: string }).code : undefined;
-      if (code !== "ERR_REQUEST_CANCELED") {
-        Alert.alert(
-          t("auth.appleFailed"),
-          t(authErrorKey(error instanceof Error ? error.message : "")),
-        );
-      }
-    } finally {
-      setAppleLoading(false);
-    }
-  }
+  const isInvited = !!useLinkedCode();
 
   return (
     <View
@@ -124,7 +34,7 @@ export default function WelcomeScreen({ onEmailSignUp, onLogin }: WelcomeScreenP
         <LogoMark size={72} />
 
         <AppText variant="display" align="center" style={{ marginTop: spacing.xxl }}>
-          {t("welcome.title")}
+          {t(isInvited ? "welcome.invitedTitle" : "welcome.title")}
         </AppText>
 
         <AppText
@@ -133,28 +43,14 @@ export default function WelcomeScreen({ onEmailSignUp, onLogin }: WelcomeScreenP
           align="center"
           style={{ marginTop: spacing.md, maxWidth: 300 }}
         >
-          {t("welcome.subtitle")}
+          {t(isInvited ? "welcome.invitedSubtitle" : "welcome.subtitle")}
         </AppText>
       </View>
 
       <View style={styles.actions}>
-        {Platform.OS === "ios" ? (
-          <AppleAuthentication.AppleAuthenticationButton
-            buttonType={AppleAuthentication.AppleAuthenticationButtonType.CONTINUE}
-            buttonStyle={
-              isDark
-                ? AppleAuthentication.AppleAuthenticationButtonStyle.WHITE
-                : AppleAuthentication.AppleAuthenticationButtonStyle.BLACK
-            }
-            cornerRadius={14}
-            style={[styles.appleButton, appleLoading && { opacity: 0.5 }]}
-            onPress={signInWithApple}
-          />
-        ) : null}
+        {isInvited ? null : <PasteInvite />}
 
-        {env.googleSignIn ? (
-          <GoogleButton busy={googleLoading} onPress={continueWithGoogle} />
-        ) : null}
+        <SocialSignIn />
 
         <Button
           label={t("welcome.email")}
@@ -178,27 +74,7 @@ export default function WelcomeScreen({ onEmailSignUp, onLogin }: WelcomeScreenP
           </AppText>
         </Pressable>
 
-        <AppText variant="caption" tone="muted" align="center" style={{ marginTop: spacing.sm }}>
-          {t("welcome.termsPrefix")}{" "}
-          <AppText
-            variant="caption"
-            tone="primary"
-            accessibilityRole="link"
-            onPress={() => Linking.openURL(TERMS_URL)}
-          >
-            {t("welcome.terms")}
-          </AppText>
-          {" "}{t("welcome.and")}{" "}
-          <AppText
-            variant="caption"
-            tone="primary"
-            accessibilityRole="link"
-            onPress={() => Linking.openURL(PRIVACY_URL)}
-          >
-            {t("welcome.privacy")}
-          </AppText>
-          .
-        </AppText>
+        <TermsNote />
       </View>
     </View>
   );
@@ -223,9 +99,5 @@ const styles = StyleSheet.create({
     maxWidth: 480,
     alignSelf: "center",
     paddingBottom: 16,
-  },
-  appleButton: {
-    width: "100%",
-    height: 54,
   },
 });

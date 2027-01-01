@@ -3,7 +3,7 @@ import { OfflineBar } from "@/components/OfflineBar";
 import { SharedLists } from "@/components/lists/SharedLists";
 import { TodoRows } from "@/components/todos/TodoRows";
 import { TodoSheet } from "@/components/todos/TodoSheet";
-import { AppText, Card, EmptyState, IconButton, Screen, ScreenHeader } from "@/components/ui";
+import { AppText, Button, Card, EmptyState, IconButton, Screen, ScreenHeader } from "@/components/ui";
 import { useChildren } from "@/hooks/queries/useChildren";
 import { useSharedLists } from "@/hooks/queries/useSharedLists";
 import { useTodos } from "@/hooks/queries/useTodos";
@@ -52,7 +52,7 @@ export function TodoPage({ onBack }: { onBack?: () => void }) {
         backFallback="/(tabs)"
         hideBell
         right={
-          <IconButton icon="add" label={t("todo.new")} onPress={openForm} />
+          <IconButton icon="add" label={t("todo.new")} onPress={openForm} filled />
         }
       />
       <OfflineBar />
@@ -86,13 +86,20 @@ export function TodoPage({ onBack }: { onBack?: () => void }) {
           ) : isPending ? (
             <ActivityIndicator color={colors.primary} />
           ) : (
-            <EmptyState
-              icon="checkbox-outline"
-              title={t("todo.empty")}
-              message={t("todo.emptyBody")}
-              actionLabel={t("todo.new")}
-              onAction={openForm}
-            />
+            // Like the lists below when there are none.
+            <Card>
+              <AppText variant="subhead">{t("todo.tasks")}</AppText>
+              <AppText variant="footnote" tone="secondary" style={{ marginBottom: spacing.sm }}>
+                {t("todo.emptyBody")}
+              </AppText>
+              <Button
+                label={t("todo.new")}
+                icon="add"
+                size="sm"
+                variant="secondary"
+                onPress={openForm}
+              />
+            </Card>
           )
         ) : (
           (["now", "later"] as const).map(renderGroup)

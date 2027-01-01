@@ -1,4 +1,5 @@
 import { CalendarSign } from "@/components/CalendarSign";
+import { LinkedInvite } from "@/components/CodeSheet";
 import { HouseholdQuestion } from "@/components/HouseholdQuestion";
 import { StartGuide } from "@/components/StartGuide";
 import { AppText, Button, LogoMark } from "@/components/ui";
@@ -56,7 +57,9 @@ export function FirstTimeGuide({ user }: { user: User }) {
   const checks = isNew && seen === false && seenCalendar === false;
   useEffect(() => {
     if (!checks) return;
-    void Promise.all([refetch(), refetchChildren(), refetchInvites()]).finally(() =>
+    // What is already on its way will do.
+    const once = { cancelRefetch: false };
+    void Promise.all([refetch(once), refetchChildren(once), refetchInvites(once)]).finally(() =>
       setHasChecked(true),
     );
   }, [checks, refetch, refetchChildren, refetchInvites]);
@@ -69,7 +72,7 @@ export function FirstTimeGuide({ user }: { user: User }) {
   wasAsking.current = asks;
 
   // Whoever has children adds them before anything else, also when the app was
-  // closed halfway. Children somebody has invited you to are already added.
+  // closed halfway. Children somebody has invited you to are there to say yes to.
   const [adding, setAdding] = useState(false);
   const [hasAdded, setHasAdded] = useState(false);
   const [asksAgain, setAsksAgain] = useState(false);
@@ -79,14 +82,13 @@ export function FirstTimeGuide({ user }: { user: User }) {
     isRead &&
     !hasAdded &&
     hasChildrenToAdd &&
-    children?.length === 0 &&
-    invites?.length === 0;
+    children?.length === 0;
   // The first child is saved before the last step is done.
   const wasAdding = useRef(false);
   const adds = !asks && !asksAgain && (adding || addsLater || wasAdding.current);
   wasAdding.current = adds;
 
-  if (!asks && !asksAgain && !adds && !isNew) return null;
+  if (!asks && !asksAgain && !adds && !isNew) return <LinkedInvite />;
   // Not the guide first and then a question.
   const isWaiting =
     !adds &&
@@ -105,11 +107,12 @@ export function FirstTimeGuide({ user }: { user: User }) {
         <HouseholdQuestion
           onSaved={(answer) => {
             setAsksAgain(false);
-            setAdding(answer !== "none" && !invites?.length);
+            setAdding(answer !== "none");
           }}
         />
       ) : adds ? (
         <StartGuide
+          opensLinks
           onBack={() => {
             setAdding(false);
             setAsksAgain(true);
@@ -142,13 +145,16 @@ export function WelcomeGuide({ onDone, again = false }: { onDone: () => void; ag
   const icon = (name: keyof typeof Ionicons.glyphMap) => (
     <Ionicons name={name} size={26} color={colors.primary} />
   );
+  const showsLine = !isKid && hasCustody;
   const pages: { title: string; rows: { sign: React.ReactNode; text: string }[] }[] = [
     {
       title: t("guide.readTitle"),
       rows: [
         // A child's own account has no days of its own.
-        ...(isKid || !hasCustody ? [] : [{ sign: <CalendarSign kind="line" />, text: t("guide.line") }]),
-        { sign: <CalendarSign kind="dot" />, text: t("guide.dot") },
+        ...(showsLine ? [{ sign: <CalendarSign kind="line" />, text: t("guide.line") }] : []),
+        household === "none"
+          ? { sign: <CalendarSign kind="dot" />, text: t("guide.dot") }
+          : { sign: <CalendarSign kind="dots" />, text: t(showsLine ? "guide.dotSame" : "guide.dotColour") },
         ...(hasCustody
           ? [
               { sign: <CalendarSign kind="handover" />, text: t("guide.handover") },

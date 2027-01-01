@@ -172,3 +172,32 @@ test("the server has the same code: npm run build:calendar-feed", () => {
   const [built] = buildSync({ ...options, write: false }).outputFiles!;
   assert.equal(readFileSync(built.path, "utf8"), built.text);
 });
+
+test("the other parent has a name once they have joined", () => {
+  const turns = [
+    { guardianId: "thai", days: 7 },
+    { guardianId: "override:label:Den andra föräldern", days: 7 },
+  ];
+  const schedules = [
+    {
+      child_id: "dodo",
+      user_id: "thai",
+      days_of_week: [0, 1, 2, 3, 4, 5, 6],
+      day_time_ranges: { rolling: { kind: "weeks", start: "2026-12-28", turns } },
+      week_pattern: "all",
+    },
+  ];
+  const link = (user_id: string) => ({ child_id: "dodo", user_id, role: "guardian" });
+  const titles = (changes: Partial<FeedData>) => buildCalendarFeed(data({ schedules, ...changes }), now);
+  assert.match(titles({}), /Den andra/);
+  const joined = titles({ guardians: [link("thai"), link("andy")] });
+  assert.match(joined, /hos Andy/);
+  assert.doesNotMatch(joined, /Den andra/);
+});
+
+test("your own that repeats is yours, and makes you busy", () => {
+  const items = feed({ activities: [{ ...swimming, child_id: null }] });
+  assert.ok(items.length > 10);
+  assert.equal(items[0].SUMMARY, "Simning");
+  assert.notEqual(items[0].TRANSP, "TRANSPARENT");
+});

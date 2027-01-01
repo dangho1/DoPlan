@@ -1,3 +1,4 @@
+import { alertFailed, alertNotSaved } from "@/lib/alertNotSaved";
 import { Ionicons } from "@expo/vector-icons";
 import * as Notifications from "expo-notifications";
 import { useRouter } from "expo-router";
@@ -11,6 +12,8 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { CalmNotices } from "@/components/CalmNotices";
+import { WeekNoticeSetting } from "@/components/WeekNoticeSetting";
 import {
   AppText,
   Button,
@@ -34,6 +37,8 @@ import {
   useNotificationPreferences,
   useUpdateNotificationPreferences,
 } from "@/hooks/queries/useNotificationPreferences";
+import { useChildGuardians } from "@/hooks/queries/useChildInvites";
+import { useChildren } from "@/hooks/queries/useChildren";
 import { useIsKid } from "@/hooks/queries/useKids";
 import { useTheme } from "@/hooks/useTheme";
 import { cancelAllEventAlerts } from "@/lib/eventNotifications";
@@ -78,12 +83,21 @@ export default function NotificationSettingsScreen() {
     refreshPermission();
   }, [refreshPermission]);
 
+  /** What the phone does follows only what was saved. */
+  const saveToggle = (patch: Parameters<typeof updatePreferences.mutateAsync>[0]) =>
+    updatePreferences.mutateAsync(patch).then(
+      () => true,
+      (error: unknown) => {
+        alertNotSaved(error);
+        return false;
+      },
+    );
+
   const handlePushToggle = async (enabled: boolean) => {
     if (!userId) return;
 
     if (!enabled) {
-      await unregisterPushNotifications(userId);
-      updatePreferences.mutate({ push_enabled: false });
+      if (await saveToggle({ push_enabled: false })) await unregisterPushNotifications(userId);
       return;
     }
 
@@ -105,15 +119,13 @@ export default function NotificationSettingsScreen() {
       return;
     }
 
-    updatePreferences.mutate({ push_enabled: true });
-    await registerPushNotifications(userId);
+    if (await saveToggle({ push_enabled: true })) await registerPushNotifications(userId);
   };
 
   const handleEventAlertsToggle = async (enabled: boolean) => {
     if (!userId) return;
 
-    updatePreferences.mutate({ event_alerts_enabled: enabled });
-    if (!enabled) {
+    if ((await saveToggle({ event_alerts_enabled: enabled })) && !enabled) {
       await cancelAllEventAlerts();
     }
   };
@@ -123,15 +135,21 @@ export default function NotificationSettingsScreen() {
     if (!userId || Object.keys(patch).length === 0) return;
     updatePreferences.mutate(patch, {
       onError: (error) =>
-        Alert.alert(
-          t("common.saveFailed"),
-          t(isNotInstalled(error) ? "changes.notReady" : "common.tryAgain"),
-        ),
+        alertFailed(t("common.saveFailed"), isNotInstalled(error) ? t("changes.notReady") : undefined),
     });
   };
 
   // A child approves nothing, and is not told what the guardians decide.
   const isKid = useIsKid();
+  // Custody is changed by somebody who shares a child with you, and nobody else.
+  const { data: children = [] } = useChildren(userId);
+  const { data: guardians = {} } = useChildGuardians(children.map(({ id }) => id));
+  const sharesChild = Object.values(guardians).some((people) =>
+    people.some((person) => !person.isKid && person.userId !== userId),
+  );
+  const kinds = CHANGE_KINDS.filter(
+    (kind) => sharesChild || (kind !== "custody_schedule" && kind !== "custody_day"),
+  );
 
   const rowStyle = {
     flexDirection: "row" as const,
@@ -177,6 +195,8 @@ export default function NotificationSettingsScreen() {
             />
           </View>
 
+          <CalmNotices />
+
           <View style={{ height: 1, backgroundColor: colors.line }} />
 
           <View style={rowStyle}>
@@ -196,12 +216,13 @@ export default function NotificationSettingsScreen() {
             />
           </View>
 
+          <WeekNoticeSetting />
         </Card>
 
         {isKid ? null : (
           <Section title={t("changes.settings")} description={t("changes.settingsHint")}>
             <Card>
-              {CHANGE_KINDS.map((kind) => (
+              {kinds.map((kind) => (
                 <View key={kind} style={{ paddingVertical: spacing.sm }}>
                   <AppText variant="callout" weight="600" style={{ marginBottom: 6 }}>
                     {t(`changes.kind.${kind}`)}

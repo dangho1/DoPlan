@@ -72,7 +72,12 @@ export type CustodyLine = {
 export type HandoverLine = { key: string; timeLabel: string; text: string; childIds: string[] };
 
 /** A change of who has them that nobody has answered yet. */
-export type WaitingLine = { key: string; text: string };
+export type WaitingLine = {
+  key: string;
+  text: string;
+  /** From a whole schedule, so there is one on most days. */
+  isSchedule?: boolean;
+};
 
 /** What to bring on a handover, and how to change it for who may. */
 export type Packing = { text: string | null; onPress?: () => void };
@@ -92,6 +97,8 @@ interface DayAgendaProps {
   packingFor: (childIds: string[]) => Packing | null;
   /** Opens a change for this day only, or nothing for who may not make one. */
   changeHandoverFor: (childIds: string[]) => (() => void) | undefined;
+  /** What was written when the children changed hands. */
+  written?: React.ReactNode;
   /** Holiday and birthdays. */
   notes: string[];
   /** These are left out where the day is only to be read. */
@@ -114,6 +121,7 @@ export function DayAgenda({
   waiting,
   onOpenWaiting,
   packingFor,
+  written,
   changeHandoverFor,
   notes,
   onOpenDay,
@@ -292,6 +300,8 @@ export function DayAgenda({
                 ))}
             </View>
           ) : null}
+
+          {written}
 
           {waiting.map((line) => (
             <Pressable

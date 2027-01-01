@@ -13,7 +13,7 @@ paywall.
 | Direct chats, push notifications | ✓ | ✓ |
 | Add, split and settle expenses by hand, payment history | ✓ | ✓ |
 | Show the phone's calendars, subscribe to DoPlan's | ✓ | ✓ |
-| Adults per child, you included | 2 | Unlimited |
+| Adults per child, you included | 2 | 4 |
 | Group chats you have started | 1 | Unlimited |
 | Pay with Swish from the app | | ✓ |
 | Attach receipts, recurring costs | | ✓ |
@@ -23,8 +23,8 @@ Gating is deliberately soft: viewing never loses data, and only write actions
 open the paywall. Groups and adults that are there already stay. The code lives in:
 
 - `hooks/useEnsurePro.ts` — asks for Pro where something needs it.
-- `moreAdultsNeedPro` (`lib/inviteCode.ts`) and `moreGroupsNeedPro`
-  (`lib/chat/mainChat.ts`) — the limits of the free plan (unit tested).
+- `lib/guardianLimit.ts` and `moreGroupsNeedPro` (`lib/chat/mainChat.ts`) — the
+  limits of the plans (unit tested). `supabase/guardian_limit.sql` holds the first.
 - `lib/billing.ts` — pure entitlement / plan / error helpers (unit tested).
 - `lib/purchases.ts` — RevenueCat SDK wrapper, safe when no key is configured.
 - `lib/subscription.tsx` — `SubscriptionProvider` / `useSubscription()`; merges
@@ -50,6 +50,10 @@ read their own row and the rows of people they co-parent with; nobody can write
 another user's row. `sync_family_subscription()` lets the payer's app mirror its
 own RevenueCat entitlement until the webhook is live, and `source =
 'revenuecat_webhook'` / `'comp'` rows are never overwritten by it.
+
+A child has two guardians at most, and four when one of them has Pro
+(`supabase/guardian_limit.sql`), so a purchase reaches the payer and up to three
+others for each child.
 
 Scaling note: this is a per-family entitlement, not per seat. A second paying
 guardian cannot "double charge" the family because either live row is enough.

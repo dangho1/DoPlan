@@ -1,3 +1,4 @@
+import { alertFailed } from "@/lib/alertNotSaved";
 import { AppText, Button } from "@/components/ui";
 import { useClosePoll, useVote } from "@/hooks/queries/usePolls";
 import { useTheme } from "@/hooks/useTheme";
@@ -31,7 +32,7 @@ export function PollCard({
   const closed = !!poll.closed_at;
   const mine = poll.poll_votes.find((item) => item.user_id === userId)?.choices ?? [];
 
-  const failed = () => Alert.alert(t("poll.notSaved"), t("common.tryAgain"));
+  const failed = () => alertFailed(t("poll.notSaved"));
   const online = () => {
     if (!isOffline()) return true;
     Alert.alert(t("offline.needsInternet"), t("care.needsInternet"));

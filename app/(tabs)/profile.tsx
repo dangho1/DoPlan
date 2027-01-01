@@ -1,3 +1,4 @@
+import { alertFailed } from "@/lib/alertNotSaved";
 import { PageTip } from "@/components/PageTip";
 import { PARENT_COLOR_PALETTE } from "@/constants/ParentColors";
 import { ageLabel, calculateAge, formatBirthDate, isValidBirthDate } from "../../lib/dateUtils";
@@ -228,7 +229,7 @@ export default function ProfileScreen() {
       },
       {
         onSuccess: () => setEditMode(false),
-        onError: () => Alert.alert(t("profile.saveError"), t("common.tryAgain")),
+        onError: () => alertFailed(t("profile.saveError")),
       },
     );
   };
@@ -237,7 +238,7 @@ export default function ProfileScreen() {
     if (profile?.color === color) return;
     updateProfile.mutate({ color }, {
       onError: () =>
-        Alert.alert(t("profile.colourError"), t("common.tryAgain")),
+        alertFailed(t("profile.colourError")),
     });
   };
 

@@ -1,13 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-  cleanCode,
-  findCode,
-  findDoubles,
-  groupInvites,
-  moreAdultsNeedPro,
-  showCode,
-} from "../lib/inviteCode";
+import { cleanCode, codeFromLink, findCode, groupInvites, showCode } from "../lib/inviteCode";
 
 test("a code can be typed with small letters, spaces and dashes", () => {
   assert.equal(cleanCode(" k7m-4px "), "K7M4PX");
@@ -30,41 +23,11 @@ test("invites from one person are one question", () => {
   assert.deepEqual(groups.map((group) => group.length), [2, 1, 1]);
 });
 
-test("a child both parents had added is found, but not one that is shared already", () => {
-  const mine = [{ id: "a", name: "Alva " }, { id: "b", name: "Bo" }, { id: "c", name: "Cleo" }];
-  const guardians = { a: ["me"], b: ["me", "other"], c: ["me"] };
-  assert.deepEqual(findDoubles(mine, ["alva", "Bo"], guardians), [mine[0]]);
-  assert.deepEqual(findDoubles(mine, ["Dag"], guardians), []);
-  // Not known who shares it: nothing to remove.
-  assert.deepEqual(findDoubles(mine, ["Alva"], {}), []);
-});
-
-test("one other adult is free, a second one is Pro", () => {
-  const me = { userId: "me", isKid: false };
-  const other = { userId: "other", isKid: false };
-  const kid = { userId: "kid", isKid: true };
-  // Alone, or with only a child's own account: the co-parent is free.
-  assert.equal(moreAdultsNeedPro(["a"], "me", { a: [me] }, []), false);
-  assert.equal(moreAdultsNeedPro(["a"], "me", { a: [me, kid] }, []), false);
-  assert.equal(moreAdultsNeedPro(["a"], "me", {}, []), false);
-  // The co-parent is in, or asked.
-  assert.equal(moreAdultsNeedPro(["a"], "me", { a: [me, other] }, []), true);
-  assert.equal(
-    moreAdultsNeedPro(["a"], "me", { a: [me] }, [{ child_id: "a", invited_user_id: "other" }]),
-    true,
-  );
-  // Asking a child to join is not another adult.
-  assert.equal(
-    moreAdultsNeedPro(["a"], "me", { a: [me] }, [
-      { child_id: "a", invited_user_id: "kid", role: "child" },
-    ]),
-    false,
-  );
-  // An invitation to another child does not count for this one.
-  assert.equal(
-    moreAdultsNeedPro(["a"], "me", { a: [me] }, [{ child_id: "b", invited_user_id: "other" }]),
-    false,
-  );
-  // Any of the children chosen is enough.
-  assert.equal(moreAdultsNeedPro(["a", "b"], "me", { a: [me], b: [me, other] }, []), true);
+test("the code is read from an invite link, and from no other", () => {
+  assert.equal(codeFromLink("https://www.doplan.se/invite/K7M4PX"), "K7M4PX");
+  assert.equal(codeFromLink("doplan://invite/k7m4px?x=1"), "K7M4PX");
+  assert.equal(codeFromLink("exp://192.168.1.2:8081/--/invite/K7M4PX/"), "K7M4PX");
+  assert.equal(codeFromLink("doplan://invite/0f8fad5b-d9cb-469f-a165-70867728950e"), null);
+  assert.equal(codeFromLink("doplan://auth/callback?code=K7M4PX"), null);
+  assert.equal(codeFromLink("doplan://"), null);
 });

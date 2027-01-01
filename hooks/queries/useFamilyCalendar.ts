@@ -1,10 +1,12 @@
 import type { Tables } from '@/database.types'
 import { shownNames } from '@/lib/names'
+import { notRemoved } from '@/lib/removals'
 import { supabase } from '@/lib/supabase'
 import type { CustodyOverride, DayTimeRanges, WeekPattern } from '@/lib/calendar/types'
 import type { OccurrenceExceptionRow } from '@/lib/calendar/exceptions'
 import { fetchOccurrenceExceptions } from '@/lib/calendar/exceptionsApi'
 import { formatLocalDateKey, getDaysInMonth, getShiftedDate, parseDayTimeRanges } from '@/lib/calendar/utils'
+import { withJoinedParents } from '@/lib/calendar/joinedParents'
 import { PERSONAL_ID } from '@/lib/calendar/personal'
 import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query'
 
@@ -38,6 +40,7 @@ export type FamilyCalendarEvent = {
 
 export type FamilyRecurringActivity = {
   id: string
+  /** `PERSONAL_ID` for your own activities. */
   child_id: string
   user_id: string | null
   approval_status: string
@@ -64,6 +67,8 @@ export type FamilyCustodySchedule = {
   user_id: string
   day_time_ranges: DayTimeRanges
   week_pattern: WeekPattern
+  /** The other parent has not agreed to it: they joined after it was filled in. */
+  filledInAlone?: true
 }
 
 export type FamilyGuardian = { id: string; name: string
@@ -106,6 +111,9 @@ const withOwner = (rows: Tables<'calendar_events'>[]) =>
       ? []
       : [{ ...event, activity_name: event.activity_name, child_id: event.child_id ?? PERSONAL_ID }],
   )
+
+const withActivityOwner = (rows: Tables<'recurring_activities'>[]) =>
+  rows.map((activity) => ({ ...activity, child_id: activity.child_id ?? PERSONAL_ID }))
 
 const fetchGuardians = async (ids: string[]): Promise<FamilyGuardian[]> => {
   if (ids.length === 0) return []
@@ -175,33 +183,25 @@ export const familyCalendarQuery = (
       const endExclusive = new Date(lastDay)
       endExclusive.setDate(endExclusive.getDate() + 1)
 
+      // The whole family's calendar has your own activities too.
+      const shown = [
+        ...(childIds.length > 0 ? [`child_id.in.(${childIds.join(',')})`] : []),
+        ...(childId ? [] : [`and(child_id.is.null,user_id.eq.${userId!})`]),
+      ].join(',')
       const eventsQuery = supabase
         .from('calendar_events')
         .select("*")
-        // The whole family's calendar has your own activities too.
-        .or(
-          [
-            ...(childIds.length > 0 ? [`child_id.in.(${childIds.join(',')})`] : []),
-            ...(childId ? [] : [`and(child_id.is.null,user_id.eq.${userId!})`]),
-          ].join(','),
-        )
+        .or(shown)
         // An event may have started before the first day shown.
         .gte('end_time', firstDay.toISOString())
         .lt('start_time', endExclusive.toISOString())
-
-      // Without children the calendar is your own, and all the rest is about them.
-      if (childIds.length === 0) {
-        const [eventsRes, guardians] = await Promise.all([eventsQuery, fetchGuardians([userId!])])
-        if (eventsRes.error) throw eventsRes.error
-        return { ...EMPTY_CALENDAR, events: withOwner(eventsRes.data), guardians }
-      }
 
       const [eventsRes, recurringRes] = await Promise.all([
         eventsQuery,
         supabase
           .from('recurring_activities')
           .select("*")
-          .in('child_id', childIds)
+          .or(shown)
           .eq('is_active', true),
       ])
       if (eventsRes.error) throw eventsRes.error
@@ -212,6 +212,17 @@ export const familyCalendarQuery = (
         formatLocalDateKey(firstDay),
         formatLocalDateKey(lastDay),
       )
+
+      // Without children the calendar is your own, and all the rest is about them.
+      if (childIds.length === 0) {
+        return {
+          ...EMPTY_CALENDAR,
+          events: withOwner(notRemoved(eventsRes.data)),
+          recurringActivities: withActivityOwner(notRemoved(recurringRes.data)),
+          exceptions,
+          guardians: await fetchGuardians([userId!]),
+        }
+      }
 
       // One-off custody changes. A missing table (migration not applied) just
       // means there are none.
@@ -251,7 +262,7 @@ export const familyCalendarQuery = (
 
       const { data: userChildrenData } = await supabase
         .from('user_children')
-        .select('user_id')
+        .select('*')
         .in('child_id', childIds)
 
       const guardianIds = Array.from(
@@ -262,11 +273,11 @@ export const familyCalendarQuery = (
 
       return {
         children,
-        events: withOwner(eventsRes.data),
-        recurringActivities: recurringRes.data ?? [],
+        events: withOwner(notRemoved(eventsRes.data)),
+        recurringActivities: withActivityOwner(notRemoved(recurringRes.data ?? [])),
         exceptions,
         overrides: (overrideRows ?? []) as CustodyOverride[],
-        custodySchedules,
+        custodySchedules: withJoinedParents(custodySchedules, userChildrenData ?? []),
         guardians,
       }
     },

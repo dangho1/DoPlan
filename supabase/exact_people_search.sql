@@ -5,7 +5,8 @@
 -- typed. So strangers turned up. Now:
 --
 -- * find_profile_by_username() answers for one whole username, and nothing else.
--- * profile_directory only holds people you already know.
+-- * profile_directory only holds people you already know, or have asked to be
+--   friends with: otherwise nobody could see who their own request went to.
 --
 -- An app from before this file can still find new people by e-mail or invite
 -- code, but no longer by username. After profile_privacy.sql,
@@ -44,7 +45,14 @@ select
     p.color
 from public.user_profiles p
 where p.is_searchable = true
-  and public.can_view_profile(p.user_id);
+  and (
+    public.can_view_profile(p.user_id)
+    or exists (
+        select 1
+          from public.friendships f
+         where f.user_id = auth.uid() and f.friend_id = p.user_id and f.status = 'pending'
+    )
+  );
 
 revoke all on public.profile_directory from public, anon;
 grant select on public.profile_directory to authenticated;

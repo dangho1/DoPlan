@@ -1,3 +1,4 @@
+import { alertFailed } from "@/lib/alertNotSaved";
 import { Ionicons } from "@expo/vector-icons";
 import { deleteCurrentUserAccount, signOut } from "@/lib/accountService";
 import { useChildren } from "@/hooks/queries/useChildren";
@@ -5,15 +6,18 @@ import { useUpdateCurrency } from "@/hooks/queries/useExpenses";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { CurrencySheet } from "@/components/payments/CurrencySheet";
 import { commonCurrency } from "@/lib/currency";
-import { HOUSEHOLD_TEXT, HouseholdChoices } from "@/components/HouseholdChoices";
+import { HOUSEHOLD_TEXT } from "@/components/HouseholdChoices";
+import { HouseholdSheet } from "@/components/HouseholdSheet";
+import { useFamilySchedule } from "@/hooks/queries/useFamilySchedule";
+import { asksWith, readHouseholdProposal } from "@/lib/householdProposal";
 import { useIsKid } from "@/hooks/queries/useKids";
-import { useHousehold, useSaveHousehold } from "@/hooks/useHousehold";
-import { HOUSEHOLDS, shownHousehold } from "@/lib/household";
+import { useHousehold } from "@/hooks/useHousehold";
+import { shownHousehold } from "@/lib/household";
 import { useTheme } from "@/hooks/useTheme";
 import { version } from "@/app-version";
 import { router } from "expo-router";
 import React, { useState } from "react";
-import { Alert, Linking, Modal, Pressable, View } from "react-native";
+import { Alert, Linking, Pressable, View } from "react-native";
 import { KeyboardAwareScrollView, KeyboardToolbar } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
@@ -31,7 +35,6 @@ import { getAuthRedirectUrl } from "../../lib/authRedirect";
 import { PRIVACY_URL, SUPPORT_EMAIL, TERMS_URL } from "../../lib/appLinks";
 import { useLanguage } from "../../lib/i18n";
 import { useSubscription } from "../../lib/subscription";
-import { WelcomeGuide } from "../../components/WelcomeGuide";
 import { BlockedUsersSheet } from "../../components/chat/BlockedUsersSheet";
 
 /** Taken in both languages, in small or capital letters. */
@@ -45,16 +48,26 @@ export default function SettingsScreen() {
   const [loading, setLoading] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [blockedOpen, setBlockedOpen] = useState(false);
-  const [guideOpen, setGuideOpen] = useState(false);
   const [currencyOpen, setCurrencyOpen] = useState(false);
   const { data: user } = useCurrentUser();
   const { data: children = [] } = useChildren(user?.id);
   const isKid = useIsKid();
   const { household: answered } = useHousehold();
   const household = shownHousehold(answered, children.length > 0);
-  const saveHousehold = useSaveHousehold((next) => {
-    if (next !== "none" && children.length === 0) router.push("/start");
-  });
+  const { children: family } = useFamilySchedule(user?.id);
+  /** Who has been asked whether it is ok, and has not answered. */
+  const waitsFor = [
+    ...new Set(
+      (family ?? [])
+        .filter(
+          ({ pending }) =>
+            asksWith(household) &&
+            pending &&
+            readHouseholdProposal(pending, user?.id ?? null) === household,
+        )
+        .flatMap(({ others }) => others.map((other) => other.name || t("child.guardian"))),
+    ),
+  ].join(", ");
   const [householdOpen, setHouseholdOpen] = useState(false);
   const updateCurrency = useUpdateCurrency();
   const currency = commonCurrency(children);
@@ -65,7 +78,7 @@ export default function SettingsScreen() {
     setLoading(true);
     const { error: signOutError } = await signOut();
     setLoading(false);
-    if (signOutError) Alert.alert(t("settings.signOutError"), t("common.tryAgain"));
+    if (signOutError) alertFailed(t("settings.signOutError"));
   };
 
   const handleResetPassword = async () => {
@@ -88,7 +101,7 @@ export default function SettingsScreen() {
     setLoading(false);
 
     if (resetError) {
-      Alert.alert(t("settings.resetEmailError"), t("common.tryAgain"));
+      alertFailed(t("settings.resetEmailError"));
       return;
     }
     Alert.alert(t("settings.resetEmailSentTitle"), t("settings.resetEmailSentBody"));
@@ -207,7 +220,11 @@ export default function SettingsScreen() {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={`${t("household.title")}, ${t(HOUSEHOLD_TEXT[household].label)}`}
-                onPress={() => setHouseholdOpen(true)}
+                onPress={() => {
+                  // A save whose answer never reached this page would keep the
+                  // choices locked behind a spinner.
+                  setHouseholdOpen(true);
+                }}
                 style={{
                   flexDirection: "row",
                   alignItems: "center",
@@ -223,6 +240,11 @@ export default function SettingsScreen() {
                   <AppText variant="caption" tone="secondary">
                     {t(HOUSEHOLD_TEXT[household].label)}
                   </AppText>
+                  {waitsFor ? (
+                    <AppText variant="caption" tone="secondary">
+                      {t("household.waitsFor", { name: waitsFor })}
+                    </AppText>
+                  ) : null}
                 </View>
                 <Ionicons name="chevron-forward" size={18} color={colors.inkTertiary} />
               </Pressable>
@@ -230,7 +252,7 @@ export default function SettingsScreen() {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={t("guide.title")}
-              onPress={() => setGuideOpen(true)}
+              onPress={() => router.push("/guides")}
               style={{
                 flexDirection: "row",
                 alignItems: "center",
@@ -381,25 +403,14 @@ export default function SettingsScreen() {
         </AppText>
       </KeyboardAwareScrollView>
 
-      <Sheet
-        visible={householdOpen}
-        onClose={() => setHouseholdOpen(false)}
-        title={t("household.title")}
-        subtitle={t("household.changeHint")}
-      >
-        <HouseholdChoices
-          options={HOUSEHOLDS.filter((option) => option !== "none" || children.length === 0)}
-          value={household}
-          saving={saveHousehold.isPending ? saveHousehold.variables : undefined}
-          onChoose={(next) => {
-            if (next === answered) return setHouseholdOpen(false);
-            saveHousehold.mutate(next, {
-              onSuccess: () => setHouseholdOpen(false),
-              onError: () => Alert.alert(t("household.saveFailed")),
-            });
-          }}
+      {user ? (
+        <HouseholdSheet
+          userId={user.id}
+          hasChildren={children.length > 0}
+          visible={householdOpen}
+          onClose={() => setHouseholdOpen(false)}
         />
-      </Sheet>
+      ) : null}
 
       <CurrencySheet
         visible={currencyOpen}
@@ -412,15 +423,11 @@ export default function SettingsScreen() {
           updateCurrency.mutate(
             { childIds: children.map(({ id }) => id), currency: code },
             {
-              onError: () => Alert.alert(t("expenses.currencyFailed"), t("common.tryAgain")),
+              onError: () => alertFailed(t("expenses.currencyFailed")),
             },
           );
         }}
       />
-
-      <Modal visible={guideOpen} animationType="slide" onRequestClose={() => setGuideOpen(false)}>
-        <WelcomeGuide again onDone={() => setGuideOpen(false)} />
-      </Modal>
 
       <BlockedUsersSheet visible={blockedOpen} onClose={() => setBlockedOpen(false)} />
 

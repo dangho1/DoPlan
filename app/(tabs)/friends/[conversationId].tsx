@@ -1,3 +1,4 @@
+import { alertFailed } from "@/lib/alertNotSaved";
 import { PageTip } from "@/components/PageTip";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useKeyboardState } from "react-native-keyboard-controller";
@@ -72,6 +73,8 @@ import {
   reactionForUser,
   summarizeReactions,
 } from "@/lib/chat/reactions";
+import { firstOfDays } from "@/lib/chat/days";
+import { formatLocalDateKey, parseLocalDateInput } from "@/lib/calendar/utils";
 import { insertAt, THUMB, type TextSelection } from "@/lib/chat/composer";
 import { NO_EDITS } from "@/lib/chat/photoEdits";
 import {
@@ -276,6 +279,7 @@ export default function ChatConversationScreen() {
     () => placeDepartures(messages, departures, loadedMessages.length >= messageLimit),
     [departures, loadedMessages.length, messageLimit, messages],
   );
+  const days = useMemo(() => firstOfDays(messages), [messages]);
   const waitingItem = (id: string) => waitingMessages.find(({ row }) => row.id === id)?.item;
   // Search keeps the whole chat on screen and highlights the hits in place.
   const {
@@ -372,8 +376,8 @@ export default function ChatConversationScreen() {
   // A new key for each time, so that the form always starts empty.
   const [eventForm, setEventForm] = useState(0);
   const kidOf = useKidChildIds();
-  const { hasCustody } = useHousehold();
-  const careChildren = !hasCustody ? [] : myChildren.filter((child) => !kidOf.includes(child.id));
+  const { hasCustody, custodyOf } = useHousehold();
+  const careChildren = !hasCustody ? [] : myChildren.filter((child) => !kidOf.includes(child.id) && custodyOf(child.id));
   const payerName = (id: string) => (memberNames.get(id) || t("chat.unknown")).trim();
   const typing = useKeyboardState((state) => state.isVisible);
   // What has taken the place of the keyboard.
@@ -440,7 +444,7 @@ export default function ChatConversationScreen() {
     const active = reactionForUser(message.reactions, currentUserId) === emoji;
     setMessageReaction.mutate(
       { messageId: message.id, emoji: active ? null : emoji },
-      { onError: () => Alert.alert(t("chat.reactionFailed")) },
+      { onError: () => alertFailed(t("chat.reactionFailed")) },
     );
     setActionMessage(null);
   };
@@ -460,7 +464,7 @@ export default function ChatConversationScreen() {
               setManageOpen(false);
               if (!isGroup) router.replace("/(tabs)/friends");
             },
-            onError: () => Alert.alert(t("block.failed", { name }), t("common.tryAgain")),
+            onError: () => alertFailed(t("block.failed", { name })),
           }),
       },
     ]);
@@ -515,10 +519,7 @@ export default function ChatConversationScreen() {
       { messageId: message.id, pinned },
       {
         onError: (error) =>
-          Alert.alert(
-            t("chat.pinFailed"),
-            t(isNotInstalled(error) ? "changes.notReady" : "common.tryAgain"),
-          ),
+          alertFailed(t("chat.pinFailed"), isNotInstalled(error) ? t("changes.notReady") : undefined),
       },
     );
   };
@@ -550,7 +551,7 @@ export default function ChatConversationScreen() {
         onPress: () => {
           setActionMessage(null);
           deleteMessage.mutate(message, {
-            onError: () => Alert.alert(t("chat.deleteFailed")),
+            onError: () => alertFailed(t("chat.deleteFailed")),
           });
           if (replyingTo?.id === message.id) setReplyingTo(null);
         },
@@ -811,7 +812,7 @@ export default function ChatConversationScreen() {
       });
       return true;
     } catch {
-      Alert.alert(t("chat.attachmentFailed"), t("chat.tryAgain"));
+      alertFailed(t("chat.attachmentFailed"), t("chat.tryAgain"));
       return false;
     } finally {
       setUploadingAttachment(false);
@@ -952,7 +953,7 @@ export default function ChatConversationScreen() {
         previousPath: conversation?.avatar_path,
       });
     } catch {
-      Alert.alert(t("chat.photoFailed"), t("chat.tryAgain"));
+      alertFailed(t("chat.photoFailed"), t("chat.tryAgain"));
     } finally {
       setChoosingPhoto(false);
     }
@@ -1184,7 +1185,7 @@ export default function ChatConversationScreen() {
       { conversationId, participantIds: selectedFriendIds },
       {
         onSuccess: () => setSelectedFriendIds([]),
-        onError: () => Alert.alert(t("chat.addFailed"), t("common.tryAgain")),
+        onError: () => alertFailed(t("chat.addFailed")),
       },
     );
   };
@@ -1199,7 +1200,7 @@ export default function ChatConversationScreen() {
         onPress: () =>
           removeParticipant.mutate(
             { conversationId, participantId },
-            { onError: () => Alert.alert(t("chat.removeFailed"), t("common.tryAgain")) },
+            { onError: () => alertFailed(t("chat.removeFailed")) },
           ),
       },
     ]);
@@ -1240,7 +1241,7 @@ export default function ChatConversationScreen() {
         onPress: () =>
           leaveConversation.mutate(conversationId, {
             onSuccess: leaveScreen,
-            onError: () => Alert.alert(t("chat.updateFailed"), t("common.tryAgain")),
+            onError: () => alertFailed(t("chat.updateFailed")),
           }),
       },
     ]);
@@ -1250,7 +1251,7 @@ export default function ChatConversationScreen() {
     if (!conversationId) return;
     setAdmin.mutate(
       { conversationId, memberId, isAdmin: !adminIds.includes(memberId) },
-      { onError: () => Alert.alert(t("chat.adminFailed"), t("common.tryAgain")) },
+      { onError: () => alertFailed(t("chat.adminFailed")) },
     );
   };
 
@@ -1274,6 +1275,35 @@ export default function ChatConversationScreen() {
         })}`}
       </AppText>
     ));
+
+  /** Above the first message of each day, as the messages only say the time. */
+  const renderDay = (messageId: string) => {
+    const key = days.get(messageId);
+    const date = key ? parseLocalDateInput(key) : null;
+    if (!date) return null;
+    const now = new Date();
+    const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+    return (
+      <AppText
+        variant="caption"
+        tone="secondary"
+        weight="600"
+        align="center"
+        style={{ paddingTop: spacing.md, paddingBottom: spacing.sm }}
+      >
+        {key === formatLocalDateKey(now)
+          ? t("changes.today")
+          : key === formatLocalDateKey(yesterday)
+            ? t("changes.yesterday")
+            : date.toLocaleDateString(getLocale(), {
+                weekday: "long",
+                day: "numeric",
+                month: "long",
+                ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
+              })}
+      </AppText>
+    );
+  };
 
   const renderPayers = ({ message, open }: { message: Message; open: boolean }) => {
     const payments = paymentsIn(message);
@@ -1321,6 +1351,7 @@ export default function ChatConversationScreen() {
       return (
         <>
           {renderDepartures(placedDepartures.before.get(item.id))}
+          {renderDay(item.id)}
           <AppText
             variant="caption"
             tone="secondary"
@@ -1342,6 +1373,7 @@ export default function ChatConversationScreen() {
     return (
       <>
       {renderDepartures(placedDepartures.before.get(item.id))}
+      {renderDay(item.id)}
       <View
         style={{
           flexDirection: "row",
@@ -2210,7 +2242,7 @@ export default function ChatConversationScreen() {
             onPress={() =>
               setChatPinned.mutate(
                 { conversationId, pinned: !chatPinned },
-                { onError: () => Alert.alert(t("chat.pinFailed"), t("common.tryAgain")) },
+                { onError: () => alertFailed(t("chat.pinFailed")) },
               )
             }
             style={({ pressed }) => ({
@@ -2290,7 +2322,7 @@ export default function ChatConversationScreen() {
                   { conversationId, title: titleDraft },
                   {
                     onError: () =>
-                      Alert.alert(t("chat.renameFailed"), t("common.tryAgain")),
+                      alertFailed(t("chat.renameFailed")),
                   },
                 );
               }}
@@ -2321,7 +2353,7 @@ export default function ChatConversationScreen() {
                 disabled={choosingPhoto || setPhoto.isPending}
                 onPress={() => setPhoto.mutate(
                   { conversationId, avatarPath: null, previousPath: conversation.avatar_path },
-                  { onError: () => Alert.alert(t("chat.photoFailed"), t("chat.tryAgain")) },
+                  { onError: () => alertFailed(t("chat.photoFailed"), t("chat.tryAgain")) },
                 )}
               />
             ) : null}
@@ -2359,7 +2391,7 @@ export default function ChatConversationScreen() {
                   if (!conversationId || selected) return;
                   setTheme.mutate(
                     { conversationId, theme: option.key },
-                    { onError: () => Alert.alert(t("chat.themeFailed")) },
+                    { onError: () => alertFailed(t("chat.themeFailed")) },
                   );
                 }}
                 style={{ alignItems: "center", width: 64, gap: 4 }}

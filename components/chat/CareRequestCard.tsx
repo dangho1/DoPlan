@@ -1,3 +1,4 @@
+import { alertFailed } from "@/lib/alertNotSaved";
 import { FADED } from "@/constants/theme";
 import { CalendarSheet } from "@/components/calendar/CalendarSheet";
 import { describeRequestDays } from "@/components/calendar/requestText";
@@ -70,7 +71,7 @@ export function CareRequestCard({
           const problem = PROBLEMS[result];
           if (problem) Alert.alert(t("care.notSaved"), t(problem));
         },
-        onError: () => Alert.alert(t("care.notSaved"), t("common.tryAgain")),
+        onError: () => alertFailed(t("care.notSaved")),
       },
     );
   };

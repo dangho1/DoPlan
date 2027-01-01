@@ -258,3 +258,14 @@ export function getCurrentHolders(
   );
   return { holders, sole: holders.length === 1 && covered && days.length > 0 ? holders[0] : null };
 }
+
+/** Whoever the children come from when `takerId` takes over; nobody in it: NO_ONE_ID. */
+export function getGivers(
+  current: readonly CurrentHolders[],
+  takerId: string | null | undefined,
+): string[] {
+  const holders = [...new Set(current.flatMap((item) => item.holders))];
+  const others = holders.filter((id) => id !== takerId);
+  if (others.length > 0) return others;
+  return holders.length > 0 ? holders : [NO_ONE_ID];
+}

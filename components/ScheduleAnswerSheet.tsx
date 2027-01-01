@@ -1,7 +1,7 @@
 import { CustodyMonth } from "@/components/calendar/CustodyMonth";
 import { CustodyPlanEditor } from "@/components/calendar/CustodyPlanEditor";
-import { getHandoverSummary } from "@/components/calendar/HandoverEditor";
 import { ScheduleComparison } from "@/components/calendar/ScheduleComparison";
+import { ScheduleInWords } from "@/components/calendar/ScheduleInWords";
 import { PARENT_COLOR_FALLBACKS } from "@/constants/ParentColors";
 import {
   useAnswerSchedule,
@@ -10,16 +10,20 @@ import {
 } from "@/hooks/queries/useScheduleTalks";
 import { useTheme } from "@/hooks/useTheme";
 import { draftRows } from "@/lib/calendar/custodyMonth";
-import { getDraftsHandover, isEmptyCustodyPlan } from "@/lib/calendar/custodyPlan";
+import { getDraftsRolling, isEmptyCustodyPlan } from "@/lib/calendar/custodyPlan";
 import { withDistinctColors } from "@/lib/calendar/guardianColors";
 import { formatLocalDateKey } from "@/lib/calendar/utils";
 import { sameDrafts } from "@/lib/copyChild";
+import { readHouseholdProposal } from "@/lib/householdProposal";
 import { useLanguage } from "@/lib/i18n";
 import { useIsOffline } from "@/lib/network";
 import { fromChosen, ScheduleChanged, toChosen } from "@/lib/scheduleTalk";
 import type { ChosenSchedule } from "@/lib/startGuide";
 import React, { useState } from "react";
 import { View } from "react-native";
+import { HOUSEHOLD_ASKS, HouseholdAnswer, useHasChoices } from "./HouseholdAsk";
+import { ChildNames } from "./ChildNames";
+import { HouseholdNotice } from "./HouseholdNotice";
 import { AppText, Button, Sheet, showToast } from "./ui";
 
 /** The other parent's schedule: say yes, or change it and send it back. */
@@ -60,7 +64,6 @@ export function ScheduleAnswerSheet({
     fromChosen(schedule, children.find(({ id }) => id === childId)?.saved ?? {}, ids, today);
   const shown = chosen ? asProposal(chosen) : proposal;
   const isChanged = !!chosen && !sameDrafts(asProposal(toChosen(proposal)), shown);
-  const handover = getDraftsHandover(proposal);
   // What applies now is only shown again for a child who has something else.
   const compared = children.filter(
     (child, index) =>
@@ -102,13 +105,29 @@ export function ScheduleAnswerSheet({
     );
   };
   const busy = send.isPending || offline;
+  const hasChoices = useHasChoices(userId, talk);
+
+  // No days to look at, so it is only said and answered.
+  const kind = readHouseholdProposal(proposal, other.userId);
+  if (kind === "together" || kind === "leave") {
+    return (
+      <Sheet
+        visible={visible}
+        onClose={close}
+        title={t(HOUSEHOLD_ASKS[kind].title, { name })}
+        subtitle={t(HOUSEHOLD_ASKS[kind].body, { name })}
+        footer={<HouseholdAnswer userId={userId} talk={talk} onDone={close} />}
+      >
+        {hasChoices ? null : <ChildNames userId={userId} items={children} />}
+      </Sheet>
+    );
+  }
 
   return (
     <Sheet
       visible={visible}
       onClose={close}
       title={t(chosen ? "talk.suggestOther" : "talk.from", { name })}
-      subtitle={names}
       scrollKey={chosen ? "change" : "look"}
       footer={
         chosen ? (
@@ -153,17 +172,33 @@ export function ScheduleAnswerSheet({
         )
       }
     >
+      <ChildNames userId={userId} items={children} style={{ marginBottom: spacing.lg }} />
       {failed ? (
         <AppText variant="footnote" tone="danger" style={{ marginBottom: spacing.md }}>
           {t("start.restFailed")}
         </AppText>
       ) : null}
+      {chosen ? null : (
+        <>
+          <HouseholdNotice
+            userId={userId}
+            name={name}
+            proposal={proposal}
+            requestedBy={other.userId}
+            childIds={children.map(({ id }) => id)}
+            requestIds={talk.requestIds}
+            disabled={send.isPending}
+            onDone={close}
+          />
+          <ScheduleInWords drafts={proposal} guardians={people} currentUserId={userId} />
+        </>
+      )}
       {isFirst || chosen ? (
         <CustodyMonth
           userId={userId}
           guardians={people}
           schedules={draftRows(shown)}
-          startsOn={chosen?.rolling?.start}
+          startsOn={getDraftsRolling(shown)?.start}
         />
       ) : (
         compared.map((child) => (
@@ -194,13 +229,7 @@ export function ScheduleAnswerSheet({
           handover={chosen.handover}
           onHandoverChange={(rule) => setChosen((now) => now && { ...now, handover: rule })}
         />
-      ) : (
-        <AppText variant="footnote" tone="secondary" style={{ marginBottom: spacing.md }}>
-          {`${t("calendar.handover")}: ${
-            handover ? getHandoverSummary(handover) : t("custody.handoverNone")
-          }`}
-        </AppText>
-      )}
+      ) : null}
     </Sheet>
   );
 }

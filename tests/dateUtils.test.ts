@@ -6,8 +6,24 @@ import {
   formatBirthDate,
   isValidBirthDate,
   parseBirthDate,
+  shortWhen,
   toDate,
 } from "../lib/dateUtils";
+
+describe("shortWhen", () => {
+  const now = new Date(2026, 11, 31, 20, 0);
+
+  test("says the weekday for the nearest week only", () => {
+    assert.doesNotMatch(shortWhen(new Date(2027, 0, 6, 9, 0), now).split(" · ")[0], /\d/);
+    assert.match(shortWhen(new Date(2027, 0, 7, 9, 0), now).split(" · ")[0], /7/);
+    assert.match(shortWhen(new Date(2027, 0, 13, 9, 0), now).split(" · ")[0], /13/);
+  });
+
+  test("counts days and not hours", () => {
+    assert.doesNotMatch(shortWhen(new Date(2026, 11, 31, 7, 0), now).split(" · ")[0], /\d/);
+    assert.match(shortWhen(new Date(2027, 0, 7, 1, 0), now).split(" · ")[0], /7/);
+  });
+});
 
 describe("parseBirthDate", () => {
   test("accepts a valid stored date", () => {

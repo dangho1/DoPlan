@@ -1,3 +1,4 @@
+import { alertFailed } from "@/lib/alertNotSaved";
 import { ImageViewer } from "@/components/chat/ImageViewer";
 import { useChatMedia, type ChatMedia } from "@/hooks/queries/useChatMedia";
 import { useConversation } from "@/hooks/queries/useConversations";
@@ -12,7 +13,6 @@ import { useLocalSearchParams } from "expo-router";
 import React, { useMemo, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Image,
   Linking,
   Pressable,
@@ -92,7 +92,7 @@ export default function ChatMediaScreen() {
   };
 
   const openFile = (item: ChatMedia) => {
-    const failed = () => Alert.alert(t("chat.fileOpenFailed"), t("common.tryAgain"));
+    const failed = () => alertFailed(t("chat.fileOpenFailed"));
     if (!item.url) return failed();
     Linking.openURL(item.url).catch(failed);
   };

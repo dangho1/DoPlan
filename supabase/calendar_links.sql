@@ -94,7 +94,8 @@ as $$
                               join me on me.user_id = uc.user_id)
     ), activities as (
         select a.* from public.recurring_activities a
-         where a.child_id in (select id from mine)
+         where (a.child_id in (select id from mine)
+                or (a.child_id is null and a.user_id in (select user_id from me)))
            and a.is_active
            and a.approval_status <> 'declined'
     )
@@ -142,6 +143,13 @@ as $$
               from public.custody_overrides o
              where o.child_id in (select id from mine)
                and o.date > current_date - 34), '[]'),
+        -- Who "the other parent" in a schedule is, once they have joined.
+        'guardians', coalesce((
+            select jsonb_agg(jsonb_build_object(
+                'child_id', uc.child_id, 'user_id', uc.user_id,
+                'role', to_jsonb(uc) ->> 'role'))
+              from public.user_children uc
+             where uc.child_id in (select id from mine)), '[]'),
         -- Names only: no addresses in a link that opens without signing in.
         'people', coalesce((
             select jsonb_agg(jsonb_build_object(

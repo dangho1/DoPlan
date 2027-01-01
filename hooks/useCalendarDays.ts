@@ -1,9 +1,12 @@
+import { householdProposalOf } from "@/lib/householdProposal";
 import type { AgendaEvent, CustodyLine, HandoverLine, WaitingLine } from "@/components/calendar/DayAgenda";
 import { getHandoverSummary } from "@/components/calendar/HandoverEditor";
 import { formatDateRange } from "@/components/ui";
 import { getChildCalendarColor } from "@/constants/ChildColors";
+import { useChildGuardians } from "@/hooks/queries/useChildInvites";
 import type { FamilyCalendarData, FamilyChild } from "@/hooks/queries/useFamilyCalendar";
 import { useCustodyOverrideRequests } from "@/hooks/queries/useCustodyOverrideRequests";
+import { useCustodyScheduleProposals } from "@/hooks/queries/useCustodyScheduleProposals";
 import { useDeletedAccounts, useFormerPeople } from "@/hooks/queries/useFormerPeople";
 import { useHousehold } from "@/hooks/useHousehold";
 import { useTheme } from "@/hooks/useTheme";
@@ -25,6 +28,7 @@ import {
   resolveOccurrence,
 } from "@/lib/calendar/exceptions";
 import { PERSONAL_ID } from "@/lib/calendar/personal";
+import { getWaitingDay, getWaitingSchedules } from "@/lib/calendar/waitingSchedule";
 import type { HandoverRule } from "@/lib/calendar/handover";
 import {
   activityOccursOnDate,
@@ -37,6 +41,7 @@ import {
 import { parseBirthDate } from "@/lib/dateUtils";
 import { getHolidayForDate } from "@/lib/holidays";
 import { useLanguage } from "@/lib/i18n";
+import { withoutSchedule } from "@/lib/scheduleOffer";
 import { useMemo } from "react";
 
 const NO_SCHEDULES: FamilyCalendarData["custodySchedules"] = [];
@@ -62,12 +67,32 @@ export function useCalendarDays(
   const deleted = useDeletedAccounts();
   const { children, events, recurringActivities, guardians } = data;
   // Kept in the database, for whoever goes back to living apart.
-  const { hasCustody } = useHousehold();
-  const custodySchedules = hasCustody ? data.custodySchedules : NO_SCHEDULES;
-  const overrides = hasCustody ? data.overrides : NO_OVERRIDES;
-  const requests = useCustodyOverrideRequests(
-    hasCustody ? children.map((child) => child.id) : [],
-  ).data;
+  const { hasCustody, mayHaveCustody } = useHousehold();
+  const custodySchedules = useMemo(
+    () =>
+      hasCustody ? data.custodySchedules.filter((row) => mayHaveCustody(row.child_id)) : NO_SCHEDULES,
+    [mayHaveCustody, data.custodySchedules, hasCustody],
+  );
+  const overrides = useMemo(
+    () => (hasCustody ? data.overrides.filter((row) => mayHaveCustody(row.child_id)) : NO_OVERRIDES),
+    [mayHaveCustody, data.overrides, hasCustody],
+  );
+  const custodyIds = hasCustody
+    ? children.flatMap((child) => (mayHaveCustody(child.id) ? [child.id] : []))
+    : [];
+  const requests = useCustodyOverrideRequests(custodyIds).data;
+  const proposals = useCustodyScheduleProposals(custodyIds, userId).data;
+  const { data: links } = useChildGuardians(custodyIds);
+  const waitingSchedules = useMemo(
+    () => getWaitingSchedules(
+        // Without days there is nothing to show as waiting.
+        (proposals ?? []).filter(
+          (proposal) => !["together", "leave"].includes(householdProposalOf(proposal) ?? ""),
+        ),
+        custodySchedules,
+      ),
+    [custodySchedules, proposals],
+  );
   const exceptions = useMemo(() => indexOccurrenceExceptions(data.exceptions), [data.exceptions]);
 
   const childColorMap = useMemo(() => {
@@ -230,6 +255,86 @@ export function useCalendarDays(
         ? t("custody.with", { who })
         : t(total === 2 ? "custody.bothWith" : "custody.allWith", { who });
 
+  /** Who has them through the day, one after the other. `base` is the first of them. */
+  const wholeDayText = (base: string, info: NonNullable<ReturnType<typeof describeCustodyDay>>) =>
+    [
+      info.from !== null && info.until !== null
+        ? t("custody.between", { text: base, from: formatMinutes(info.from), until: formatMinutes(info.until) })
+        : info.until !== null
+          ? t("custody.until", { text: base, time: formatMinutes(info.until) })
+          : info.from !== null
+            ? t("custody.from", { text: base, time: formatMinutes(info.from) })
+            : base,
+      ...info.handovers.map(({ owners }, index) => {
+        const next = info.handovers[index + 1];
+        return next
+          ? t("custody.thenUntil", { who: ownerNames(owners), time: formatMinutes(next.minute) })
+          : t("custody.then", { who: ownerNames(owners) });
+      }),
+    ].join(", ");
+
+  /** The day in a schedule that nobody has answered, when it depends on the answer. */
+  const getWaitingFromSchedule = (day: Date, of: readonly FamilyChild[]): WaitingLine[] => {
+    const today = new Date();
+    const dateKey = formatLocalDateKey(day);
+    const groups = new Map<string, { names: string[]; info: ReturnType<typeof describeCustodyDay> }>();
+    const same: string[] = [];
+    // Those who share the child do not want the schedule, so no answer will come.
+    const notUsed = new Map<string, string[]>();
+    of.forEach((child) => {
+      // A change asked for that very day is what is shown.
+      if (requests?.some((item) => item.child_id === child.id && item.date.slice(0, 10) === dateKey)) return;
+      const waiting = getWaitingDay(
+        child.id,
+        day,
+        waitingSchedules.get(child.id),
+        custodySchedules,
+        overrides,
+        today,
+      );
+      if (!waiting) return;
+      if (waiting.isSame) {
+        const others = userId ? withoutSchedule(links?.[child.id], userId) : [];
+        if (others.length === 0) same.push(child.name.trim());
+        else {
+          const who = joinNames(others.map(({ name }) => name || t("child.guardian")));
+          notUsed.set(who, [...(notUsed.get(who) ?? []), child.name.trim()]);
+        }
+        return;
+      }
+      const info = describeCustodyDay(waiting.slots, waiting.previous);
+      const key = JSON.stringify(info);
+      groups.set(key, { info, names: [...(groups.get(key)?.names ?? []), child.name.trim()] });
+    });
+    const lines = [...groups].map(([key, { names, info }]) => {
+      const base = childrenWith(names, of.length, ownerNames(info?.owners ?? [NO_ONE_ID]));
+      return {
+        key: `schedule-${key}`,
+        text: t("calendar.waitingDay", { text: info ? wholeDayText(base, info) : base }),
+        isSchedule: true,
+      };
+    });
+    for (const [name, names] of notUsed) {
+      const text = t("family.notUsed", { name });
+      lines.push({
+        key: `schedule-off-${name}`,
+        text: names.length < of.length ? `${joinNames(names)}: ${text}` : text,
+        isSchedule: true,
+      });
+    }
+    // Who has them is said already, only not that it waits.
+    if (same.length === 0) return lines;
+    const text = t("calendar.waitingSchedule");
+    return [
+      ...lines,
+      {
+        key: "schedule",
+        text: same.length < of.length ? `${joinNames(same)}: ${lowerFirst(text)}` : text,
+        isSchedule: true,
+      },
+    ];
+  };
+
   /** Changes of the day that nobody has answered: they do not apply yet. */
   const getWaiting = (day: Date, of: readonly FamilyChild[]): WaitingLine[] => {
     const dateKey = formatLocalDateKey(day);
@@ -311,15 +416,7 @@ export function useCalendarDays(
                 ? t("custody.from", { text: base, time: formatMinutes(info.from) })
                 : base;
         // Everyone who has them that day, so that nobody is only found further down.
-        const wholeDay = [
-          text,
-          ...info.handovers.map(({ owners }, index) => {
-            const next = info.handovers[index + 1];
-            return next
-              ? t("custody.thenUntil", { who: ownerNames(owners), time: formatMinutes(next.minute) })
-              : t("custody.then", { who: ownerNames(owners) });
-          }),
-        ].join(", ");
+        const wholeDay = wholeDayText(base, info);
         return {
           key,
           text: !info.changedOvernight
@@ -351,8 +448,30 @@ export function useCalendarDays(
           text: names.length < total ? `${joinNames(names)}: ${text}` : text,
         };
       }),
-      waiting: getWaiting(day, of),
+      waiting: [...getWaiting(day, of), ...getWaitingFromSchedule(day, of)],
     };
+  };
+
+  const lastOwners = (day: Date, childId: string) => {
+    const owners = slotsFor(childId, day).at(-1)?.owners;
+    return owners && !owners.includes(NO_ONE_ID) ? owners : null;
+  };
+
+  /** "With Andy": whoever has the child when the day ends. Null when nobody is scheduled. */
+  const getHolderText = (day: Date, childId: string): string | null => {
+    const owners = lastOwners(day, childId);
+    return owners && t("custody.with", { who: ownerNames(owners) });
+  };
+
+  /** Whether the child goes from this account to somebody else that day. */
+  const leavesMe = (day: Date, childId: string): boolean => {
+    const owners = lastOwners(day, childId);
+    return (
+      !!userId &&
+      !!owners &&
+      !owners.includes(userId) &&
+      !!lastOwners(getShiftedDate(day, "prev"), childId)?.includes(userId)
+    );
   };
 
   // Children whose birthday (month/day, any year) falls on `day`.
@@ -374,8 +493,9 @@ export function useCalendarDays(
   };
 
   /** In any month, so it is explained also when another one is scrolled to. */
-  const anyWaiting = !!requests?.some((request) =>
-    visibleChildren.some((child) => child.id === request.child_id),
+  const anyWaiting = visibleChildren.some(
+    (child) =>
+      waitingSchedules.has(child.id) || requests?.some((request) => request.child_id === child.id),
   );
 
   return {
@@ -384,6 +504,8 @@ export function useCalendarDays(
     slotsFor,
     getEventsForDate,
     getCustodyText,
+    getHolderText,
+    leavesMe,
     getBirthdaysForDate,
     getNotesForDate,
   };

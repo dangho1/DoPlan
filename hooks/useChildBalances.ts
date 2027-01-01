@@ -15,6 +15,7 @@ import {
   withSharers,
   type Debt,
 } from "@/lib/settleUp";
+import { getSharedBalances, isSharedCosts } from "@/lib/sharedCosts";
 import { fullName, shownName } from "@/lib/names";
 import type { Expense } from "@/lib/types";
 import { useMemo } from "react";
@@ -50,6 +51,15 @@ export function calculateChildBalances(
   childId: string | undefined,
   userId?: string,
 ) {
+  if (childId && userId && isSharedCosts(childId)) {
+    return getSharedBalances(
+      userId,
+      parents.map((parent) => ({ userId: parent.user_id, name: getParentName(parent) })),
+      expenses.map((expense) => ({ ...expense, payerId: findPayerId(expense, parents) })),
+      payments,
+      childId,
+    );
+  }
   const kid = parents.find((parent) => parent.user_id === userId && parent.isKid);
   const memberIds = parents.map((parent) => parent.user_id);
   const paidBy = expenses.map((expense) => {

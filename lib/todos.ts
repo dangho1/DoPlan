@@ -11,7 +11,7 @@ export type Todo = {
   notes: string | null;
   /** The day to begin, YYYY-MM-DD. It is brought up from then on. */
   start_date: string;
-  /** The day it has to be done. */
+  /** The day it has to be done, or `NO_DUE_DATE`. */
   due_date: string;
   status: TodoStatus;
   status_by: string | null;
@@ -23,6 +23,16 @@ export type Todo = {
   /** Added without internet and not sent yet. */
   waiting?: boolean;
 };
+
+/**
+ * The due date of what has none, like a shopping list. The database wants a
+ * date for every to-do, and this one sorts last. Not later than this: older
+ * versions of the app go through every day until then to plan reminders.
+ */
+export const NO_DUE_DATE = "2099-12-31";
+
+export const hasDueDate = ({ due_date }: Pick<Todo, "due_date">): boolean =>
+  due_date !== NO_DUE_DATE;
 
 export const canSee = (todo: Pick<Todo, "visible_to">, userId: string): boolean =>
   todo.visible_to === null || todo.visible_to.includes(userId);
@@ -136,7 +146,7 @@ export const planTodoReminders = (
   holderOn: (day: string) => Holder,
   now: Date,
 ): TodoReminder[] => {
-  if (todo.status === "done") return [];
+  if (todo.status === "done" || !hasDueDate(todo)) return [];
   const { start_date: start, due_date: due } = todo;
   const reminder = (kind: TodoReminderKind, day: string, hour = REMINDER_HOUR): TodoReminder => {
     const date = parseLocalDateInput(day) ?? now;

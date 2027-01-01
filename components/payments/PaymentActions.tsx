@@ -1,3 +1,4 @@
+import { alertFailed } from "@/lib/alertNotSaved";
 import { Button } from "@/components/ui";
 import {
   useAnswerPayment,
@@ -41,7 +42,7 @@ export function PaymentActions({
   const answer = (value: PaymentAnswer) =>
     answerPayment.mutate(
       { id: payment.id, answer: value },
-      { onError: () => Alert.alert(t("payments.answerFailed"), t("common.tryAgain")) },
+      { onError: () => alertFailed(t("payments.answerFailed")) },
     );
   const button = (label: string, value: PaymentAnswer, primary = false) => (
     <Button

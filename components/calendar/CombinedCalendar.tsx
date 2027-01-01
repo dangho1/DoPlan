@@ -1,4 +1,6 @@
 import { PageTip } from "@/components/PageTip";
+import { HouseholdAsk } from "@/components/HouseholdAsk";
+import { ScheduleTalks } from "@/components/ScheduleTalks";
 import type { AddFormKind } from "@/components/calendar/AddChoices";
 import { openTodos } from "@/components/TodoSwipe";
 import {
@@ -8,12 +10,13 @@ import {
 import { PickedDaysBar } from "@/components/calendar/PickedDaysBar";
 import { useOpenOutsideEvent } from "@/components/calendar/useDayActions";
 import { PackingSheet } from "@/components/calendar/PackingSheet";
+import { HandoverNotesOn } from "@/components/handover/HandoverNotesOn";
 import { DayAgenda, type AgendaEvent, type Packing } from "@/components/calendar/DayAgenda";
 import { TodoRows } from "@/components/todos/TodoRows";
 import { MonthPicker } from "./MonthPicker";
 import { ChildFilter, DaysOfMonth, daysByMonth, MonthCard, ShownMonth, TodayButton, capitalized } from "./CalendarParts";
 import type { MonthStripHandle } from "./MonthStrip";
-import { AppText, Button, EmptyState, Field, IconButton, ScreenHeader, Sheet } from "@/components/ui";
+import { AppText, Button, EmptyState, Field, IconButton, ScreenHeader, Sheet, SHEET_DISMISS_MS } from "@/components/ui";
 import { useIsOffline } from "@/lib/network";
 import { useIsKid, useKidChildIds } from "@/hooks/queries/useKids";
 import { useFamilySearch } from "@/hooks/queries/useTodayFamily";
@@ -68,12 +71,6 @@ type CalendarAction = {
   personal?: boolean;
   event?: AgendaEvent["source"];
 };
-
-/**
- * How long a Sheet takes to slide away. iOS drops a modal that is presented
- * while another one is still being dismissed.
- */
-const SHEET_DISMISS_MS = 600;
 
 export default function CombinedCalendar({ onBack, childId, date }: CombinedCalendarProps) {
   const { colors, spacing } = useTheme();
@@ -135,6 +132,7 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
   } | null>(null);
   const openOutside = useOpenOutsideEvent();
   const search = useFamilySearch(
+    user?.id,
     children.map(({ id, name, color }) => ({ id, name, color })),
     searchTerm,
     false,
@@ -290,6 +288,7 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
         handovers={handovers}
         waiting={waiting}
         onOpenWaiting={() => router.push("/inbox")}
+        written={<HandoverNotesOn day={dateKey} of={visibleChildren} />}
         packingFor={(ids) => (dateKey < formatLocalDateKey(new Date()) ? null : packingFor(ids, dateKey))}
         changeHandoverFor={(ids) =>
           dateKey < formatLocalDateKey(new Date()) ? undefined : changeHandoverFor(ids, day)
@@ -322,6 +321,8 @@ export default function CombinedCalendar({ onBack, childId, date }: CombinedCale
         contentContainerStyle={{ paddingHorizontal: spacing.page, paddingBottom: 96 }}
         showsVerticalScrollIndicator={false}
       >
+        <HouseholdAsk userId={user?.id} childId={childId} />
+        <ScheduleTalks userId={user?.id} childId={childId} onlyShows />
         {/* Rolls away with the month when you read further down. */}
         {children.length > 1 || (hasChildren && !childId) ? (
           <View style={{ marginHorizontal: -spacing.page }}>

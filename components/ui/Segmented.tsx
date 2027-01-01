@@ -54,7 +54,7 @@ export function Segmented<T extends string>({
               borderRadius: radius.sm,
               alignItems: "center",
               justifyContent: "center",
-              backgroundColor: selected ? colors.surface : "transparent",
+              backgroundColor: selected ? colors.segmentOn : "transparent",
               opacity: pressed ? 0.75 : 1,
               shadowColor: selected ? "#0E1411" : "transparent",
               shadowOffset: { width: 0, height: 1 },
@@ -67,6 +67,9 @@ export function Segmented<T extends string>({
               variant="label"
               tone={selected ? "default" : "secondary"}
               numberOfLines={1}
+              maxFontSizeMultiplier={1.4}
+              adjustsFontSizeToFit
+              minimumFontScale={0.6}
               style={{ paddingHorizontal: spacing.xs }}
             >
               {option.label}
@@ -109,7 +112,7 @@ export function Chip({ label, selected = false, onPress, color, icon }: ChipProp
       })}
     >
       {icon}
-      <AppText variant="caption" tone={selected ? "default" : "secondary"}>
+      <AppText variant="caption" maxFontSizeMultiplier={1.5} tone={selected ? "default" : "secondary"}>
         {label}
       </AppText>
     </Pressable>

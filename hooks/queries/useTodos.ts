@@ -3,6 +3,7 @@ import { ensureNotificationPermission } from "@/lib/eventNotifications";
 import { PERSONAL_ID } from "@/lib/calendar/personal";
 import { newId } from "@/lib/outbox";
 import { saveOrQueue } from "@/lib/outboxStore";
+import { notRemoved } from "@/lib/removals";
 import { supabase } from "@/lib/supabase";
 import type { Todo, TodoStatus } from "@/lib/todos";
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -31,7 +32,7 @@ export const todosQuery = (userId: string | undefined) =>
         .or(`status.neq.done,status_at.gte.${since.toISOString()}`);
       if (isTodosMissing(error)) return null;
       if (error) throw error;
-      return data as Todo[];
+      return notRemoved(data as Todo[]);
     },
   });
 
@@ -74,7 +75,7 @@ export type TodoChange = TodoInput & Partial<Pick<Todo, "visible_to">>;
 export type TodoPatch = { id: string; patch: TodoChange | { status: TodoStatus } };
 
 /** Rows that change the same way go in one statement, so they stay together. */
-async function updateTodos(changes: readonly TodoPatch[]) {
+export async function updateTodos(changes: readonly TodoPatch[]) {
   const same = new Map<string, TodoPatch[]>();
   for (const change of changes) {
     const key = JSON.stringify(change.patch);
@@ -108,23 +109,19 @@ export function useTodoActions(userId: string | undefined) {
       /** Per child, who sees it; without an entry everyone who shares the child does. */
       visibleTo: Record<string, string[] | null>;
     }) => {
-      const result = await saveOrQueue(
-        userId!,
-        "todos",
-        childIds.map((childId) => ({
-          ...todo,
-          id: newId(),
-          ...(childId === PERSONAL_ID
-            ? { child_id: null, user_id: userId }
-            : { child_id: childId, user_id: null }),
-          visible_to: visibleTo[childId] ?? null,
-          created_by: userId,
-        })),
-        todo.title,
-      );
+      const rows = childIds.map((childId) => ({
+        ...todo,
+        id: newId(),
+        ...(childId === PERSONAL_ID
+          ? { child_id: null, user_id: userId }
+          : { child_id: childId, user_id: null }),
+        visible_to: visibleTo[childId] ?? null,
+        created_by: userId,
+      }));
+      const result = await saveOrQueue(userId!, "todos", rows, todo.title);
       // Now it is clear what notifications would be for.
       void ensureNotificationPermission().then(refresh);
-      return result;
+      return { result, ids: rows.map(({ id }) => id) };
     },
     onSettled: refresh,
   });
@@ -209,13 +206,5 @@ export function useTodoActions(userId: string | undefined) {
     onSettled: refresh,
   });
 
-  const remove = useMutation({
-    mutationFn: async (ids: string[]) => {
-      const { error } = await supabase.from("todos").delete().in("id", ids);
-      if (error) throw error;
-    },
-    onSettled: refresh,
-  });
-
-  return { add, change, move, remove };
+  return { add, change, move };
 }

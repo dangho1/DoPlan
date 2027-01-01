@@ -5,8 +5,9 @@ export type Child = Tables<'children'>
 export type ChildInsert = TablesInsert<'children'>
 export type ChildUpdate = TablesUpdate<'children'>
 
-export type Expense = Tables<'expenses'>
-export type ExpenseInsert = TablesInsert<'expenses'>
+/** `child_id` is one from `lib/sharedCosts.ts` when it is not about a child. */
+export type Expense = Omit<Tables<'expenses'>, 'child_id'> & { child_id: string }
+export type ExpenseInsert = Omit<TablesInsert<'expenses'>, 'child_id'> & { child_id: string }
 export type ExpenseUpdate = TablesUpdate<'expenses'>
 
 export type RecurringActivity = Tables<'recurring_activities'>
@@ -73,7 +74,10 @@ export type ConversationWithDetails = {
 }
 
 export type FriendWithMessages = {
-  friendship_id: string
+  /** Null for somebody who only shares a child, and was never asked. */
+  friendship_id: string | null
+  /** Shares a child, and is there for as long as they do. */
+  is_family: boolean
   user_id: string
   display_name: string
   first_name?: string | null
@@ -81,8 +85,6 @@ export type FriendWithMessages = {
   avatar_url: string | null
   status: string
   created_at: string | null
-  unread_count: number
-  last_message: string | null
   last_message_time: string | null
 }
 

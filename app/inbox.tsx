@@ -1,3 +1,4 @@
+import { alertNotSaved } from "@/lib/alertNotSaved";
 import { PageTip } from "@/components/PageTip";
 import { FADED } from "@/constants/theme";
 import { useFormerPeople } from "@/hooks/queries/useFormerPeople";
@@ -32,6 +33,14 @@ import {
   type InboxKind,
 } from "@/hooks/queries/useInbox";
 import { useAnswerActivity } from "@/hooks/useAnswerActivity";
+import { describeSchedule } from "@/components/calendar/ScheduleInWords";
+import type { CustodyDrafts } from "@/lib/calendar/custodyPlan";
+import { HOUSEHOLD_ASKS, HOUSEHOLD_SENT, HouseholdAnswer } from "@/components/HouseholdAsk";
+import { HOUSEHOLD_TEXT } from "@/components/HouseholdChoices";
+import { forgetCalmNotices } from "@/lib/calmNotices";
+import { fullReasonOf } from "@/lib/guardianLimit";
+import { householdProposalOf } from "@/lib/householdProposal";
+import { tellInvitedFull } from "@/lib/tellFull";
 import { useSeenTip } from "@/hooks/queries/useSeenTip";
 import { usePullToRefresh } from "@/hooks/usePullToRefresh";
 import { useTheme } from "@/hooks/useTheme";
@@ -48,6 +57,7 @@ import { formatLocalDateKey, nextOccurrence, parseLocalDateInput } from "@/lib/c
 import { DEFAULT_CURRENCY, formatMoney } from "@/lib/currency";
 import { getLocale, useLanguage } from "@/lib/i18n";
 import { ScheduleAnswerSheet } from "@/components/ScheduleAnswerSheet";
+import { useJoinedInvites } from "@/hooks/queries/useJoinedInvites";
 import { useScheduleTalks, type ScheduleTalk } from "@/hooks/queries/useScheduleTalks";
 import { activityKey, groupSentTogether, isNewAnswer } from "@/lib/sentTogether";
 import { getReminderStatus } from "@/lib/reminders";
@@ -124,6 +134,7 @@ export default function InboxScreen() {
   const [replyOpen, setReplyOpen] = useState(false);
 
   const talks = useScheduleTalks(user?.id);
+  const { joined } = useJoinedInvites(user?.id);
   const [talkOpen, setTalkOpen] = useState<ScheduleTalk | null>(null);
   /** The proposed schedule being looked at. */
   const [schedule, setSchedule] = useState<{ key: number; childId: string; date: Date } | null>(
@@ -147,7 +158,10 @@ export default function InboxScreen() {
   const refresh = useCallback(
     () =>
       Promise.all(
-        INBOX_QUERIES.map((key) => queryClient.invalidateQueries({ queryKey: [key] })),
+        INBOX_QUERIES.map((key) =>
+          // What is already on its way is new enough.
+          queryClient.invalidateQueries({ queryKey: [key] }, { cancelRefetch: false }),
+        ),
       ),
     [queryClient],
   );
@@ -155,7 +169,8 @@ export default function InboxScreen() {
   useFocusEffect(
     useCallback(() => {
       void refresh();
-    }, [refresh]),
+      if (user?.id) void forgetCalmNotices(user.id);
+    }, [refresh, user?.id]),
   );
 
   // --- Texts ----------------------------------------------------------------
@@ -178,7 +193,35 @@ export default function InboxScreen() {
           .map((guardian) => [guardian.userId, guardian.name || t("child.guardian")]),
       ).values(),
     ].join(", ");
-  const failed = () => Alert.alert(t("common.tryAgain"));
+  /** What a proposal is about, said the same way wherever it is listed. */
+  const scheduleText = (
+    proposal: { proposed_schedules: unknown; requested_by: string | null },
+    today?: Date,
+  ) => {
+    const household = householdProposalOf(proposal);
+    const mine = proposal.requested_by === user?.id;
+    if (household) {
+      const name = personName(proposal.requested_by);
+      return mine
+        ? [
+            ...(household === "leave" ? [] : [t(HOUSEHOLD_TEXT[household].label)]),
+            t(HOUSEHOLD_SENT[household]),
+          ].join("\n")
+        : [
+            t(HOUSEHOLD_ASKS[household].title, { name }),
+            t(HOUSEHOLD_ASKS[household].body, { name }),
+          ].join("\n");
+    }
+    const words = describeSchedule(
+      (proposal.proposed_schedules ?? {}) as CustodyDrafts,
+      personName,
+      user?.id,
+      t,
+      today,
+    );
+    return words ? `${words.title}\n${words.body}` : t("inbox.newSchedule");
+  };
+  const failed = () => alertNotSaved();
 
   const timeText = (group: OverrideRequestGroup) => {
     const { days, times } = describeRequestDays(group);
@@ -382,14 +425,23 @@ export default function InboxScreen() {
       const talk = talks.find(({ requestIds }) => requestIds.includes(proposal.id));
       // The same schedule for several children is one question.
       if (talk && talk.requestIds[0] !== proposal.id) return [];
+      const household = householdProposalOf(proposal);
+      const name = personName(proposal.requested_by);
       return {
         kind: "custody_schedule",
         id: proposal.id,
-        title: talk ? talk.children.map((child) => child.name).join(", ") : childName(proposal.child_id),
-        detail: t("inbox.newSchedule"),
+        title: talk
+          ? [
+              ...talk.children.map((child) => child.name),
+              ...(joined[talk.key] ?? []).map((invite) => invite.child_name.trim()),
+            ].join(", ")
+          : childName(proposal.child_id),
+        detail: scheduleText(proposal),
         createdAt: proposal.created_at,
-        who: personName(proposal.requested_by),
-        actions: (
+        who: name,
+        actions: talk && household ? (
+          <HouseholdAnswer userId={user?.id} talk={talk} />
+        ) : (
           <Button
             label={t("calendar.review")}
             size="sm"
@@ -436,7 +488,13 @@ export default function InboxScreen() {
         actions: yesNo(
           t("messages.accept"),
           t("messages.decline"),
-          () => respondInvite.mutate({ inviteId: invite.invite_id, accept: true }, { onError: failed }),
+          () => respondInvite.mutate({ inviteId: invite.invite_id, accept: true }, {
+            onError: (failure) => {
+              const reason = fullReasonOf(failure);
+              if (reason) tellInvitedFull(reason);
+              else failed();
+            },
+          }),
           () => respondInvite.mutate({ inviteId: invite.invite_id, accept: false }, { onError: failed }),
         ),
       }),
@@ -488,7 +546,7 @@ export default function InboxScreen() {
         kind: "custody_schedule",
         id: proposal.id,
         title: childName(proposal.child_id),
-        detail: t("inbox.newSchedule"),
+        detail: scheduleText(proposal),
         createdAt: proposal.created_at,
         who: othersFor([proposal.child_id]),
       }),
@@ -545,7 +603,7 @@ export default function InboxScreen() {
         kind: "custody_schedule",
         id: proposal.id,
         title: childName(proposal.child_id),
-        detail: t("inbox.newSchedule"),
+        detail: scheduleText(proposal),
         createdAt: proposal.created_at,
         who: personName(proposal.requested_by),
       }),
@@ -801,9 +859,24 @@ export default function InboxScreen() {
                                       : "payments.notArrived",
                                 { name: personName(item.payment.from_user_id) },
                               )
-                            : undefined
+                            : item.schedule
+                              ? [
+                                  scheduleText(
+                                    {
+                                      proposed_schedules: item.schedule,
+                                      requested_by: user?.id ?? null,
+                                    },
+                                    new Date(item.answeredAt),
+                                  ),
+                                  !item.approved && t("inbox.scheduleKept"),
+                                ]
+                                  .filter(Boolean)
+                                  .join("\n")
+                              : undefined
                       }
                       meta={[
+                        // Who said it is not saved, but with one other parent it is clear.
+                        item.schedule && !othersFor(item.childIds).includes(", ") && othersFor(item.childIds),
                         item.answeredBy && item.kind !== "child_invite" && personName(item.answeredBy),
                         shortDate(new Date(item.answeredAt)),
                       ]
@@ -828,6 +901,12 @@ export default function InboxScreen() {
           userId={user.id}
           childName={childNames(reply.request.childIds)}
           summary={`${dayText(reply.from).title} · ${timeText(reply.from)}`}
+          assignee={
+            reply.request.requests[0].assigned_user_id
+              ? personName(reply.request.requests[0].assigned_user_id)
+              : (reply.request.requests[0].assigned_label ?? "")
+          }
+          nameOf={personName}
           people={peopleToAsk(
             // Only those who share every child it is about.
             (guardians[reply.request.childIds[0]] ?? []).filter(({ userId }) =>

@@ -1,3 +1,4 @@
+import { alertFailed } from "@/lib/alertNotSaved";
 import { showToast } from "@/components/ui";
 import { isNotInstalled, toPartsColumn, useRequestPayment } from "@/hooks/queries/useExpenses";
 import { useUserProfile } from "@/hooks/queries/useUserProfile";
@@ -104,7 +105,7 @@ export function useSendRequest(userId: string) {
         onError: (cause) =>
           isNotInstalled(cause)
             ? Alert.alert(t("payments.notReady"), t("inbox.reminderUnavailableBody"))
-            : Alert.alert(t("payments.requestFailed"), t("common.tryAgain")),
+            : alertFailed(t("payments.requestFailed")),
       },
     );
   };
