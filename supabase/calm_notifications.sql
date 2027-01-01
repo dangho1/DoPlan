@@ -9,8 +9,9 @@
 -- Not kept waiting:
 --   * messages in the chat, where something can be urgent
 --   * invitations to share a child, which the other one often waits for
---   * what is about today or tomorrow: a day, an activity, a to-do, a shared
---     list or a new schedule
+--   * what is about today, and about tomorrow when the notice of today has gone
+--     already, as the next one would be too late: a day, an activity, a to-do or
+--     a shared list. A new schedule too, as it applies from now on
 --
 -- Only when each notice arrives changes. In the app everything shows at once.
 --
@@ -124,14 +125,16 @@ $$;
 revoke all on function public.push_now(uuid[], text, text, text, text, jsonb)
     from public, anon, authenticated;
 
--- Whether a notice is about today or tomorrow. Most of them do not say which day
--- they are about, so what was just saved is looked up: rows this very
+-- Whether a notice is about something before the next calm one: until the day
+-- p_until, on the clock p_clock. Most of them do not say which day they are about, so what was just saved is looked up: rows this very
 -- transaction wrote have its number in xmin.
+drop function if exists public.push_is_soon(uuid, uuid, jsonb, date);
 create or replace function public.push_is_soon(
     p_sender uuid,
     p_user uuid,
     p_data jsonb,
-    p_today date
+    p_clock timestamp,
+    p_until date
 )
 returns boolean
 language plpgsql
@@ -140,17 +143,18 @@ security definer
 set search_path = public, pg_temp
 as $$
 declare
-    tomorrow date := p_today + 1;
+    p_today date := p_clock::date;
     this_one xid := pg_current_xact_id()::xid;
     is_soon boolean;
 begin
     if p_data ->> 'date' ~ '^\d{4}-\d\d-\d\d'
-       and left(p_data ->> 'date', 10)::date between p_today and tomorrow then
+       and left(p_data ->> 'date', 10)::date between p_today and p_until then
         return true;
     end if;
-    -- A time with a zone. Within a day of it, whatever the zone.
+    -- A time with a zone, moved to the clock of whoever gets the notice.
     if p_data ->> 'start' ~ '^\d{4}-\d\d-\d\d[T ]\d\d:'
-       and (p_data ->> 'start')::timestamptz between now() - interval '3 hours' and now() + interval '36 hours' then
+       and p_clock + ((p_data ->> 'start')::timestamptz - now()) >= p_clock - interval '3 hours'
+       and (p_clock + ((p_data ->> 'start')::timestamptz - now()))::date <= p_until then
         return true;
     end if;
     if p_sender is null then
@@ -163,7 +167,7 @@ begin
             select 1 from public.shared_list_members m
               join public.shared_lists l on l.id = m.list_id
              where m.xmin = $1 and m.user_id = $2 and l.due_date between $3 and $4)'
-           into is_soon using this_one, p_user, p_today, tomorrow;
+           into is_soon using this_one, p_user, p_today, p_until;
         if is_soon then
             return true;
         end if;
@@ -174,11 +178,11 @@ begin
           join public.user_children uc on uc.child_id = r.child_id and uc.user_id = p_user
          where r.xmin = this_one
            and p_sender in (r.requested_by, r.reviewed_by)
-           and r.date between p_today and tomorrow
+           and r.date between p_today and p_until
     ) or exists (
         select 1 from public.custody_overrides o
           join public.user_children uc on uc.child_id = o.child_id and uc.user_id = p_user
-         where o.xmin = this_one and o.date between p_today and tomorrow
+         where o.xmin = this_one and o.date between p_today and p_until
     ) or exists (
         -- Said yes to, or nobody had to: it applies from now on.
         select 1 from public.custody_schedule_change_requests s
@@ -188,11 +192,11 @@ begin
         select 1 from public.todos t
          where t.xmin = this_one and t.created_by = p_sender
            and p_data ->> 'target' = 'todos'
-           and t.due_date between p_today and tomorrow
+           and t.due_date between p_today and p_until
     );
 end;
 $$;
-revoke all on function public.push_is_soon(uuid, uuid, jsonb, date) from public, anon, authenticated;
+revoke all on function public.push_is_soon(uuid, uuid, jsonb, timestamp, date) from public, anon, authenticated;
 
 create or replace function public.send_translated_push(
     target_user_ids uuid[],
@@ -213,6 +217,7 @@ declare
     at_once uuid[];
     person record;
     waits boolean;
+    clock timestamp;
 begin
     if target_user_ids is null or array_length(target_user_ids, 1) is null then
         return;
@@ -220,7 +225,7 @@ begin
 
     at_once := target_user_ids;
     for person in
-        select np.user_id, np.calm_timezone
+        select np.user_id, np.calm_at, np.calm_timezone
           from public.notification_preferences np
          where np.user_id = any (target_user_ids)
            and np.calm_at is not null
@@ -228,8 +233,11 @@ begin
     loop
         -- If it cannot be told, or not be kept, it arrives at once.
         begin
-            waits := not public.push_is_soon(sender, person.user_id, push_data,
-                                             public.calm_clock(person.calm_timezone)::date);
+            clock := public.calm_clock(person.calm_timezone);
+            -- What is about tomorrow can wait for the notice of today, if it has
+            -- not gone yet.
+            waits := not public.push_is_soon(sender, person.user_id, push_data, clock,
+                clock::date + case when clock::time < person.calm_at then 0 else 1 end);
             if waits then
                 insert into public.calm_pushes (user_id) values (person.user_id);
                 at_once := array_remove(at_once, person.user_id);
