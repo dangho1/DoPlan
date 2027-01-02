@@ -60,6 +60,13 @@ function openTarget(target: PushTarget) {
     case "todos":
       router.push("/todos");
       break;
+    case "event":
+      void queryClient.invalidateQueries({ queryKey: ["guests"] });
+      router.push({ pathname: "/event/[id]", params: { id: target.eventId } });
+      break;
+    case "pro":
+      router.push("/paywall");
+      break;
     case "top":
       void queryClient.invalidateQueries({ queryKey: ["handoverNotes"] });
       router.navigate("/(tabs)");

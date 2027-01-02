@@ -1,3 +1,4 @@
+import { goBack } from "@/lib/goBack";
 import { alertFailed } from "@/lib/alertNotSaved";
 import { Ionicons } from "@expo/vector-icons";
 import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
@@ -57,7 +58,7 @@ export default function InviteScreen() {
 
   return (
     <Screen>
-      <ScreenHeader title={t("invite.title")} showBack onBack={() => router.back()} />
+      <ScreenHeader title={t("invite.title")} showBack onBack={() => goBack()} />
 
       <View style={{ flex: 1, justifyContent: "center", paddingHorizontal: spacing.lg }}>
         {isLoading ? (

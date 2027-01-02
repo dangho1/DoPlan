@@ -1,3 +1,4 @@
+import { goBack } from "@/lib/goBack";
 import { alertFailed, alertNotSaved } from "@/lib/alertNotSaved";
 import { WaitingRows } from "@/components/WaitingRows";
 import { ActivityDecision } from "@/components/calendar/ActivityDecision";
@@ -30,12 +31,13 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
 import { confirmClashes, fetchClashes } from "@/lib/calendar/clashesApi";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useLocalSearchParams } from "expo-router";
 import React, { useMemo, useRef, useState } from "react";
 import { Alert, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   AppText,
+  LinkedText,
   Button,
   EmptyState,
   ErrorState,
@@ -86,7 +88,6 @@ const ACTIVITY_REMINDER_OPTIONS = EVENT_ALERT_OPTIONS.filter(
 );
 
 export default function Activities({ childName, childId, onBack }: ActivitiesProps) {
-  const router = useRouter();
   const { colors, spacing, radius } = useTheme();
   const { t } = useLanguage();
   const insets = useSafeAreaInsets();
@@ -95,7 +96,7 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
   const resolvedChildName =
     childName ?? (typeof params.childName === "string" ? params.childName : "");
   const resolvedChildId = childId ?? (typeof params.childId === "string" ? params.childId : "");
-  const handleBack = onBack ?? (() => router.back());
+  const handleBack = onBack ?? (() => goBack());
 
   const { data: currentUser } = useCurrentUser();
   const userId = currentUser?.id;
@@ -522,9 +523,12 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
                           </AppText>
                         ) : null}
                         {activity.notes ? (
-                          <AppText variant="caption" tone="secondary" numberOfLines={2}>
-                            {activity.notes}
-                          </AppText>
+                          <LinkedText
+                            variant="caption"
+                            tone="secondary"
+                            numberOfLines={2}
+                            text={activity.notes}
+                          />
                         ) : null}
                       </View>
                       {mayEdit ? (
@@ -703,6 +707,7 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
           <>
             <Field
               label={t("activities.location")}
+              opens="place"
               value={location}
               onChangeText={setLocation}
               placeholder={t("common.optional")}
@@ -710,6 +715,7 @@ export default function Activities({ childName, childId, onBack }: ActivitiesPro
             />
             <Field
               label={t("activities.notes")}
+              opens="links"
               value={notes}
               onChangeText={setNotes}
               placeholder={t("activities.notesPlaceholder")}

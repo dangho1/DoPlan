@@ -2,7 +2,7 @@ import { alertFailed } from "@/lib/alertNotSaved";
 import { FADED } from "@/constants/theme";
 import { CalendarSheet } from "@/components/calendar/CalendarSheet";
 import { describeRequestDays } from "@/components/calendar/requestText";
-import { AppText, Button } from "@/components/ui";
+import { AppText, LinkedText, Button } from "@/components/ui";
 import {
   useAnswerCareRequest,
   type CareAnswer,
@@ -112,9 +112,7 @@ export function CareRequestCard({
         </AppText>
         <AppText variant="callout">{[days, times].filter(Boolean).join(" · ")}</AppText>
         {care.note ? (
-          <AppText variant="footnote" tone="secondary">
-            {care.note}
-          </AppText>
+          <LinkedText variant="footnote" tone="secondary" text={care.note} />
         ) : null}
       </View>
       {view.state === "open" || view.state === "accepted" ? (

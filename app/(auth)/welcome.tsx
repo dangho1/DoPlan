@@ -1,6 +1,7 @@
 import { useLanguage } from "@/lib/i18n";
 import { useLinkedCode } from "@/lib/linkedCode";
 import React from "react";
+import { Ionicons } from "@expo/vector-icons";
 import { Platform, Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { PasteInvite } from "../../components/PasteInvite";
@@ -16,7 +17,7 @@ interface WelcomeScreenProps {
 export default function WelcomeScreen({ onEmailSignUp, onLogin }: WelcomeScreenProps) {
   const { colors, spacing } = useTheme();
   const insets = useSafeAreaInsets();
-  const { t } = useLanguage();
+  const { language, setLanguage, t } = useLanguage();
   const isInvited = !!useLinkedCode();
 
   return (
@@ -30,6 +31,25 @@ export default function WelcomeScreen({ onEmailSignUp, onLogin }: WelcomeScreenP
         },
       ]}
     >
+      {/* In the other language, for whoever cannot read this one. */}
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => setLanguage(language === "sv" ? "en" : "sv")}
+        hitSlop={10}
+        style={{
+          alignSelf: "flex-end",
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 6,
+          paddingVertical: spacing.sm,
+        }}
+      >
+        <Ionicons name="globe-outline" size={18} color={colors.inkSecondary} />
+        <AppText variant="callout" tone="secondary">
+          {language === "sv" ? "English" : "Svenska"}
+        </AppText>
+      </Pressable>
+
       <View style={styles.hero}>
         <LogoMark size={72} />
 

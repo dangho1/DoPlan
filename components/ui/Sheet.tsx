@@ -17,6 +17,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "@/hooks/useTheme";
 import { translate } from "@/lib/i18n";
+import { closeOverSheet, useOverSheet } from "@/lib/overSheet";
 import { AppText } from "./AppText";
 
 /**
@@ -79,6 +80,7 @@ export function Sheet({
   const { colors, radius, spacing } = useTheme();
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
+  const over = useOverSheet(visible);
   const typing = useKeyboardState((state) => state.isVisible);
   // The keyboard covers the home indicator, so its room is not needed then.
   const bottomRoom = typing ? spacing.sm : Math.max(insets.bottom, spacing.md);
@@ -258,6 +260,16 @@ export function Sheet({
           </Animated.View>
         </KeyboardAvoidingView>
       </View>
+      {over ? (
+        <Modal
+          visible={over.isOpen}
+          animationType="slide"
+          presentationStyle="pageSheet"
+          onRequestClose={closeOverSheet}
+        >
+          {over.node}
+        </Modal>
+      ) : null}
     </Modal>
   );
 }

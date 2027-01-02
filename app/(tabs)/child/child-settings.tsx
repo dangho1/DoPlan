@@ -1,3 +1,4 @@
+import { goBack } from "@/lib/goBack";
 import { alertFailed } from "@/lib/alertNotSaved";
 import { CHILD_COLOR_SWATCHES } from "@/constants/ChildColors";
 import { ageLabel, formatBirthDate, isValidBirthDate } from "@/lib/dateUtils";
@@ -75,7 +76,7 @@ export default function ChildSettings({
   const initialChildName =
     childName ?? (typeof params.childName === "string" ? params.childName : "");
   const resolvedChildId = childId ?? (typeof params.childId === "string" ? params.childId : "");
-  const handleBack = onBack ?? (() => router.back());
+  const handleBack = onBack ?? (() => goBack());
 
   const { data: currentUser } = useCurrentUser();
   const [leaveOpen, setLeaveOpen] = useState(false);

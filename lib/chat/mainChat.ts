@@ -31,24 +31,16 @@ export function findMainChat<T extends ChatIdentity>(
     .sort((a, b) => createdAt(a) - createdAt(b) || a.id.localeCompare(b.id))[0];
 }
 
-/** Splits the chats into the pinned, one main chat per person and the rest, order kept. */
+/** Splits the chats into one main chat per person and the rest, order kept. */
 export function splitChats<T extends ChatIdentity>(
   chats: T[],
   userId: string,
-  pinnedIds: string[] = [],
-): { pinned: T[]; main: T[]; others: T[] } {
+): { main: T[]; others: T[] } {
   const isMain = (chat: T) => {
     const otherId = chat.participant_ids.find((id) => id !== userId);
     return !!otherId && findMainChat(chats, userId, otherId)?.id === chat.id;
   };
-  const isPinned = (chat: T) => pinnedIds.includes(chat.id);
-  const rest = chats.filter((chat) => !isPinned(chat));
-  return {
-    pinned: chats.filter(isPinned),
-    // Compared with every chat, so that pinning one does not make another the main one.
-    main: rest.filter(isMain),
-    others: rest.filter((chat) => !isMain(chat)),
-  };
+  return { main: chats.filter(isMain), others: chats.filter((chat) => !isMain(chat)) };
 }
 
 /** How many group chats someone can start without Pro. */

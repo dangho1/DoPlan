@@ -63,7 +63,12 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
             {
               action: "VIEW",
               autoVerify: true,
-              data: [{ scheme: "https", host: appLinkHost }],
+              // Not /guest: guests answer on the web page.
+              data: ["/auth", "/invite", "/event"].map((pathPrefix) => ({
+                scheme: "https",
+                host: appLinkHost,
+                pathPrefix,
+              })),
               category: ["BROWSABLE", "DEFAULT"],
             },
           ],

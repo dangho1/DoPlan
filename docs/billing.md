@@ -22,14 +22,16 @@ paywall.
 Gating is deliberately soft: viewing never loses data, and only write actions
 open the paywall. Groups and adults that are there already stay. The code lives in:
 
-- `hooks/useEnsurePro.ts` — asks for Pro where something needs it.
+- `hooks/useEnsurePro.tsx` — asks for Pro where something needs it.
 - `lib/guardianLimit.ts` and `moreGroupsNeedPro` (`lib/chat/mainChat.ts`) — the
   limits of the plans (unit tested). `supabase/guardian_limit.sql` holds the first.
 - `lib/billing.ts` — pure entitlement / plan / error helpers (unit tested).
 - `lib/purchases.ts` — RevenueCat SDK wrapper, safe when no key is configured.
 - `lib/subscription.tsx` — `SubscriptionProvider` / `useSubscription()`; merges
   the RevenueCat entitlement with the family-wide Supabase status.
-- `app/paywall.tsx` — the paywall (packages, trial, restore, legal links).
+- `components/billing/Paywall.tsx` — the paywall (packages, trial, restore, legal
+  links). `lib/proReasons.ts` puts what somebody just tried to do first. From a
+  sheet it opens on top (`lib/overSheet.ts`), so what was filled in is kept.
 - `components/billing/ProUpsellCard.tsx` — the in-screen upsell.
 - `supabase/family_subscriptions.sql` — entitlement table + family resolution.
 - `supabase/functions/revenuecat-webhook/index.ts` — store lifecycle webhook.
@@ -98,16 +100,19 @@ App Store Connect → Your app → Subscriptions. Use the two existing products:
 
 | Product id | Duration | Intended price |
 |---|---|---|
-| `doplan_family_monthly` | 1 month | 49 SEK |
-| `doplan_family_yearly` | 1 year | 499 SEK |
+| `doplan_family_monthly` | 1 month | 69 SEK |
+| `doplan_family_yearly` | 1 year | 499 SEK (may change) |
 
 The price is set in App Store Connect, and the paywall shows whatever the store
 returns. Before launch, check there that both prices match the table and that
 the products are ready to submit. They can't be sold until the Paid Apps
 agreement, tax forms and bank account are active.
 
-Add a free trial (3–14 days) per product if desired; the paywall reads the
-localised trial from StoreKit, so no app change is needed. Add localisations
+Both products have a free trial of **one week** (Introductory Offers → Free →
+1 week). Remove the old three-day one on the yearly product. The paywall reads the
+trial from StoreKit, so no app change is needed. It is only shown to those who
+can still have it, and the paywall says what is paid today. The phone reminds
+three days before it ends (`lib/trialReminder.ts`). Add localisations
 and the App Store review screenshot for each product.
 
 Play Console → Monetise → Products → Subscriptions: same ids, same base plans.

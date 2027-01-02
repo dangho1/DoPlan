@@ -290,6 +290,34 @@ export function usePinnedMessages(
   })
 }
 
+/** Messages that are quoted in the chat but lie further back than what is loaded. */
+export function useQuotedMessages(
+  currentUserId: string | undefined,
+  friendId: string | undefined,
+  conversationId: string | undefined,
+  ids: string[],
+  since: string | null = null,
+  ready = true,
+) {
+  return useQuery({
+    // Same shape as the search key, so changes in the chat refresh it too.
+    queryKey: [
+      ...messageQueryKeyBase(currentUserId, friendId, conversationId),
+      'quoted',
+      ids.join(),
+      since,
+    ],
+    queryFn: async () => {
+      let query = supabase.from('messages').select('*').in('id', ids)
+      if (since) query = query.gt('created_at', since)
+      const { data, error } = await query
+      if (error) throw error
+      return data as Message[]
+    },
+    enabled: ready && !!currentUserId && ids.length > 0,
+  })
+}
+
 /** Pin a message for everyone in the chat, or unpin it. */
 export function useSetMessagePinned(
   currentUserId: string | undefined,

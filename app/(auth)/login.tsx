@@ -14,12 +14,15 @@ import { useLanguage } from "../../lib/i18n";
 import { getRegion } from "../../lib/region";
 import { supabase } from "../../lib/supabase";
 import { getAuthRedirectUrl } from "../../lib/authRedirect";
+import { contactSupport } from "../../lib/support";
 import { track } from "../../lib/analytics";
 import { minimumAge } from "../../lib/minimumAge";
 import { calculateAge } from "../../lib/userProfileService";
 
 interface AuthFormProps {
   initialTab?: "login" | "signup";
+  email: string;
+  onEmailChange: (email: string) => void;
   onBack: () => void;
   onForgotPassword: () => void;
 }
@@ -32,6 +35,8 @@ const isEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim(
 
 export default function AuthForm({
   initialTab = "signup",
+  email,
+  onEmailChange,
   onBack,
   onForgotPassword,
 }: AuthFormProps) {
@@ -40,7 +45,6 @@ export default function AuthForm({
   const insets = useSafeAreaInsets();
 
   const [mode, setMode] = useState<"signup" | "login">(initialTab);
-  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [firstName, setFirstName] = useState("");
@@ -306,6 +310,16 @@ export default function AuthForm({
           }}
           style={{ marginTop: spacing.sm }}
         />
+        <Pressable
+          accessibilityRole="button"
+          onPress={contactSupport}
+          hitSlop={8}
+          style={{ alignSelf: "center", paddingVertical: spacing.md }}
+        >
+          <AppText variant="footnote" tone="secondary">
+            {t("support.needHelp")}
+          </AppText>
+        </Pressable>
       </View>
     );
   }
@@ -422,7 +436,7 @@ export default function AuthForm({
             label={t("auth.email")}
             value={email}
             onChangeText={(value) => {
-              setEmail(value);
+              onEmailChange(value);
               clearError("email");
             }}
             error={errors.email}
@@ -517,6 +531,16 @@ export default function AuthForm({
             </Pressable>
           </View>
 
+          <Pressable
+          accessibilityRole="button"
+          onPress={contactSupport}
+          hitSlop={8}
+          style={{ alignSelf: "center", paddingVertical: spacing.md }}
+        >
+          <AppText variant="footnote" tone="secondary">
+            {t("support.needHelp")}
+          </AppText>
+        </Pressable>
           {!isSignup ? <TermsNote /> : null}
         </View>
       </KeyboardAwareScrollView>

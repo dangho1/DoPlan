@@ -1,6 +1,6 @@
 import type { ChildPart } from "@/lib/settleUp";
 
-/** What to save once the payer is back from Swish. */
+/** What to save once the payer says that it is paid. */
 export type SwishPaid = {
   /** The requests it pays. */
   paymentIds: string[];
@@ -27,12 +27,12 @@ export type StartedSwish = {
 
 /** Nobody has time to pay and approve with BankID faster than this. */
 const SHORTEST_MS = 6 * 1000;
-/** After this long it says nothing about what happened in Swish. */
-const LONGEST_MS = 30 * 60 * 1000;
+/** After this long nobody is asked: they have had time to say so themselves. */
+const LONGEST_MS = 24 * 60 * 60 * 1000;
 
 /**
- * What was most likely paid, going by how long the payer was in Swish: it tells
- * nobody how a payment between two people went. Null when there is nothing.
+ * What to ask the payer about, as Swish tells nobody how a payment between two
+ * people went. Null when there is nothing, or they came right back.
  */
 export function readStartedSwish(stored: string | null, now: number): StartedSwish | null {
   if (!stored) return null;

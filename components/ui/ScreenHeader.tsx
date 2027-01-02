@@ -8,6 +8,7 @@ import { OfflineBar } from "@/components/OfflineBar";
 import { CountBadge } from "@/components/CountBadge";
 import { NotificationBell } from "@/components/NotificationBell";
 import { AppText } from "./AppText";
+import { goBack } from "@/lib/goBack";
 import { useLanguage } from "@/lib/i18n";
 
 interface ScreenHeaderProps {
@@ -67,7 +68,7 @@ export function ScreenHeader({
       navigation.goBack();
       return;
     }
-    if (router.canGoBack()) router.back();
+    goBack();
   };
 
   return (

@@ -1,3 +1,4 @@
+import { goBack } from "@/lib/goBack";
 import { ChatAvatar } from "@/components/chat/ChatAvatar";
 import { ChatRow } from "@/components/chat/ChatRow";
 import { keepSideways } from "@/components/TodoSwipe";
@@ -99,7 +100,7 @@ export default function ChatSearchScreen() {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t("common.goBack")}
-          onPress={() => router.back()}
+          onPress={() => goBack("/(tabs)/friends")}
           hitSlop={8}
           style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
         >

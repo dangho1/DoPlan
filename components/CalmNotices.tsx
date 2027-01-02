@@ -9,6 +9,7 @@ import {
 import { useMarkTipSeen, useSeenTip } from "@/hooks/queries/useSeenTip";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useTheme } from "@/hooks/useTheme";
+import { useWeekNotice } from "@/hooks/useWeekNotice";
 import { useLanguage } from "@/lib/i18n";
 import React, { useState } from "react";
 import { Switch, View } from "react-native";
@@ -25,7 +26,12 @@ export function CalmNotices() {
   const { data: seen } = useSeenTip("calm", user?.id);
   const markSeen = useMarkTipSeen("calm", user?.id);
   const [guideOpen, setGuideOpen] = useState(false);
-  const [firstTime, setFirstTime] = useState(USUAL_TIME);
+  const week = useWeekNotice();
+  // The Sunday notice is one of the reminders. Both at the same time, unless chosen otherwise.
+  const weekTime = preferences?.event_alerts_enabled === false ? null : week.time;
+  const suggested = weekTime ?? USUAL_TIME;
+  const [chosenTime, setChosenTime] = useState<string | null>(null);
+  const firstTime = chosenTime ?? suggested;
 
   const time = preferences?.calm_at?.slice(0, 5) ?? null;
 
@@ -44,7 +50,7 @@ export function CalmNotices() {
 
   const toggle = (on: boolean) => {
     if (on && seen === false) setGuideOpen(true);
-    else save(on ? USUAL_TIME : null);
+    else save(on ? suggested : null);
   };
 
   return (
@@ -94,7 +100,12 @@ export function CalmNotices() {
       >
         <View style={{ gap: spacing.md }}>
           <TipRows tip="calm" />
-          <TimeField label={t("calm.time")} value={firstTime} onChange={setFirstTime} />
+          <TimeField
+            label={t("calm.time")}
+            value={firstTime}
+            onChange={setChosenTime}
+            hint={firstTime === weekTime ? t("calm.sameAsWeek") : undefined}
+          />
         </View>
       </Sheet>
     </>

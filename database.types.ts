@@ -782,6 +782,53 @@ export type Database = {
         }
         Relationships: []
       }
+      event_invites: {
+        Row: {
+          answer_by: string | null
+          closed_at: string | null
+          created_at: string
+          created_by: string | null
+          event_id: string
+          id: string
+          timezone: string
+          token: string
+        }
+        ComputedFields: never
+        Insert: never
+        Update: { answer_by?: string | null; closed_at?: string | null }
+        Relationships: [
+          {
+            foreignKeyName: "event_invites_event_id_fkey"
+            columns: ["event_id"]
+            isOneToOne: true
+            referencedRelation: "calendar_events"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      event_answers: {
+        Row: {
+          changes: number
+          coming: boolean
+          created_at: string
+          guests: Json
+          id: string
+          invite_id: string
+          secret: string
+        }
+        ComputedFields: never
+        Insert: never
+        Update: never
+        Relationships: [
+          {
+            foreignKeyName: "event_answers_invite_id_fkey"
+            columns: ["invite_id"]
+            isOneToOne: false
+            referencedRelation: "event_invites"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       event_reminders: {
         Row: {
           activity_id: string | null
@@ -2379,6 +2426,10 @@ export type Database = {
       }
       send_friend_request: { Args: { friend_email: string }; Returns: Json }
       see_handover: { Args: { p_ids: string[] }; Returns: undefined }
+      invite_guests: {
+        Args: { p_answer_by?: string; p_event: string; p_timezone: string }
+        Returns: string
+      }
       send_handover: {
         Args: { p_day: string; p_notes: Json; p_to: string[] }
         Returns: undefined

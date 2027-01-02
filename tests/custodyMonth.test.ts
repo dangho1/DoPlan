@@ -3,7 +3,7 @@ import { describe, test } from "node:test";
 import { draftRows, getCustodyShares, getDayParts } from "../lib/calendar/custodyMonth";
 import { rollingToDrafts, withHandover, type CustodyDrafts } from "../lib/calendar/custodyPlan";
 import { everyOtherWeek, type RollingPlan } from "../lib/calendar/custodyRolling";
-import { withDistinctColors } from "../lib/calendar/guardianColors";
+import { whoHasColor, withDistinctColors } from "../lib/calendar/guardianColors";
 
 const TODAY = new Date(2026, 11, 28); // a Monday
 const days = (list: number[], weekPattern: "all" | "odd" | "even" = "all") => ({
@@ -103,18 +103,52 @@ describe("who has the child a day", () => {
 describe("colours", () => {
   const GREEN = "#2E6B55";
 
-  test("whoever looks is green, and nobody else looks the same", () => {
+  test("a picked colour is the one that shows, also to whoever picked it", () => {
+    const people = [
+      { id: "andy", color: "#CC79A7" },
+      { id: "mum", color: null },
+    ];
+    for (const looking of ["andy", "mum"]) {
+      assert.equal(withDistinctColors(people, looking, GREEN)[0].color, "#CC79A7");
+    }
+    assert.equal(withDistinctColors(people, "mum", GREEN)[1].color, GREEN);
+  });
+
+  test("a pick goes before the green of whoever has not picked", () => {
+    const [dad, me] = withDistinctColors(
+      [
+        { id: "dad", color: "#1B7837" },
+        { id: "me", color: null },
+      ],
+      "me",
+      GREEN,
+    );
+    assert.equal(dad.color, "#1B7837");
+    assert.notEqual(me.color, GREEN);
+  });
+
+  test("two who picked the same look different, and whoever looks keeps theirs", () => {
     const people = [
       { id: "mum", color: "#56B4E9" },
       { id: "me", color: "#56B4E9" },
-      { id: "dad", color: "#1B7837" },
     ];
-    const [mum, me, dad] = withDistinctColors(people, "me", GREEN);
-    assert.equal(me.color, GREEN);
-    assert.equal(mum.color, "#56B4E9");
-    // Too close to the green.
-    assert.notEqual(dad.color, "#1B7837");
-    assert.notEqual(dad.color, mum.color);
+    const [mum, me] = withDistinctColors(people, "me", GREEN);
+    assert.equal(me.color, "#56B4E9");
+    assert.notEqual(mum.color, "#56B4E9");
+  });
+
+  test("done twice, it stays the same", () => {
+    const people = ["a", "b", "me", "c"].map((id) => ({ id, color: id === "b" ? "#0072B2" : null }));
+    const once = withDistinctColors(people, "me", GREEN);
+    assert.equal(new Set(once.map(({ color }) => color)).size, 4);
+    assert.deepEqual(withDistinctColors(once, "me", GREEN), once);
+  });
+
+  test("a colour that somebody has, or nearly, is taken", () => {
+    const people = [{ id: "dad", color: "#009E73" }, { id: "mum", color: null }];
+    assert.equal(whoHasColor(people, "#009E73")?.id, "dad");
+    assert.equal(whoHasColor(people, "#00838F")?.id, "dad");
+    assert.equal(whoHasColor(people, "#CC79A7"), undefined);
   });
 
   test("the order of the list does not matter", () => {

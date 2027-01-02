@@ -107,7 +107,7 @@ export function PaymentActions({
           size="sm"
           disabled={answerPayment.isPending}
           onPress={() => {
-            if (!ensurePro()) return;
+            if (!ensurePro("swish")) return;
             if (number) openSwish(number);
             else setAskNumber(true);
           }}

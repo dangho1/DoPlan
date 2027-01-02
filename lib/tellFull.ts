@@ -1,4 +1,3 @@
-import { router } from "expo-router";
 import { Alert } from "react-native";
 import type { FullReason } from "./guardianLimit";
 import { translate } from "./i18n";
@@ -6,8 +5,7 @@ import { translate } from "./i18n";
 /** To a parent who invites. They can get Pro, so that is where it leads. */
 export function tellInviterFull(
   reason: FullReason,
-  /** Where a sheet has to be closed first. */
-  openPaywall = () => router.push("/paywall"),
+  openPaywall: () => void,
 ) {
   if (reason === "child_full") {
     Alert.alert(translate("invite.fullTitle"), translate("invite.full"), [

@@ -183,6 +183,8 @@ export type PushTarget =
   | { target: "chat"; conversationId?: string }
   | { target: "calendar"; childId: string; date?: string; info: boolean }
   | { target: "inbox" }
+  | { target: "pro" }
+  | { target: "event"; eventId: string }
   | { target: "expenses"; childId?: string };
 
 export function readPushTarget(
@@ -199,6 +201,11 @@ export function readPushTarget(
       return { target: "top" };
     case "todos":
       return { target: "todos" };
+    // Somebody invited has answered.
+    case "guests":
+      return typeof data.eventId === "string" ? { target: "event", eventId: data.eventId } : null;
+    case "pro":
+      return { target: "pro" };
     case "chat":
       return {
         target: "chat",

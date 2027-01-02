@@ -1,3 +1,4 @@
+import { goBack } from "@/lib/goBack";
 import { PageTip } from "@/components/PageTip";
 import { DebtRow } from "@/components/payments/DebtRow";
 import { PaymentHistory } from "@/components/payments/PaymentHistory";
@@ -147,7 +148,7 @@ export default function FamilyExpensesScreen() {
   );
 
   // Profile is another tab, and going back between tabs ends up on Home.
-  const goBack = () => (from === "child" ? router.back() : router.navigate("/profile"));
+  const leave = () => (from === "child" ? goBack() : router.navigate("/profile"));
 
   const openChild = (child: Child) =>
     router.push({
@@ -324,7 +325,7 @@ export default function FamilyExpensesScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.canvas, paddingTop: insets.top }}>
-      <ScreenHeader title={t("expenses.title")} subtitle={t("expenses.family")} showBack onBack={goBack} />
+      <ScreenHeader title={t("expenses.title")} subtitle={t("expenses.family")} showBack onBack={leave} />
       <FlatList
         data={listed}
         keyExtractor={({ expense }) => expense.id}

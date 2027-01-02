@@ -7,6 +7,7 @@ import { readShareAsked } from "@/lib/householdProposal";
 import { putAside } from "@/lib/previousSchedule";
 import { useLanguage } from "@/lib/i18n";
 import { supabase } from "@/lib/supabase";
+import { useOpenPaywall } from "@/hooks/useEnsurePro";
 import { tellInviterFull } from "@/lib/tellFull";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
@@ -38,6 +39,7 @@ export function useShareMore(userId: string, chosen: readonly string[]) {
   const { t } = useLanguage();
   const invite = useInviteChildGuardianById(chosen[0], chosen.slice(1));
   const mark = useMarkShareAsked();
+  const openPaywall = useOpenPaywall();
 
   const put = async (shown: readonly string[]) => {
     try {
@@ -75,7 +77,7 @@ export function useShareMore(userId: string, chosen: readonly string[]) {
       }
     } catch (failure) {
       const reason = fullReasonOf(failure);
-      if (reason) tellInviterFull(reason);
+      if (reason) tellInviterFull(reason, () => openPaywall("adults"));
       else alertFailed(t("childSettings.inviteFailed"));
       return false;
     }

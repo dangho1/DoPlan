@@ -8,7 +8,8 @@ export async function signOut(): Promise<{ error: unknown }> {
   const userId = data.session?.user.id;
   await removeNow();
   if (userId) await unregisterBeforeSignOut(userId);
-  const { error } = await supabase.auth.signOut();
+  // Only here: without a scope, every other phone is signed out as well.
+  const { error } = await supabase.auth.signOut({ scope: "local" });
   // Still signed in, so the pushes go on.
   if (error && userId) void retryPushRegistration(userId);
   return { error };

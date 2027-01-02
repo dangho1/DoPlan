@@ -9,7 +9,7 @@ import {
   periodUnit,
   planCadence,
   proStatusFromCustomerInfo,
-  trialLabel,
+  trialText,
 } from "../lib/billing";
 
 const activeInfo = (overrides: Record<string, unknown> = {}) => ({
@@ -95,19 +95,17 @@ describe("plan labels", () => {
   });
 
   test("only advertises a free trial when the intro price is zero", () => {
-    assert.equal(
-      trialLabel({ price: 0, periodNumberOfUnits: 7, periodUnit: "DAY" }),
-      "7 days free",
-    );
-    assert.equal(
-      trialLabel({ price: 0, periodNumberOfUnits: 1, periodUnit: "WEEK" }),
-      "1 week free",
-    );
-    assert.equal(
-      trialLabel({ price: 1, periodNumberOfUnits: 7, periodUnit: "DAY" }),
-      null,
-    );
-    assert.equal(trialLabel(null), null);
+    const trial = (price: number, periodNumberOfUnits: number, periodUnit: string) =>
+      trialText({ price, periodNumberOfUnits, periodUnit });
+    assert.deepEqual(trial(0, 3, "DAY"), { key: "paywall.freeDays", count: 3 });
+    assert.deepEqual(trial(0, 7, "DAY"), { key: "paywall.freeWeek", count: 1 });
+    assert.deepEqual(trial(0, 1, "WEEK"), { key: "paywall.freeWeek", count: 1 });
+    assert.deepEqual(trial(0, 1, "MONTH"), { key: "paywall.freeMonth", count: 1 });
+    assert.deepEqual(trial(0, 1, "YEAR"), { key: "paywall.freeMonths", count: 12 });
+    // Cheaper is not free, and what cannot be told is not promised.
+    assert.equal(trial(1, 7, "DAY"), null);
+    assert.equal(trial(0, 1, "SOMETHING"), null);
+    assert.equal(trialText(null), null);
   });
 });
 

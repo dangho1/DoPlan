@@ -30,4 +30,6 @@ export const inviteLink = (inviteId: string) => appLink(`/invite/${inviteId}`);
  * so never the `doplan://` scheme.
  */
 export const codeLink = (code: string) => `https://${host || "www.doplan.se"}/invite/${code}`;
+/** A web page for guests, also for those who have the app (docs/guest-page.md). */
+export const guestLink = (token: string) => `https://${host || "www.doplan.se"}/guest/${token}`;
 export const eventLink = (eventId: string) => appLink(`/event/${eventId}`);

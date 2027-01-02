@@ -45,18 +45,6 @@ test("splits into one main chat per person and the rest, in the same order", () 
   assert.deepEqual(others.map(({ id }) => id), ["topic", "extra", "group", "alone"]);
 });
 
-test("a pinned chat is only listed as pinned, and no other chat becomes the main one", () => {
-  const chats = [
-    chat("extra", ["me", "andy"], null, "2026-12-05T10:00:00Z"),
-    chat("andy", ["me", "andy"]),
-    chat("daisy", ["me", "daisy"]),
-  ];
-  const { pinned, main, others } = splitChats(chats, "me", ["andy", "gone"]);
-  assert.deepEqual(pinned.map(({ id }) => id), ["andy"]);
-  assert.deepEqual(main.map(({ id }) => id), ["daisy"]);
-  assert.deepEqual(others.map(({ id }) => id), ["extra"]);
-});
-
 test("one group chat of your own is free, a second one is Pro", () => {
   const group = (created_by: string) => ({ participant_ids: ["me", "andy", "daisy"], created_by });
   const pair = { participant_ids: ["me", "andy"], created_by: "me" };

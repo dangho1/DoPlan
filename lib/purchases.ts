@@ -133,6 +133,21 @@ export function pickOffering(
   return all.length > 0 ? all[0] : null;
 }
 
+/**
+ * The products whose free trial this person can have. Apple's product says that
+ * there is a trial also to somebody who has used it, and who then pays at once.
+ * Unknown counts as no. Google only lists the offers that somebody can have.
+ */
+export async function fetchTrialProductIds(productIds: string[]): Promise<string[]> {
+  if (Platform.OS !== "ios") return productIds;
+  const answers = await Purchases.checkTrialOrIntroductoryPriceEligibility(productIds);
+  return productIds.filter(
+    (id) =>
+      answers[id]?.status ===
+      Purchases.INTRO_ELIGIBILITY_STATUS.INTRO_ELIGIBILITY_STATUS_ELIGIBLE,
+  );
+}
+
 export async function purchaseBillingPackage(
   packageToBuy: PurchasesPackage,
 ): Promise<CustomerInfo> {

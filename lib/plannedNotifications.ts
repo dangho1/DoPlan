@@ -7,6 +7,8 @@ const KINDS = {
   todo: { prefix: "todo:", max: 30 },
   packing: { prefix: "packing:", max: 8 },
   week: { prefix: "week:", max: 2 },
+  // About money, so it does not go with the reminders about events.
+  trial: { prefix: "trial:", max: 1 },
 } as const;
 
 type Kind = keyof typeof KINDS;
@@ -44,7 +46,7 @@ async function replaceAll(kind: Kind, planned: readonly PlannedNotification[]) {
   }
   if (planned.length === 0) return;
   // Asks nothing: this also runs when the app starts.
-  if (!(await eventAlertsEnabled()) || !(await ensureNotificationPermission(false))) return;
+  if ((kind !== "trial" && !(await eventAlertsEnabled())) || !(await ensureNotificationPermission(false))) return;
 
   const next = [...planned].sort((a, b) => a.at.getTime() - b.at.getTime()).slice(0, max);
   for (const { id, at, title, body, data, category } of next) {

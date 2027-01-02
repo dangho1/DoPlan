@@ -10,13 +10,14 @@ const started: StartedSwish = {
 };
 const MINUTE = 60 * 1000;
 
-test("whoever was in Swish long enough to pay has paid", () => {
+test("whoever was in Swish long enough to pay is asked", () => {
   assert.deepEqual(readStartedSwish(JSON.stringify(started), started.at + MINUTE), started);
+  assert.deepEqual(readStartedSwish(JSON.stringify(started), started.at + 90 * MINUTE), started);
 });
 
 test("coming right back, or much later, is not a payment", () => {
   assert.equal(readStartedSwish(JSON.stringify(started), started.at + 2000), null);
-  assert.equal(readStartedSwish(JSON.stringify(started), started.at + 60 * MINUTE), null);
+  assert.equal(readStartedSwish(JSON.stringify(started), started.at + 25 * 60 * MINUTE), null);
   assert.equal(readStartedSwish(null, started.at), null);
   assert.equal(readStartedSwish("null", started.at), null);
   assert.equal(readStartedSwish("{broken", started.at), null);

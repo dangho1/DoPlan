@@ -10,14 +10,15 @@ import { useLanguage } from "../../lib/i18n";
 import { supabase } from "../../lib/supabase";
 
 interface ResetPasswordProps {
+  email: string;
+  onEmailChange: (email: string) => void;
   onBack: () => void;
 }
 
-export default function ResetPassword({ onBack }: ResetPasswordProps) {
+export default function ResetPassword({ email, onEmailChange, onBack }: ResetPasswordProps) {
   const { colors, spacing } = useTheme();
   const { t } = useLanguage();
   const insets = useSafeAreaInsets();
-  const [email, setEmail] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [sent, setSent] = useState(false);
@@ -119,7 +120,7 @@ export default function ResetPassword({ onBack }: ResetPasswordProps) {
                 label={t("reset.emailLabel")}
                 value={email}
                 onChangeText={(value) => {
-                  setEmail(value);
+                  onEmailChange(value);
                   setError(null);
                 }}
                 error={error}

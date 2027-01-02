@@ -6,7 +6,10 @@ import { MyChildren } from "@/components/MyChildren";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { useTheme } from "@/hooks/useTheme";
 import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
+import { useChildGuardians } from "@/hooks/queries/useChildInvites";
+import { useChildren } from "@/hooks/queries/useChildren";
 import { useUpdateUserProfile, useUserProfile } from "@/hooks/queries/useUserProfile";
+import { whoHasColor } from "@/lib/calendar/guardianColors";
 import { Ionicons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
 import { router, useLocalSearchParams } from "expo-router";
@@ -25,6 +28,7 @@ import {
   IconButton,
   ScreenHeader,
   Sheet,
+  showHint,
 } from "../../components/ui";
 import { supabase, rpcUntyped } from "../../lib/supabase";
 import {
@@ -112,6 +116,13 @@ export default function ProfileScreen() {
     () => (childId ? { id: childId, at } : undefined),
     [childId, at],
   );
+
+  // Two who share a child are told apart by their colours.
+  const { data: children = [] } = useChildren(userId);
+  const { data: guardians = {} } = useChildGuardians(children.map(({ id }) => id));
+  const others = Object.values(guardians)
+    .flat()
+    .filter((person) => !person.isKid && person.userId !== userId);
 
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [editMode, setEditMode] = useState(false);
@@ -236,6 +247,11 @@ export default function ProfileScreen() {
 
   const handlePickCalendarColor = (color: string) => {
     if (profile?.color === color) return;
+    const taker = whoHasColor(others, color);
+    if (taker) {
+      showHint(t("profile.colourTaken", { name: taker.name || t("child.guardian") }));
+      return;
+    }
     updateProfile.mutate({ color }, {
       onError: () =>
         alertFailed(t("profile.colourError")),
@@ -407,28 +423,33 @@ export default function ProfileScreen() {
               </AppText>
               <AppText variant="footnote" tone="secondary">
                 {t("profile.calendarColourDescription")}
+                {PARENT_COLOR_PALETTE.some(({ value }) => whoHasColor(others, value))
+                  ? ` ${t("profile.colourCrossed")}`
+                  : ""}
               </AppText>
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.md }}>
                 {PARENT_COLOR_PALETTE.map((option) => {
                   const selected = displayProfile.color === option.value;
+                  const taken = !selected && !!whoHasColor(others, option.value);
                   return (
                     <Pressable
                       key={option.value}
                       accessibilityRole="button"
                       accessibilityLabel={t(COLOUR_NAME_KEYS[option.name] ?? "profile.calendarColour")}
-                      accessibilityState={{ selected }}
+                      accessibilityState={{ selected, disabled: taken }}
                       onPress={() => handlePickCalendarColor(option.value)}
                       style={{
                         width: 48,
                         height: 48,
                         borderRadius: 24,
-                        backgroundColor: option.value,
+                        backgroundColor: taken ? `${option.value}4D` : option.value,
                         alignItems: "center",
                         justifyContent: "center",
                         borderWidth: selected ? 3 : 0,
                         borderColor: colors.ink,
                       }}
                     >
+                      {taken ? <Ionicons name="close" size={24} color={colors.ink} /> : null}
                       {selected ? <Ionicons name="checkmark" size={20} color="#FFFFFF" /> : null}
                     </Pressable>
                   );

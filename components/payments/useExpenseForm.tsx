@@ -75,7 +75,6 @@ export type ChatForm = {
  */
 export function useExpenseForm({
   onClose,
-  onLeave,
   userId,
   initialChildIds = [],
   initialDate,
@@ -86,8 +85,6 @@ export function useExpenseForm({
   chat,
 }: {
   onClose: () => void;
-  /** Closes what this is on top of too, before going to another page. */
-  onLeave?: () => void;
   userId: string;
   /** Whose it is, or who is chosen from the start. */
   initialChildIds?: string[];
@@ -104,10 +101,6 @@ export function useExpenseForm({
   const { spacing } = useTheme();
   const router = useRouter();
   const ensurePro = useEnsurePro();
-  const leave = () => {
-    onClose();
-    onLeave?.();
-  };
   const { data: allChildren = [] } = useChildren(userId);
   const { data: profile } = useUserProfile(userId);
   const kidOf = useKidChildIds();
@@ -782,7 +775,7 @@ export function useExpenseForm({
           <RepeatField
             value={repeat}
             onChange={(value) => {
-              if (value && !ensurePro({ title: "pro.recurring", close: leave })) return;
+              if (value && !ensurePro("recurring")) return;
               setRepeat(value);
               setError(null);
               // Something that happens once is never in the future.
@@ -797,7 +790,7 @@ export function useExpenseForm({
             <ReceiptField
               value={receipt}
               onChange={setReceipt}
-              canPick={() => ensurePro({ title: "pro.receipts", close: leave })}
+              canPick={() => ensurePro("receipts")}
             />
           </View>
         )}

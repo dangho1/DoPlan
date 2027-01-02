@@ -141,18 +141,35 @@ export function planCadence(
   }
 }
 
+const TRIAL_TEXT = {
+  day: ["paywall.freeDay", "paywall.freeDays"],
+  week: ["paywall.freeWeek", "paywall.freeWeeks"],
+  month: ["paywall.freeMonth", "paywall.freeMonths"],
+} as const satisfies Record<string, readonly [TranslationKey, TranslationKey]>;
+
+export function perLabel(
+  cadence: PlanCadence,
+): "paywall.perYear" | "paywall.perMonth" | "paywall.perWeek" {
+  if (cadence === "yearly") return "paywall.perYear";
+  if (cadence === "weekly") return "paywall.perWeek";
+  return "paywall.perMonth";
+}
+
 /**
- * A free trial is an intro price of zero. Returns `null` when the product has
- * no trial, so the paywall can stay quiet instead of promising one.
+ * How long a free trial is, as a text to translate. `null` when the product has
+ * none (a trial is an intro price of zero), so the paywall never promises one.
  */
-export function trialLabel(
+export function trialText(
   introPrice: { price: number; periodNumberOfUnits: number; periodUnit: string } | null | undefined,
-): string | null {
+): { key: TranslationKey; count: number } | null {
   if (!introPrice || introPrice.price !== 0) return null;
-  const count = introPrice.periodNumberOfUnits > 0 ? introPrice.periodNumberOfUnits : 1;
-  const unit = introPrice.periodUnit?.toLowerCase() || "day";
-  const plural = count === 1 ? unit : `${unit}s`;
-  return `${count} ${plural} free`;
+  const count = Math.max(1, introPrice.periodNumberOfUnits || 1);
+  const unit = introPrice.periodUnit?.toLowerCase();
+  // The store can say a week either way.
+  if (unit === "day" && count === 7) return { key: TRIAL_TEXT.week[0], count: 1 };
+  if (unit === "year") return { key: TRIAL_TEXT.month[1], count: count * 12 };
+  if (unit !== "day" && unit !== "week" && unit !== "month") return null;
+  return { key: TRIAL_TEXT[unit][count === 1 ? 0 : 1], count };
 }
 
 export type BillingErrorKind =
